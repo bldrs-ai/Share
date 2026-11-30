@@ -56,9 +56,8 @@ one object per line). Japan's PLATEAU, Germany's state LoD2 datasets, the
 Netherlands' 3DBAG, New York, Helsinki and Vienna publish this way.
 
 **The `.h5` layout** (read from `voxcity/io.py` and `utils/classes.py` in
-voxcity 1.9.0, and confirmed on a file written by its own `save_h5`; not
-yet on one of the published cities, since huggingface.co was unreachable
-from the session):
+voxcity 1.9.0, and checked on the published Tokyo and Chicago cities on
+2026-11-30):
 
 - Root attributes: `__format__ = 'voxcity_results.v3'`, `axes`,
   `rotation_angle` (degrees clockwise), `crs` (`EPSG:4326`), `meshsize`,
@@ -173,8 +172,10 @@ recorded on #2402.
 
 ## 5. Samples
 
-For bldrs-ai/test-models. Found 2026-11-30; sizes from each source, and
-licences to confirm when the files are added.
+Found 2026-11-30. The VoxCity, CityJSON and the first three CityGML rows
+are in bldrs-ai/test-models under `voxcity/`, `cityjson/` and `citygml/`
+([test-models#74](https://github.com/bldrs-ai/test-models/pull/74)), each
+directory's README giving sources, pinned commits and attribution.
 
 | Format | File | Size | Licence | Exercises |
 |---|---|---|---|---|
