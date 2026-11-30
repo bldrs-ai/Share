@@ -835,7 +835,10 @@ export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => n
     if (!isHidden) {
       notes.push(`Escape #${dismissed} did not close it within 2s; focus was on ${focus}`)
     }
-  }, {noWaitAfter: true})
+    // Playwright then waits for the dialog to be hidden before the blocked
+    // step goes on. Deliberately kept: a dialog that won't close fails the
+    // test (with describe()'s account of why) rather than being stepped over.
+  })
   const describe = async () => {
     const counts = await page.evaluate(() => {
       /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
