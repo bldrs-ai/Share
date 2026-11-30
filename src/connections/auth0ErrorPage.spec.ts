@@ -65,6 +65,9 @@ describeMobileAndDesktop('Auth0 error page', () => {
       connection: 'github',
       client_id: 'xyz',
       error_description: XSS,
+      // Playwright sets navigator.webdriver, so the relay drops this one:
+      // E2E runs never count (codex on #2034).
+      automated: true,
     })
   })
 

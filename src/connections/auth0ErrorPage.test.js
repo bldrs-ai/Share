@@ -134,6 +134,20 @@ describe('connections/auth0ErrorPage', () => {
     expect(copy.textContent).toBe('Copied')
   })
 
+  // codex on #2034: an E2E run must not count; the relay drops these.
+  it('marks the report automated under webdriver, and only then', () => {
+    const info = describeQuery('?error=access_denied')
+    const sendBeacon = jest.fn(() => true)
+    report(info, {sendBeacon, webdriver: true})
+    report(info, {sendBeacon, webdriver: false})
+    report(info, {sendBeacon})
+    expect(sendBeacon.mock.calls.map(([, body]) => JSON.parse(body))).toEqual([
+      {error: 'access_denied', automated: true},
+      {error: 'access_denied'},
+      {error: 'access_denied'},
+    ])
+  })
+
   it('beacons one allowlisted report to the report-auth-error function', () => {
     const sendBeacon = jest.fn(() => true)
     const info = render(document,

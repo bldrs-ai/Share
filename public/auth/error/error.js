@@ -221,6 +221,12 @@
    * sendBeacon so the report survives the user leaving at once via Back to
    * Share; a failure (blocked, offline) is silent, as the page still works.
    *
+   * Under automation (`navigator.webdriver`, as in Playwright) the report is
+   * marked `automated` and the relay drops it, so an E2E run never counts a
+   * synthetic `login_interrupted` or files a Sentry event (codex on #2034).
+   * It is still sent rather than skipped, so the E2E spec can see what the
+   * page would send.
+   *
    * @param {object} info from describe()
    * @param {object} [nav] navigator, for sendBeacon
    * @return {boolean} whether a report was queued
@@ -235,6 +241,7 @@
       connection: info.connection || undefined,
       client_id: info.clientId || undefined,
       error_description: info.description || undefined,
+      automated: nav.webdriver === true || undefined,
     })
     try {
       return nav.sendBeacon(REPORT_URL, body)

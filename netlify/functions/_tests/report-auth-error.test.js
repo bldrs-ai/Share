@@ -173,6 +173,40 @@ describe('netlify/functions/report-auth-error', () => {
     expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
   })
 
+  // codex on #2034: test and dev traffic must not count as usage.
+  it('drops a report the page marked automated: no Sentry, no GA', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      for (const error of ['access_denied', 'invalid_request']) {
+        expect((await handler(beacon({error, automated: true}))).statusCode).toBe(204)
+      }
+      expect(Sentry.captureException).not.toHaveBeenCalled()
+      expect(Sentry.captureMessage).not.toHaveBeenCalled()
+      expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('dropped: automated'))
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('never counts an expected outcome from a local dev origin', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      for (const origin of ['http://localhost:8080', 'http://localhost:8888']) {
+        const event = beacon({error: 'access_denied'})
+        event.headers = {...event.headers, origin}
+        expect((await handler(event)).statusCode).toBe(204)
+        const appEvent = beacon({step: 'popup_open', error: 'popup_blocked'})
+        appEvent.headers = {...appEvent.headers, origin}
+        expect((await handler(appEvent)).statusCode).toBe(204)
+      }
+      expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('not counted: local origin'))
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('answers 204 and logs when GA is not configured or the send fails', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {})
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})

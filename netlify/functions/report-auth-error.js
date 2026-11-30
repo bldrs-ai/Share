@@ -272,6 +272,15 @@ async function countInGa(report) {
 
 
 /**
+ * @param {string} origin a Share origin (isShareOrigin)
+ * @return {boolean} whether it is a local dev server
+ */
+function isLocalOrigin(origin) {
+  return /^http:\/\/localhost(:\d+)?$/.test(origin)
+}
+
+
+/**
  * @param {object} event Netlify Functions event
  * @return {object|null} the parsed report body, or null if it isn't one
  */
@@ -328,12 +337,26 @@ export const handler = Sentry.AWSLambda.wrapHandler(async (event) => {
     logInfo(`report-auth-error: ${boundErrorPageCode(parsed.code)} dropped: origin not Share's`)
     return {statusCode: HTTP_NO_CONTENT, body: ''}
   }
+  // A page under automation (E2E) marks its report; it is test traffic, so
+  // neither sink gets it (codex on #2034). The app's own count is gated in
+  // the page already (sendInterruptedSignIn: shouldInitGa's host rule).
+  if (body.automated === true) {
+    logInfo(`report-auth-error: ${boundErrorPageCode(parsed.code)} dropped: automated`)
+    return {statusCode: HTTP_NO_CONTENT, body: ''}
+  }
   const report = isAppCount ? parsed : {...parsed, code: boundErrorPageCode(parsed.code)}
 
   // A breadcrumb (login_required) has no event of its own in the browser;
   // here there is nothing for it to ride on, so it is counted like the
   // other expected outcomes.
   if (report.level === 'analytics' || report.level === 'breadcrumb') {
+    // Local dev isn't usage, automated or not (a dev server can carry GA
+    // secrets): counted only from bldrs.ai and its deploy previews, the
+    // hosts index/ga.js#shouldInitGa would load GA on.
+    if (isLocalOrigin(origin)) {
+      logInfo(`report-auth-error: ${report.code} not counted: local origin`)
+      return {statusCode: HTTP_NO_CONTENT, body: ''}
+    }
     await countInGa(report)
     return {statusCode: HTTP_NO_CONTENT, body: ''}
   }
