@@ -55,10 +55,34 @@ geometry, versions 2.0 and 3.0, with extensions such as PLATEAU's i-UR).
 one object per line). Japan's PLATEAU, Germany's state LoD2 datasets, the
 Netherlands' 3DBAG, New York, Helsinki and Vienna publish this way.
 
-Unknown until checked against samples: the integer codes VoxCity uses for
-building, tree and ground in the voxel grid (the README documents only the
-land-cover table), whether simulation results are stored in the `.h5` or
-only exported, and what VoxCityGML's `.voxcity` output is.
+**The `.h5` layout** (read from `voxcity/io.py` and `utils/classes.py` in
+voxcity 1.9.0, and confirmed on a file written by its own `save_h5`; not
+yet on one of the published cities, since huggingface.co was unreachable
+from the session):
+
+- Root attributes: `__format__ = 'voxcity_results.v3'`, `axes`,
+  `rotation_angle` (degrees clockwise), `crs` (`EPSG:4326`), `meshsize`,
+  `bounds` (`[lon0, lat0, lon1, lat1]`). Root dataset
+  `rectangle_vertices`: 4 × 2 lon/lat, in the order SW, NW, NE, SE.
+- Group `voxcity/`: `voxel_grid` (ny, nx, nz, int8, gzip);
+  `building_height`, `building_id`, `dem`, `land_cover` (ny, nx);
+  `building_min_heights/{offsets, values}` (a ragged list of [min, max]
+  segments per cell); `canopy/top` and `canopy/bottom`; an `extras_json`
+  attribute with the data sources; and the building and tree footprints as
+  opaque GeoParquet bytes (`extras_gdf/*`), which Share ignores.
+- **Class codes in `voxel_grid`:** `0` air, `-1` ground, `-2` tree canopy,
+  `-3` building. A positive value is the land-cover class (1 Bareland … 12
+  Road, 13 Building, 14 No Data) stored in the top ground voxel of each
+  column. Codes −11 to −17 (−16 window glass), −30 (landmark) and −99 come
+  from simulation post-processing.
+- **Simulation results** are optional groups: `simulations/ground/<name>/`
+  (2D grids), `simulations/building_surface/<name>/mesh/` (a mesh with
+  per-face values) and `simulations/network/<name>/edges` (GeoParquet), and
+  the legacy `ground/` and `building/` groups. **The published example
+  cities carry none**, so story #2401 needs a fixture written with results.
+
+VoxCityGML's README also names a `.voxcity` output that VoxCity itself
+doesn't define; the `.h5` above is the format.
 
 ## 2. Opening a VoxCity `.h5`
 
@@ -106,8 +130,9 @@ coordinates, so the Earth layer reads one stamp whatever the format.
 cell or per surface. Shown as vertex colours on the surfaces they were
 computed on, with a legend, chosen in the Display menu like the Volume
 section's window and opacity, and carried in `#d:` so a link opens on the
-same result. If the `.h5` doesn't hold them, the story is narrowed to the
-files VoxCity does write.
+same result. They are read from the `simulations/` groups (§1): a ground
+result colours the top ground voxels, a building-surface result is its own
+mesh with per-face values.
 
 ## 3. CityGML and CityJSON
 
@@ -146,7 +171,30 @@ layer a first customer. CityGML has the larger audience but the largest
 parser; CityJSON sits between and comes next. The owner's call is
 recorded on #2402.
 
-## 5. Later: generating a city for a place
+## 5. Samples
+
+For bldrs-ai/test-models. Found 2026-11-30; sizes from each source, and
+licences to confirm when the files are added.
+
+| Format | File | Size | Licence | Exercises |
+|---|---|---|---|---|
+| VoxCity | `tokyo.h5`, `chicago.h5` (also `new_york`, `san_francisco`) from the Hugging Face dataset `kunifujiwara/voxcity-example-cities`, `cities/<slug>.h5` | 1.1, 1.4 MB | ODbL 1.0 with attribution. These four use GSI or USGS terrain; the other twelve cities use FABDEM, which is non-commercial, so they are left out | 1 km at 5 m, 200 × 200 × 45 and × 108; no simulation results |
+| VoxCity | A city written with a solar and a view result (to be generated with voxcity) | small | ours | Story #2401 |
+| CityJSON | cjio `tests/data/multi_lod.json` | 29 KB | MIT | v2.0, LOD 1.2/1.3/2.2, semantics |
+| CityJSON | cjio `tests/data/DH_01_subs.city.json` | 26 KB | MIT | v1.1, BuildingParts, materials |
+| CityJSON | citygml4j `lod2_buildings_v2.json` and `lod2_buildings_as_CityJSON_features.jsonl` | 132, 137 KB | Apache-2.0 | the same 100 buildings as CityJSON and CityJSONSeq |
+| CityJSON | cjio `tests/data/delft.json` | 1.4 MB | MIT | bridges, roads, land use, plants, water; EPSG:7415 |
+| CityGML | OGC CityGML-3.0Encodings `Building_LOD1-EPSG25832.gml`, `Building_LOD2-EPSG25832.gml` | 9, 12 KB | MIT | the canonical tiny LOD1 and LOD2 |
+| CityGML | PLATEAU-GIS-Converter `tests/data/yokosuka-shi/udx/bldg/52397519_bldg_6697_op.gml` and its 3 textures | 1.2 MB | PLATEAU site policy (reuse with attribution) | CityGML 2.0 + i-UR, LOD0/1/2, textures, EPSG:6697 |
+| CityGML | the same repo's `udx/dem/523965_dem_6697_05_op.gml` | 436 KB | PLATEAU site policy | TIN terrain |
+| CityGML | 3DCityDB `Railway_Scene_LoD3.zip` | 5.9 MB | data licence unconfirmed | bridge, tunnel, vegetation templates, textures |
+
+Avoid TUM Munich from 3DCityDB (CC BY-NC-ND). A full PLATEAU tile with
+vegetation and bridges, and the textured Rotterdam and Railway CityJSON,
+come from hosts the session couldn't reach (geospatial.jp,
+3d.bk.tudelft.nl).
+
+## 6. Later: generating a city for a place
 
 A VoxCity run needs Python, GDAL and network access to its data sources,
 so it can't run in the page. A server-side job (Fly, as the portal
