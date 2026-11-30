@@ -22,7 +22,7 @@ name: live-smoke
 #    failing day, and closes it on the first green run
 #    (tools/live-smoke/remindBroken.mjs). Dispatch and label runs never
 #    write; a dispatch with `reminder_dry_run` prints what a scheduled run
-#    would write, and writes nothing.
+#    would write, from a job whose token can't write issues.
 #
 # One run at a time, repository-wide: every run logs in as the same test
 # accounts, and the reset at the start of one run would pull the ledger out
@@ -276,15 +276,13 @@ jobs:
   # The daily reminder while production is broken
   # (design/new/live-browser-smoke.md §"Scheduled runs"). Its own job so that
   # `issues: write` sits beside no secret: the smoke job's token stays
-  # read-only. Writes only on a scheduled run; a dispatch with
-  # `reminder_dry_run` runs the same logic and prints instead.
+  # read-only. SCHEDULED RUNS ONLY: a scheduled run always runs main's code,
+  # while a dispatch can name any ref, so a write-enabled job reachable from a
+  # dispatch would rest its no-writes promise on that ref's script (Codex on
+  # Share#2398). The dispatch's dry run is the read-only job below.
   remind:
     needs: smoke
-    if: >-
-      always() && (
-        github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && github.event.inputs.reminder_dry_run == 'true')
-      )
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -300,15 +298,38 @@ jobs:
       - name: Open, update or close the reminder issue
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SETUP_OUTCOME: ${{ needs.smoke.outputs.setup || 'failure' }}
           SMOKE_OUTCOME: ${{ needs.smoke.outputs.smoke }}
           RESULTS_JSON: ${{ needs.smoke.outputs.results }}
           TARGET_URL: ${{ needs.smoke.outputs.target }}
-        run: |
-          if [[ "$EVENT_NAME" == schedule ]]; then
-            node tools/live-smoke/remindBroken.mjs
-          else
-            node tools/live-smoke/remindBroken.mjs --dry-run
-          fi
+        run: node tools/live-smoke/remindBroken.mjs
+
+  # The same reminder logic, as a dry run, for a dispatch with
+  # `reminder_dry_run`: it reads the open reminder issue and prints the
+  # writes a scheduled run would make. Its token CAN'T write issues, so the
+  # dry run holds whatever ref it runs.
+  remind-dry-run:
+    needs: smoke
+    if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.reminder_dry_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Print what the reminder would write
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SETUP_OUTCOME: ${{ needs.smoke.outputs.setup || 'failure' }}
+          SMOKE_OUTCOME: ${{ needs.smoke.outputs.smoke }}
+          RESULTS_JSON: ${{ needs.smoke.outputs.results }}
+          TARGET_URL: ${{ needs.smoke.outputs.target }}
+        run: node tools/live-smoke/remindBroken.mjs --dry-run

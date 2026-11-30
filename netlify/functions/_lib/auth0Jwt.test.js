@@ -121,6 +121,30 @@ describe('verifyAuth0Jwt', () => {
     expect(httpGet).toHaveBeenCalledTimes(2)
   })
 
+  it('never verifies with a stale key set when its refresh fails: /userinfo instead', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await verify(mint(GOOD_CLAIMS))).toEqual({sub: 'auth0|abc'})
+    // Past the TTL, Auth0 unreachable: a key it may have revoked meanwhile
+    // must not go on accepting tokens.
+    httpGet.mockRejectedValueOnce(Object.assign(new Error('down'), {response: {status: 503}}))
+    const stale = NOW + (11 * 60 * 1000)
+    expect(await verify(mint({...GOOD_CLAIMS, exp: (stale / 1000) + 60}), stale)).toEqual({fallback: 'jwks_unavailable'})
+    // A malformed answer past the TTL is the same.
+    httpGet.mockResolvedValueOnce({data: {}})
+    expect(await verify(mint({...GOOD_CLAIMS, exp: (stale / 1000) + 60}), stale + 1)).toEqual({fallback: 'jwks_unavailable'})
+    warn.mockRestore()
+  })
+
+  it('answers from a fresh key set when a forced refetch for an unknown kid fails', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    await verify(mint(GOOD_CLAIMS))
+    httpGet.mockRejectedValueOnce(new Error('down'))
+    const later = NOW + (2 * 60 * 1000)
+    expect(await verify(mint(GOOD_CLAIMS, {header: {alg: 'RS256', kid: 'made-up'}}), later)).toEqual({fallback: 'unknown_kid'})
+    expect(await verify(mint(GOOD_CLAIMS), later)).toEqual({sub: 'auth0|abc'})
+    warn.mockRestore()
+  })
+
   it('leaves the token to /userinfo when the JWKS cannot be fetched', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     httpGet.mockRejectedValueOnce(Object.assign(new Error('down'), {response: {status: 503}}))

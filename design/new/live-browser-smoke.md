@@ -556,10 +556,14 @@ assignment, not by an `@` mention. A run that broke before any test ran
 (the browser install's apt 403 from packages.microsoft.com, say) is still
 reported. The report says plainly that the cause is the runner, not the app.
 
-`issues: write` is on the `remind` job alone, which holds no secret. The
-smoke job's token stays read-only. Dispatch and label runs write nothing. A
-dispatch with **`reminder_dry_run`** runs the reminder logic against that
-run's results and prints the writes it would make. That, and the Jest suite
+`issues: write` is on the `remind` job alone, which holds no secret and runs
+only on a schedule, so only `main`'s code ever gets it. The smoke job's token
+stays read-only. Dispatch and label runs write nothing. A dispatch with
+**`reminder_dry_run`** runs the same reminder logic against that run's
+results in a separate `remind-dry-run` job, whose token can read issues but
+not write them, and prints the writes a scheduled run would make. The token
+holds the promise, not the script: a dispatch can name any ref (Codex on
+Share#2398). That, and the Jest suite
 against a mocked `gh` (`remindBroken.test.js`), is how the logic is checked
 without waiting a day.
 

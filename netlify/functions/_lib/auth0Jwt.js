@@ -118,7 +118,7 @@ async function signingKeys(host, httpGet, now, isForced) {
     const response = await httpGet(`https://${host}/.well-known/jwks.json`, {timeout: JWKS_TIMEOUT_MS})
     const keys = response?.data?.keys
     if (!Array.isArray(keys)) {
-      return cached?.keys ?? null
+      return stillFresh(cached, now)
     }
     jwksCache = {host, keys, fetchedAt: now}
     return keys
@@ -126,8 +126,25 @@ async function signingKeys(host, httpGet, now, isForced) {
     // Self-healing: the caller falls back to /userinfo. A log line, not
     // Sentry (CLAUDE.md "Reported Conditions": not immediately actionable).
     console.warn(`auth0Jwt: JWKS fetch failed (${err?.response?.status ?? err?.code ?? 'error'}); using /userinfo`)
-    return cached?.keys ?? null
+    return stillFresh(cached, now)
   }
+}
+
+
+/**
+ * The cached keys if they are inside their TTL, else null — so a refresh
+ * that fails never extends a key set's life. Past the TTL, a key Auth0 has
+ * since revoked (an emergency rotation after a compromise) must not go on
+ * verifying tokens; the caller falls back to /userinfo instead (Codex on
+ * Share#2398). Inside the TTL, a failed forced refetch (an unknown `kid`)
+ * still has the fresh set to answer from.
+ *
+ * @param {?{keys: Array<object>, fetchedAt: number}} cached
+ * @param {number} now millis
+ * @return {?Array<object>}
+ */
+function stillFresh(cached, now) {
+  return cached !== null && now - cached.fetchedAt < JWKS_TTL_MS ? cached.keys : null
 }
 
 
