@@ -211,6 +211,13 @@ jobs:
           LIVE_SMOKE_AUTH0_CLIENT_SECRET: ${{ secrets.LIVE_SMOKE_AUTH0_CLIENT_SECRET }}
         run: node tools/live-smoke/resetAccounts.mjs --if-configured
 
+      - name: Start the network watch (temporary)
+        if: steps.target.outputs.run == 'true'
+        env:
+          TARGET_URL: ${{ steps.allowed.outputs.url }}
+          OUT: ${{ runner.temp }}/netwatch.log
+        run: nohup tools/live-smoke/netWatch.sh "$TARGET_URL" "$OUT" > /dev/null 2>&1 &
+
       - name: Smoke ${{ steps.allowed.outputs.url }}
         id: smoke
         if: steps.target.outputs.run == 'true'
@@ -237,6 +244,17 @@ jobs:
             fi
           done
           bun run test-flows-live "${args[@]}"
+
+      - name: Network watch summary (temporary)
+        if: always() && steps.target.outputs.run == 'true'
+        env:
+          OUT: ${{ runner.temp }}/netwatch.log
+        run: |
+          pkill -f netWatch.sh || true
+          echo "probes per host/ip: total, curl-failed, slower than 2s"
+          awk '{k=$2" "$3; n[k]++; if ($9!=0) f[k]++; if ($8>2) s[k]++} END {for (k in n) print k, n[k], f[k]+0, s[k]+0}' "$OUT" || true
+          echo "--- failed or slow probes"
+          awk '$9!=0 || $8>2' "$OUT" || true
 
       # The steps before the smoke, as one outcome: a failure there (the
       # browser install's apt 403, say) is the runner's, and the reminder

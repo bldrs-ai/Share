@@ -7,10 +7,12 @@ import {containerHeader} from './glbBytes'
 import {
   OpfsState,
   RenderState,
+  RequestObservation,
   artifactVerdict,
   describeArtifactFailure,
   describeModelNotReady,
   describeNavigationFailure,
+  describeOpenRequests,
   opfsSkipReason,
   pushDiagnostic,
   webglSkipReason,
@@ -61,6 +63,10 @@ export const HTTP_METHOD_NOT_ALLOWED = 405
 // mocked suite's budgets assume localhost.
 export const LIVE_TEST_TIMEOUT_MS = 240_000
 const MODEL_READY_TIMEOUT_MS = 90_000
+// After `reloadLiveModel`: the loader logs "cache HIT" before it parses, so
+// the line is already in the buffer once the model is ready. The slack is
+// only for the console event's trip from the browser.
+export const CACHE_HIT_AFTER_READY_MS = 5_000
 
 /**
  * `page.goto` of the model URL. Playwright's default is no limit at all
@@ -473,21 +479,46 @@ export async function sessionAccessToken(page: Page): Promise<string> {
 export async function openLiveModel(page: Page, {isSignedIn = false}: {isSignedIn?: boolean} = {}): Promise<string[]> {
   await skipUnlessWebGL(page)
   const glbLogs = captureGlbLogs(page)
-  const diagnostics = captureLoadDiagnostics(page)
+  captureLoadDiagnostics(page)
+  captureRequests(page)
   await gotoLiveModel(page)
   if (isSignedIn) {
     await expect(page.getByTestId('control-button-profile-icon-authenticated'))
       .toBeVisible({timeout: LOGIN_TIMEOUT_MS})
   }
+  await waitForLiveModelReady(page)
+  return glbLogs
+}
+
+
+/**
+ * Reload the model page and wait for the model again, with the same
+ * diagnosis on a timeout as {@link openLiveModel}: the cache-hit specs
+ * reload, and live run 46503462580's reload stalled with only "cache HIT
+ * never arrived … Captured: (none)" to show for it.
+ *
+ * @param page a page {@link openLiveModel} loaded
+ */
+export async function reloadLiveModel(page: Page) {
+  await page.reload({waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS})
+  await waitForLiveModelReady(page)
+}
+
+
+/**
+ * @param page a page whose model load has started, after
+ *   {@link captureLoadDiagnostics} and {@link captureRequests}
+ */
+async function waitForLiveModelReady(page: Page) {
   try {
     await waitForModelReady(page, MODEL_READY_TIMEOUT_MS)
   } catch (e) {
     // The bare locator timeout is what #1942's first Firefox run reported,
     // three times, with no way to tell a crashed app from a slow load.
     const render = await readRenderState(page).catch(() => null)
-    throw new Error(`${(e as Error).message}\n\n${describeModelNotReady(render, diagnostics)}`)
+    const open = describeOpenRequests(captureRequests(page), Date.now())
+    throw new Error(`${(e as Error).message}\n\n${describeModelNotReady(render, captureLoadDiagnostics(page), open)}`)
   }
-  return glbLogs
 }
 
 
@@ -559,6 +590,61 @@ async function gotoLiveModel(page: Page) {
     page.off('response', onResponse)
     page.off('requestfailed', onFailed)
   }
+}
+
+
+const REQUESTS = new WeakMap<Page, RequestObservation[]>()
+
+
+/**
+ * Record every request this page makes — when it started, when its headers
+ * came, when it ended and how — so a load that never finishes can say
+ * whether the browser was still waiting on the network
+ * (loadDiagnosis.ts#describeOpenRequests). One buffer per page.
+ *
+ * Page-level events include a dedicated worker's requests in Chromium, which
+ * is where the OPFS download runs (`OPFS.worker.js`).
+ *
+ * @param page the page, before it navigates
+ * @return the buffer, filled as requests are made
+ */
+export function captureRequests(page: Page): RequestObservation[] {
+  const existing = REQUESTS.get(page)
+  if (existing !== undefined) {
+    return existing
+  }
+  const seen: RequestObservation[] = []
+  const byRequest = new WeakMap<Request, RequestObservation>()
+  REQUESTS.set(page, seen)
+  page.on('request', (request) => {
+    const observation: RequestObservation = {
+      method: request.method(), url: request.url(), resourceType: request.resourceType(),
+      startedMs: Date.now(), respondedMs: null, status: null, endedMs: null, failure: null,
+    }
+    byRequest.set(request, observation)
+    seen.push(observation)
+  })
+  page.on('response', (response) => {
+    const observation = byRequest.get(response.request())
+    if (observation !== undefined) {
+      observation.respondedMs = Date.now()
+      observation.status = response.status()
+    }
+  })
+  page.on('requestfinished', (request) => {
+    const observation = byRequest.get(request)
+    if (observation !== undefined) {
+      observation.endedMs = Date.now()
+    }
+  })
+  page.on('requestfailed', (request) => {
+    const observation = byRequest.get(request)
+    if (observation !== undefined) {
+      observation.endedMs = Date.now()
+      observation.failure = request.failure()?.errorText ?? 'unknown'
+    }
+  })
+  return seen
 }
 
 
@@ -1043,7 +1129,18 @@ export async function opfsContainers(page: Page): Promise<Array<{path: string, v
  * @return the behaviour, and the status it was read from
  */
 export async function probeFreeTier(request: APIRequestContext, target: LiveTarget) {
-  const response = await request.get(`${target.baseUrl}/.netlify/functions/record-export`)
+  let response
+  try {
+    response = await request.get(`${target.baseUrl}/.netlify/functions/record-export`)
+  } catch (e) {
+    // Live run 46503462580 failed two tests on `read ETIMEDOUT` here, one of
+    // them a test whose skip this probe decides — which read as "a
+    // not-applicable test ran on prod". No status came back, so there was
+    // nothing to decide the skip from: the runner's connection to the deploy
+    // died under the request.
+    throw new Error(`The free-tier probe got no HTTP answer from ${target.baseUrl}, so whether this test ` +
+      `applies could not be decided: ${(e as Error).message.split('\n')[0]}`)
+  }
   return {tier: freeTierFromProbe(response.status()), status: response.status()}
 }
 
