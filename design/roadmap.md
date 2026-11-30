@@ -399,7 +399,7 @@ Held over for after Phase E; items marked **→ §7** ride the pivot instead. Ro
 18. PDF "Social Updates" (ActivityPub); no current pull.
 19. `assist-410` Social broadcast plugins; placeholder from `conversational-cad.md` §5.
 20. `share-200` Model versioning and sharing ([#2144](https://github.com/bldrs-ai/Share/issues/2144)): S0 feasibility → V0 whole-file history → S1 public links; V1+ semantic stages coordinate with `create-t300` / AI.5. [Milestones and dispatch](new/model-versioning.md#8-milestones-and-acceptance-gates).
-21. Generate a city model for a place (NEW): pick a rectangle on the Earth layer and a server-side VoxCity job returns the `.h5`. An app rather than a format; no epic yet ([city-models.md](new/city-models.md) §6).
+21. Generate a city model for a place (NEW): pick a rectangle on the Earth layer and a server-side VoxCity job returns the `.h5`. An app rather than a format; no epic yet ([city-models.md](new/city-models.md) §5).
 
 ## 9. Issues and wiki
 

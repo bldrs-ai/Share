@@ -1,11 +1,12 @@
 # City models: VoxCity, CityGML and CityJSON
 
-> **Design, not built (2026-11-30).** The design behind epics `open-310`
+> **Snapshot, 2026-11-30.** How Share opens city models: epics `open-310`
 > (VoxCity, [#2399](https://github.com/bldrs-ai/Share/issues/2399)) and
 > `open-320` (CityGML and CityJSON,
-> [#2402](https://github.com/bldrs-ai/Share/issues/2402)). Status and tasks
-> live in those issues; the Earth they sit on is `view-310`
-> ([#2403](https://github.com/bldrs-ai/Share/issues/2403)) and Track
+> [#2402](https://github.com/bldrs-ai/Share/issues/2402)). Plans, order,
+> status and open decisions live in those issues and their stories, not
+> here. The Earth they sit on is `view-310`
+> ([#2403](https://github.com/bldrs-ai/Share/issues/2403)), built by Track
 > `apps-t301` ([#2405](https://github.com/bldrs-ai/Share/issues/2405),
 > [earth.md](../tracks/apps-t301/earth.md)).
 
@@ -162,44 +163,17 @@ Placing it on Earth needs that CRS's inverse to lon/lat, by proj4js with a
 small built-in table of the common codes, and the same east-north-up stamp
 as VoxCity.
 
-## 4. Why VoxCity first
+## 4. Fixtures
 
-VoxCity is the smaller job (one reader, one mesher, a trivially
-georeferenced grid) and it gives the place-on-Earth seam and the Earth
-layer a first customer. CityGML has the larger audience but the largest
-parser; CityJSON sits between and comes next. The owner's call is
-recorded on #2402.
+In bldrs-ai/test-models: `voxcity/`, `cityjson/` and `citygml/`. Each
+directory's README lists what each file exercises, its upstream source
+pinned to a commit, its licence and the attribution it needs.
 
-## 5. Samples
-
-Found 2026-11-30. The VoxCity, CityJSON and the first three CityGML rows
-are in bldrs-ai/test-models under `voxcity/`, `cityjson/` and `citygml/`
-([test-models#74](https://github.com/bldrs-ai/test-models/pull/74)), each
-directory's README giving sources, pinned commits and attribution.
-
-| Format | File | Size | Licence | Exercises |
-|---|---|---|---|---|
-| VoxCity | `tokyo.h5`, `chicago.h5` (also `new_york`, `san_francisco`) from the Hugging Face dataset `kunifujiwara/voxcity-example-cities`, `cities/<slug>.h5` | 1.1, 1.4 MB | ODbL 1.0 with attribution. These four use GSI or USGS terrain; the other twelve cities use FABDEM, which is non-commercial, so they are left out | 1 km at 5 m, 200 × 200 × 45 and × 108; no simulation results |
-| VoxCity | A city written with a solar and a view result (to be generated with voxcity) | small | ours | Story #2401 |
-| CityJSON | cjio `tests/data/multi_lod.json` | 29 KB | MIT | v2.0, LOD 1.2/1.3/2.2, semantics |
-| CityJSON | cjio `tests/data/DH_01_subs.city.json` | 26 KB | MIT | v1.1, BuildingParts, materials |
-| CityJSON | citygml4j `lod2_buildings_v2.json` and `lod2_buildings_as_CityJSON_features.jsonl` | 132, 137 KB | Apache-2.0 | the same 100 buildings as CityJSON and CityJSONSeq |
-| CityJSON | cjio `tests/data/delft.json` | 1.4 MB | MIT | bridges, roads, land use, plants, water; EPSG:7415 |
-| CityGML | OGC CityGML-3.0Encodings `Building_LOD1-EPSG25832.gml`, `Building_LOD2-EPSG25832.gml` | 9, 12 KB | MIT | the canonical tiny LOD1 and LOD2 |
-| CityGML | PLATEAU-GIS-Converter `tests/data/yokosuka-shi/udx/bldg/52397519_bldg_6697_op.gml` and its 3 textures | 1.2 MB | PLATEAU site policy (reuse with attribution) | CityGML 2.0 + i-UR, LOD0/1/2, textures, EPSG:6697 |
-| CityGML | the same repo's `udx/dem/523965_dem_6697_05_op.gml` | 436 KB | PLATEAU site policy | TIN terrain |
-| CityGML | 3DCityDB `Railway_Scene_LoD3.zip` | 5.9 MB | data licence unconfirmed | bridge, tunnel, vegetation templates, textures |
-
-Avoid TUM Munich from 3DCityDB (CC BY-NC-ND). A full PLATEAU tile with
-vegetation and bridges, and the textured Rotterdam and Railway CityJSON,
-come from hosts the session couldn't reach (geospatial.jp,
-3d.bk.tudelft.nl).
-
-## 6. Later: generating a city for a place
+## 5. Generating a city for a place
 
 A VoxCity run needs Python, GDAL and network access to its data sources,
 so it can't run in the page. A server-side job (Fly, as the portal
 proxies run) could take a rectangle picked on the Earth layer and return
-the `.h5`. That is an app rather than a format, held in roadmap §8. Watch
-the data licences: FABDEM, one of VoxCity's terrain sources, is CC
-BY-NC-SA, and some sources need accounts.
+the `.h5`. That makes it an app rather than a format (roadmap §8). Some
+of VoxCity's data sources need accounts, and FABDEM terrain is CC
+BY-NC-SA.

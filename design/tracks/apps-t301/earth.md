@@ -1,11 +1,11 @@
 # The Earth layer: Cesium as a NetGL guest in Share's view
 
-> **Design, not built (2026-11-30).** Track `apps-t301`
-> ([#2405](https://github.com/bldrs-ai/Share/issues/2405),
-> [snapshot](README.md)); the user-facing epic is `view-310`
+> **Snapshot, 2026-11-30.** How the Earth layer works and why. Track
+> `apps-t301` ([#2405](https://github.com/bldrs-ai/Share/issues/2405),
+> [summary](README.md)) holds its work items, status and open decisions;
+> the user-facing epic is `view-310`
 > ([#2403](https://github.com/bldrs-ai/Share/issues/2403), story
-> [#2404](https://github.com/bldrs-ai/Share/issues/2404)). Status lives in
-> those issues.
+> [#2404](https://github.com/bldrs-ai/Share/issues/2404)).
 
 The Earth layer draws terrain, imagery and the surrounding city under and
 around a model that is placed on Earth. Share keeps its own model,
@@ -84,9 +84,7 @@ projected to the ground, becomes that polygon.
 | Tile token | In Share's realm | On the guest's origin, Referer-restricted |
 | Apps path | No | Yes: the same host admits sandboxed apps |
 
-Recommended: start with the iframe, because it is the apps path and keeps
-Cesium and its token out of Share, and measure the slide while orbiting.
-Fall back to the same-page link if it shows. The decision is open on #2405.
+Which to start with is an open decision on #2405.
 
 ## 5. The render loop
 

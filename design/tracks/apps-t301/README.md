@@ -19,7 +19,7 @@ So the Earth is one track with two customers: `view-310` now, and sandboxed apps
 
 ## Work items
 
-No sub-issues yet; each is a line in #2405 until picked up.
+Each becomes a sub-issue of #2405 when picked up; until then it is a line there.
 
 | Work item | What becomes possible | Evidence that proves it |
 |---|---|---|
