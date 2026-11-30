@@ -818,7 +818,10 @@ export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => n
         w.__reauthOpens++
       }
       wasOpen = isOpen
-    }).observe(document.documentElement, {childList: true, subtree: true})
+    // `document`, not `documentElement`: an init script runs before the
+    // root element exists (live run 46491192967: "parameter 1 is not of
+    // type 'Node'").
+    }).observe(document, {childList: true, subtree: true})
     /* eslint-enable @typescript-eslint/no-explicit-any */
   })
   const dialog = page.getByRole('dialog').filter({hasText: 'Reauthentication Required'})
@@ -834,10 +837,17 @@ export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => n
     const isHidden = await dialog.waitFor({state: 'hidden', timeout: 2000}).then(() => true, () => false)
     if (!isHidden) {
       notes.push(`Escape #${dismissed} did not close it within 2s; focus was on ${focus}`)
+      // MUI's Dialog hears Escape only while focus is inside it, and here it
+      // wasn't (live run 46491192967; export.ts#closeExportDialog met the
+      // same on the Save dialog, #1985). A click on the backdrop closes it
+      // wherever focus is: the top-left corner is backdrop on every
+      // project, since the dialog is centred with margins.
+      await page.mouse.click(2, 2)
     }
     // Playwright then waits for the dialog to be hidden before the blocked
-    // step goes on. Deliberately kept: a dialog that won't close fails the
-    // test (with describe()'s account of why) rather than being stepped over.
+    // step goes on. Deliberately kept: a dialog that neither dismissal closes
+    // fails the test (with describe()'s account of why) rather than being
+    // stepped over.
   })
   const describe = async () => {
     const counts = await page.evaluate(() => {
@@ -887,6 +897,12 @@ export async function dismissReauthDialog(page: Page): Promise<boolean> {
     return false
   }
   await page.keyboard.press('Escape')
+  // Escape reaches a MUI Dialog only with focus inside it; the backdrop
+  // click below doesn't depend on focus (dismissReauthDialogWhenShown says
+  // why it is needed).
+  if (!await dialog.waitFor({state: 'hidden', timeout: 2000}).then(() => true, () => false)) {
+    await page.mouse.click(2, 2)
+  }
   await expect(dialog).toHaveCount(0)
   return true
 }
