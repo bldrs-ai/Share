@@ -204,7 +204,9 @@ export const handler = Sentry.AWSLambda.wrapHandler(async (event) => {
     return errorResponse(HTTP_BAD_REQUEST, parsed.error)
   }
 
-  const auth = await verifyAuth0Bearer(event)
+  // Locally verifiable: every path below reads app_metadata and fails
+  // closed when that read does, which a deleted user's does (_lib/auth0.js).
+  const auth = await verifyAuth0Bearer(event, {acceptLocalJwt: true})
   if (!auth.ok) {
     return auth.response
   }
@@ -278,7 +280,9 @@ export const handler = Sentry.AWSLambda.wrapHandler(async (event) => {
  * @return {Promise<object>} Netlify Functions response
  */
 async function reportAllowance(event) {
-  const auth = await verifyAuth0Bearer(event)
+  // Locally verifiable: every path below reads app_metadata and fails
+  // closed when that read does, which a deleted user's does (_lib/auth0.js).
+  const auth = await verifyAuth0Bearer(event, {acceptLocalJwt: true})
   if (!auth.ok) {
     return auth.response
   }

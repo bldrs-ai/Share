@@ -180,7 +180,9 @@ export const handler = Sentry.AWSLambda.wrapHandler(async (event) => {
     return errorResponse(HTTP_NOT_FOUND, 'unknown_module')
   }
 
-  const auth = await verifyAuth0Bearer(event)
+  // Locally verifiable: every path below reads app_metadata and fails
+  // closed when that read does, which a deleted user's does (_lib/auth0.js).
+  const auth = await verifyAuth0Bearer(event, {acceptLocalJwt: true})
   if (!auth.ok) {
     return auth.response
   }

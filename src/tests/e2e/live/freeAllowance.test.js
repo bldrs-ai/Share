@@ -10,6 +10,7 @@ import {
   slotsFullHelpText,
   takeCaption,
 } from './freeAllowance'
+import {slotsHeaderValue} from '../../../export/exportSlots'
 
 
 /* eslint-disable no-magic-numbers */
@@ -31,17 +32,25 @@ describe('live/freeAllowance', () => {
 
   describe('parseSlotsHeader', () => {
     it('reads the slots pro-module sends with a free delivery', () => {
-      const header = JSON.stringify({limit: 2, used: 1, remaining: 1, nextFreeAt: '2026-11-03T09:00:00.000Z', taken: true})
+      const header = JSON.stringify({limit: 2, used: 1, remaining: 1, nextFreeAt: '2026-11-03T09:00:00.000Z', taken: true,
+        public: false})
       expect(parseSlotsHeader(header))
-        .toEqual({limit: 2, used: 1, remaining: 1, nextFreeAt: '2026-11-03T09:00:00.000Z', taken: true})
+        .toEqual({limit: 2, used: 1, remaining: 1, nextFreeAt: '2026-11-03T09:00:00.000Z', taken: true, public: false})
+    })
+
+    it('reads the header pro-module itself writes, public flag included', () => {
+      const slots = {limit: 2, used: 2, remaining: 0, nextFreeAt: '2026-11-03T09:00:00.000Z'}
+      expect(parseSlotsHeader(slotsHeaderValue(slots, false, true))).toEqual({...slots, taken: false, public: true})
+      expect(parseSlotsHeader(slotsHeaderValue(slots, true))).toEqual({...slots, taken: true, public: false})
     })
 
     it('throws on a missing or malformed header instead of reading a zero', () => {
       expect(() => parseSlotsHeader(null)).toThrow('X-Bldrs-Model-Slots is missing')
       expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": 1}')).toThrow('is not a slots statement')
-      expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": -1, "taken": false}'))
+      expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": 1, "taken": false}')).toThrow('is not a slots statement')
+      expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": -1, "taken": false, "public": false}'))
         .toThrow('is not a slots statement')
-      expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": 1, "taken": true, "nextFreeAt": "soon"}'))
+      expect(() => parseSlotsHeader('{"limit": 2, "used": 1, "remaining": 1, "taken": true, "public": false, "nextFreeAt": "soon"}'))
         .toThrow('unreadable nextFreeAt')
       expect(() => parseSlotsHeader('not json')).toThrow()
     })

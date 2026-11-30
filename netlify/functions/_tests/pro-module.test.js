@@ -12,9 +12,11 @@
  * this file: its roots include `<rootDir>/netlify`.
  */
 
+import {generateKeyPairSync, sign as cryptoSign} from 'crypto'
 import axios from 'axios'
 import fs from 'fs/promises'
 import {resetManagementApiTokenCache} from '../_lib/auth0.js'
+import {resetJwksCache} from '../_lib/auth0Jwt.js'
 import {handler} from '../pro-module.js'
 
 
@@ -124,6 +126,54 @@ describe('pro-module function', () => {
 
   afterAll(() => {
     Object.assign(process.env, ORIGINAL_ENV)
+  })
+
+  // The live smoke's Pro exports were 401s once Auth0's per-user /userinfo
+  // limit was spent (Sentry SHARE-1ZJ). pro-module verifies a tenant JWT
+  // locally, and stays closed for a deleted user because it reads the
+  // account next (Codex P1 on Share#2398).
+  describe('with a JWT signed by the tenant', () => {
+    const {privateKey, publicKey} = generateKeyPairSync('rsa', {modulusLength: 2048})
+    const JWKS = {keys: [{...publicKey.export({format: 'jwk'}), kid: 'k1'}]}
+    const domain = 'bldrs.us.auth0.com.test'
+    const enc = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const input = `${enc({alg: 'RS256', typ: 'JWT', kid: 'k1'})}.${enc({
+      iss: `https://${domain}/`, sub: SUB, aud: ['https://api.github.com/', `https://${domain}/userinfo`],
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })}`
+    const jwt = `${input}.${cryptoSign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`
+    const jwtEvent = () => getEvent({headers: {authorization: `Bearer ${jwt}`}}, null)
+
+    beforeEach(() => {
+      resetJwksCache()
+      axios.post.mockResolvedValue({data: {access_token: 'mgmt-token', expires_in: 86400}})
+    })
+
+    it('serves a Pro user without a /userinfo round trip', async () => {
+      axios.get.mockImplementation((url) => {
+        if (url.endsWith('/.well-known/jwks.json')) {
+          return Promise.resolve({data: JWKS})
+        }
+        if (url.includes('/userinfo')) {
+          return Promise.reject(Object.assign(new Error('429'), {response: {status: 429}}))
+        }
+        return Promise.resolve({data: {app_metadata: {subscriptionStatus: 'sharePro'}}})
+      })
+      const res = await handler(jwtEvent())
+      expect(res.statusCode).toBe(200)
+      expect(axios.get.mock.calls.some(([url]) => url.includes('/userinfo'))).toBe(false)
+    })
+
+    it('refuses a deleted user, whose account read fails, and serves no module', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+      axios.get.mockImplementation((url) => (url.endsWith('/.well-known/jwks.json') ?
+        Promise.resolve({data: JWKS}) :
+        Promise.reject(Object.assign(new Error('404'), {response: {status: 404, data: {statusCode: 404}}}))))
+      const res = await handler(jwtEvent())
+      expect(res.statusCode).toBe(502)
+      expect(res.body).not.toBe(MODULE_SOURCE)
+      error.mockRestore()
+    })
   })
 
   it('serves the module to a Pro subscriber, uncacheable and typed as JS', async () => {
