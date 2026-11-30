@@ -375,14 +375,18 @@ existing behaviour, shared with every function that uses it.
   account. Share has no in-place account switch, so this needs a sign-out in
   between.
 
-- **`/userinfo` per report (closed).** Each load report was a `/userinfo`
-  round trip, as each `record-load` call was. Auth0 rate-limits `/userinfo`
-  per user (5 a minute, bursts of 10), and a session's opens and exports
-  outgrew it: the live smoke's Pro account got 429s, reported as 401s, from
-  `pro-module` and `record-export` (Sentry SHARE-1ZJ, SHARE-1ZK).
-  `verifyAuth0Bearer` now verifies the access token locally against the
-  tenant's JWKS with `node:crypto` (`_lib/auth0Jwt.js`) and calls
-  `/userinfo` only for a token it can't decide.
+- **`/userinfo` per report.** Each load report is a `/userinfo` round trip,
+  as each `record-load` call is. Auth0 rate-limits `/userinfo` per user (5 a
+  minute, bursts of 10). A burst of opens can get a 429, which drops that
+  report (a 401) and, through `verifyAuth0Bearer`, reaches Sentry. The
+  export path outgrew the same limit (the live smoke's Pro account: Sentry
+  SHARE-1ZJ, SHARE-1ZK), so `pro-module` and `record-export` now verify the
+  token locally against the tenant's JWKS (`_lib/auth0Jwt.js`,
+  `verifyAuth0Bearer`'s `acceptLocalJwt`). `account-usage` doesn't opt in:
+  local verification is only for a caller that reads the account through
+  the Management API next and refuses when that fails. A signature can't
+  say a user still exists, and `/userinfo` can. Opting this function in
+  would need that read first.
 - **The page decides to report.** As with record-load (quotas.md §"Drive
   visibility", server trust), whether a load report is sent at all is the
   client's choice. A modified client can under-report its own usage. Limit
@@ -394,6 +398,7 @@ existing behaviour, shared with every function that uses it.
 
 - A daily precomputed aggregate, once a period's reports reach the tens of
   thousands and the reader's per-request read becomes slow.
+- Local JWT verification for `account-usage` (above), behind an account read.
 - A per-account rate cap on client-reported limit hits (above).
 - Remove the dormant client `gtag` calls for the events the server now sends,
   or route them through the server (§"GA").

@@ -37,12 +37,13 @@
  * naming its own issuer or key URL must not choose who vouches for it.
  *
  * What `/userinfo` gave that this doesn't: it is answered by Auth0 at call
- * time, so a user deleted since the token was minted fails there. Every
- * caller of `verifyAuth0Bearer` that acts on the account reads it through the
- * Management API next (`getUserAppMetadata`), which fails for a deleted user,
- * so the window is the token's own lifetime for the callers that don't.
- * Blocked users: Auth0 refuses them a token refresh, not `/userinfo` on an
- * access token already held, so nothing changes there.
+ * time, so a user deleted since the token was minted fails there, and a
+ * signature can't tell. So this is used only for callers that opt in
+ * (`verifyAuth0Bearer`'s `acceptLocalJwt`) because they read the account
+ * through the Management API next (`getUserAppMetadata`, which 404s for a
+ * deleted user) and refuse when that read fails: pro-module and
+ * record-export. The gh-oauth broker does no such read and keeps /userinfo
+ * (Codex P1 on Share#2398).
  */
 
 import {createPublicKey, verify as cryptoVerify} from 'crypto'

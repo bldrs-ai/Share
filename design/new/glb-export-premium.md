@@ -2590,8 +2590,10 @@ Two layers, mirroring quotas (`design/new/quotas.md`):
   token. No sourcemap, minified.
 - The function verifies the bearer on every request — against the tenant's
   JWKS locally, or Auth0 `/userinfo` for a token that can't be decided
-  locally (`_lib/auth0Jwt.js`; Auth0's per-user `/userinfo` rate limit
-  turned exports into 401s in the 2026-11-27 live smoke) — reads `app_metadata` through the Management API (never trusts
+  locally (`_lib/auth0Jwt.js`, `acceptLocalJwt`; Auth0's per-user
+  `/userinfo` rate limit turned exports into 401s in the 2026-11-27 live
+  smoke). It is safe to skip `/userinfo` here only because the next step
+  reads the account and fails closed for a deleted user. It reads `app_metadata` through the Management API (never trusts
   the JWT claim the client already has), and answers `401` for no/invalid
   token, `400` for a free request with no or a malformed model key,
   `403 no_free_model_slot` for a free user whose model holds no slot while

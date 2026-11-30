@@ -791,13 +791,61 @@ async function readRenderState(page: Page): Promise<RenderState> {
  * @param page the page
  * @return how many times the handler has dismissed it so far
  */
-export async function dismissReauthDialogWhenShown(page: Page): Promise<() => number> {
+export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => number) & {describe: () => Promise<string>}> {
   let dismissed = 0
-  await page.addLocatorHandler(page.getByRole('dialog').filter({hasText: 'Reauthentication Required'}), async () => {
-    dismissed++
-    await page.keyboard.press('Escape')
+  const notes: string[] = []
+  // Page-side counters, from the first document on: how often the dialog
+  // appeared, and how often the app moved the URL. Two runs (46080387644,
+  // 46473994136) timed out with the dialog never hiding after an Escape, and
+  // nothing said whether Escape missed it or the app reopened it.
+  await page.addInitScript(() => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const w = window as any
+    w.__reauthOpens = 0
+    w.__historyChanges = 0
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const original = history[name].bind(history)
+      history[name] = (...args: Parameters<History['pushState']>) => {
+        w.__historyChanges++
+        return original(...args)
+      }
+    }
+    let wasOpen = false
+    new MutationObserver(() => {
+      const isOpen = Array.from(document.querySelectorAll('[role="dialog"]'))
+        .some((el) => (el.textContent ?? '').includes('Reauthentication Required'))
+      if (isOpen && !wasOpen) {
+        w.__reauthOpens++
+      }
+      wasOpen = isOpen
+    }).observe(document.documentElement, {childList: true, subtree: true})
+    /* eslint-enable @typescript-eslint/no-explicit-any */
   })
-  return () => dismissed
+  const dialog = page.getByRole('dialog').filter({hasText: 'Reauthentication Required'})
+  await page.addLocatorHandler(dialog, async () => {
+    dismissed++
+    const focus = await page.evaluate(() => {
+      const active = document.activeElement
+      const inDialog = active?.closest('[role="dialog"]') !== null && active?.closest('[role="dialog"]') !== undefined
+      return `${active?.tagName ?? 'none'}${active?.getAttribute('data-testid') ? `[${active.getAttribute('data-testid')}]` : ''}` +
+        ` (${inDialog ? 'inside' : 'outside'} the dialog)`
+    }).catch(() => 'unknown')
+    await page.keyboard.press('Escape')
+    const isHidden = await dialog.waitFor({state: 'hidden', timeout: 2000}).then(() => true, () => false)
+    if (!isHidden) {
+      notes.push(`Escape #${dismissed} did not close it within 2s; focus was on ${focus}`)
+    }
+  }, {noWaitAfter: true})
+  const describe = async () => {
+    const counts = await page.evaluate(() => {
+      /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+      const w = window as any
+      return `appeared ${w.__reauthOpens} times; the URL moved ${w.__historyChanges} times in this document`
+    }).catch(() => 'page counters unavailable')
+    return `Reauthentication dialog: dismissed ${dismissed} times; ${counts}` +
+      `${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`
+  }
+  return Object.assign(() => dismissed, {describe})
 }
 
 
@@ -882,19 +930,52 @@ export function watchResponses(page: Page, pattern: RegExp): SeenResponse[] {
  * @return the download, its bytes and its suggested name
  */
 export async function clickExportAndDownload(page: Page): Promise<{download: Download, bytes: Uint8Array, name: string}> {
-  const downloadPromise = page.waitForEvent('download', {timeout: ESTIMATE_TIMEOUT_MS})
-  await page.getByTestId('export-glb-button').click()
-  const download = await downloadPromise
-  const failure = await download.failure()
-  if (failure !== null) {
-    throw new Error(`the download failed: ${failure}`)
+  // What record-export did during this export, for the message when the
+  // button never settles (mobile-pixel, live run 46473994136: the file
+  // landed, and "Exporting…" outlasted 60s).
+  const posts: string[] = []
+  const onRequest = (request: Request) => {
+    if (RECORD_EXPORT_URL.test(request.url()) && request.method() === 'POST') {
+      posts.push('sent')
+    }
   }
-  const bytes = new Uint8Array(await readFile(await download.path()))
-  // The button reads "Exporting…" until the file is handed over. The
-  // record-export POST is fire-and-forget after that (useExport.js), so a
-  // spec that reads it waits for it on its own.
-  await expect(page.getByTestId('export-glb-button')).not.toHaveText('Exporting…', {timeout: ESTIMATE_TIMEOUT_MS})
-  return {download, bytes, name: download.suggestedFilename()}
+  const onResponse = (response: Response) => {
+    if (RECORD_EXPORT_URL.test(response.url()) && response.request().method() === 'POST') {
+      posts.push(`answered ${response.status()}`)
+    }
+  }
+  const onFailed = (request: Request) => {
+    if (RECORD_EXPORT_URL.test(request.url()) && request.method() === 'POST') {
+      posts.push(`failed (${request.failure()?.errorText ?? '?'})`)
+    }
+  }
+  page.on('request', onRequest)
+  page.on('response', onResponse)
+  page.on('requestfailed', onFailed)
+  try {
+    const downloadPromise = page.waitForEvent('download', {timeout: ESTIMATE_TIMEOUT_MS})
+    await page.getByTestId('export-glb-button').click()
+    const download = await downloadPromise
+    const failure = await download.failure()
+    if (failure !== null) {
+      throw new Error(`the download failed: ${failure}`)
+    }
+    const bytes = new Uint8Array(await readFile(await download.path()))
+    // The button reads "Exporting…" until the export's history record is
+    // written: useExport.js awaits recordExport (the OPFS mirror, a token,
+    // then the record-export POST) before the in-flight flag clears.
+    try {
+      await expect(page.getByTestId('export-glb-button')).not.toHaveText('Exporting…', {timeout: ESTIMATE_TIMEOUT_MS})
+    } catch (err) {
+      throw new Error(`${(err as Error).message}\n\nThe file had landed. record-export POST during this export: ` +
+        `${posts.length === 0 ? 'never sent' : posts.join(', ')}.`)
+    }
+    return {download, bytes, name: download.suggestedFilename()}
+  } finally {
+    page.off('request', onRequest)
+    page.off('response', onResponse)
+    page.off('requestfailed', onFailed)
+  }
 }
 
 

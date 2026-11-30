@@ -188,7 +188,7 @@ describe('verifyAuth0Bearer', () => {
     // (mocked above for every non-JWKS URL) can't reach the caller.
     it('is accepted without a /userinfo round trip, however many requests', async () => {
       for (let i = 0; i < 12; i++) {
-        expect(await verifyAuth0Bearer({headers: {authorization: `Bearer ${mint(claims)}`}}))
+        expect(await verifyAuth0Bearer({headers: {authorization: `Bearer ${mint(claims)}`}}, {acceptLocalJwt: true}))
           .toEqual({ok: true, sub: 'auth0|jwt-user'})
       }
       expect(axios.get.mock.calls.map(([url]) => url)).toEqual([`https://${DOMAIN}/.well-known/jwks.json`])
@@ -196,17 +196,29 @@ describe('verifyAuth0Bearer', () => {
     })
 
     it('is refused 401 when expired, without /userinfo and without Sentry', async () => {
-      const result = await verifyAuth0Bearer({headers: {authorization: `Bearer ${mint({...claims, exp: 1})}`}})
+      const result = await verifyAuth0Bearer({headers: {authorization: `Bearer ${mint({...claims, exp: 1})}`}}, {acceptLocalJwt: true})
       expect(result.response.statusCode).toBe(401)
       expect(JSON.parse(result.response.body)).toMatchObject({error: 'invalid_auth0_token'})
       expect(axios.get.mock.calls.map(([url]) => url)).toEqual([`https://${DOMAIN}/.well-known/jwks.json`])
       expect(Sentry.captureException).not.toHaveBeenCalled()
     })
 
+    // A signature can't say the user still exists; /userinfo can. A caller
+    // that doesn't read the account next (the gh-oauth broker) keeps it
+    // (Codex P1 on Share#2398).
+    it('still goes to /userinfo for a caller that did not opt in', async () => {
+      axios.get.mockImplementation((url) => (url.endsWith('/userinfo') ?
+        Promise.reject(Object.assign(new Error('401'), {response: {status: 401}})) :
+        Promise.resolve({data: JWKS})))
+      const result = await verifyAuth0Bearer({headers: {authorization: `Bearer ${mint(claims)}`}})
+      expect(result.response.statusCode).toBe(401)
+      expect(axios.get.mock.calls.map(([url]) => url)).toEqual([`https://${DOMAIN}/userinfo`])
+    })
+
     it('goes to /userinfo when its audience lacks /userinfo', async () => {
       axios.get.mockImplementation(() => Promise.resolve({data: {sub: 'auth0|via-userinfo'}}))
       const token = mint({...claims, aud: 'https://api.github.com/'})
-      expect(await verifyAuth0Bearer({headers: {authorization: `Bearer ${token}`}}))
+      expect(await verifyAuth0Bearer({headers: {authorization: `Bearer ${token}`}}, {acceptLocalJwt: true}))
         .toEqual({ok: true, sub: 'auth0|via-userinfo'})
       expect(axios.get).toHaveBeenCalledWith(`https://${DOMAIN}/userinfo`, {headers: {Authorization: `Bearer ${token}`}})
     })

@@ -39,8 +39,28 @@ test.describe('Live smoke: anonymous', () => {
     } else {
       await page.getByTestId('control-button-save').click()
       await expect(page.getByTestId('export-section')).toBeVisible()
+      // Counted on the node itself, so a failure below can say whether the
+      // click reached the gate, and whether the gate is still that node
+      // (mobile-pixel, live runs 46076192823 and 46473994136: no help, and
+      // nothing said why).
+      await page.getByTestId('gated-export-anonymous').evaluate((el) => {
+        el.setAttribute('data-smoke-gate', 'clicked-0')
+        let clicks = 0
+        el.addEventListener('click', () => el.setAttribute('data-smoke-gate', `clicked-${++clicks}`))
+      })
       await clickGate(page, 'gated-export-anonymous')
-      await expect(page.getByTestId('gated-help')).toContainText('Log in to export')
+      try {
+        await expect(page.getByTestId('gated-help')).toContainText('Log in to export')
+      } catch (err) {
+        const state = await page.evaluate(() => {
+          const gate = document.querySelector('[data-testid="gated-export-anonymous"]')
+          const button = document.querySelector('[data-testid="export-glb-button"]')
+          return `gate ${gate === null ? 'gone' : `present, ${gate.getAttribute('data-smoke-gate') ?? 'a NEW node (remounted)'}`}; ` +
+            `button "${button?.textContent?.trim() ?? 'none'}"; popovers ${document.querySelectorAll('.MuiPopover-root').length}; ` +
+            `dialogs ${document.querySelectorAll('[role="dialog"]').length}; focus ${document.activeElement?.tagName ?? 'none'}`
+        })
+        throw new Error(`${(err as Error).message}\n\nAfter the click: ${state}`)
+      }
     }
     await page.getByTestId('gated-help-action').click()
     await expect(page.getByTestId('login-with-github')).toBeVisible()

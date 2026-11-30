@@ -76,7 +76,12 @@ test.describe('Live smoke: pending reauth', () => {
     // whichever token says pending.
     const reauthDismissals = await dismissReauthDialogWhenShown(page)
     const proModule = watchResponses(page, PRO_MODULE_URL)
-    const glbLogs = await openLiveModel(page, {isSignedIn: true})
+    let glbLogs
+    try {
+      glbLogs = await openLiveModel(page, {isSignedIn: true})
+    } catch (err) {
+      throw new Error(`${(err as Error).message}\n\n${await reauthDismissals.describe()}`)
+    }
     const token = await sessionAccessToken(page)
 
     // Main before #1939 does not treat pending as Pro (pro-module answers
