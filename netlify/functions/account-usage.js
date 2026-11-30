@@ -165,7 +165,8 @@ export default async function handler(req) {
       await sendAccountUsageEvent(process.env, body.event, {...body.params, source: 'server'})
       // The step marker does hold the account (its HMAC key), so it follows
       // the opt-out. It makes the funnel count accounts, not clicks:
-      // funnel_step_first goes once per account, step and period.
+      // signin_first_reached / checkout_first_reached go once per account
+      // and period.
       const step = funnelStepOf(body.event, body.params)
       try {
         if (step && await usageReportsAllowed(store, account)) {

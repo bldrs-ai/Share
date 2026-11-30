@@ -41,8 +41,8 @@
  * a limit" is the count of `limit_first_reached`, which is sent once per
  * account, limit kind and period (the `first/` marker is written
  * `onlyIfNew`, and only the write that created it sends). The funnel's
- * other steps work the same way: `funnel_step_first` is sent once per
- * account, step and period, behind a `step/` marker (recordFunnelStep), so
+ * other steps work the same way: `signin_first_reached` and
+ * `checkout_first_reached` are sent once per account and period, behind a `step/` marker (recordFunnelStep), so
  * the bizdev funnel counts accounts per step by counting events, with no
  * per-account id in GA. Step markers are analytics, so unlike limit hits they
  * follow the opt-out: none is written for an opted-out account, and opting
@@ -73,7 +73,8 @@ export const ACCOUNT_USAGE_GA_EVENTS = Object.freeze({
   QUOTA_LIMIT_REACHED: 'quota_limit_reached',
   QUOTA_SOFT_LIMIT_EXCEEDED: 'quota_soft_limit_exceeded',
   LIMIT_FIRST_REACHED: 'limit_first_reached',
-  FUNNEL_STEP_FIRST: 'funnel_step_first',
+  SIGNIN_FIRST_REACHED: 'signin_first_reached',
+  CHECKOUT_FIRST_REACHED: 'checkout_first_reached',
 })
 
 
@@ -85,6 +86,18 @@ export const ACCOUNT_USAGE_GA_EVENTS = Object.freeze({
  * out the same way).
  */
 export const FUNNEL_STEPS = Object.freeze({SIGNIN: 'signin', CHECKOUT: 'checkout'})
+
+
+/*
+ * One event NAME per step rather than one name with a `step` param, so the
+ * dashboard counts each by eventName alone: a GA4 custom dimension applies
+ * only from the day it is registered, so a `step` filter would read nothing
+ * for the days before (the same reason limit_first_reached is its own name).
+ */
+const FIRST_EVENT_OF_STEP = Object.freeze({
+  [FUNNEL_STEPS.SIGNIN]: ACCOUNT_USAGE_GA_EVENTS.SIGNIN_FIRST_REACHED,
+  [FUNNEL_STEPS.CHECKOUT]: ACCOUNT_USAGE_GA_EVENTS.CHECKOUT_FIRST_REACHED,
+})
 
 
 /**
@@ -285,7 +298,8 @@ export async function recordLoadReport(store, account, report, {tier = null, now
 
 /**
  * Mark the account's first time taking a funnel step this period, and send
- * `funnel_step_first` if this call made the mark. `onlyIfNew`: of every
+ * its first-reached event (`signin_first_reached`, `checkout_first_reached`)
+ * if this call made the mark. `onlyIfNew`: of every
  * sign-in or checkout click this period, only the write that creates the
  * marker sees `modified: true`, so the event goes once per account, step and
  * period however the calls race (as for limit_first_reached). The caller
@@ -307,8 +321,7 @@ export async function recordFunnelStep(store, account, step, {from = null, env =
   if (result?.modified !== true) {
     return false
   }
-  await sendAccountUsageEvent(env, ACCOUNT_USAGE_GA_EVENTS.FUNNEL_STEP_FIRST,
-    {step, period, ...(from && {from}), source: 'server'})
+  await sendAccountUsageEvent(env, FIRST_EVENT_OF_STEP[step], {period, ...(from && {from}), source: 'server'})
   return true
 }
 

@@ -324,10 +324,10 @@ describe('account-usage', () => {
     expect(keys.filter((k) => k.startsWith('load/'))).toEqual([])
     expect(keys.filter((k) => k.startsWith('limit/'))).toHaveLength(1)
     // The event is still forwarded (it holds no account), but no step marker
-    // is stored for an opted-out account, so no funnel_step_first either.
+    // is stored for an opted-out account, so no first-reached event either.
     const names = sendMeasurementProtocolEvent.mock.calls.map(([a]) => a.name)
     expect(names).toContain('begin_checkout')
-    expect(names).not.toContain('funnel_step_first')
+    expect(names).not.toContain('checkout_first_reached')
     expect(keys.filter((k) => k.startsWith('step/'))).toEqual([])
     delete process.env.GA4_MEASUREMENT_ID
     delete process.env.GA4_API_SECRET
@@ -348,11 +348,11 @@ describe('account-usage', () => {
       expect(sent.filter((e) => e.name === 'login')).toHaveLength(3)
       expect(sent.filter((e) => e.name === 'begin_checkout')).toHaveLength(6)
       // ...and each step's first goes once, under the fixed client id, with no account.
-      const firsts = sent.filter((e) => e.name === 'funnel_step_first')
+      const firsts = sent.filter((e) => e.name.endsWith('_first_reached'))
       const period = usagePeriod(Date.now())
-      expect(firsts.map((e) => e.params)).toEqual([
-        {step: 'signin', period, from: 'gate', source: 'server'},
-        {step: 'checkout', period, from: 'quota', source: 'server'},
+      expect(firsts.map((e) => [e.name, e.params])).toEqual([
+        ['signin_first_reached', {period, from: 'gate', source: 'server'}],
+        ['checkout_first_reached', {period, from: 'quota', source: 'server'}],
       ])
       for (const e of firsts) {
         expect(e.clientId).toBe(ACCOUNT_USAGE_CLIENT_ID)

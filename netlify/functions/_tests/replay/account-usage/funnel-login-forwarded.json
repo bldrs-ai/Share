@@ -1,5 +1,5 @@
 {
-  "description": "A login started from a gate is forwarded to GA under the fixed client id with source: server, whatever the opt-out says (GA gets no account). Then, the account not having opted out, its funnel-step marker step/2026-11/<account>/signin is written onlyIfNew; the write being new, funnel_step_first goes to GA once, still under the fixed client id.",
+  "description": "A login started from a gate is forwarded to GA under the fixed client id with source: server, whatever the opt-out says (GA gets no account). Then, the account not having opted out, its funnel-step marker step/2026-11/<account>/signin is written onlyIfNew; the write being new, signin_first_reached goes to GA once, still under the fixed client id.",
   "now": "2026-11-25T12:00:00.000Z",
   "env": {
     "$fixture": "env/account-usage.json"
@@ -85,9 +85,8 @@
           "client_id": "188986569.3581900407",
           "events": [
             {
-              "name": "funnel_step_first",
+              "name": "signin_first_reached",
               "params": {
-                "step": "signin",
                 "period": "2026-11",
                 "from": "gate",
                 "source": "server"
