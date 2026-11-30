@@ -1,0 +1,129 @@
+# The Earth layer: Cesium as a NetGL guest in Share's view
+
+> **Design, not built (2026-11-30).** Track `apps-t301`
+> ([#2405](https://github.com/bldrs-ai/Share/issues/2405),
+> [snapshot](README.md)); the user-facing epic is `view-310`
+> ([#2403](https://github.com/bldrs-ai/Share/issues/2403), story
+> [#2404](https://github.com/bldrs-ai/Share/issues/2404)). Status lives in
+> those issues.
+
+The Earth layer draws terrain, imagery and the surrounding city under and
+around a model that is placed on Earth. Share keeps its own model,
+selection and tools; Cesium supplies only the Earth, drawn into Share's
+canvas through [Portal/NetGL](https://github.com/pablo-mayrgundter/portal).
+
+## 1. Why a guest, and not the alternatives
+
+- **Cesium as the host, with Share's model exported into it** (a GLB with a
+  model matrix). Cheap for a spike, but every Share tool (selection, cut
+  planes, display controls, residency, the assistant's view tools) would
+  need re-implementing against Cesium's scene.
+- **A globe written in three.js** (3D Tiles through a three loader). Owns
+  the whole terrain, imagery and tiling stack, which is Cesium's job and
+  years of work.
+- **Cesium as a NetGL guest** keeps both renderers whole. The guest renders
+  Share's view, and Share's screen policy decides where its pixels land.
+  celestiary has run Cesium this way in production since portal-netgl 0.6,
+  and the same host is how sandboxed apps will draw into the viewer
+  (`apps-t300`, `assist-320`). This is the choice.
+
+## 2. A model's place on Earth
+
+The layer needs one frame per model: east-north-up (ENU) at an origin
+`(lon, lat, h)` on WGS84, with a heading, and the model's render frame
+inside it. One function produces it from what each format carries:
+
+| Source | What it carries | How it becomes the frame |
+|---|---|---|
+| IFC | `IfcMapConversion` / `IfcProjectedCRS`, which Conway composes into `appliedCoordination` ([`model/appliedCoordination.js`](https://github.com/bldrs-ai/Share/blob/234f44c/src/model/appliedCoordination.js)) plus Share's `coordinationOffset` | The CRS's eastings and northings at the model origin, inverse-projected to lon/lat; the conversion's rotation is the heading. |
+| VoxCity `.h5` | `rectangle_vertices` (lon/lat) and `rotation_angle` | The south-west corner is the origin; the rotation is the heading. |
+| CityJSON, CityGML | An EPSG CRS on projected coordinates | Inverse projection of the model's centre; heading from grid convergence. |
+
+Inverse projection is proj4js with a small table of the common codes.
+The layer is offered only when the frame is plausible (inside WGS84's
+range, not at 0°, 0°).
+
+**Precision.** Earth-centred coordinates are about 6.4e6 m, beyond float32.
+Share keeps rendering the model near its origin; only the camera crosses
+frames, composed in JS doubles each frame (ENU → ECEF for the camera's
+position, direction and up) and handed to Cesium directly, never through
+heading/pitch/roll (portal-netgl's Cesium findings: `setView` turned the
+camera about 5° near −90° pitch).
+
+## 3. Composition
+
+portal-netgl has three composition modes ([DESIGN.md §"Composition
+modes"](https://github.com/pablo-mayrgundter/portal/blob/main/packages/portal-netgl/DESIGN.md#composition-modes)).
+The Earth layer is **in place**: the guest renders the same view as the
+host, and a stencil marks where its pixels belong.
+
+**v0: the model always in front.** Share draws its scene, writing stencil
+where the model covers the screen; the guest's draws are clipped to where
+the stencil is clear. The model is never hidden by terrain, which is how
+most model-on-globe viewers behave once the surrounding buildings are cut
+away, and needs no agreement on depth (Cesium uses logarithmic depth over
+several frusta; Share uses one frustum).
+
+**Later: two-way occlusion** (a hill in front of a building, a basement
+under the terrain) needs the guest's depth in Share's convention, which is
+an open portal problem (DESIGN.md §"Open problems", "Guest depth vs host
+depth"). celestiary's workaround, saving depth around the guest's frame
+and drawing proxy shapes after it, is the starting point.
+
+**The Earth's own buildings** (OSM or photorealistic tiles) would show
+through the model. Cesium clips a 3D tileset by polygon
+(`ClippingPolygonCollection`); the model's footprint, from its bounding box
+projected to the ground, becomes that polygon.
+
+## 4. Same page or iframe
+
+| | Same page (`makeNetGLImmediateLink`) | Cross-origin iframe |
+|---|---|---|
+| Lag | None: the guest renders inside Share's frame | Pose-ahead flow control; a slow guest slides against its stencil |
+| Bundle | Cesium (several MB) is a lazy chunk of Share | Cesium stays on its own origin (`cesium-portal`) |
+| Tile token | In Share's realm | On the guest's origin, Referer-restricted |
+| Apps path | No | Yes: the same host admits sandboxed apps |
+
+Recommended: start with the iframe, because it is the apps path and keeps
+Cesium and its token out of Share, and measure the slide while orbiting.
+Fall back to the same-page link if it shows. The decision is open on #2405.
+
+## 5. The render loop
+
+Share paints on demand (DESIGN.md §"Render loop & perf monitor"): a frame
+is drawn only when something asks with `requestPaint()`. A guest breaks
+that assumption twice:
+
+- **Cesium loads tiles from its render loop.** It requests tiles for the
+  view it renders, so there is nothing to prefetch. While its tiles are
+  loading the guest must keep asking for paints; once its tile load
+  settles, it stops. The guest reports that state to the host each frame.
+- **The guest's frame is part of the paint.** The replay runs inside
+  Share's paint, after the model and before post-passes that read depth
+  (N8AO in the §6e look), and `renderer.resetState()` follows it, since
+  the guest unbinds Share's target.
+
+Cesium's own defaults assume it owns the scene: its sky, sun, moon and
+inputs are turned off, its far plane is set from Share's, and its
+"wait for a still camera" tile optimisations are off.
+
+## 6. Loading and cost
+
+- Nothing loads until Earth is turned on: no iframe, no Cesium, no tiles.
+- On, the guest first renders unseen (no stencil) until its first tiles
+  arrive, then fades in, as celestiary's layers do.
+- Tile sources have prices and terms: Cesium ion (terrain, OSM buildings,
+  imagery), Google Photorealistic 3D Tiles, open terrain and imagery. The
+  choice decides whether Earth is free or Pro, and is open on
+  [#2403](https://github.com/bldrs-ai/Share/issues/2403).
+
+## 7. Testing
+
+- Headless Chromium on SwiftShader reproduces the compositing bugs the
+  portal found; pixel statistics (median ratios over a region) catch what
+  screenshots don't (portal `AGENTS.md`, "Compare renders numerically").
+- Tile services aren't reachable from CI. The E2E serves a recorded tile
+  set, or a guest that draws a known ellipsoid, so the test checks
+  placement and composition rather than the network.
+- A Referer-restricted ion token works from Playwright by fetching tile
+  requests from Node with the Referer set (portal `AGENTS.md`, "Secrets").

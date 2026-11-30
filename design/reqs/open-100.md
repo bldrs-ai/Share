@@ -28,7 +28,7 @@ Each epic's native sub-issues are exactly the stories listed for it.
 
 ## Not owned here
 
-- **Format breadth** (IFC, STEP, glTF, OBJ, STL, splats, DICOM and others) has no story. The technical side is [adding-model-formats.md](../new/adding-model-formats.md); whether it becomes a story of `open-100` is an open decision on [#2258](https://github.com/bldrs-ai/Share/issues/2258).
+- **Format breadth** (IFC, STEP, glTF, OBJ, STL, splats, DICOM and others) has no story. The technical side is [adding-model-formats.md](../new/adding-model-formats.md). Decided 2026-11-30 ([roadmap](../roadmap.md) §1): a format with an audience of its own gets its own Open epic (`open-310` VoxCity, `open-320` CityGML and CityJSON); one more loader for the same users is a task here. Whether the shipped breadth gets a closed baseline story here (#885 is the nearest issue) stays open on [#2258](https://github.com/bldrs-ai/Share/issues/2258).
 - **`versions-100`** ([#57](https://github.com/bldrs-ai/Share/issues/57)) owns opening an exact revision and saving to GitHub. **`share-110`** ([#2205](https://github.com/bldrs-ai/Share/issues/2205)) owns saving to Drive. **`share-130`** owns why a shared version won't open.
 - **`identity-t100`** ([#2202](https://github.com/bldrs-ai/Share/issues/2202)) owns connections, including reading private GitHub models through one.
 - **`open-t100`** holds the technical work behind `open-130`.
