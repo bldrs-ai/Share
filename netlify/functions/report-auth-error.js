@@ -273,10 +273,15 @@ async function countInGa(report) {
 
 /**
  * @param {string} origin a Share origin (isShareOrigin)
- * @return {boolean} whether it is a local dev server
+ * @return {boolean} whether it is bldrs.ai itself (PRODUCTION_HOSTS, over https)
  */
-function isLocalOrigin(origin) {
-  return /^http:\/\/localhost(:\d+)?$/.test(origin)
+function isProductionOrigin(origin) {
+  try {
+    const url = new URL(origin)
+    return url.protocol === 'https:' && PRODUCTION_HOSTS.has(url.hostname)
+  } catch {
+    return false
+  }
 }
 
 
@@ -350,11 +355,12 @@ export const handler = Sentry.AWSLambda.wrapHandler(async (event) => {
   // here there is nothing for it to ride on, so it is counted like the
   // other expected outcomes.
   if (report.level === 'analytics' || report.level === 'breadcrumb') {
-    // Local dev isn't usage, automated or not (a dev server can carry GA
-    // secrets): counted only from bldrs.ai and its deploy previews, the
-    // hosts index/ga.js#shouldInitGa would load GA on.
-    if (isLocalOrigin(origin)) {
-      logInfo(`report-auth-error: ${report.code} not counted: local origin`)
+    // Only production is usage. Local dev and deploy previews (manual
+    // testing; the error page has no gaEnableInPreview opt-in to honour, and
+    // the relay can't see the app's) are never counted, whatever GA secrets
+    // the context carries (codex on #2034).
+    if (!isProductionOrigin(origin)) {
+      logInfo(`report-auth-error: ${report.code} not counted: not a production origin`)
       return {statusCode: HTTP_NO_CONTENT, body: ''}
     }
     await countInGa(report)

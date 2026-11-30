@@ -71,7 +71,8 @@ export const REPORT_AUTH_ERROR_PATH = '/.netlify/functions/report-auth-error'
  * have loaded (index/ga.js#shouldInitGa's host rule: production, or a bldrs
  * deploy preview with `?feature=gaEnableInPreview`; never localhost or
  * under webdriver), so dev, unit tests and E2E send nothing, as for
- * app/modelOpenCount.js. `sendBeacon` posts text/plain, a simple request
+ * app/modelOpenCount.js. (The relay counts only production origins, so a
+ * preview's opt-in sends a beacon that it logs and drops.) `sendBeacon` posts text/plain, a simple request
  * with no preflight; `fetch` with `keepalive` is the fallback. Best-effort:
  * never throws.
  *

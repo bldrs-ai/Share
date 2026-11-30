@@ -332,8 +332,10 @@ a report from an origin that isn't Share's (`_lib/shareOrigin.js`) is
 dropped; and a warm instance captures at most `SENTRY_CAPTURES_PER_MINUTE`.
 Test and dev traffic never counts: the page marks its report `automated`
 under `navigator.webdriver` (Playwright), and the relay drops it; and an
-expected outcome from a `localhost` origin is never sent to GA (the app's
-own count is already gated by `shouldInitGa`).
+expected outcome is sent to GA only from a production origin (`bldrs.ai`,
+`www.bldrs.ai`), never from local dev or a deploy preview, since the error
+page has no `gaEnableInPreview` opt-in to honour (the app's own count is
+also gated by `shouldInitGa` before it leaves the page).
 An unset `SENTRY_DSN` or GA secret is a log line and the same 204, since a
 beacon can't act on an error.
 

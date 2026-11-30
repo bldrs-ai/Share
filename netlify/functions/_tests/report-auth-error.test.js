@@ -82,7 +82,9 @@ function processed(sentryEvent) {
 function beacon(body, overrides = {}) {
   return {
     httpMethod: 'POST',
-    headers: {'content-type': 'text/plain;charset=UTF-8', 'host': PREVIEW_HOST, 'origin': `https://${PREVIEW_HOST}`},
+    // Host decides the Sentry environment (a preview here); Origin decides
+    // whether an expected outcome is counted (production only).
+    headers: {'content-type': 'text/plain;charset=UTF-8', 'host': PREVIEW_HOST, 'origin': 'https://bldrs.ai'},
     body: typeof body === 'string' ? body : JSON.stringify(body),
     ...overrides,
   }
@@ -189,10 +191,10 @@ describe('netlify/functions/report-auth-error', () => {
     }
   })
 
-  it('never counts an expected outcome from a local dev origin', async () => {
+  it('counts an expected outcome only from production, never local dev or a deploy preview', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => {})
     try {
-      for (const origin of ['http://localhost:8080', 'http://localhost:8888']) {
+      for (const origin of ['http://localhost:8080', 'http://localhost:8888', `https://${PREVIEW_HOST}`]) {
         const event = beacon({error: 'access_denied'})
         event.headers = {...event.headers, origin}
         expect((await handler(event)).statusCode).toBe(204)
@@ -201,7 +203,13 @@ describe('netlify/functions/report-auth-error', () => {
         expect((await handler(appEvent)).statusCode).toBe(204)
       }
       expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('not counted: local origin'))
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('not counted: not a production origin'))
+      for (const origin of ['https://bldrs.ai', 'https://www.bldrs.ai']) {
+        const event = beacon({error: 'access_denied'})
+        event.headers = {...event.headers, origin}
+        await handler(event)
+      }
+      expect(sendMeasurementProtocolEvent).toHaveBeenCalledTimes(2)
     } finally {
       log.mockRestore()
     }
