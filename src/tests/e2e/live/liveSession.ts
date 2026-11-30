@@ -930,11 +930,17 @@ export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => n
       // project, since the dialog is centred with margins.
       await page.mouse.click(2, 2)
     }
-    // Playwright then waits for the dialog to be hidden before the blocked
-    // step goes on. Deliberately kept: a dialog that neither dismissal closes
-    // fails the test (with describe()'s account of why) rather than being
-    // stepped over.
-  })
+    // No wait after (`noWaitAfter` below): the app can open the dialog
+    // AGAIN seconds after a dismissal — BaseRoutes#processAccessToken opens
+    // it on every pass that reads a pending claim, the cached-token pass and
+    // then the fresh-claims pass (live run 46532649821: "dismissed 1 times;
+    // appeared 2 times"). Playwright's default wait-until-hidden then sat
+    // on the reopened dialog for the rest of the 90 s with the handler never
+    // run again. Without the wait, a reopened dialog fires the handler again
+    // at the next check. A dialog that neither dismissal closes still fails
+    // the test: it stays in the way of the step it blocks, and describe()'s
+    // notes say why.
+  }, {noWaitAfter: true})
   const describe = async () => {
     const counts = await page.evaluate(() => {
       /* eslint-disable-next-line @typescript-eslint/no-explicit-any */

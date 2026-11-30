@@ -211,6 +211,16 @@ jobs:
           LIVE_SMOKE_AUTH0_CLIENT_SECRET: ${{ secrets.LIVE_SMOKE_AUTH0_CLIENT_SECRET }}
         run: node tools/live-smoke/resetAccounts.mjs --if-configured
 
+      - name: Network watch, idle runner (temporary)
+        if: steps.target.outputs.run == 'true'
+        env:
+          TARGET_URL: ${{ steps.allowed.outputs.url }}
+          OUT: ${{ runner.temp }}/netwatch-idle.log
+        run: |
+          timeout 240 tools/live-smoke/netWatch.sh "$TARGET_URL" "$OUT" || true
+          awk '{k=$2" "$3; n[k]++; if ($9!=0) f[k]++; if ($8>2) s[k]++} END {for (k in n) print k, n[k], f[k]+0, s[k]+0}' "$OUT"
+          awk '$9!=0 || $8>2' "$OUT"
+
       - name: Start the network watch (temporary)
         if: steps.target.outputs.run == 'true'
         env:
