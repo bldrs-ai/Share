@@ -288,7 +288,14 @@ async function link(req, context, {store, secret, nowMs}) {
       tokenPeriod: verified.period,
       nowMs,
     })
-    await markMerged(store, verified.anonId, verified.period, nowMs)
+    // Two tabs settling the same sign-in can both get this far: the account
+    // writes above are idempotent (a max-merge, and an AI carry keyed by
+    // `carryId`), but the funnel event is counted by bizdev one per token,
+    // so only the call whose mark lands sends it.
+    const {merged} = await markMerged(store, verified.anonId, verified.period, nowMs)
+    if (!merged) {
+      return json(HTTP_OK, {merged: false, reason: 'already_merged'})
+    }
     const stage = carried[FEATURES.REMOTE_LOAD]?.stage ?? null
     if (stage) {
       // "Sign-ins from gates": a statistic about the limit itself.

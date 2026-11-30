@@ -343,6 +343,17 @@ describe('meter', () => {
       expect((await load(URL_D, {token})).status).toBe(403)
     })
 
+    it('counts the sign-in once when two tabs link the same token at the same moment', async () => {
+      const {body: {token}} = await load(GH_A)
+      await load(GH_B, {token})
+      fetchSpy.mockClear()
+      // Both read the record before either marks it merged; only the one
+      // whose mark lands may send the funnel event (bizdev counts it).
+      const results = await Promise.all([linkWith(token), linkWith(token)])
+      expect(results.map((r) => r.body.merged).sort()).toEqual([false, true])
+      expect(gaEvents().filter((e) => e.name === 'anon_limit_signin')).toHaveLength(1)
+    })
+
     it('carries the token\'s AI spend into the account\'s AI caps, once', async () => {
       const {body: {token}} = await load(GH_A)
       const {anonId, period} = verifyMeteringToken(SECRET, token)
