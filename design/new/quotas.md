@@ -742,13 +742,43 @@ was taken. That is the owner's tightening. **It also takes back slots that
 had already come back:** the old writer pruned to 7 days only when it wrote,
 so a user who opened two private models 20–29 days ago and none since still
 has those rows, and they chain into a period that hasn't ended (review on
-Share#2368: up to 22 days without slots they had back). Avoiding that needs
-either a one-time prune of Auth0 rows older than 7 days at deploy, or a
-marker on rows written after the switch; it is the coordinator's call, open
-on Share#2368. Rows older than 30 days chain into periods that have ended
-and stay uncounted. `exportSlots.js#modelSlots`' `nextFreeAt` is now the period's
+Share#2368: up to 22 days without slots they had back). The owner chose a
+one-time prune at deploy (2026-11-30, option (b) on Share#2368), below.
+Rows older than 30 days chain into periods that have ended and stay
+uncounted. `exportSlots.js#modelSlots`' `nextFreeAt` is now the period's
 end, so the Export tab and the slot header say when *all* the slots come
 back ("they free up …"), not when the oldest rolls off.
+
+**The one-time prune at the switch.** `tools/quota/pruneLegacySlotRows.mjs`
+removes every `usageQuota.loads` row older than 7 days, for every Auth0
+user. Under the old rule such a row counted for nothing, so nobody loses a
+slot they were owed; rows inside 7 days stay and chain as above. It walks
+the tenant through the Management API search, split by `created_at` so no
+query passes Auth0's 1000-result cap, and waits out a 429 for as long as
+`retry-after` says. Apply re-reads each user from the primary store and
+patches `usageQuota` with only `loads` changed (`limits.js#usageQuotaWithLoads`),
+so every other field stays as it was. It prints counts only: users
+scanned, rows that would go, users regaining slots and how many of those
+are at the free limit today. No user id, email or model key is printed.
+Report is the default and writes nothing; `--apply` writes. Both are
+idempotent. It takes the deploy's own credentials, the ones `record-load`
+writes this ledger with:
+
+```sh
+export AUTH0_DOMAIN=… AUTH0_CLIENT_ID=… AUTH0_CLIENT_SECRET=…   # Netlify production context
+node tools/quota/pruneLegacySlotRows.mjs           # 1. before merging: report, read the counts
+# 2. merge Share#2368 and wait for the production deploy to be published
+node tools/quota/pruneLegacySlotRows.mjs --apply   # 3. right after: prune
+node tools/quota/pruneLegacySlotRows.mjs           # 4. report again: 0 rows older than 7 days
+```
+
+Apply right after the deploy, not days before it. A row 5 days old at
+apply would otherwise reach 7 days under the old rule and come back
+counted under the new one. Exit code 1 means some users failed after their
+retries (the summary gives their HTTP statuses) or the walk came up short
+of the tenant's count; run it again. Tests:
+`tools/quota/pruneLegacySlotRows.test.js`. Once it has run in production
+the script has done its job, and it can be deleted in a later PR.
 
 **One period for private models and exports.** As the rolling window was
 (owner, 2026-10-26: "private shares and exports should be on the same timing
