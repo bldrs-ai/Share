@@ -39,6 +39,7 @@ deploy. That gap includes:
 - [What stands in for the third-party viewers](#what-stands-in-for-the-third-party-viewers)
 - [The workflow](#the-workflow)
   - [Scheduled runs](#scheduled-runs)
+  - [The runner's network](#the-runners-network)
 - [§8 mapping](#8-mapping)
 - [Found while building it](#found-while-building-it)
 - [What ran where](#what-ran-where)
@@ -579,6 +580,48 @@ schedule: Actions → live-smoke → "Disable workflow", which also turns off
 dispatch and label runs, or delete the `schedule:` block. A schedule only
 fires from the default branch.
 
+**The results reach the reminder base64-encoded.** GitHub drops a job
+output that contains any masked value, and it masks a multi-line secret
+line by line. `LIVE_SMOKE_ACCOUNTS` is pretty-printed JSON, so its lone `{`
+and `}` lines are masks, and every raw JSON results output was dropped
+("Skip output 'results' since it may contain secret", on every run up to
+46503462580). The reminder then saw a failed smoke with no failed tests and
+would have called each failing day runner infrastructure. The workflow now
+passes the results as base64 (`RESULTS_B64`), which has no braces.
+
+### The runner's network
+
+Two runs against production (46503462580, 46532649821) failed loads that
+sat on "Preparing file download…" or "Downloading model data…" for the full
+90 s, and Node-side requests to the same origin died with `read ETIMEDOUT`
+and `socket hang up`. The harness now records every request a page makes
+(`liveSession.ts#captureRequests`), and a model or artifact timeout lists
+what was still open: in 46532649821 it was `index.ifc`, `OPFS.worker.js`
+and a font, each with **no response headers** after 80–90 s. The server
+answers the same requests in well under a second from elsewhere.
+
+`tools/live-smoke/netWatch.sh` runs beside the whole job and probes the
+target every 5 s, one TCP connection per resolved address, plus
+`bldrs-share-prod.netlify.app` as a control. In 46532649821, 6 of 468
+probes got no SYN-ACK within 20 s — on bldrs.ai's addresses and on the
+control alike, so it is the path from that runner to Netlify, not the
+production deploy or its apex domain. The next run, 46535544483, came from a
+runner whose control host resolved to another AWS region: 0 of 340 probes
+failed, and the smoke passed 28/0. Deploy previews resolve to the same
+Netlify edge as the control, so a preview run is exposed the same way.
+
+This is not retried away. A test that fails on it still fails, and the run
+is still red; what changed is that it says so. The summary step prints the
+watch's per-address tally, and a scheduled run's reminder adds a line
+naming how many of the runner's probes of the target got no answer
+(`remindBroken.mjs#readNetworkWatch`). If a failing day's tests list open
+requests with no response headers and the watch saw failures, the runner's
+network is the first suspect, and the next day's run is the check. If it
+recurs often enough to matter, the remedy is a runner with a different
+network path (a larger or self-hosted runner, an owner decision), not a
+longer timeout: a dead TCP flow does not come back within any wait the
+suite could afford.
+
 ### Target
 
 For a PR, the target comes from the **newest** `netlify/<project>/deploy-preview`
@@ -603,12 +646,13 @@ gets no secrets.
 
 ### Steps
 
-1. Install, then `npx playwright install --with-deps chromium firefox webkit`.
+1. Start the network watch (§"The runner's network"), then install, then
+   `npx playwright install --with-deps chromium firefox webkit`.
 2. Mask every email and password in the account JSON with `::add-mask::`.
 3. Run the reset with `--if-configured`.
 4. Run `bun run test-flows-live`. The reporter also writes the counts and
    the failed tests' names to a results file for the `remind` job.
-5. Upload the HTML report for 7 days.
+5. Summarize the network watch, and upload the HTML report for 7 days.
 6. On a scheduled run (or a dispatch with `reminder_dry_run`), the `remind`
    job updates the reminder issue (§"Scheduled runs").
 

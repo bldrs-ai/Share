@@ -107,6 +107,23 @@ describe('live-smoke/remindBroken', () => {
     expect(failureText(run, '2026-12-01')).not.toContain('x'.repeat(301))
   })
 
+  // The workflow passes the results base64: GitHub dropped the raw JSON
+  // output on every run, since the accounts secret's `{` line is a mask.
+  it('reads base64 results, so a failing day names its tests instead of blaming the runner', () => {
+    const run = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_B64: Buffer.from(FAILED_RESULTS).toString('base64')}))
+    expect(run.failures.length).toBeGreaterThan(0)
+    expect(run.isInfra).toBe(false)
+    expect(failureText(run, '2026-12-01')).not.toContain('runner infrastructure')
+  })
+
+  it('says when the runner\'s own probes of the target failed, and stays quiet when none did', () => {
+    const failing = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_JSON: FAILED_RESULTS, NETWORK_WATCH: '6 468'}))
+    expect(failureText(failing, '2026-12-01')).toContain('6 of the runner\'s own 468 probes')
+    const clean = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_JSON: FAILED_RESULTS, NETWORK_WATCH: '0 340'}))
+    expect(failureText(clean, '2026-12-01')).not.toContain('dropping connections')
+    expect(readRun(env({NETWORK_WATCH: '{"x":1}'})).network).toBeNull()
+  })
+
   it('refuses a malformed repository name before any call', async () => {
     const {gh, calls} = mockGh([])
     await expect(remind({GITHUB_REPOSITORY: 'a/b; rm -rf'}, {gh, log: quiet})).rejects.toThrow('owner/name')

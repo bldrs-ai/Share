@@ -31,7 +31,8 @@
  * Env: GITHUB_REPOSITORY, RUN_URL, SMOKE_OUTCOME (the smoke step's outcome:
  * success | failure | cancelled | skipped | ''), SETUP_OUTCOME (the worst
  * outcome of the steps before it), RESULTS_JSON (liveReporter.js's file
- * contents, or ''), TARGET_URL.
+ * contents, or ''; RESULTS_B64, the same base64-encoded, wins when set), TARGET_URL,
+ * NETWORK_WATCH (netWatch.sh's "<failed> <total>" for the target, or '').
  */
 import {execFile} from 'node:child_process'
 
@@ -56,6 +57,7 @@ const DATE_LENGTH = 'YYYY-MM-DD'.length
  * @property {boolean} isInfra failed, but no test did: the runner's fault
  * @property {Array<{project: string, title: string}>} failures failed tests, by name
  * @property {?object} counts passed / failed / skipped, when the reporter wrote them
+ * @property {?{failed: number, total: number}} network the network watch's probes of the target
  * @property {string} runUrl this run's page
  * @property {string} target the origin smoked
  */
@@ -70,7 +72,14 @@ const DATE_LENGTH = 'YYYY-MM-DD'.length
 export function readRun(env) {
   let results = null
   try {
-    results = env.RESULTS_JSON ? JSON.parse(env.RESULTS_JSON) : null
+    // Base64 from the workflow: GitHub drops a job output that contains any
+    // masked value, and LIVE_SMOKE_ACCOUNTS is a multi-line JSON secret, which
+    // GitHub masks LINE BY LINE — so its lone `{` and `}` lines are masks, and
+    // every results JSON was dropped ("Skip output 'results' since it may
+    // contain secret", every run through 46503462580). The reminder then saw
+    // no failures and called each failing day runner infrastructure.
+    const text = env.RESULTS_B64 ? Buffer.from(env.RESULTS_B64, 'base64').toString('utf8') : env.RESULTS_JSON
+    results = text ? JSON.parse(text) : null
   } catch {
     results = null
   }
@@ -83,8 +92,21 @@ export function readRun(env) {
   // Infra: the run never got to the tests, or the tests' step failed with no
   // test failing (a crash of the runner, not of a spec).
   const isInfra = !isGreen && (smoke !== 'failure' || failures.length === 0)
-  return {isGreen, isInfra, failures, counts: results?.counts ?? null,
+  return {isGreen, isInfra, failures, counts: results?.counts ?? null, network: readNetworkWatch(env.NETWORK_WATCH),
     runUrl: env.RUN_URL || '(run link unavailable)', target: env.TARGET_URL || 'https://bldrs.ai'}
+}
+
+
+/**
+ * The network watch's tally for the target (netWatch.sh): how many of the
+ * runner's own probes of the target failed to get an answer.
+ *
+ * @param {string|undefined} value "<failed> <total>", as the workflow writes it
+ * @return {?{failed: number, total: number}} null when absent or malformed
+ */
+export function readNetworkWatch(value) {
+  const match = /^(\d+) (\d+)$/.exec((value ?? '').trim())
+  return match ? {failed: Number(match[1]), total: Number(match[2])} : null
 }
 
 
@@ -101,6 +123,12 @@ export function failureText(run, date) {
     lines.push('This looks like **runner infrastructure, not the app**: no test failed, so the run broke before ' +
       'or around the tests (e.g. the browser install, or the runner itself). See the run\'s log. If tomorrow\'s ' +
       'run is green, nothing needs doing.', '')
+  }
+  if (run.network !== null && run.network.failed > 0) {
+    lines.push(`**The runner's network to ${run.target} was dropping connections during this run:** ` +
+      `${run.network.failed} of the runner's own ${run.network.total} probes of it got no answer (netWatch.sh). ` +
+      'A failure below whose message lists requests "open … no response headers" is most likely that, ' +
+      'not the app; a green run tomorrow from a healthier runner would confirm it.', '')
   }
   if (run.counts) {
     lines.push(`${run.counts.passed ?? 0} passed, ${run.counts.failed ?? 0} failed, ${run.counts.skipped ?? 0} skipped.`, '')

@@ -516,7 +516,7 @@ async function waitForLiveModelReady(page: Page) {
     // The bare locator timeout is what #1942's first Firefox run reported,
     // three times, with no way to tell a crashed app from a slow load.
     const render = await readRenderState(page).catch(() => null)
-    const open = describeOpenRequests(captureRequests(page), Date.now())
+    const open = openRequestsText(page)
     throw new Error(`${(e as Error).message}\n\n${describeModelNotReady(render, captureLoadDiagnostics(page), open)}`)
   }
 }
@@ -648,6 +648,17 @@ export function captureRequests(page: Page): RequestObservation[] {
 }
 
 
+/**
+ * @param page the page
+ * @return loadDiagnosis.ts#describeOpenRequests over what {@link captureRequests}
+ *   recorded, or a line saying nothing was recorded on this page
+ */
+function openRequestsText(page: Page): string {
+  const seen = REQUESTS.get(page)
+  return seen === undefined ? '  (not recorded on this page)' : describeOpenRequests(seen, Date.now())
+}
+
+
 // Diagnostics per page, so `waitForArtifactWritten` can read what
 // `openLiveModel` captured without every spec threading a second buffer.
 const DIAGNOSTICS = new WeakMap<Page, string[]>()
@@ -720,7 +731,12 @@ export async function waitForArtifactWritten(page: Page, glbLogs: string[]) {
     }
     if (verdict.state === 'failed') {
       const opfs = await readOpfsState(page).catch(() => null)
-      throw new Error(describeArtifactFailure(verdict.reason, {glbLines, opfs, diagnostics}))
+      // The writer loads its worker and codecs from the deploy; live run
+      // 46532649821's one writer timeout came in the same run as four loads
+      // stalled on requests with no response headers.
+      const open = openRequestsText(page)
+      throw new Error(`${describeArtifactFailure(verdict.reason, {glbLines, opfs, diagnostics})}\n` +
+        `Requests open or failed at the timeout:\n${open}`)
     }
     await new Promise((resolve) => setTimeout(resolve, ARTIFACT_POLL_MS))
   }
