@@ -24,15 +24,19 @@
  * functions still respond — but those deploys also lack GH_OAUTH_CLIENT_*
  * and so the gh-oauth functions remain inert anyway.
  *
- * Validation mirrors netlify/functions/unlink-identity.js: a /userinfo round
- * trip. /userinfo accepts any Auth0-issued access token regardless of
- * audience, so it works with the current GitHub-federated audience and
- * survives the eventual switch to a bldrs-specific audience without code
- * changes here.
+ * Validation: the token is first verified locally against the tenant's JWKS
+ * (./auth0Jwt.js), because Auth0 rate-limits /userinfo per user and one
+ * session's traffic outgrew it. Whatever that can't decide — an opaque
+ * token, another audience or issuer, a JWKS that can't be fetched — goes to
+ * a /userinfo round trip, as every request did before: /userinfo accepts any
+ * Auth0-issued access token regardless of audience, so it works with the
+ * current GitHub-federated audience and survives the eventual switch to a
+ * bldrs-specific audience without code changes here.
  */
 
 import axios from 'axios'
 import * as Sentry from '@sentry/serverless'
+import {verifyAuth0Jwt} from './auth0Jwt.js'
 
 
 const AUTHORIZATION_HEADER_PATTERN = /^Bearer\s+(.+)$/i
@@ -41,6 +45,21 @@ const AUTHORIZATION_HEADER_PATTERN = /^Bearer\s+(.+)$/i
 // Netlify reuses warm instances across many requests, so a per-request
 // captureMessage would flood Sentry on a misconfigured deploy.
 let bypassWarningSent = false
+
+
+/**
+ * Tag Sentry with the user for cross-event correlation. Best-effort; if
+ * Sentry isn't initialised the call is a no-op.
+ *
+ * @param {string} sub
+ */
+function setSentryUser(sub) {
+  try {
+    Sentry.setUser({id: sub})
+  } catch {
+    // ignore
+  }
+}
 
 
 /**
@@ -93,6 +112,25 @@ export async function verifyAuth0Bearer(event) {
 
   const userToken = match[1]
 
+  // Locally first: Auth0 rate-limits /userinfo per user (5 a minute, bursts
+  // of 10), and one session's ordinary traffic outgrew that (auth0Jwt.js
+  // says how). Only an inconclusive verdict comes through to /userinfo.
+  const local = await verifyAuth0Jwt(userToken, {domain: auth0Domain, httpGet: axios.get})
+  if (local.sub) {
+    setSentryUser(local.sub)
+    return {ok: true, sub: local.sub}
+  }
+  if (local.reject) {
+    // Expected (an expired token the client will refresh), so no Sentry.
+    return {
+      ok: false,
+      response: {
+        statusCode: 401,
+        body: JSON.stringify({error: 'invalid_auth0_token', error_description: `access token ${local.reject}`}),
+      },
+    }
+  }
+
   try {
     const resp = await axios.get(
       `https://${auth0Domain}/userinfo`,
@@ -108,13 +146,7 @@ export async function verifyAuth0Bearer(event) {
         },
       }
     }
-    // Tag Sentry with the user for cross-event correlation. This is
-    // best-effort; if Sentry isn't initialised the call is a no-op.
-    try {
-      Sentry.setUser({id: sub})
-    } catch {
-      // ignore
-    }
+    setSentryUser(sub)
     return {ok: true, sub}
   } catch (err) {
     // /userinfo returns 401 for invalid/expired tokens; Sentry-capture so

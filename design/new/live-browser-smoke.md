@@ -38,6 +38,7 @@ deploy. That gap includes:
 - [Which free tier a deploy has](#which-free-tier-a-deploy-has)
 - [What stands in for the third-party viewers](#what-stands-in-for-the-third-party-viewers)
 - [The workflow](#the-workflow)
+  - [Scheduled runs](#scheduled-runs)
 - [§8 mapping](#8-mapping)
 - [Found while building it](#found-while-building-it)
 - [What ran where](#what-ran-where)
@@ -525,6 +526,54 @@ It never runs on every push.
   trigger: marking a PR ready does not start a run. CI is capped at 4
   concurrent jobs and a full run holds one runner for tens of minutes, so a
   run is always asked for. To re-run, remove the label and add it again.
+- **`schedule`**, daily at 10:41 UTC, against production only
+  (§"Scheduled runs").
+
+### Scheduled runs
+
+Before the schedule, the suite ran only when asked, and went unrun from
+2026-10-08 to 2026-11-27 while export changed under it; nine failures were
+waiting. So it now runs every day against `https://bldrs.ai`. 10:41 UTC is
+off the hour and outside the 13:00–16:00 UTC busy band. It joins the same
+`live-smoke` concurrency group as every other run, since all runs share the
+test accounts, and the allow-list accepts the production origin as it does
+for a dispatch.
+
+**The reminder while it's broken.** After a scheduled run, the `remind` job
+(`tools/live-smoke/remindBroken.mjs`) keeps one GitHub issue with the
+**`live-smoke-broken`** label:
+
+| The run | No issue open | An issue open |
+|---|---|---|
+| failed | opens one, assigned to the repository owner | comments on it |
+| passed | nothing | comments with the green run, closes it as completed |
+
+There is one run a day, so the reminder is one comment per failing day. Each
+report has the run link and the failed tests by project and title. These are
+names only: never an error message (which can carry a URL or a private
+model's name), never an account, never a secret. The owner is notified by
+assignment, not by an `@` mention. A run that broke before any test ran
+(the browser install's apt 403 from packages.microsoft.com, say) is still
+reported. The report says plainly that the cause is the runner, not the app.
+
+`issues: write` is on the `remind` job alone, which holds no secret. The
+smoke job's token stays read-only. Dispatch and label runs write nothing. A
+dispatch with **`reminder_dry_run`** runs the reminder logic against that
+run's results and prints the writes it would make. That, and the Jest suite
+against a mocked `gh` (`remindBroken.test.js`), is how the logic is checked
+without waiting a day.
+
+Why an issue, not Sentry or GA: a broken smoke is about the deploy, found by
+CI, and the person who fixes it works from GitHub. Sentry is for conditions
+in the running app, and GA counts users. A daily comment on one issue is a
+reminder that ends itself when the run goes green.
+
+**To silence it:** fix what's failing, and the next green run closes the
+issue. Closing it by hand stops the comments only until the next failing
+run, which opens a new issue. To stop the runs themselves, disable the
+schedule: Actions → live-smoke → "Disable workflow", which also turns off
+dispatch and label runs, or delete the `schedule:` block. A schedule only
+fires from the default branch.
 
 ### Target
 
@@ -553,8 +602,11 @@ gets no secrets.
 1. Install, then `npx playwright install --with-deps chromium firefox webkit`.
 2. Mask every email and password in the account JSON with `::add-mask::`.
 3. Run the reset with `--if-configured`.
-4. Run `bun run test-flows-live`.
+4. Run `bun run test-flows-live`. The reporter also writes the counts and
+   the failed tests' names to a results file for the `remind` job.
 5. Upload the HTML report for 7 days.
+6. On a scheduled run (or a dispatch with `reminder_dry_run`), the `remind`
+   job updates the reminder issue (§"Scheduled runs").
 
 ### Safeguards
 

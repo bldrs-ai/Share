@@ -12,7 +12,7 @@
  *
  * Design: design/new/live-browser-smoke.md §"Skip, don't fail".
  */
-import {appendFileSync} from 'node:fs'
+import {appendFileSync, writeFileSync} from 'node:fs'
 
 
 /** Collects skips and unverified checks; prints them at the end. */
@@ -24,6 +24,8 @@ export default class LiveReporter {
     /** @type {Array<{title: string, note: string}>} */
     this.unverified = []
     this.counts = {passed: 0, failed: 0, skipped: 0}
+    /** @type {Array<{project: string, title: string}>} */
+    this.failures = []
   }
 
   /**
@@ -43,6 +45,10 @@ export default class LiveReporter {
       this.counts.passed++
     } else {
       this.counts.failed++
+      // Names only — the project and the title path from the spec file down,
+      // never the error, which can carry a URL or a model name. This is what
+      // the scheduled run's reminder issue lists (remindBroken.mjs).
+      this.failures.push({project: test.parent.project()?.name ?? '?', title: test.titlePath().slice(2).join(' › ')})
     }
     const seenNotes = new Set()
     for (const note of annotations.filter((a) => a.type === 'unverified')) {
@@ -81,6 +87,12 @@ export default class LiveReporter {
     process.stdout.write(`\n${text}\n`)
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`)
+    }
+    // For the workflow's reminder job (design/new/live-browser-smoke.md
+    // §"Scheduled runs"): the counts and the failed tests, by name.
+    if (process.env.LIVE_SMOKE_RESULTS_FILE) {
+      writeFileSync(process.env.LIVE_SMOKE_RESULTS_FILE,
+        `${JSON.stringify({counts: this.counts, failures: this.failures})}\n`)
     }
   }
 

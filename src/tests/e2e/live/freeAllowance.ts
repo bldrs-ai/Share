@@ -37,7 +37,8 @@ export const NEXT_FREE_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   minute: '2-digit',
 }
 
-export type SlotsHeader = {limit: number, used: number, remaining: number, nextFreeAt: string | null, taken: boolean}
+export type SlotsHeader = {limit: number, used: number, remaining: number, nextFreeAt: string | null, taken: boolean,
+  public: boolean}
 export type SlotRow = {key?: string, loadedAt?: string, via?: string}
 export type LedgerRow = {id?: string, free?: boolean, exportedAt?: string, key?: string | null,
   bytes?: number | null, format?: string}
@@ -83,7 +84,7 @@ export function slotsFullHelpText(formattedDate: string): string {
 
 /**
  * Parse `X-Bldrs-Model-Slots`, the slots after a free delivery, as
- * `pro-module` sends it. Throws on anything that is not a whole slots
+ * `pro-module` sends it (`exportSlots.js#slotsHeaderValue`). Throws on anything that is not a whole slots
  * statement: a header that is present and malformed is a defect, not a
  * missing feature.
  *
@@ -97,14 +98,18 @@ export function parseSlotsHeader(value: string | null | undefined): SlotsHeader 
   const parsed = JSON.parse(value)
   const isCount = (n: unknown) => Number.isInteger(n) && (n as number) >= 0
   if (!parsed || !isCount(parsed.limit) || !isCount(parsed.used) || !isCount(parsed.remaining) ||
-      typeof parsed.taken !== 'boolean') {
+      typeof parsed.taken !== 'boolean' || typeof parsed.public !== 'boolean') {
     throw new Error(`X-Bldrs-Model-Slots is not a slots statement: ${value}`)
   }
   const nextFreeAt = parsed.nextFreeAt ?? null
   if (nextFreeAt !== null && !Number.isFinite(Date.parse(nextFreeAt))) {
     throw new Error(`X-Bldrs-Model-Slots has an unreadable nextFreeAt: ${value}`)
   }
-  return {limit: parsed.limit, used: parsed.used, remaining: parsed.remaining, nextFreeAt, taken: parsed.taken}
+  // `public` too: whether the delivery was a public model's, served with no
+  // slot (pro-module.js, `slotsHeaderValue`). Left out before, so the free
+  // spec's `public: true` could never match (live run 46076192823).
+  return {limit: parsed.limit, used: parsed.used, remaining: parsed.remaining, nextFreeAt, taken: parsed.taken,
+    public: parsed.public}
 }
 
 

@@ -16,6 +16,13 @@ name: live-smoke
 #  - The `live-smoke` label on a PR, draft or not — against that PR's
 #    Netlify deploy preview. The only PR trigger: marking a PR ready does
 #    not start a run. To re-run, remove the label and add it again.
+#  - `schedule`: once a day, against production (https://bldrs.ai). Only a
+#    scheduled run writes to issues: the `remind` job opens one
+#    `live-smoke-broken` issue while production fails, comments on it each
+#    failing day, and closes it on the first green run
+#    (tools/live-smoke/remindBroken.mjs). Dispatch and label runs never
+#    write; a dispatch with `reminder_dry_run` prints what a scheduled run
+#    would write, and writes nothing.
 #
 # One run at a time, repository-wide: every run logs in as the same test
 # accounts, and the reset at the start of one run would pull the ledger out
@@ -50,8 +57,17 @@ on:
         description: 'Playwright projects, comma-separated (blank: all — chromium,firefox,webkit,mobile-iphone,mobile-pixel)'
         required: false
         default: ''
+      reminder_dry_run:
+        description: 'Also run the scheduled reminder, as a dry run: print the issue writes, make none'
+        type: boolean
+        required: false
+        default: false
   pull_request:
     types: [labeled]
+  # Daily, off-peak: 10:41 UTC is outside the 13:00–16:00 UTC busy band and
+  # off the hour, where most schedules pile up.
+  schedule:
+    - cron: '41 10 * * *'
 
 permissions:
   contents: read
@@ -64,6 +80,7 @@ jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event.action == 'labeled' && github.event.label.name == 'live-smoke')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -77,6 +94,13 @@ jobs:
       # test accounts live in the Auth0 tenant its deploys use. Share has one
       # project, so this is fixed rather than a repository variable.
       NETLIFY_PROJECT: bldrs-share-prod
+    # For the `remind` job: how the run went, and which tests failed, by name
+    # (liveReporter.js). Never a secret or an error message.
+    outputs:
+      setup: ${{ steps.setup.outputs.outcome }}
+      smoke: ${{ steps.smoke.outcome }}
+      results: ${{ steps.results.outputs.json }}
+      target: ${{ steps.allowed.outputs.url }}
     steps:
       # First, and without a secret: the resolve step below runs a script
       # from the checkout (tools/live-smoke/previewStatus.mjs).
@@ -107,6 +131,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            # Fixed: a scheduled run smokes production, and only production.
+            echo "url=https://bldrs.ai" >> "$GITHUB_OUTPUT"; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
             # A first, shape-only check; the allow-list is checked below.
             url="${INPUT_URL%/}"
@@ -155,6 +183,7 @@ jobs:
           origin="$(node tools/live-smoke/checkTarget.mjs "$CANDIDATE")"
           echo "url=$origin" >> "$GITHUB_OUTPUT"
       - name: Install
+        id: install
         if: steps.target.outputs.run == 'true'
         run: |
           bun install --frozen-lockfile
@@ -173,6 +202,7 @@ jobs:
           fi
 
       - name: Reset the test accounts
+        id: reset
         if: steps.target.outputs.run == 'true'
         env:
           LIVE_SMOKE_ACCOUNTS: ${{ secrets.LIVE_SMOKE_ACCOUNTS }}
@@ -182,9 +212,11 @@ jobs:
         run: node tools/live-smoke/resetAccounts.mjs --if-configured
 
       - name: Smoke ${{ steps.allowed.outputs.url }}
+        id: smoke
         if: steps.target.outputs.run == 'true'
         env:
           CI: 'true'
+          LIVE_SMOKE_RESULTS_FILE: ${{ runner.temp }}/live-smoke-results.json
           LIVE_BASE_URL: ${{ steps.allowed.outputs.url }}
           PROJECTS: ${{ github.event.inputs.projects }}
           LIVE_SMOKE_ACCOUNTS: ${{ secrets.LIVE_SMOKE_ACCOUNTS }}
@@ -206,6 +238,33 @@ jobs:
           done
           bun run test-flows-live "${args[@]}"
 
+      # The steps before the smoke, as one outcome: a failure there (the
+      # browser install's apt 403, say) is the runner's, and the reminder
+      # says so rather than blaming the app.
+      - name: Summarize the run
+        id: setup
+        if: always()
+        env:
+          TARGET: ${{ steps.target.outcome }}
+          ALLOWED: ${{ steps.allowed.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          RESET: ${{ steps.reset.outcome }}
+        run: |
+          outcome=success
+          for step in "$TARGET" "$ALLOWED" "$INSTALL" "$RESET"; do
+            if [[ "$step" == failure || "$step" == cancelled ]]; then outcome=failure; fi
+          done
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+      - name: Read the results
+        id: results
+        if: always()
+        env:
+          RESULTS_FILE: ${{ runner.temp }}/live-smoke-results.json
+        run: |
+          json='{}'
+          if [[ -f "$RESULTS_FILE" ]]; then json="$(jq -c . "$RESULTS_FILE" || echo '{}')"; fi
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+
       - name: Upload the report
         if: always() && steps.target.outputs.run == 'true'
         uses: actions/upload-artifact@v7
@@ -213,3 +272,43 @@ jobs:
           name: live-smoke-report
           path: tools/playwright-report-live
           retention-days: 7
+
+  # The daily reminder while production is broken
+  # (design/new/live-browser-smoke.md §"Scheduled runs"). Its own job so that
+  # `issues: write` sits beside no secret: the smoke job's token stays
+  # read-only. Writes only on a scheduled run; a dispatch with
+  # `reminder_dry_run` runs the same logic and prints instead.
+  remind:
+    needs: smoke
+    if: >-
+      always() && (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.reminder_dry_run == 'true')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Open, update or close the reminder issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SETUP_OUTCOME: ${{ needs.smoke.outputs.setup || 'failure' }}
+          SMOKE_OUTCOME: ${{ needs.smoke.outputs.smoke }}
+          RESULTS_JSON: ${{ needs.smoke.outputs.results }}
+          TARGET_URL: ${{ needs.smoke.outputs.target }}
+        run: |
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            node tools/live-smoke/remindBroken.mjs
+          else
+            node tools/live-smoke/remindBroken.mjs --dry-run
+          fi

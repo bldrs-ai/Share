@@ -94,7 +94,7 @@ The connection's token must therefore be the one Save uses. Today Save still com
 
 **Why.** A UI-only gate can be bypassed by anyone with the URL. With the server gate, anonymous callers can't probe for codes or hammer refresh, and the Auth0 `sub` is a real quota key however many GitHub connections a user has. It matches `unlink-identity` and `create-portal-session`.
 
-**Why `/userinfo`, not JWKS.** It accepts any Auth0-issued token whatever its audience, so it survives a switch to a Bldrs-specific audience. It costs one round trip per call. With no `AUTH0_DOMAIN` (unconfigured local dev) the gate is skipped and a one-time Sentry warning fires.
+**Why `/userinfo`, not JWKS.** It accepts any Auth0-issued token whatever its audience, so it survives a switch to a Bldrs-specific audience. It costs one round trip per call. That round trip turned out to be the limit: Auth0 rate-limits `/userinfo` per user (5 a minute, bursts of 10), and one session's opens and exports outgrew it, so since the live-smoke fix `verifyAuth0Bearer` first verifies the token against the tenant's JWKS (`_lib/auth0Jwt.js`). A token is accepted locally only if it carries the `/userinfo` audience, so the set accepted is the set `/userinfo` would accept. Anything it can't decide (an opaque token, another audience) still goes to `/userinfo`, so this decision's audience-independence stands. With no `AUTH0_DOMAIN` (unconfigured local dev) the gate is skipped and a one-time Sentry warning fires.
 
 
 ## Migration: seed the connection, don't migrate the token
