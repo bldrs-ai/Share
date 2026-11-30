@@ -366,10 +366,38 @@ describe('account-usage', () => {
     }
   })
 
+  // codex on #2407: an opt-out landing between the preference check and the
+  // marker write must win, as it does for a load report.
+  it('a funnel step racing an opt-out is withdrawn, and its first-reached event never sent', async () => {
+    Object.assign(process.env, {GA4_MEASUREMENT_ID: 'G-TEST', GA4_API_SECRET: 'secret'})
+    // store.set is already a jest.fn (memoryBlobs), so spyOn hands back the
+    // same mock: keep its own implementation to call, or it recurses.
+    const realSet = store.set.getMockImplementation()
+    jest.spyOn(store, 'set').mockImplementation(async (key, ...rest) => {
+      const result = await realSet(key, ...rest)
+      if (key.startsWith('step/')) {
+        // the opt-out's mirror lands right after the marker
+        await writeUsagePreference(store, ACCOUNT, false, Date.now())
+      }
+      return result
+    })
+    try {
+      expect((await accountUsage(post({kind: 'funnel', event: 'login', params: {method: 'github'}}))).status).toBe(204)
+      expect([...store.data.keys()].filter((k) => k.startsWith('step/'))).toEqual([])
+      const names = sendMeasurementProtocolEvent.mock.calls.map(([a]) => a.name)
+      expect(names).toEqual(['login'])
+    } finally {
+      delete process.env.GA4_MEASUREMENT_ID
+      delete process.env.GA4_API_SECRET
+    }
+  })
+
   it('a step marker that can\'t be stored still forwards the event and answers 204', async () => {
     Object.assign(process.env, {GA4_MEASUREMENT_ID: 'G-TEST', GA4_API_SECRET: 'secret'})
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => null)
-    const realSet = store.set.bind(store)
+    // store.set is already a jest.fn (memoryBlobs), so spyOn hands back the
+    // same mock: keep its own implementation to call, or it recurses.
+    const realSet = store.set.getMockImplementation()
     jest.spyOn(store, 'set').mockImplementation((key, ...rest) =>
       (key.startsWith('step/') ? Promise.reject(new Error('blobs down')) : realSet(key, ...rest)))
     try {

@@ -374,6 +374,21 @@ existing behaviour, shared with every function that uses it.
 
 ## Known gaps
 
+- **Opting out and back in can count a funnel step twice.** Opting out
+  deletes the account's `step/` markers, and they are the only record that the
+  account already took a step this month. If it opts back in and signs in or
+  clicks upgrade again in the same month, `signin_first_reached` or
+  `checkout_first_reached` goes out a second time. Keeping a dedupe record
+  through an opt-out would keep account-keyed analytics the user asked us to
+  drop, so the rare double count is the accepted cost (codex on #2407).
+- **A deletion request racing an in-flight report.** `DELETE ?sub=` removes
+  everything held against the account, but a report already past its
+  authentication when the deletion runs can still write afterwards: a load
+  report or a funnel-step marker. An opt-out is safe from this (both paths
+  read the preference again after writing), but a deletion writes no
+  preference. Deletions are manual and rare; running the DELETE a second time
+  a minute later clears a straggler. A deletion tombstone the writers check
+  would close it.
 - **Two retention runs at once.** The sweep assumes one run at a time. That
   holds for the daily schedule, since a run stops after about 20 s. A manual
   trigger during a scheduled run would race on the checkpoint, last write

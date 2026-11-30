@@ -303,7 +303,8 @@ export async function recordLoadReport(store, account, report, {tier = null, now
  * sign-in or checkout click this period, only the write that creates the
  * marker sees `modified: true`, so the event goes once per account, step and
  * period however the calls race (as for limit_first_reached). The caller
- * checks the opt-out first.
+ * checks the opt-out first, and this checks it again after the write (see
+ * below), so a racing opt-out wins.
  *
  * @param {object} store
  * @param {string} account accountKey's
@@ -316,9 +317,29 @@ export async function recordLoadReport(store, account, report, {tier = null, now
  */
 export async function recordFunnelStep(store, account, step, {from = null, env = process.env, nowMs}) {
   const period = usagePeriod(nowMs)
-  const result = await store.set(`step/${period}/${account}/${step}`,
-    JSON.stringify({at: new Date(nowMs).toISOString(), ...(from && {from})}), {onlyIfNew: true})
+  const key = `step/${period}/${account}/${step}`
+  const result = await store.set(key, JSON.stringify({at: new Date(nowMs).toISOString(), ...(from && {from})}),
+    {onlyIfNew: true})
   if (result?.modified !== true) {
+    return false
+  }
+  // An opt-out can land between the caller's preference check and this
+  // write: its deletion then lists the markers before this one exists, and
+  // the marker (and its event) would outlive the opt-out. So the preference
+  // is read again after the write, before anything is sent, as the load path
+  // does (account-usage.js): the opt-out writes the preference before it
+  // lists, and the store is strongly consistent, so either the deletion sees
+  // this marker or this sees the preference. A read that fails counts as
+  // opted out: the marker is withdrawn rather than kept unchecked.
+  let stillAllowed = false
+  try {
+    stillAllowed = await usageReportsAllowed(store, account)
+  } finally {
+    if (!stillAllowed) {
+      await store.delete(key)
+    }
+  }
+  if (!stillAllowed) {
     return false
   }
   await sendAccountUsageEvent(env, FIRST_EVENT_OF_STEP[step], {period, ...(from && {from}), source: 'server'})
