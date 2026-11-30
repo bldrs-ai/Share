@@ -25,7 +25,15 @@ interval=5
 : > "$out"
 while true; do
   for h in "$host" "$control"; do
-    for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do
+    ips="$(getent ahostsv4 "$h" | awk '{print $1}' | sort -u)"
+    if [[ -z "$ips" ]]; then
+      # No address at all is a failed probe, not a skipped one: the runner's
+      # DNS failing is exactly what the watch is for (Codex on Share#2408).
+      # Exit 6 is curl's own "could not resolve host".
+      echo "$(date +%s) $h - 000 0 0 0 0 6" >> "$out"
+      continue
+    fi
+    for ip in $ips; do
       # A query string so no cache between here and the origin answers
       # instead of the edge; index.ifc is the file every spec loads.
       line="$(curl -s -o /dev/null --max-time 20 --resolve "$h:443:$ip" \

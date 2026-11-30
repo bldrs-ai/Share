@@ -460,7 +460,10 @@ export function printableUrl(url: string): string {
  */
 export function describeOpenRequests(requests: RequestObservation[], nowMs: number): string {
   const secs = (ms: number) => `${(ms / MS_PER_SECOND).toFixed(1)}s`
-  const open = requests.filter((r) => r.endedMs === null)
+  // blob: and data: requests (worker scripts the app starts from a blob)
+  // never report finishing in Playwright's events, so they would read as
+  // open forever; they never touch the network anyway.
+  const open = requests.filter((r) => r.endedMs === null && !/^(?:blob|data):/.test(r.url))
   // ERR_ABORTED is a cancellation (navigation, teardown, the app aborting
   // a load it replaced), not the network refusing; see gotoLiveModel.
   const failed = requests.filter((r) => r.failure !== null && r.failure !== 'net::ERR_ABORTED')

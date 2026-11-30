@@ -250,8 +250,9 @@ describe('live/loadDiagnosis', () => {
       expect(text).toBe('  failed: GET https://bldrs.ai/a (fetch): net::ERR_TIMED_OUT after 30.0s, before any response')
     })
 
-    it('says none when nothing was open or failed', () => {
+    it('says none when nothing was open or failed, and never counts a blob: as open', () => {
       expect(describeOpenRequests([], 0)).toBe('  (none)')
+      expect(describeOpenRequests([{...req, url: 'blob:https://bldrs.ai/0f3c'}], 91_000)).toBe('  (none)')
     })
 
     // A must-fail check: an OAuth callback's code would otherwise reach a

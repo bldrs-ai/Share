@@ -76,6 +76,7 @@ export const CACHE_HIT_AFTER_READY_MS = 5_000
  * seconds; this is generous for a cold Netlify preview over the internet.
  */
 const NAVIGATION_TIMEOUT_MS = 60_000
+const MS_PER_SECOND = 1000
 const ABORTED_BY_TEARDOWN = 'net::ERR_ABORTED'
 const WRITER_TIMEOUT_MS = 90_000
 const LOGIN_TIMEOUT_MS = 45_000
@@ -500,7 +501,14 @@ export async function openLiveModel(page: Page, {isSignedIn = false}: {isSignedI
  * @param page a page {@link openLiveModel} loaded
  */
 export async function reloadLiveModel(page: Page) {
-  await page.reload({waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS})
+  try {
+    await page.reload({waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS})
+  } catch (e) {
+    // A reload whose document never commits rejects here, before the
+    // model wait below could explain it (Codex on Share#2408).
+    throw new Error(`${(e as Error).message}\n\nThe reload did not reach DOMContentLoaded within ` +
+      `${NAVIGATION_TIMEOUT_MS / MS_PER_SECOND}s.\nRequests open or failed at the timeout:\n${openRequestsText(page)}`)
+  }
   await waitForLiveModelReady(page)
 }
 
