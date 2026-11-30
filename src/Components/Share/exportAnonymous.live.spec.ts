@@ -20,6 +20,12 @@ import {
  * against a local build to prove the selectors (design/new/live-browser-smoke.md
  * §"What ran where").
  */
+// How long the anonymous gate check waits for the GLB artifact to land
+// before clicking. The writer's own budget in liveSession.ts is the same
+// order; past it the button would still read "Preparing GLB…".
+const ARTIFACT_SETTLE_MS = 120_000
+
+
 test.describe('Live smoke: anonymous', () => {
   skipAllWithoutTarget()
 
@@ -27,14 +33,7 @@ test.describe('Live smoke: anonymous', () => {
     test.setTimeout(LIVE_TEST_TIMEOUT_MS)
     const {target} = requireLive(testInfo)
     await setReturningVisitor(context, target)
-    const glbLogs = await openLiveModel(page)
-    // As every other export spec does before it touches the tab: the
-    // artifact landing re-lays the tab out under the gate (the label, the
-    // size line), and the "Loaded" snackbar paints above the dialog. Either
-    // one, arriving between clickGate's hit test and its click, took the
-    // click — live run 46487945291 saw the same gate node with no click on it.
-    await waitForArtifactWritten(page, glbLogs)
-    await dismissLoadSnackbar(page)
+    await openLiveModel(page)
 
     // Since Share#1964 the Save dialog opens for an anonymous visitor, on
     // its Export tab, and Export GLB is the gate. Until that deploys, the
@@ -46,6 +45,19 @@ test.describe('Live smoke: anonymous', () => {
     } else {
       await page.getByTestId('control-button-save').click()
       await expect(page.getByTestId('export-section')).toBeVisible()
+      // Settle the tab before clicking the gate, as the other export specs
+      // do: the GLB artifact landing re-lays the tab out under the gate (its
+      // label and size line), and the "Loaded" snackbar paints above the
+      // dialog. Either one, arriving between clickGate's hit test and its
+      // click, took the click — live run 46487945291 saw the same gate node
+      // with no click on it. Read off the button, not
+      // waitForArtifactWritten, which skips without OPFS and would drop this
+      // gate check on WebKit and mobile-iphone (Codex on Share#2398). With no
+      // OPFS no artifact arrives, so there is nothing to wait for.
+      if (await page.evaluate(() => typeof navigator.storage?.getDirectory === 'function')) {
+        await expect(page.getByTestId('export-glb-button')).toHaveText('Export GLB', {timeout: ARTIFACT_SETTLE_MS})
+      }
+      await dismissLoadSnackbar(page)
       // Counted on the node itself, so a failure below can say whether the
       // click reached the gate, and whether the gate is still that node
       // (mobile-pixel, live runs 46076192823 and 46473994136: no help, and
