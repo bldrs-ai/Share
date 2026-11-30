@@ -69,6 +69,11 @@ describe('Privacy', () => {
     expect(limits).toMatch(/which model, and when/)
     const errors = paragraph(getByText, 'Error and reliability reports.')
     expect(errors).toMatch(/that page address includes where the model is/)
+    // Share#2034: what a failed sign-in adds, and the account id on the
+    // browser's own error reports (src/Auth0/reportAuthFailure.js).
+    expect(errors).toMatch(/the step that failed, the reason our sign-in provider \(Auth0\) gave and its tracking ID/)
+    expect(errors).toMatch(/Error reports carry your account ID .* when you’re signed in/)
+    expect(errors).toMatch(/sign-ins that were cancelled or turned back by step and reason only/)
   })
 
   it('says the same about telemetry as the marketing copy', () => {
