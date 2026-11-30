@@ -233,9 +233,10 @@ Tests: `auth0ErrorPage.test.js` (jsdom, the sanitizing) and
 
 ## Reporting login failures
 
-Every client path where a sign-in can fail reports to Sentry through one
-function, `src/Auth0/reportAuthFailure.js`, so each event carries the same
-tags and can be matched with the Auth0 log entry for it:
+Every client path where a sign-in can fail reports through one function,
+`src/Auth0/reportAuthFailure.js`. A real failure goes to Sentry, where each
+event carries the same tags and can be matched with the Auth0 log entry for
+it; an expected outcome is counted in GA instead (§"Levels" below):
 
 | Tag | Value |
 |---|---|
@@ -250,24 +251,38 @@ an Auth0 log line names; `user.id:"github|123"` finds one user's.
 
 | Path | Step | Before | Now |
 |---|---|---|---|
-| `window.open('/popup-auth…')` returns null (blocker) | `popup_open` | nothing | info `popup_blocked` |
+| `window.open('/popup-auth…')` returns null (blocker) | `popup_open` | nothing | GA `popup_blocked` |
 | PopupAuth `loginWithRedirect` throws | `authorize` | unhandled rejection, untagged | error |
-| `/popup-callback?error=…` or a failed code exchange | `callback`, `link_callback`, `scope_callback` | unhandled rejection, untagged; popup stuck on "Logging in…" | tagged by flow; `access_denied` is info; the popup says it didn't complete; a failed link clears `linkStatus` |
+| `/popup-callback?error=…` or a failed code exchange | `callback`, `link_callback`, `scope_callback` | unhandled rejection, untagged; popup stuck on "Logging in…" | tagged by flow; `access_denied` is counted in GA; the popup says it didn't complete; a failed link clears `linkStatus` |
 | Provider's own redirect callback (full-page) / boot checkSession | `redirect_callback`, `session_restore` | parked in `useAuth0().error`, never reported | reported (`useAuthFailureReporting`) |
-| BaseRoutes cached-token pass | `token_restore` | `invalid_grant` silent logout; `login_required` silent; others rethrown → untagged unhandled rejection | `invalid_grant` info, `login_required` breadcrumb, others error; not rethrown |
+| BaseRoutes cached-token pass | `token_restore` | `invalid_grant` silent logout; `login_required` silent; others rethrown → untagged unhandled rejection | `invalid_grant` GA, `login_required` breadcrumb, others error; not rethrown |
 | BaseRoutes fresh-claims pass | `token_refresh` | swallowed | reported (same levels) |
 | Opener picking up a popup sign-in (`refreshAuth`) | `popup_complete` | untagged `captureException` | tagged |
 | `getAuth0AccessToken` bridge (cloud-source functions) | `token_bridge` | swallowed to `null` | reported, still `null` to callers |
 | ManageProfile link start / identity refresh / unlink | `link_start`, `link_refresh`, `unlink` | untagged `captureException` (unlink: raw response text as the message) | tagged; unlink code `unlink_http_<status>` |
-| Auth0's redirect to `/auth/error/` | `error_page` | nothing | beaconed to `report-auth-error`, which captures server-side |
+| Auth0's redirect to `/auth/error/` | `error_page` | nothing | beaconed to `report-auth-error`, which captures server-side (or counts in GA, same levels) |
 
-**Levels** (`authFailureLevel`): `login_required` is a breadcrumb only (the
-session ended; the app already treats it as signed out). The user saying no
-or the browser stopping us (`access_denied`, `consent_required`,
-`interaction_required`, `popup_blocked`) and a retired refresh token
-(`invalid_grant`) are `info`. Network and timeout are `warning`. Everything
-else is `error`, as an `AuthFailure` exception fingerprinted on
-`[auth-failure, step, code]`, so each pair is one issue.
+**Levels** (`authFailureLevel`), by the routing rule in AGENTS.md
+§"Reported Conditions" (Sentry gets only what someone should go fix):
+- `login_required` is a breadcrumb only (the session ended; the app already
+  treats it as signed out).
+- The user saying no or the browser stopping us (`access_denied`,
+  `consent_required`, `interaction_required`, `popup_blocked`) and a retired
+  refresh token (`invalid_grant`) are `analytics`: a GA `login_interrupted`
+  event with `auth_step`, `auth_error` and `auth_connection` only, plus a
+  breadcrumb for any later error on the page. Nothing to Sentry. Browser GA
+  is off (#2354), so the app doesn't use `gtagEvent` for it: it beacons
+  `{step, error, connection}` to the same `report-auth-error` relay
+  (`reportAuthFailure.js#sendInterruptedSignIn`, only on the hosts where GA
+  would have loaded, so dev and E2E send nothing), which forwards it to GA4
+  under one fixed client id. It carries no identifier of any kind, so it
+  needs no consent.
+- Network and timeout are `warning`, in Sentry.
+- Everything else is `error`, an `AuthFailure` exception fingerprinted on
+  `[auth-failure, step, code]`, so each pair is one issue.
+
+GA registration: event-scoped custom dimensions `auth_step`, `auth_error`
+and `auth_connection`.
 
 **Once per page load.** A `(step, code)` pair is reported once per load:
 BaseRoutes' auth effect repeats its token fetch on every navigation, and one
@@ -275,22 +290,22 @@ dead refresh token would otherwise report on every route change.
 
 **What is never sent:** email, name, tokens, or a raw `error_description`.
 The exception is synthetic because an auth0-react `OAuthError`'s message is
-the raw description; a cleaned copy (markup, control characters and email
-addresses removed, 200 characters) goes in the `auth` context.
+the raw description; a cleaned copy goes in the `auth` context, with markup,
+control characters and email addresses removed and credential-shaped values
+masked (an `Authorization` scheme's value, a `…token=` / `code:` / `secret=`
+style pair's value, and any run of 32+ token characters, which catches a JWT
+or a full-length code), capped at 200 characters.
 
-**Consent: the `sub` is sent either way; the GA client id is not.** Error
-monitoring is necessary/functional processing, always on, with Sentry as
-bldrs' processor; the analytics choice governs only Google Analytics, which
-is optional and third-party (decided by Pablo on #2034; disclosed in the
-privacy policy §1, both copies: `src/pages/Privacy.jsx` and
-`marketing/src/app/privacy/page.tsx`). So the `sub`, an account id the
-Netlify functions already attach (`netlify/functions/_lib/auth0.js`), is
-attached here per event whatever the consent cookie says. The `open_cid` tag
-is different: it is GA's identifier, so it stays behind the explicit
-`isAllowed()` check in `privacy/analytics.js#getOpenCidForSentry`. That check
-is load-bearing, not redundant: gtag/js loads on prod hosts regardless of
-consent (`index/ga.js#shouldInitGa`), so a visitor who declined still has a
-`_ga` cookie to read. If the policy text changes, keep this split.
+**The `sub` on Sentry events.** Error reports are always-on telemetry, with
+Sentry as bldrs' processor (`design/new/analytics-consent.md`). So the `sub`,
+an account id the Netlify functions already attach
+(`netlify/functions/_lib/auth0.js`), is attached here per event (decided by
+Pablo on #2034), and the privacy policy's "Error and reliability reports"
+paragraph says so, in both copies (`src/pages/Privacy.jsx`,
+`marketing/src/app/privacy/page.tsx`; `Privacy.test.jsx` asserts it). The
+`open_cid` tag is GA's identifier and stays behind `isAllowed()` in
+`privacy/analytics.js#getOpenCidForSentry`; with browser GA off there is no
+GA id to read anyway.
 
 **Not detected: the user closing the popup.** Google and GitHub send a strict
 Cross-Origin-Opener-Policy that severs the popup from its opener, after which
@@ -300,11 +315,23 @@ every sign-in abandoned. A cancel that reaches Auth0 comes back as
 
 **The `/auth/error/` page** ships no Sentry SDK. `error.js` `sendBeacon`s the
 allowlisted fields to `netlify/functions/report-auth-error.js`, which
-re-checks them against the same allowlists and captures with the same tags.
-A relay rather than the page posting to Sentry: the DSN stays in the
-function's env instead of being templated into a public file, the page's CSP
-only widens to `connect-src 'self'`, and the endpoint lets a caller do no
-more than the app's public browser DSN already does.
+re-checks them against the same allowlists and routes by the same levels: an
+error or warning is captured with the same tags; an expected code is a
+`login_interrupted` Measurement Protocol send under one fixed client id
+(`RELAY_CLIENT_ID`), so GA counts events and never a person. The app's own
+counts arrive here too, with a `step`; an app step is accepted only with an
+expected code (anything else is a 400), so the relay never captures on the
+app's behalf. A relay rather
+than the page posting to Sentry: the DSN stays in the function's env instead
+of being templated into a public file, the page's CSP only widens to
+`connect-src 'self'`, and the endpoint lets a caller do no more than the
+app's public browser DSN already does. Because it is open, three bounds limit
+what abusing it can cost: a code outside the ones Auth0 sends the page
+(`ERROR_PAGE_CODES`) is filed as `other`, so the issue count stays bounded;
+a report from an origin that isn't Share's (`_lib/shareOrigin.js`) is
+dropped; and a warm instance captures at most `SENTRY_CAPTURES_PER_MINUTE`.
+An unset `SENTRY_DSN` or GA secret is a log line and the same 204, since a
+beacon can't act on an error.
 
 Its events are filed like the app's: environment `staging` on deploy
 previews and branch deploys (a hidden environment in the Sentry project, so

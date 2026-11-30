@@ -11,8 +11,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import * as Sentry from '@sentry/serverless'
+import {sendMeasurementProtocolEvent} from '../_lib/measurementProtocol.js'
 import {
   INVALID_REPORT,
+  LOGIN_INTERRUPTED_EVENT,
+  RELAY_CLIENT_ID,
+  SENTRY_CAPTURES_PER_MINUTE,
+  _resetCaptureBudgetForTests,
   _resetReleaseForTests,
   handler,
   sentryEnvironment,
@@ -30,6 +35,12 @@ jest.mock('@sentry/serverless', () => ({
   captureException: jest.fn(),
   // The handler adds an event processor to a scope it captures inside.
   withScope: jest.fn((fn) => fn({addEventProcessor: (processor) => mockScopeProcessors.push(processor)})),
+}))
+
+
+jest.mock('../_lib/measurementProtocol.js', () => ({
+  ...jest.requireActual('../_lib/measurementProtocol.js'),
+  sendMeasurementProtocolEvent: jest.fn(() => Promise.resolve()),
 }))
 
 
@@ -71,7 +82,7 @@ function processed(sentryEvent) {
 function beacon(body, overrides = {}) {
   return {
     httpMethod: 'POST',
-    headers: {'content-type': 'text/plain;charset=UTF-8', 'host': PREVIEW_HOST},
+    headers: {'content-type': 'text/plain;charset=UTF-8', 'host': PREVIEW_HOST, 'origin': `https://${PREVIEW_HOST}`},
     body: typeof body === 'string' ? body : JSON.stringify(body),
     ...overrides,
   }
@@ -79,12 +90,19 @@ function beacon(body, overrides = {}) {
 
 
 describe('netlify/functions/report-auth-error', () => {
-  const savedEnv = {SENTRY_ENVIRONMENT: process.env.SENTRY_ENVIRONMENT, CONTEXT: process.env.CONTEXT}
+  const savedEnv = {}
+  for (const key of ['SENTRY_ENVIRONMENT', 'CONTEXT', 'SENTRY_DSN', 'GA4_MEASUREMENT_ID', 'GA4_API_SECRET']) {
+    savedEnv[key] = process.env[key]
+  }
 
   beforeEach(() => {
     jest.clearAllMocks()
     mockScopeProcessors = []
     _resetReleaseForTests()
+    _resetCaptureBudgetForTests()
+    process.env.SENTRY_DSN = 'https://public@o0.ingest.sentry.io/0'
+    process.env.GA4_MEASUREMENT_ID = 'G-TEST0001'
+    process.env.GA4_API_SECRET = 'mp-secret-test'
     // As on a deploy preview where neither reaches the function: the
     // request's host decides.
     delete process.env.SENTRY_ENVIRONMENT
@@ -101,7 +119,8 @@ describe('netlify/functions/report-auth-error', () => {
     }
   })
 
-  it('reports a cancelled sign-in at info level with the auth tags', async () => {
+  // AGENTS.md §"Reported Conditions": a cancel is nothing to fix, so GA.
+  it('counts a cancelled sign-in in GA under the relay id, and sends Sentry nothing', async () => {
     const res = await handler(beacon({
       error: 'access_denied',
       tracking: 'abc123',
@@ -112,24 +131,72 @@ describe('netlify/functions/report-auth-error', () => {
 
     expect(res.statusCode).toBe(204)
     expect(Sentry.captureException).not.toHaveBeenCalled()
-    expect(Sentry.captureMessage).toHaveBeenCalledWith('Login access_denied at error_page', expect.objectContaining({
-      level: 'info',
-      tags: {
-        'auth.step': 'error_page',
-        'auth.error': 'access_denied',
-        'auth.connection': 'github',
-        'auth0.tracking': 'abc123',
-      },
-      fingerprint: ['auth-failure', 'error_page', 'access_denied'],
-      contexts: {auth: {description: 'User cancelled', clientId: 'xyz', environmentSource: 'host'}},
-    }))
+    expect(Sentry.captureMessage).not.toHaveBeenCalled()
+    expect(sendMeasurementProtocolEvent).toHaveBeenCalledTimes(1)
+    expect(sendMeasurementProtocolEvent).toHaveBeenCalledWith({
+      config: {measurementId: 'G-TEST0001', apiSecret: 'mp-secret-test'},
+      clientId: RELAY_CLIENT_ID,
+      name: LOGIN_INTERRUPTED_EVENT,
+      params: {auth_step: 'error_page', auth_error: 'access_denied', auth_connection: 'github'},
+    })
+  })
+
+  // The app's own count (src/Auth0/reportAuthFailure.js#sendInterruptedSignIn),
+  // since browser GA is off (#2354).
+  it('counts an expected outcome at an app step, under the relay id', async () => {
+    const res = await handler(beacon({step: 'popup_open', error: 'popup_blocked', connection: 'github'}))
+
+    expect(res.statusCode).toBe(204)
+    expect(Sentry.captureException).not.toHaveBeenCalled()
+    expect(Sentry.captureMessage).not.toHaveBeenCalled()
+    expect(sendMeasurementProtocolEvent).toHaveBeenCalledWith({
+      config: {measurementId: 'G-TEST0001', apiSecret: 'mp-secret-test'},
+      clientId: RELAY_CLIENT_ID,
+      name: LOGIN_INTERRUPTED_EVENT,
+      params: {auth_step: 'popup_open', auth_error: 'popup_blocked', auth_connection: 'github'},
+    })
+  })
+
+  // An open endpoint must not capture to Sentry on an app step's behalf: the
+  // app has its own SDK, so an app step carries only an expected code.
+  it.each([
+    [{step: 'callback', error: 'server_error'}, 'an app step with a real failure'],
+    [{step: 'callback', error: 'login_required'}, 'an app step with an ended session'],
+    [{step: 'error_page', error: 'access_denied'}, 'the error page named as a step'],
+    [{step: 'made_up_step', error: 'access_denied'}, 'an unknown step'],
+  ])('refuses %j (%s) with 400 and sends nothing', async (body) => {
+    const res = await handler(beacon(body))
+
+    expect(res).toEqual({statusCode: 400, body: INVALID_REPORT})
+    expect(Sentry.captureException).not.toHaveBeenCalled()
+    expect(Sentry.captureMessage).not.toHaveBeenCalled()
+    expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
+  })
+
+  it('answers 204 and logs when GA is not configured or the send fails', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      delete process.env.GA4_API_SECRET
+      expect((await handler(beacon({error: 'consent_required'}))).statusCode).toBe(204)
+      expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('consent_required not sent to GA'))
+
+      process.env.GA4_API_SECRET = 'mp-secret-test'
+      sendMeasurementProtocolEvent.mockRejectedValueOnce(new Error('GA answered 500'))
+      expect((await handler(beacon({error: 'access_denied'}))).statusCode).toBe(204)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('access_denied not sent to GA: GA answered 500'))
+    } finally {
+      log.mockRestore()
+      warn.mockRestore()
+    }
   })
 
   it('files the event under the app\'s environment and release, not NODE_ENV', async () => {
     const root = writeRelease('1.2034.0aa7ea1f')
     process.env.LAMBDA_TASK_ROOT = root
     try {
-      await handler(beacon({error: 'access_denied'}))
+      await handler(beacon({error: 'invalid_request'}))
     } finally {
       delete process.env.LAMBDA_TASK_ROOT
       fs.rmSync(root, {recursive: true, force: true})
@@ -156,16 +223,71 @@ describe('netlify/functions/report-auth-error', () => {
 
   it('drops malformed fields and cleans the description', async () => {
     await handler(beacon({
-      error: 'access_denied',
+      error: 'invalid_request',
       tracking: 'abc<script>',
       connection: '"><svg>',
-      error_description: '<img src=x onerror=alert(1)>Denied for pablo@example.com',
+      error_description: '<img src=x onerror=alert(1)>Denied for someone@example.com',
     }))
 
-    const context = Sentry.captureMessage.mock.calls[0][1]
+    const context = Sentry.captureException.mock.calls[0][1]
     expect(context.tags['auth0.tracking']).toBeUndefined()
     expect(context.tags['auth.connection']).toBeUndefined()
     expect(context.contexts.auth.description).toBe('Denied for [email]')
+  })
+
+  // codex on #2034: an open endpoint mustn't mint a Sentry issue per request.
+  it('files a code Auth0 does not send the page as other', async () => {
+    await handler(beacon({error: 'made_up_code_17'}))
+    await handler(beacon({error: 'made_up_code_18'}))
+
+    expect(Sentry.captureException).toHaveBeenCalledTimes(2)
+    for (const [err, context] of Sentry.captureException.mock.calls) {
+      expect(err.message).toBe('Login failed at error_page: other')
+      expect(context.fingerprint).toEqual(['auth-failure', 'error_page', 'other'])
+      expect(context.tags['auth.error']).toBe('other')
+    }
+  })
+
+  it('drops a report from an origin that is not Share\'s', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      for (const origin of ['https://elsewhere.example', undefined]) {
+        const event = beacon({error: 'invalid_request'})
+        event.headers = {...event.headers, origin}
+        expect((await handler(event)).statusCode).toBe(204)
+      }
+      expect(Sentry.captureException).not.toHaveBeenCalled()
+      expect(sendMeasurementProtocolEvent).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('stops capturing past the per-minute budget, and logs the skip', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      for (let i = 0; i <= SENTRY_CAPTURES_PER_MINUTE; i++) {
+        expect((await handler(beacon({error: 'server_error'}))).statusCode).toBe(204)
+      }
+      expect(Sentry.captureException).toHaveBeenCalledTimes(SENTRY_CAPTURES_PER_MINUTE)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('not sent to Sentry: over'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  // A beacon can't act on a 500 (netlify-functions-testing.md §"Adding a
+  // function"), so a missing DSN is a log line naming it, and the same 204.
+  it('logs and answers 204 when SENTRY_DSN is not set', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      delete process.env.SENTRY_DSN
+      expect((await handler(beacon({error: 'invalid_request'}))).statusCode).toBe(204)
+      expect(Sentry.captureException).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('SENTRY_DSN is not set'))
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('accepts a base64-encoded body', async () => {

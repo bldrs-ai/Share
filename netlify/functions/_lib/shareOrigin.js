@@ -1,7 +1,8 @@
 /*
  * Whether a request's Origin is Share's own: the hosts index/ga.js
  * #PROD_HOSTNAMES loads GA on, bldrs' deploy previews, and local dev. A cheap
- * guard for the beacon functions (client-capabilities, model-open-count)
+ * guard for the beacon functions (client-capabilities, model-open-count,
+ * page-visit, report-auth-error)
  * against counts posted from elsewhere: a browser always sets Origin on a
  * POST. It keeps out nothing but other sites' pages; a determined caller can
  * set the header.
