@@ -95,6 +95,15 @@
 [functions."pro-module"]
   included_files = ["netlify/functions/_pro-modules/*.js"]
 
+# report-auth-error tags its Sentry events with the app's release,
+# `bldrs-share@<version>`, read at runtime from this file, which the build
+# command writes before functions are bundled (tools/updateVersion.mjs).
+# Not package.json itself: at the bundle root its "type": "module" makes
+# Node load the CommonJS bundle as ESM, and the function crashes on cold
+# start. See shareRelease in the function.
+[functions."report-auth-error"]
+  included_files = ["netlify/functions/_build/release.json"]
+
 # Daily Stripe → Auth0 subscription reconciliation (bldrs-ai/ops#34): demotes
 # Auth0 users marked Pro whose Stripe subscriptions no longer entitle them,
 # and promotes paying customers the webhook never marked. Report-only unless
@@ -104,13 +113,20 @@
 [functions."reconcile-subscriptions"]
   schedule = "17 4 * * *"
 
+# Daily retention sweep of the per-account usage store: periods older than 13
+# whole months become account-free counts (design/new/account-usage.md
+# §"Retention"). 03:41 UTC: off the hour, and clear of the reconcile sweep.
+[functions."account-usage-retention"]
+  schedule = "41 3 * * *"
+
 # Daily retention sweep of the anonymous metering ledger
 # (design/new/quotas.md §"Anonymous ledger: retention and purpose"): deletes
 # a metering token's record 30 days after its period ends, keeping only an
 # ID-free monthly aggregate, and each network's day bucket the day after.
-# 03:41 UTC: off the hour, away from the reconcile run.
+# 03:53 UTC: off the hour, clear of the reconcile run and of the
+# account-usage sweep above.
 [functions."meter-sweep"]
-  schedule = "41 3 * * *"
+  schedule = "53 3 * * *"
 
 # COOP same-origin-allow-popups lets Google Identity Services deliver OAuth
 # tokens via postMessage without nulling window.opener in the cross-origin
@@ -137,12 +153,14 @@
 # the page gets a CSP that allows nothing but its own same-origin files:
 # no inline script or style, no third-party loads, no framing. Everything
 # it uses is a file it ships, so there's nothing to hash or allowlist; a
-# change that needs more must widen this deliberately. The rule is on the
-# directory's splat so it covers index.html, error.js and error.css alike.
+# change that needs more must widen this deliberately. connect-src 'self'
+# is the one such widening: error.js beacons the failure to the
+# report-auth-error function on this origin. The rule is on the directory's
+# splat so it covers index.html, error.js and error.css alike.
 [[headers]]
   for = "/auth/error/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     X-Robots-Tag = "noindex"
     Referrer-Policy = "no-referrer"
 

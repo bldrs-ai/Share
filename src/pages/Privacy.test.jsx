@@ -53,6 +53,15 @@ describe('Privacy', () => {
     expect(loads).toMatch(/never includes a model’s name, path, web address or contents/)
     expect(loads).toMatch(/the only model it names is one of our own sample models/)
     expect(loads).toMatch(/lives only while the page is open/)
+    // design/new/account-usage.md: per-account records, what they hold, how
+    // long, the opt-out, and that limit records stay.
+    const account = paragraph(getByText, 'Your account’s usage.')
+    expect(account).toMatch(/kept with your account/)
+    expect(account).toMatch(/never includes a model’s name, path, web address or contents/)
+    expect(account).toMatch(/run and improve the service/)
+    expect(account).toMatch(/kept for 13 months/)
+    expect(account).toMatch(/“Use my usage to improve Bldrs” in the Profile menu/)
+    expect(account).toMatch(/free-use limit are kept either way/)
     const limits = paragraph(getByText, 'Free-use limits.')
     expect(limits).toMatch(/used only to apply the free allowance/)
     // What the limit records actually keep (record-load.js stores the model's
@@ -60,12 +69,17 @@ describe('Privacy', () => {
     expect(limits).toMatch(/which model, and when/)
     const errors = paragraph(getByText, 'Error and reliability reports.')
     expect(errors).toMatch(/that page address includes where the model is/)
+    // Share#2034: what a failed sign-in adds, and the account id on the
+    // browser's own error reports (src/Auth0/reportAuthFailure.js).
+    expect(errors).toMatch(/the step that failed, the reason our sign-in provider \(Auth0\) gave and its tracking ID/)
+    expect(errors).toMatch(/Error reports carry your account ID .* when you’re signed in/)
+    expect(errors).toMatch(/sign-ins that were cancelled or turned back by step and reason only/)
   })
 
   it('says the same about telemetry as the marketing copy', () => {
     const {getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
     const marketing = marketingPolicyText()
-    for (const heading of ['Error and reliability reports.', 'How models load.', 'Free-use limits.']) {
+    for (const heading of ['Error and reliability reports.', 'How models load.', 'Your account’s usage.', 'Free-use limits.']) {
       expect(marketing).toContain(paragraph(getByText, heading))
     }
   })

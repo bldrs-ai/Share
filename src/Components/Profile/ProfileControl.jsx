@@ -9,10 +9,14 @@ import {
 import {useTheme} from '@mui/material/styles'
 import {captureException} from '@sentry/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
+import {AUTH_STEPS} from '../../Auth0/authFailureCodes'
+import {openAuthPopup} from '../../Auth0/authPopup'
 import {abandonGateLogin, startLogin} from '../../Auth0/gateLogin'
 import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
+import {reportAuthFailure} from '../../Auth0/reportAuthFailure'
 import {getRenderMode, setRenderMode as saveRenderMode} from '../../privacy/preferences'
 import {trackSubscriptionFromToken} from '../../app/subscriptionTracking'
+import {setUsageReportsPreference, usageReportsEnabled} from '../../app/accountUsage'
 import useStore from '../../store/useStore'
 import {Themes} from '../../theme/Theme'
 import {assertDefinedBoolean} from '../../utils/assert'
@@ -37,6 +41,7 @@ import {
   FlareOutlined as FlareOutlinedIcon,
   PaymentOutlined,
   CleaningServicesOutlined as CleaningServicesOutlinedIcon,
+  InsightsOutlined as InsightsOutlinedIcon,
 } from '@mui/icons-material'
 import {cacheClearSkippedAlert} from '../../OPFS/messages'
 import {clearOPFSCache} from '../../OPFS/utils'
@@ -83,6 +88,26 @@ export default function ProfileControl() {
 
   const onManageProfileClick = () => setIsManageProfileOpen(true)
 
+  // "Use my usage to improve Bldrs" (design/new/account-usage.md §"Opt-out"):
+  // on unless turned off, stored on the Auth0 user. While the save is in
+  // flight the item is disabled, so a double click can't race two writes.
+  const isUsageReportsOn = usageReportsEnabled(appMetadata)
+  const [isSavingUsageReports, setIsSavingUsageReports] = useState(false)
+  const onUsageReportsClick = async () => {
+    setIsSavingUsageReports(true)
+    const saved = await setUsageReportsPreference(!isUsageReportsOn, {
+      refreshToken: () => getAccessTokenSilently({
+        authorizationParams: {audience: 'https://api.github.com/', scope: 'openid profile email offline_access'},
+        cacheMode: 'off',
+        useRefreshTokens: true,
+      }),
+    })
+    setIsSavingUsageReports(false)
+    if (!saved) {
+      setAlert('Couldn\'t save your usage setting. Please try again.')
+    }
+  }
+
 
   useEffect(() => {
     /**
@@ -120,8 +145,7 @@ export default function ProfileControl() {
           })
           .catch((error) => {
             console.error('Error refreshing token:', error)
-            // report in sentry
-            captureException(error)
+            reportAuthFailure(AUTH_STEPS.POPUP_COMPLETE, error)
           })
       }
     }
@@ -149,7 +173,7 @@ export default function ProfileControl() {
     if (useMock) {
       loginWithRedirect(connection)
     } else {
-      window.open(`/popup-auth?connection=${connection}`, 'authPopup', 'width=600,height=600')
+      openAuthPopup(`/popup-auth?connection=${connection}`, {connection})
     }
   }
 
@@ -243,6 +267,20 @@ export default function ProfileControl() {
             <Typography>
               {stripeCustomerId ? 'Manage Subscription' : 'Upgrade to Pro'}
             </Typography>
+          </MenuItem>
+        )}
+
+        {isAuthenticated && (
+          <MenuItem
+            onClick={onUsageReportsClick}
+            disabled={isSavingUsageReports}
+            role='menuitemcheckbox'
+            aria-checked={isUsageReportsOn}
+            data-testid='menu-usage-reports'
+          >
+            <InsightsOutlinedIcon/>
+            <Typography>Use my usage to improve Bldrs</Typography>
+            {isUsageReportsOn && <CheckOutlinedIcon sx={{marginLeft: 'auto'}}/>}
           </MenuItem>
         )}
 

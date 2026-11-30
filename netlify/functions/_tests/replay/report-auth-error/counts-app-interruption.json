@@ -1,0 +1,24 @@
+{
+  "description": "The app's count of an expected outcome at its own step (a popup blocker), sent since browser GA is off (#2354): forwarded to GA by Measurement Protocol under the relay's fixed client id, with the step, code and connection only, and nothing to Sentry.",
+  "env": {"NODE_ENV": "test", "GA4_MEASUREMENT_ID": "G-REPLAY0001", "GA4_API_SECRET": "mp-secret-replay"},
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/report-auth-error",
+    "headers": {"origin": "https://bldrs.ai", "content-type": "text/plain;charset=UTF-8"},
+    "body": "{\"step\":\"popup_open\",\"error\":\"popup_blocked\",\"connection\":\"github\"}"
+  },
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.google-analytics.com/mp/collect?measurement_id=G-REPLAY0001&api_secret=mp-secret-replay",
+        "body": {
+          "client_id": "1516335253.3352899896",
+          "events": [{"name": "login_interrupted", "params": {"auth_step": "popup_open", "auth_error": "popup_blocked", "auth_connection": "github"}}]
+        }
+      },
+      "response": {"status": 204, "text": ""}
+    }
+  ],
+  "expect": {"statusCode": 204}
+}

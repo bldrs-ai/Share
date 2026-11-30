@@ -1,0 +1,12 @@
+{
+  "description": "An app step with a real failure code is refused (400): the relay counts only expected outcomes for the app, which reports its own failures to Sentry, so this open endpoint never captures on an app step's behalf.",
+  "env": {"NODE_ENV": "test", "GA4_MEASUREMENT_ID": "G-REPLAY0001", "GA4_API_SECRET": "mp-secret-replay"},
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/report-auth-error",
+    "headers": {"origin": "https://bldrs.ai", "content-type": "text/plain;charset=UTF-8"},
+    "body": "{\"step\":\"callback\",\"error\":\"server_error\"}"
+  },
+  "exchanges": [],
+  "expect": {"statusCode": 400, "bodyIncludes": "invalid_auth_error_report"}
+}

@@ -60,6 +60,7 @@ const RETRY_DELAY_MS = 5000
 // really scheduled in netlify.toml, so a plain function can't hide here; the
 // replay scenarios cover these against the source and the bundle instead.
 export const UNPROBED_FUNCTIONS = {
+  'account-usage-retention': 'scheduled (netlify.toml); not reachable over HTTP in production',
   'reconcile-subscriptions': 'scheduled (netlify.toml); not reachable over HTTP in production',
   'meter-sweep': 'scheduled (netlify.toml); not reachable over HTTP in production',
 }
@@ -75,6 +76,27 @@ const MISSING_AUTH0_TOKEN = {status: HTTP_UNAUTHORIZED, body: 'missing_auth0_tok
 const GH_OAUTH_NOT_CONFIGURED = {status: HTTP_INTERNAL_ERROR, body: 'GH_OAUTH_CLIENT_ID/SECRET not configured'}
 
 export const PROBES = [
+  {
+    name: 'account-usage',
+    scenario: 'account-usage/invalid-body',
+    method: 'POST',
+    body: {},
+    // The shape is checked before the token, so `{}` is refused without an
+    // Auth0 round trip or the store, and needs no secret.
+    accept: [{status: HTTP_BAD_REQUEST, body: 'invalid_account_usage'}],
+    strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_account_usage'}],
+  },
+  {
+    name: 'account-usage-stats',
+    scenario: 'account-usage-stats/unauthenticated',
+    method: 'GET',
+    // Server-to-server only, behind ADMIN_STATS_SECRET, as ai-ledger-stats.
+    accept: [
+      {status: HTTP_UNAUTHORIZED, body: 'admin_stats_unauthorized'},
+      {status: HTTP_INTERNAL_ERROR, body: 'admin_stats_not_configured'},
+    ],
+    strict: [{status: HTTP_UNAUTHORIZED, body: 'admin_stats_unauthorized'}],
+  },
   {
     name: 'ai-chat',
     scenario: 'ai-chat/empty-request',
@@ -179,6 +201,14 @@ export const PROBES = [
     strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_model_open_count'}],
   },
   {
+    name: 'page-visit',
+    scenario: 'page-visit/invalid-report',
+    method: 'POST',
+    body: {},
+    accept: [{status: HTTP_BAD_REQUEST, body: 'invalid_page_visit'}],
+    strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_page_visit'}],
+  },
+  {
     name: 'pro-module',
     scenario: 'pro-module/unauthenticated',
     method: 'GET',
@@ -214,6 +244,16 @@ export const PROBES = [
     body: {key: '/share/v/p/index.ifc'},
     accept: [MISSING_BEARER],
     strict: [MISSING_BEARER],
+  },
+  {
+    name: 'report-auth-error',
+    scenario: 'report-auth-error/malformed-report',
+    method: 'POST',
+    body: {},
+    // Open by design (the Auth0 error page is reached signed out), so the
+    // probe is a body with no error code.
+    accept: [{status: HTTP_BAD_REQUEST, body: 'invalid_auth_error_report'}],
+    strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_auth_error_report'}],
   },
   {
     name: 'stripe-webhook',
