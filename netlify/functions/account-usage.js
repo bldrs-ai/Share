@@ -57,9 +57,11 @@ import {
   accountKey,
   accountKeySecret,
   deleteLoadReports,
+  funnelStepOf,
   isRecordingEnabled,
   logInfo,
   openAccountUsageStore,
+  recordFunnelStep,
   recordLimitHit,
   recordLoadReport,
   sendAccountUsageEvent,
@@ -158,9 +160,26 @@ export default async function handler(req) {
         break
     }
     if (body.kind === ACCOUNT_USAGE_KINDS.FUNNEL) {
-      // Nothing is stored, only counted in GA under the fixed id, so there is
-      // no account in it to opt out of.
+      // The event itself is counted in GA under the fixed id and holds no
+      // account, so it goes out whatever the opt-out says.
       await sendAccountUsageEvent(process.env, body.event, {...body.params, source: 'server'})
+      // The step marker does hold the account (its HMAC key), so it follows
+      // the opt-out. It makes the funnel count accounts, not clicks:
+      // funnel_step_first goes once per account, step and period.
+      const step = funnelStepOf(body.event, body.params)
+      try {
+        if (step && await usageReportsAllowed(store, account)) {
+          const first = await recordFunnelStep(store, account, step, {from: body.params?.from ?? null, nowMs})
+          if (first) {
+            logInfo(`account-usage: funnel step ${step} first this period`)
+          }
+        }
+      } catch (err) {
+        // The event above is already counted; a lost marker only means this
+        // account's step may count again later in the period. Not a failure
+        // the page can act on.
+        console.warn(`account-usage: funnel step ${step} marker not stored: ${err?.name ?? 'error'}`)
+      }
       return new Response(null, {status: HTTP_NO_CONTENT})
     }
     if (!await usageReportsAllowed(store, account)) {

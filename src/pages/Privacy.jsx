@@ -79,8 +79,10 @@ export default function Privacy() {
           doing so. Your account’s records are kept for 13 months, then reduced to totals that name no account. To
           turn this off, use “Use my usage to improve Bldrs” in the Profile menu; turning it off also deletes the
           records already kept. Records of when your account reaches a free-use limit are kept either way, for the
-          same 13 months, because they are part of applying the limits. Sign-ins and upgrade clicks are counted in
-          Google Analytics from our server under one shared ID, never yours.
+          same 13 months, because they are part of applying the limits. Sign-ins and upgrade clicks are counted
+          in Google Analytics from our server under one shared ID, never yours; so that each account counts
+          once, the first of each in a month is noted with your account, and turning the setting off deletes
+          those notes too.
         </Typography>
         <Typography variant='body1'>
           <strong>Free-use limits.</strong> Some features have a free allowance. If you’re signed in, your
