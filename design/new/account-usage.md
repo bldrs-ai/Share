@@ -381,6 +381,16 @@ existing behaviour, shared with every function that uses it.
   `checkout_first_reached` goes out a second time. Keeping a dedupe record
   through an opt-out would keep account-keyed analytics the user asked us to
   drop, so the rare double count is the accepted cost (codex on #2407).
+- **An opt-out can finish while a first-reached send is in flight.** The
+  marker write is followed by a fresh preference read, and only an
+  opted-in answer lets the GA send go. An opt-out that completes between
+  that read and the send can't stop it, so one count can land just after
+  the opt-out returned. The marker itself is still deleted (the opt-out
+  removes it, and a marker written later is withdrawn by the read). What
+  goes out carries no account: `period`, `from` and `source` under the
+  shared client id. It was admitted while the account was opted in.
+  Closing the window would need a lock shared by the two functions, which
+  Blobs doesn't provide, for one anonymous count (codex on #2407).
 - **A deletion request racing an in-flight report.** `DELETE ?sub=` removes
   everything held against the account, but a report already past its
   authentication when the deletion runs can still write afterwards: a load
