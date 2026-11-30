@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {clickGate} from '../../tests/e2e/export'
+import {clickGate, dismissLoadSnackbar} from '../../tests/e2e/export'
 import {resetGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
 import {
   HTTP_UNAUTHORIZED,
@@ -27,7 +27,14 @@ test.describe('Live smoke: anonymous', () => {
     test.setTimeout(LIVE_TEST_TIMEOUT_MS)
     const {target} = requireLive(testInfo)
     await setReturningVisitor(context, target)
-    await openLiveModel(page)
+    const glbLogs = await openLiveModel(page)
+    // As every other export spec does before it touches the tab: the
+    // artifact landing re-lays the tab out under the gate (the label, the
+    // size line), and the "Loaded" snackbar paints above the dialog. Either
+    // one, arriving between clickGate's hit test and its click, took the
+    // click — live run 46487945291 saw the same gate node with no click on it.
+    await waitForArtifactWritten(page, glbLogs)
+    await dismissLoadSnackbar(page)
 
     // Since Share#1964 the Save dialog opens for an anonymous visitor, on
     // its Export tab, and Export GLB is the gate. Until that deploys, the
@@ -55,7 +62,13 @@ test.describe('Live smoke: anonymous', () => {
         const state = await page.evaluate(() => {
           const gate = document.querySelector('[data-testid="gated-export-anonymous"]')
           const button = document.querySelector('[data-testid="export-glb-button"]')
+          const box = gate?.getBoundingClientRect()
+          const atCentre = box ? document.elementFromPoint(box.x + (box.width / 2), box.y + (box.height / 2)) : null
+          const cover = atCentre === null || gate === null || gate.contains(atCentre) ? 'the gate' :
+            `${atCentre.tagName}${atCentre.getAttribute('data-testid') ? `[${atCentre.getAttribute('data-testid')}]` : ''}` +
+            `.${String(atCentre.className).split(' ')[0]}`
           return `gate ${gate === null ? 'gone' : `present, ${gate.getAttribute('data-smoke-gate') ?? 'a NEW node (remounted)'}`}; ` +
+            `at its centre now: ${cover}; ` +
             `button "${button?.textContent?.trim() ?? 'none'}"; popovers ${document.querySelectorAll('.MuiPopover-root').length}; ` +
             `dialogs ${document.querySelectorAll('[role="dialog"]').length}; focus ${document.activeElement?.tagName ?? 'none'}`
         })
