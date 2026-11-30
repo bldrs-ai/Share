@@ -6,14 +6,15 @@ import {HelmetThemeCtx} from '../Share.fixture'
 import Privacy from './Privacy'
 
 
-// The policy has two copies: this page (/share/privacy) and the marketing
-// site's (/privacy/, which is the one search and the footer link reach).
+// The policy has two copies: this page (the SPA's /privacy route, BaseRoutes.jsx)
+// and the marketing site's (/privacy/, which wins on bldrs.ai and is the one
+// search and the About dialog's link reach).
 const MARKETING_POLICY = path.join(__dirname, '../../marketing/src/app/privacy/page.tsx')
 
 
 /**
- * The marketing source reduced to the text it renders, for the paragraphs
- * this test compares: JSX comments and tags dropped, whitespace collapsed.
+ * The marketing source reduced to the text it renders: JSX comments and
+ * tags dropped, whitespace collapsed.
  *
  * @return {string}
  */
@@ -25,6 +26,16 @@ function marketingPolicyText() {
 }
 
 
+/**
+ * @param {Function} getByText from render
+ * @param {string} heading the paragraph's bold lead
+ * @return {string} the paragraph's text, whitespace collapsed
+ */
+function paragraph(getByText, heading) {
+  return getByText(heading, {selector: 'strong'}).closest('p').textContent.replace(/\s+/g, ' ').trim()
+}
+
+
 describe('Privacy', () => {
   it('renders', () => {
     const {container, getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
@@ -33,29 +44,43 @@ describe('Privacy', () => {
     expect(container).toMatchSnapshot()
   })
 
-  // What src/Auth0/reportAuthFailure.js and the Sentry setup rely on being
-  // disclosed: error reports are always on, carry the account ID and (only
-  // with consent) the GA ID, and usage metrics wait for OK
-  // (design/new/analytics-consent.md).
-  it('discloses always-on error reports apart from consented usage metrics', () => {
+  // design/new/analytics-consent.md: no Google Analytics in the browser, and
+  // what is measured instead, said plainly.
+  it('says there is no in-app tracking, and what each always-on report carries', () => {
     const {getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
-    const reports = getByText('Error and reliability reports.', {selector: 'strong'}).closest('p').textContent
-    expect(reports).toMatch(/always on/)
-    expect(reports).toMatch(/your account ID/)
-    expect(reports).toMatch(/Auth0 tracking ID/)
-    expect(reports).toMatch(/set cookies or include your email, name, sign-in tokens/)
-    expect(reports).toMatch(/Unless you allow usage metrics, they carry no identifier/)
-    expect(reports).toMatch(/keeps error reports for 90 days and page-timing data for 30 days/)
-    const usage = getByText('Usage metrics.', {selector: 'strong'}).closest('p').textContent
-    expect(usage).toMatch(/Nothing is collected for usage metrics until you press OK/)
+    const loads = paragraph(getByText, 'How models load.')
+    expect(loads).toMatch(/There is no Google Analytics or other tracking code in the app/)
+    expect(loads).toMatch(/never includes a model’s name, path, web address or contents/)
+    expect(loads).toMatch(/the only model it names is one of our own sample models/)
+    expect(loads).toMatch(/lives only while the page is open/)
+    // design/new/account-usage.md: per-account records, what they hold, how
+    // long, the opt-out, and that limit records stay.
+    const account = paragraph(getByText, 'Your account’s usage.')
+    expect(account).toMatch(/kept with your account/)
+    expect(account).toMatch(/never includes a model’s name, path, web address or contents/)
+    expect(account).toMatch(/run and improve the service/)
+    expect(account).toMatch(/kept for 13 months/)
+    expect(account).toMatch(/“Use my usage to improve Bldrs” in the Profile menu/)
+    expect(account).toMatch(/free-use limit are kept either way/)
+    const limits = paragraph(getByText, 'Free-use limits.')
+    expect(limits).toMatch(/used only to apply the free allowance/)
+    // What the limit records actually keep (record-load.js stores the model's
+    // key and time), and that error reports can carry the page address.
+    expect(limits).toMatch(/which model, and when/)
+    const errors = paragraph(getByText, 'Error and reliability reports.')
+    expect(errors).toMatch(/that page address includes where the model is/)
+    // Share#2034: what a failed sign-in adds, and the account id on the
+    // browser's own error reports (src/Auth0/reportAuthFailure.js).
+    expect(errors).toMatch(/the step that failed, the reason our sign-in provider \(Auth0\) gave and its tracking ID/)
+    expect(errors).toMatch(/Error reports carry your account ID .* when you’re signed in/)
+    expect(errors).toMatch(/sign-ins that were cancelled or turned back by step and reason only/)
   })
 
-  it('says the same about error reports and usage metrics as the marketing copy', () => {
+  it('says the same about telemetry as the marketing copy', () => {
     const {getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
     const marketing = marketingPolicyText()
-    for (const heading of ['Error and reliability reports.', 'Usage metrics.']) {
-      const paragraph = getByText(heading, {selector: 'strong'}).closest('p').textContent.replace(/\s+/g, ' ').trim()
-      expect(marketing).toContain(paragraph)
+    for (const heading of ['Error and reliability reports.', 'How models load.', 'Your account’s usage.', 'Free-use limits.']) {
+      expect(marketing).toContain(paragraph(getByText, heading))
     }
   })
 })

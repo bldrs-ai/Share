@@ -328,7 +328,7 @@ overlay's own state went with it, and the refusal showed nothing. The
 overlay closes with `onClose(true)`, as a successful drop does, so Help
 doesn't open over the dialog.
 
-Covered by `utils/dragAndDrop.test.js` and `Open/OpenModelDialog.test.jsx`
+Covered by `app/dragAndDrop.test.js` and `Open/OpenModelDialog.test.jsx`
 (a refused drop or pick is deleted, an allowed one and a refused Recents
 reopen are not), `OnboardingOverlayQuota.test.jsx` (the dialog shows after
 the overlay unmounts, and Help doesn't), and
@@ -457,6 +457,15 @@ free user at the limit, loads with no `record-load` call and no event).
   can see Drive sharing (§"Drive visibility", server trust).
 - **Returns** `{allowed, used, limit, tier, alreadyCounted}`; `limit` is `null`
   for paid (unlimited). HTTP `403` means over quota.
+- **Each 403 is recorded against the account** (`_lib/accountUsage.js#recordServerLimitHit`,
+  best-effort, at most 1.5 s, production only): a `private_model` limit hit,
+  `soft` when the body says `gate: 'soft'` (the direct-link caller), else
+  `blocked`. The key is reduced to its route kind and never stored. pro-module
+  records its `no_free_model_slot` 403 the same way, as `export_slot`. The
+  refusals the page decides itself (the Open dialog's `check()`, the offline
+  fallback) are reported through `account-usage`
+  ([account-usage.md](account-usage.md) §"A limit hit").
+- **Optional body field `gate: 'soft'`** labels that record and nothing else.
 
 > **Why Auth0 `app_metadata` and not a KV store?** Expedient for launch scale.
 > Migrating to Netlify Blobs (or similar) is a flagged follow-up for when the
@@ -612,6 +621,19 @@ tab) read the constants directly.
 
 ## Funnel analytics
 
+> **Status since #2354 (2026-11-25): browser GA is off**
+> (`privacy/analytics.js#IS_BROWSER_GA_ON`), so every event below that the
+> browser sends (`real_model_open`, `load_failed`, `model_view` and the rest
+> of the normalized events, `quota_limit_reached`, `login`,
+> `begin_checkout`, the gate events, `subscription_*_client`,
+> `engaged_use` / `return_visit`) is dormant: it only buffers in the inert
+> inline stub. What still reaches GA4 is sent from servers:
+> `subscription_started` / `_ended` (stripe-webhook) and the cookieless
+> per-load `model_open_count` (#2355, `design/new/model-open-counts.md`).
+> Server-side limit, gate, login and checkout counts follow in
+> `claude/account-usage`. The tables below describe the events as built,
+> for when they move server-side or a later opt-in turns browser GA back on.
+
 GA4 events that let the bizdev GA dashboard's funnel card (`bldrs-ai/bizdev`,
 `ga/static/index.html`) show **Visit → Model open → Hit a limit → Signed in →
 Upgrade click → Subscribed**, so there is a baseline before `quotas` flips on.
@@ -620,16 +642,19 @@ the dashboard queries them verbatim, so rename both ends together or neither.
 Everything except `real_model_open` is sent through `gtagFunnelEvent`, which
 adds `open_cid` (the `cid.`-prefixed GA client id; left out when GA hasn't
 resolved one) so one client can be followed down the funnel. All of it sits
-behind the same analytics consent check as every other `gtagEvent`.
+behind the same analytics consent check as every other `gtagEvent`, except
+`model_open_count`, which is not a `gtagEvent` (below).
 
 | Step | Event | Params | Fires |
 |---|---|---|---|
 | Visit | `session_start` / `page_view` | — | GA4 sends these itself |
 | Model open | `real_model_open` | `content_id`, `content_type`, `load_outcome`, `stats_*` (below), `local_hour`, `open_kind` (`page` \| `in_app`: the page's first open, or one switched to in-app; `utils/reportModelOpen.js`, open-205 step F), `open_cid` | `CadView` after a real (non-demo) load, once per open: not again for a theme toggle or a view-settings change, which reload the same open (`routes/modelOpen.ts`; open-205 #2022). See `analytics#isRealModelOpen` |
+| Visit (all visitors) | `page_visit` | `route_kind` (`home` \| `viewer-demo` \| `viewer-local` \| `viewer-github` \| `viewer-gdrive` \| `viewer-url` \| `marketing` \| `other`), `referrer_class` (`direct` \| `search` \| `social` \| `bldrs` \| `other`), `utm_source` and `utm_medium` (allowlists, plus `other` and `none`), `form_factor`, `session_id` (model_open_count's, so a visit joins its loads), `country` (ISO alpha-2 or `unknown`, added by the function from Netlify's geolocation). No path, referrer or campaign text | **Server:** the `page-visit` function, under the same fixed client id, from a first-party beacon sent once per page load (`index.jsx`). GA's visit count since browser GA went (#2354) ([model-open-counts.md](model-open-counts.md) §"Page visits") |
+| Model load (all visitors) | `model_open_count` | `content_type`, `size_bucket`, `source` (`local` \| `sample` \| `github` \| `gdrive` \| `url`), `sample_id` (roster samples only, else `none`), `open_kind`, `form_factor`, `load_outcome` (`displayed` \| `no_geometry` \| `unusable` \| `failed`), `reason_class` and `last_phase` (`none` unless failed), `triangle_bucket`, `error_bucket` and `warning_bucket` (decade buckets, never exact counts), `session_id` (GA's own session param: random, per page load, in memory only); timings in ms when measured: `load_ms`, `first_mesh_ms`, `open_ms`, `parse_ms`, `geometry_ms`. No `open_cid` or content id | **Server:** the `model-open-count` function, through the Measurement Protocol under one fixed client id, from a first-party beacon sent beside `real_model_open` (`modelOpenEvents.js`, same opens) and beside `load_failed` (`loadFailure.js`, same failures). Needs no consent: no identifier of the browser, nothing stored, the visitor's IP not forwarded ([model-open-counts.md](model-open-counts.md)). The main usage signal since browser GA went (#2354) |
 | (failed open) | `load_failed` | `content_type`, `size_bucket`, `reason_class`, `last_phase`, `open_kind`, `open_cid` | `CadView#onViewerInternal`'s catch, once per failed attempt, real (non-demo) models only |
-| Hit a limit | `quota_limit_reached` | `tier` (`free`; `anonymous` before that tier was removed), `feature` (`QUOTA_FEATURES`: `private_load`) | `QuotaLimitDialog`, once each time the dialog opens, whatever made it show |
-| Signed in | `login` (GA4 recommended) | `method`: `google` \| `github` \| `email` \| `unknown`; plus `from: 'gate'` and `feature` (`export` \| `share`) when a visible gate started the sign-in (§"Gate events") | `src/Auth0/useLoginTracking.js`, once per completed sign-in (below) |
-| Upgrade click | `begin_checkout` (GA4 recommended) | `from`: `profile` \| `export` \| `quota`; `destination`: `checkout` \| `portal` | `goToSubscription` (`Profile/subscriptionNav.js`), which every upgrade CTA goes through |
+| Hit a limit | `quota_limit_reached` | `tier` (`free`; `anonymous` before that tier was removed), `feature` (`QUOTA_FEATURES`: `private_load`) | `QuotaLimitDialog`, once each time the dialog opens, whatever made it show. **Server copy** (`source: 'server'`, `feature` `private_load` \| `export`): once per refusal, where it is decided, under one fixed client id ([account-usage.md](account-usage.md) §"GA"), with `limit_first_reached` once per account, limit and month for the distinct-account count |
+| Signed in | `login` (GA4 recommended) | `method`: `google` \| `github` \| `email` \| `unknown`; plus `from: 'gate'` and `feature` (`export` \| `share`) when a visible gate started the sign-in (§"Gate events") | `src/Auth0/useLoginTracking.js`, once per completed sign-in (below); the same claim also forwards it through `account-usage`, which sends it from the server with `source: 'server'` ([account-usage.md](account-usage.md)) |
+| Upgrade click | `begin_checkout` (GA4 recommended) | `from`: `profile` \| `export` \| `quota`; `destination`: `checkout` \| `portal` | `goToSubscription` (`Profile/subscriptionNav.js`), which every upgrade CTA goes through; also forwarded through `account-usage` and sent from the server with `source: 'server'` |
 | Subscribed | `subscription_started` | `tier: 'pro'`, `source: 'server'`, `cid_source` (`checkout` \| `fallback`), `open_cid` (checkout only), `interval`, `plan` (when the price says) | **Server:** `stripe-webhook`, through the GA4 Measurement Protocol, on the FREE→PRO Auth0 write (§"Server-side subscription events") |
 | (lapsed) | `subscription_ended` | same | same, on the PRO→FREE write |
 | (seen in app) | `subscription_started_client` / `subscription_ended_client` | `open_cid` | `BaseRoutes#processAccessToken` on `shareProPendingReauth` / `freePendingReauth` (below); the browser *seeing* the transition, not the funnel step |
@@ -654,7 +679,7 @@ events, so a gate hit joins the same client's `real_model_open`, `login` and
 | `share_interest` | `feature`: `save_to_cloud`; `signed_in` | `ShareControl`, the "Save to Google Drive or GitHub to share — coming soon" line; at most once per opening of the help |
 | `local_link_missing` | `origin`: `this_browser` \| `unknown`; `legacy_route`; `signed_in` | `CadView`, the first `UploadNotInBrowserError` per route, beside (never instead of) AlertDialog's `alert` event. `legacy_route`: the URL arrived as the pre-#1959 `/v/new/` form (`ShareRoutes#LegacyUploadRedirect` marks the redirect in router state). Same `isRealModelOpen` guard as `load_failed` |
 | `local_link_missing_action` | `action`: `open_file` \| `dismiss`; `origin` (the paired `local_link_missing`'s) | `AlertDialog`, once per shown "File not in this browser" dialog: the "Open a file" button, or any other close. Skipped for a repeat alert, like `alert` |
-| `quota_soft_limit_exceeded` | `tier`, `used`, `limit`, `route_kind`: `gdrive` \| `github` | `quota/useDirectLinkQuota.js`, when a model opened from its URL is over the limit; the load is not blocked (§"Direct links: soft gate") |
+| `quota_soft_limit_exceeded` | `tier`, `used`, `limit`, `route_kind`: `gdrive` \| `github` | `quota/useDirectLinkQuota.js`, when a model opened from its URL is over the limit; the load is not blocked (§"Direct links: soft gate"). Server copy from record-load's 403, labelled soft by the `gate: 'soft'` the hook now sends ([account-usage.md](account-usage.md)) |
 
 A sign-in started from a gate (`Auth0/gateLogin.js`) adds `from: 'gate'` and
 `feature` to `login`. The gate writes one attempt record to localStorage,
@@ -680,7 +705,7 @@ so one registration covers these events too, and the same goes for
 section.
 
 `origin` on `local_link_missing` comes from the upload ledger
-(`OPFS/uploadLedger.js`), a never-pruned localStorage list of the local-only
+(`connections/uploadLedger.js`), a never-pruned localStorage list of the local-only
 storage ids this browser has held. It is written when an upload loads
 successfully (CadView) and seeded from local recents at app start, before
 `pruneLocalRecents` deletes the recents of lost uploads. Profile -> Clear Local
@@ -755,7 +780,7 @@ The parts that aren't obvious:
   names (§"Server-side subscription events"); the dedupe below is unchanged.
   One pending token is
   processed on the cached and fresh-claims passes, again on every reload
-  until the reauth, and in every tab. `src/privacy/subscriptionTracking.js`
+  until the reauth, and in every tab. `src/app/subscriptionTracking.js`
   keeps the last pending status it reported for each user (Auth0 `sub`) in
   localStorage, with an in-memory fallback when storage throws, and a repeat
   of it doesn't report again. A *different* pending status always does,
@@ -804,12 +829,11 @@ The parts that aren't obvious:
 
 - **`engaged_use` and `return_visit` are browser-side counters (Share#1960,
   bizdev#339).** GA4 cannot express "3rd model open in a rolling 7 days" as
-  a key event, and Google Ads can only import events GA4 sends, so
-  `trackEngagementOnOpen` (`src/privacy/engagementTracking.js`) keeps a
+  a key event, so `trackEngagementOnOpen` (`src/privacy/engagementTracking.js`) keeps a
   capped list of open timestamps, the last `engaged_use` time and the last
   `return_visit` day under localStorage key `bldrs.ga.engagement`, and sends
-  the event when the open earns it. They are meant to be imported as
-  **secondary, observe-only** conversions.
+  the event when the open earns it. They are retention steps on the bizdev
+  funnel (§"Funnel analytics").
   - **What counts as an open** is `real_model_open`: `CadView` calls it from
     inside the `isRealModelOpen` branch, right after that event. The hosted
     demos (`index.ifc` and `index.step`, the latter the `/viewer/step`
@@ -825,16 +849,21 @@ The parts that aren't obvious:
     previous counted open's. Opening the same model again counts, on a later
     page load or in-app (A → B → A, and A → demo → A, which the model-keyed
     guard before open-205 #2022 skipped).
-  - **Consent:** analytics is opt-out (`isAllowed()` defaults to true).
-    Nothing is read, written or sent while the user has opted out, and opens
-    made while opted out are never counted retroactively. The check repeats
+  - **Consent:** analytics is opt-in since Share#2051, and since #2354 Google
+    Analytics is off in the browser for everyone, with nothing that asks
+    (`design/new/analytics-consent.md`). So these two events are dormant:
+    `isAllowed()` (`allowsAnalytics(getConsentLevel())`) is true only for a
+    visitor who accepted under #2051, and even then gtag/js never loads to
+    send them. They come back with a later opt-in. Nothing is read, written
+    or sent without consent, and opens made before it are never counted
+    retroactively. The check repeats
     inside the lock, because consent can be withdrawn while an open waits
     behind another tab's hold.
   - **Fails closed.** If localStorage cannot be read or written the open is
     not counted: a per-page fallback would fire `engaged_use` for anyone who
     opens three models in one session and again on every reload. Under-count
-    is the safe error for a conversion Ads may learn from. It is also per
-    browser, so one person on two browsers counts twice.
+    is the safe error for a retention metric, because over-counting inflates
+    it. It is also per browser, so one person on two browsers counts twice.
   - **Windows:** the 7-day window excludes its edge (an open exactly 7 days
     old is outside it); `return_visit` is measured in local calendar days, so
     DST cannot make a day 23 or 25 hours, and sends once per day. Stored times
@@ -1085,11 +1114,28 @@ has a backfill, so these only start accruing data once registered:
 - For `engaged_use` / `return_visit`: register **event-scoped custom
   dimensions/metrics** for `window_days`, `opens_in_window`, `threshold` and
   `days_since_last_open` (numeric, so metrics), mark both events as **key
-  events**, then import them into Google Ads as **secondary** conversions
-  (bizdev#339).
+  events** (bizdev#339).
 - For the normalized events (§"Analytics: normalized tier events"):
   register **event-scoped custom dimensions** for `source` and `gate`.
   `tier`, `route_kind` and `open_cid` are already registered.
+- For `page_visit` ([model-open-counts.md](model-open-counts.md) §"Page
+  visits"): register **event-scoped custom dimensions** for `referrer_class`,
+  `utm_source`, `utm_medium` and `country`. `route_kind` and `form_factor`
+  are already registered (`form_factor` with `model_open_count`); `session_id`
+  needs none.
+- For `model_open_count` ([model-open-counts.md](model-open-counts.md)):
+  register **event-scoped custom dimensions** for `sample_id`, `open_kind`,
+  `form_factor`, `load_outcome`, `triangle_bucket`, `error_bucket` and
+  `warning_bucket`, and **metrics** (numeric, unit: milliseconds) for
+  `load_ms`, `first_mesh_ms`, `open_ms`, `parse_ms` and `geometry_ms`. `content_type`, `size_bucket`, `source`, `reason_class`
+  and `last_phase` are already registered. `session_id` is GA's own session
+  parameter and needs no registration for session grouping; try registering
+  it as an event-scoped dimension for per-session rows, and if GA refuses
+  the reserved name, group by GA's sessions.
+- For the per-account usage events ([account-usage.md](account-usage.md)
+  §"GA"): register **event-scoped custom dimensions** for `limit` and
+  `period` (on `limit_first_reached`); the rest, `gate` included, are
+  already registered.
 - For the feedback events (§"Feedback events"): register **event-scoped
   custom dimensions** for `feedback_source`, `rating`, `has_note`,
   `has_screenshot`, `model_choice` and `stage`, and **metrics** for `steps`
@@ -1180,9 +1226,8 @@ CadView's `isRealModelOpen` branch, so it inherits the demo and
 `*.netlify.app` exclusions of `real_model_open`.
 
 **The grid, and the legacy event each cell shadows.** The legacy events stay,
-unrenamed, for continuity: GA4 has no rename, Google Ads imports
-`real_model_open` as its conversion, and the bizdev dashboard queries the old
-names verbatim. Each new event fires at the same point as the legacy one, in
+unrenamed, for continuity: GA4 has no rename, and the bizdev
+dashboard queries the old names verbatim. Each new event fires at the same point as the legacy one, in
 the same handler.
 
 | New event | `gate` | Shadows | Fires | `source` |
@@ -1203,7 +1248,7 @@ Three timing rules keep the cells honest (codex review on Share#1976):
 - **Every normalized event waits for auth to settle** (`isAuthResolved`,
   capped at `AUTH_SETTLE_RETRY_MS`) and reads the tier then. All of them go
   through `trackModelActionWhenAuthSettled`
-  (`src/privacy/modelActionTracking.js`); a static test keeps
+  (`src/app/modelActionTracking.js`); a static test keeps
   `trackModelAction` from being called anywhere else. Share loads models and
   opens dialogs without waiting for Auth0 to restore a returning user's
   session: a local, Drive, `/v/p/` or URL model can finish loading, the

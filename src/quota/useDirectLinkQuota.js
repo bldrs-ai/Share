@@ -9,12 +9,13 @@ import {
   gtagEventWithCid,
   modelContentId,
 } from '../privacy/analytics'
-import {trackModelActionWhenAuthSettled} from '../privacy/modelActionTracking'
+import {trackModelActionWhenAuthSettled} from '../app/modelActionTracking'
 import {localOnlyPath} from '../routes/localOnly'
 import {modelOpenId} from '../routes/modelOpen'
 import {navigateBaseOnModelPath} from '../utils/location'
 import {driveFileQuotaVisibility} from './driveVisibility'
 import {isLocalFileMeteringEnabled} from './quota'
+import {LIMIT_GATES} from '../privacy/accountUsageReport'
 
 
 /**
@@ -206,7 +207,14 @@ export default function useDirectLinkQuota(appPrefix) {
     // record() never rejects: network and token failures fall back to OPFS
     // inside useQuota. Not awaited — the model is already on screen and
     // nothing here may hold it.
-    const outcomePromise = resolveDriveVisibility ? record(key, {resolveDriveVisibility}) : record(key)
+    // `gate: 'soft'`: this load stays on screen whatever record-load says,
+    // so a refusal is recorded against the account as soft, not blocked
+    // (design/new/account-usage.md §"Limit hits").
+    const options = {gate: LIMIT_GATES.SOFT}
+    if (resolveDriveVisibility) {
+      options.resolveDriveVisibility = resolveDriveVisibility
+    }
+    const outcomePromise = record(key, options)
     outcomePromise.then((outcome) => {
       if (outcome.allowed !== false) {
         return
@@ -222,7 +230,7 @@ export default function useDirectLinkQuota(appPrefix) {
       // over the limit. The tier is the one record-load acted on (free or
       // paid: only a signed-in user is metered, so this can't be a signed-out
       // tier), and an explicit one sends at once
-      // (privacy/modelActionTracking.js). If the outcome ever carries none,
+      // (app/modelActionTracking.js). If the outcome ever carries none,
       // the sign-in tier at emit time stands in instead of a guess. The view
       // itself is model_view {gate: 'none'} from CadView.
       trackModelActionWhenAuthSettled(MODEL_ACTIONS.SHARE, {

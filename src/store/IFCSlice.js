@@ -1,7 +1,7 @@
 /**
  * The IFC slice's per-model state: what belongs to the one model the view
  * shows, and so goes with it when the user leaves it (open-205 #2019,
- * Containers/modelSession.js). The slice's initial state spreads this, so a
+ * session/modelSession.js). The slice's initial state spreads this, so a
  * field declared here starts and resets to the same value by construction;
  * `store/modelState.js#resetModelState` is the one place that resets it.
  * A new per-model field belongs here, not in a list somewhere else.
@@ -28,7 +28,7 @@ export function ifcModelState() {
 
 /**
  * The store fields `setIsModelLoading` writes, for a load job's `set`
- * (Containers/modelSession.js) to write the same. A load that ends also ends
+ * (session/modelSession.js) to write the same. A load that ends also ends
  * its first mesh: `isFirstMeshShown` belongs to the load in flight, and the
  * next one starts without it.
  *
@@ -58,12 +58,9 @@ export default function createIFCSlice(set, get) {
     cameraControls: null,
     setCameraControls: (controls) => set(() => ({cameraControls: controls})),
 
-    customViewSettings: null,
-    setCustomViewSettings: (settings) => set(() => ({customViewSettings: settings})),
-
     // Not per-model state (ifcModelState): the overlay belongs to the load
     // job that put it up, which alone takes it down
-    // (Containers/modelSession.js#LoadJob#showLoading), so a switch leaves
+    // (session/modelSession.js#LoadJob#showLoading), so a switch leaves
     // the left load's overlay up until that load unwinds or the next begins.
     isModelLoading: false,
     setIsModelLoading: (isLoading) => set(() => modelLoadingState(isLoading)),
@@ -81,7 +78,7 @@ export default function createIFCSlice(set, get) {
     // frozen lines (Share/engine/model preamble + finished stage lines +
     // Total) mirrored 1:1 with what loader/loadProgress.js prints to the
     // console. Drives the status-bar expando and the post-load report
-    // dialog. Reset by beginLoadProgress on each load.
+    // dialog. Reset by each load's reporter as it begins (LoadReporter).
     setLoadReportLines: (lines) => set(() => ({loadReportLines: lines})),
 
     // The running stage's animated line ("Geometry [0%....56%] 41.0s,
@@ -96,8 +93,8 @@ export default function createIFCSlice(set, get) {
     // shrink-to-"i" animation that draws the eye to where the report now
     // lives; on error it shows the error line and waits for an explicit OK,
     // never animating. null when no load has settled or once the grace
-    // snackbar is dismissed. Set by loader/loadProgress.js#endLoadProgress,
-    // cleared by beginLoadProgress (next load) and by the snackbar on
+    // snackbar is dismissed. Set by loader/loadProgress.js#LoadReporter#end,
+    // cleared by the next load's reporter and by the snackbar on
     // dismiss. See AlertDialogAndSnackbar.jsx for the grace state machine.
     setLoadResult: (result) => set(() => ({loadResult: result})),
 
@@ -151,7 +148,7 @@ export default function createIFCSlice(set, get) {
 
     // The model at its index while a Conway (IFC/STEP) load still streams
     // geometry (open-205 #2029; `makeIndexedModelHandle` in
-    // viewer/ifc/conwayDirectIfcLoader.js). Carries the property and spatial
+    // loader/conwayDirectIfcLoader.js). Carries the property and spatial
     // surface only — no geometry, not an Object3D — so it is kept apart from
     // `model`, which scene consumers (clipper, isolator, ViewCube) take to be
     // the object in the scene. Readers of properties and the tree take it

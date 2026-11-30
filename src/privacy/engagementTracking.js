@@ -1,18 +1,19 @@
-import {FUNNEL_EVENTS, gtagFunnelEvent, isAllowed} from './analytics'
+import {FUNNEL_EVENTS, IS_BROWSER_GA_ON, gtagFunnelEvent, isAllowed} from './analytics'
 import {withCrossTabLock} from './crossTabLock'
 
 
 /*
- * Engaged-use conversion events (Share#1960, bizdev#339 option (b)):
+ * Engaged-use retention events (Share#1960, bizdev#339 option (b)):
  *
  *   engaged_use   the open that makes this browser's 3rd real model open
  *                 inside a rolling 7 days; at most once per browser per 30 days
  *   return_visit  an open, on a later calendar day, by a browser whose previous
  *                 open was 1-14 days earlier; at most once per return day
  *
- * Both are observe-only secondary conversions for Google Ads. GA4 cannot
- * express "3rd open in a rolling 7 days" itself, so the count is kept in the
- * browser, in localStorage, and the event is sent when it is reached.
+ * Both are retention steps on the bizdev funnel (design/new/quotas.md
+ * §"Funnel analytics"). GA4 cannot express "3rd open in a rolling 7 days"
+ * itself, so the count is kept in the browser, in localStorage, and the
+ * event is sent when it is reached.
  *
  * "Open" is whatever CadView counts as `real_model_open`: it calls
  * trackEngagementOnOpen from inside the isRealModelOpen branch, so the bundled
@@ -26,7 +27,8 @@ import {withCrossTabLock} from './crossTabLock'
  * Storage failure fails CLOSED. With no way to remember an open, the only
  * alternative is a per-page counter, which would fire engaged_use for anyone
  * who opens a few models in one session and would re-fire it every reload.
- * An under-count is the safe error for a conversion that Ads may learn from.
+ * An under-count is the safe error for a retention metric: over-counting
+ * inflates it, while a miss only understates it.
  */
 
 export const ENGAGEMENT_STORAGE_KEY = 'bldrs.ga.engagement'
@@ -41,6 +43,23 @@ export const RETURN_MAX_DAYS = 14
 // window count and only the newest for the return gap; the slack keeps a
 // hand-edited or older-shaped list harmless.
 export const MAX_STORED_OPENS = 10
+
+// Browser GA's switch (analytics#IS_BROWSER_GA_ON), overridable in tests.
+// While it is off nothing here reads, writes or sends, consent or not: the
+// open history is device storage kept for an analytics purpose, and the
+// events could only buffer in the inert gtag stub.
+let isBrowserGaOn = IS_BROWSER_GA_ON
+
+
+/**
+ * Test-only: run the tracker as if browser GA were on (or off again).
+ *
+ * @param {boolean} isOn
+ */
+export function _setBrowserGaOnForTests(isOn) {
+  isBrowserGaOn = isOn
+}
+
 
 /** Forget the page-load model memory. Test seam only. */
 export function resetEngagementPageState() {
@@ -119,7 +138,8 @@ function readState() {
  * Record one real model open and send engaged_use / return_visit when this
  * open earns them. Call once per real open, after real_model_open is sent.
  *
- * Writes nothing and sends nothing when the user has opted out of analytics, when
+ * Writes nothing and sends nothing while browser GA is off (the default,
+ * analytics#IS_BROWSER_GA_ON), when the user has opted out of analytics, when
  * localStorage is unavailable, or when the write fails (the state that would
  * stop a repeat could not be saved).
  *
@@ -136,7 +156,7 @@ function readState() {
  * @return {Promise<string[]>} names of the events sent
  */
 export function trackEngagementOnOpen(now = Date.now(), modelKey = undefined) {
-  if (!isAllowed()) {
+  if (!isBrowserGaOn || !isAllowed()) {
     return Promise.resolve([])
   }
   if (modelKey !== undefined) {

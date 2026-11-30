@@ -10,7 +10,7 @@ import {localOnlyPath, toLocalOnlyPath} from '../../routes/localOnly'
 import useStore from '../../store/useStore'
 import useQuota from '../../hooks/useQuota'
 import {driveFileQuotaVisibility} from '../../quota/driveVisibility'
-import {loadLocalFile} from '../../utils/loader'
+import {loadLocalFile} from '../../app/loader'
 import {NeedsReconnectError} from '../../connections/errors'
 import {
   addRecentFileEntry,
@@ -21,7 +21,7 @@ import pruneMissingLocalRecents from '../../connections/pruneLocalRecents'
 import {getProvider} from '../../connections/registry'
 import debug, {WARN} from '../../utils/debug'
 import {disablePageReloadApprovalCheck} from '../../utils/event'
-import {navigateToInMemoryModel, navigateToModel} from '../../utils/navigate'
+import {navigateToInMemoryModel, navigateToModel} from '../../app/navigate'
 import Dialog from '../Dialog'
 import {useIsMobile} from '../Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
@@ -35,8 +35,8 @@ import GitHubTab from '../Connections/GitHubTab'
 import GoogleDrivePickerDialog from '../Connections/GoogleDrivePickerDialog'
 import RecentFilesBrowseSection from '../Connections/RecentFilesBrowseSection'
 import QuotaLimitDialog from './QuotaLimitDialog'
-import LocalOnlyNotice from './LocalOnlyNotice'
-import {isLocalOnlyLevel} from '../../privacy/localOnlyMode'
+import {reportClientLimitHit} from '../../app/accountUsage'
+import {limitRouteKindOfKey} from '../../privacy/accountUsageReport'
 import {LABEL_LOCAL, LABEL_GITHUB, LABEL_GOOGLE, LABEL_SAMPLES} from './component'
 import {FolderOpen as FolderOpenIcon, GitHub as GitHubIcon} from '@mui/icons-material'
 
@@ -68,7 +68,6 @@ export default function OpenModelDialog({
   // in `openFile` instead would put a hop before `fileInput.click()`, which
   // Safari can refuse once the click's user activation is spent.
   const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
-  const isLocalOnly = isLocalOnlyLevel(useStore((state) => state.privacyLevel))
   const isMobile = useIsMobile()
   const {tier, record, check} = useQuota()
 
@@ -139,6 +138,14 @@ export default function OpenModelDialog({
     setShowGithubBrowser(true)
   }
 
+  // A refusal the page decided from its ledger, before any record-load call:
+  // record-load can't record it, so it is reported to account-usage here
+  // (design/new/account-usage.md §"Limit hits"). Not awaited.
+  const refuseLocally = (key) => {
+    reportClientLimitHit({routeKind: limitRouteKindOfKey(key) ?? undefined})
+    setShowQuotaDialog(true)
+  }
+
   const handleOpenById = async (connection, fileId, fileName) => {
     // Cheap client-side gate first. check(key), not hasCapacity: an
     // already-counted key stays openable at limit (server idempotency;
@@ -148,7 +155,7 @@ export default function OpenModelDialog({
     // opens at the limit.
     const key = `${appPrefix}/v/g/${fileId}`
     if (!check(key).allowed) {
-      setShowQuotaDialog(true)
+      refuseLocally(key)
       return
     }
     // Pre-flight token acquisition INSIDE this user-gesture click handler so
@@ -213,7 +220,7 @@ export default function OpenModelDialog({
     // check(fileId), not hasCapacity — see handleOpenById; fileId is the
     // recent's share path, so an already-counted repo file reopens at limit.
     if (!check(fileId).allowed) {
-      setShowQuotaDialog(true)
+      refuseLocally(fileId)
       return
     }
     const provider = getProvider(connection.providerId)
@@ -477,19 +484,13 @@ export default function OpenModelDialog({
             }
           </Stack>
           }
-          {/* Local-only mode (privacy/localOnlyMode.js): the remote tabs stay
-              in place, so a visitor who declined can see what that gives up, but show a
-              notice instead of their controls. Samples stay open. */}
-          { isLocalOnly && (tabLabels[currentTab] === LABEL_GOOGLE || tabLabels[currentTab] === LABEL_GITHUB) &&
-          <LocalOnlyNotice source={tabLabels[currentTab] === LABEL_GOOGLE ? 'Google Drive' : 'GitHub'}/>
-          }
-          { !isLocalOnly && tabLabels[currentTab] === LABEL_GOOGLE &&
+          { tabLabels[currentTab] === LABEL_GOOGLE &&
           <GoogleDriveTab
             onPickerReady={handlePickerReady}
             onOpenById={handleOpenById}
           />
           }
-          { !isLocalOnly && tabLabels[currentTab] === LABEL_GITHUB && isGithubAsSourceOn && (
+          { tabLabels[currentTab] === LABEL_GITHUB && isGithubAsSourceOn && (
             showGithubBrowser ? (
               <Slide direction='left' in={showGithubBrowser} mountOnEnter>
                 <Stack
@@ -518,7 +519,7 @@ export default function OpenModelDialog({
               />
             )
           )}
-          { !isLocalOnly && tabLabels[currentTab] === LABEL_GITHUB && !isGithubAsSourceOn && (
+          { tabLabels[currentTab] === LABEL_GITHUB && !isGithubAsSourceOn && (
             showGithubBrowser ? (
               <Slide direction='left' in={showGithubBrowser} mountOnEnter>
                 <Stack

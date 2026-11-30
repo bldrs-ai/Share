@@ -1,0 +1,34 @@
+{
+  "src/loader/Loader.js": [
+    "src/connections/persistence.ts",
+    "src/store/useStore.js"
+  ],
+  "src/loader/ProgressiveLoadSession.js": [
+    "src/viewer/three/cameraLimits.js"
+  ],
+  "src/loader/ShareIfcLoader.js": [
+    "src/Components/Camera/hashState.js"
+  ],
+  "src/loader/bldrsElementProperties.js": [
+    "src/store/useStore.js"
+  ],
+  "src/loader/glbArtifactPublish.js": [
+    "src/store/useStore.js"
+  ],
+  "src/loader/uploadedFileName.js": [
+    "src/connections/persistence.ts"
+  ],
+  "src/model/buildBatchedConwayModel.js": [
+    "src/loader/conwayDirectIfcLoader.js"
+  ],
+  "src/privacy/analytics.js": [
+    "src/quota/quota.js"
+  ],
+  "src/session/modelSession.js": [
+    "src/store/IFCSlice.js",
+    "src/store/useStore.js"
+  ],
+  "src/viewer/three/IfcIsolator.js": [
+    "src/store/useStore.js"
+  ]
+}

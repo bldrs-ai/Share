@@ -15,12 +15,13 @@ import {abandonGateLogin, startLogin} from '../../Auth0/gateLogin'
 import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
 import {reportAuthFailure} from '../../Auth0/reportAuthFailure'
 import {getRenderMode, setRenderMode as saveRenderMode} from '../../privacy/preferences'
-import {trackSubscriptionFromToken} from '../../privacy/subscriptionTracking'
+import {trackSubscriptionFromToken} from '../../app/subscriptionTracking'
+import {setUsageReportsPreference, usageReportsEnabled} from '../../app/accountUsage'
 import useStore from '../../store/useStore'
 import {Themes} from '../../theme/Theme'
 import {assertDefinedBoolean} from '../../utils/assert'
-import {isLookOn} from '../../viewer/lookMode'
-import {LOOKS, DEFAULT_LOOK} from '../../viewer/looks'
+import {isLookOn} from '../../model/lookMode'
+import {LOOKS, DEFAULT_LOOK} from '../../model/looks'
 import {TooltipIconButton} from '../Buttons'
 import LoginDialog from './LoginDialog'
 import ManageProfile from './ManageProfile'
@@ -40,12 +41,13 @@ import {
   FlareOutlined as FlareOutlinedIcon,
   PaymentOutlined,
   CleaningServicesOutlined as CleaningServicesOutlinedIcon,
+  InsightsOutlined as InsightsOutlinedIcon,
 } from '@mui/icons-material'
 import {cacheClearSkippedAlert} from '../../OPFS/messages'
 import {clearOPFSCache} from '../../OPFS/utils'
 import {closeAllEngineSessions} from '../../engine/spawnEngine'
 import {clearRecentFilesBySource} from '../../connections/persistence'
-import {reloadAfterCacheClear} from '../../utils/navigate'
+import {reloadAfterCacheClear} from '../../app/navigate'
 
 
 /**
@@ -85,6 +87,26 @@ export default function ProfileControl() {
   const stripeCustomerId = appMetadata?.stripeCustomerId || null
 
   const onManageProfileClick = () => setIsManageProfileOpen(true)
+
+  // "Use my usage to improve Bldrs" (design/new/account-usage.md §"Opt-out"):
+  // on unless turned off, stored on the Auth0 user. While the save is in
+  // flight the item is disabled, so a double click can't race two writes.
+  const isUsageReportsOn = usageReportsEnabled(appMetadata)
+  const [isSavingUsageReports, setIsSavingUsageReports] = useState(false)
+  const onUsageReportsClick = async () => {
+    setIsSavingUsageReports(true)
+    const saved = await setUsageReportsPreference(!isUsageReportsOn, {
+      refreshToken: () => getAccessTokenSilently({
+        authorizationParams: {audience: 'https://api.github.com/', scope: 'openid profile email offline_access'},
+        cacheMode: 'off',
+        useRefreshTokens: true,
+      }),
+    })
+    setIsSavingUsageReports(false)
+    if (!saved) {
+      setAlert('Couldn\'t save your usage setting. Please try again.')
+    }
+  }
 
 
   useEffect(() => {
@@ -245,6 +267,20 @@ export default function ProfileControl() {
             <Typography>
               {stripeCustomerId ? 'Manage Subscription' : 'Upgrade to Pro'}
             </Typography>
+          </MenuItem>
+        )}
+
+        {isAuthenticated && (
+          <MenuItem
+            onClick={onUsageReportsClick}
+            disabled={isSavingUsageReports}
+            role='menuitemcheckbox'
+            aria-checked={isUsageReportsOn}
+            data-testid='menu-usage-reports'
+          >
+            <InsightsOutlinedIcon/>
+            <Typography>Use my usage to improve Bldrs</Typography>
+            {isUsageReportsOn && <CheckOutlinedIcon sx={{marginLeft: 'auto'}}/>}
           </MenuItem>
         )}
 

@@ -4,11 +4,11 @@ import {Box3, Object3D, Mesh, BufferGeometry, Material, BufferAttribute, Raycast
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {unzipSync, zipSync} from 'three/examples/jsm/libs/fflate.module.js'
 import {getConwayDirectLogs} from '../../tools/jest/conwayDirectLogCapture'
-import ShareIfcLoader from '../viewer/ifc/ShareIfcLoader'
+import ShareIfcLoader from './ShareIfcLoader'
 import * as contentHash from '../utils/contentHash'
 import {dicomSeriesToNrrd, groupSeries, parseDicomSlice} from './dicom'
-import * as loadProgress from './loadProgress'
 import {load, readModel} from './Loader'
+import {LoadReporter} from './loadProgress'
 import {ZipArchiveError} from './zipArchive'
 
 
@@ -478,7 +478,7 @@ describe('Loader', () => {
 
       // The `[conwayDirect] parsed …` summary is the integration-boundary
       // signal `conwayDirect.spec.ts` gates on in a real browser; here it
-      // rides the same swappable sink (src/viewer/ifc/conwayDirectLog.js), so
+      // rides the same swappable sink (src/engine/conwayDirectLog.js), so
       // assert its whole text rather than letting it print. This mock's
       // StreamAllMeshes yields nothing, so every count is the empty-model
       // zero — the non-empty counts are pinned in the test below.
@@ -537,15 +537,19 @@ describe('Loader', () => {
     })
 
   it('names the model inside on the load report\'s model line, not the zip', async () => {
-    const spy = jest.spyOn(loadProgress, 'reportModelInfo')
+    // The reporter mirrors its report lines to console.info.
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {})
+    const report = new LoadReporter({fileInfo: 'dicom/scan.zip'})
+    const spy = jest.spyOn(report, 'modelInfo')
     const zip = readTestDataFile('dicom/phantom-ct.zip', true)
     const restoreArrayBuffer = setupMockBlobWithContent(zip)
     try {
-      await load(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '')
+      await load(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '', {report})
       expect(spy).toHaveBeenCalledWith(expect.objectContaining({schema: 'NRRD'}))
     } finally {
       restoreArrayBuffer()
-      spy.mockRestore()
+      report.end()
+      infoSpy.mockRestore()
     }
   })
 

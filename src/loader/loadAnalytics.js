@@ -1,8 +1,8 @@
 import {supportedTypes} from '../Filetype'
 import {prefixObjectKeys} from '../utils/objects'
 import {isOutOfMemoryError} from '../utils/oom'
-import {EngineOpenFailureError, STATUS_UNRECOGNIZED_FORMAT} from './engineOpenFailure'
-import {UnsupportedSchemaError} from './unsupportedSchema'
+import {EngineOpenFailureError, STATUS_UNRECOGNIZED_FORMAT} from '../engine/engineOpenFailure'
+import {UnsupportedSchemaError} from '../engine/unsupportedSchema'
 
 
 /*
@@ -53,7 +53,7 @@ const PARSE_FAILURE_PATTERN =
 
 /** `load_failed` `last_phase` when no progress event was seen. */
 export const PHASE_NONE = 'none'
-const PHASE_OTHER = 'other'
+export const PHASE_OTHER = 'other'
 
 /**
  * The phase vocabulary GA may carry, as slugs. Engine phases are conway's
@@ -61,13 +61,14 @@ const PHASE_OTHER = 'other'
  * legacy strings Loader#load passes to onProgress, slugged by
  * normalizeLoadPhase. Anything else becomes `other`.
  */
-const KNOWN_PHASES = new Set([
+export const KNOWN_LOAD_PHASES = Object.freeze([
   'download', 'headerparse', 'dataparse', 'geometry', 'scenebuild', 'serialize', 'convert',
   'applying-model-fixups', 'buffering-model-bytes', 'converting-model-format',
   'decoding-model-data', 'downloading-model-data', 'hashing-model',
   'parsing-model-data', 'preparing-file-download', 'processing-model-data',
   'reading-model-data',
 ])
+const KNOWN_PHASES = new Set(KNOWN_LOAD_PHASES)
 
 // Loader#load reports download progress as the bare string `12 MB`, which
 // reaches the reporter as a phase of its own.
@@ -190,7 +191,7 @@ export function omitUndefined(obj) {
  * `load_outcome` verdict plus every `stats_*` value.
  *
  * Two sources merge. `completedStats` is the progress reporter's
- * cross-format snapshot (loadProgress#getCompletedLoadStats), `loadStats`
+ * cross-format snapshot (loadProgress.js#LoadReporter#completedStats), `loadStats`
  * is conway's engine view for IFC/STEP (ShareIfcLoader). The engine wins
  * where both speak (the engine's own counts, conway#740),
  * with ONE exception: `loadTime` always comes from the reporter. It is the

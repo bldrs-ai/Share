@@ -1,9 +1,10 @@
 import {useEffect, useRef} from 'react'
-import {ModelSessionHost} from './modelSession'
+import {LoadReporter} from '../loader/loadProgress'
+import {ModelSessionHost} from '../session/modelSession'
 
 
 /**
- * The model sessions one view binds to (Containers/modelSession.js; open-205
+ * The model sessions one view binds to (session/modelSession.js; open-205
  * #2019, design/new/in-app-model-switch.md §4.9), for the life of the
  * component, and closed when it unmounts. Per component, not module state,
  * so two mounts in one process (tests, a remount across route families)
@@ -32,7 +33,12 @@ export default function useModelSessionHost(onForget) {
   onForgetRef.current = onForget
   const hostRef = useRef(null)
   if (hostRef.current === null) {
-    hostRef.current = new ModelSessionHost({onForget: (options) => onForgetRef.current(options)})
+    hostRef.current = new ModelSessionHost({
+      onForget: (options) => onForgetRef.current(options),
+      // Each load run's reporter (open-t200 slice R), injected so the
+      // session layer imports no Sentry SDK (ModelSessionHost).
+      makeReport: (options) => new LoadReporter(options),
+    })
   }
   const isMountedRef = useRef(false)
   useEffect(() => {

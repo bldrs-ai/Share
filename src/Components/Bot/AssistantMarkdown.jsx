@@ -1,14 +1,14 @@
 import React, {ReactElement, useEffect, useState} from 'react'
 import Markdown from 'react-markdown'
 import {Box, Link} from '@mui/material'
-import {REF_SCHEME, refOfLinkUri, splitMultiRefLinks} from '../../viewer/tools/refLinks'
+import {REF_SCHEME, refOfLinkUri, splitMultiRefLinks} from '../../tools/refLinks'
 import RefChip from './RefChip'
-import {loadMarkdownGfm} from './markdownGfm'
+import {loadMarkdownGfm, loadedMarkdownGfm} from './markdownGfm'
 
 
 /**
  * Only http(s) links are followed, plus `ref:<ref>` element mentions (#1673;
- * viewer/tools/refLinks.js), which `LinkOrText` renders as chips. The default
+ * tools/refLinks.js), which `LinkOrText` renders as chips. The default
  * allows `mailto:` and `tel:` too, which a model reply has no business
  * offering; anything else (a `javascript:` URL, a relative path that would
  * navigate Share itself, a `ref:` with a malformed ref) is rendered as plain
@@ -64,14 +64,18 @@ function ScrollTable({node, ...props}) {
 /**
  * The GFM plugin, once loaded; null until then, and if it can't be fetched.
  * Until it is, replies render as plain Markdown (a table shows as its pipes),
- * and re-render with it when it arrives.
+ * and re-render with it when it arrives. State is seeded from the module-level
+ * cache, so a remount after the first load (BotChat re-parents a reply's bubble
+ * when it becomes ratable, #2313) has it from its first commit.
  *
  * @return {?Function} the plugin
  */
 function useGfm() {
-  const [plugin, setPlugin] = useState(null)
+  const [plugin, setPlugin] = useState(() => loadedMarkdownGfm())
   useEffect(() => {
     let isCurrent = true
+    // On a seeded mount this resolves to the same reference, so setPlugin bails
+    // out: a deliberate no-op, kept so the unseeded first load needs no branch.
     loadMarkdownGfm().then((loaded) => isCurrent && setPlugin(() => loaded), () => undefined)
     return () => {
       isCurrent = false

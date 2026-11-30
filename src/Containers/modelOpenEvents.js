@@ -1,12 +1,6 @@
-import {
-  LOAD_OUTCOMES,
-  captureLoadDiagnostics,
-  getCompletedLoadOutcome,
-  getCompletedLoadStats,
-  noGeometryAlert,
-} from '../loader/loadProgress'
+import {LOAD_OUTCOMES, noGeometryAlert} from '../loader/loadProgress'
 import {buildOutcomeParams} from '../loader/loadAnalytics'
-import {recordLocalUpload} from '../OPFS/uploadLedger'
+import {recordLocalUpload} from '../connections/uploadLedger'
 import {
   FUNNEL_EVENTS,
   LOCAL_HOUR_PARAM,
@@ -22,7 +16,9 @@ import {
   startModelEngagement,
 } from '../privacy/analytics'
 import {trackEngagementOnOpen} from '../privacy/engagementTracking'
-import {trackModelActionWhenAuthSettled} from '../privacy/modelActionTracking'
+import {trackModelActionWhenAuthSettled} from '../app/modelActionTracking'
+import {reportModelOpenCount} from '../app/modelOpenCount'
+import {reportAccountLoad} from '../app/accountUsage'
 import modelIdentity from '../routes/modelIdentity'
 import {modelOpenId} from '../routes/modelOpen'
 import {modelOpenKind} from '../utils/reportModelOpen'
@@ -34,19 +30,21 @@ import {modelOpenKind} from '../utils/reportModelOpen'
  * no-geometry alert, the local-upload ledger, and the open's analytics
  * (real_model_open, model_view, the engagement count, the load
  * diagnostics), once per open. Called only by a load job that is still
- * current (open-205 #2019, Containers/modelSession.js), so all of it is
+ * current (open-205 #2019, session/modelSession.js), so all of it is
  * about the model shown.
  *
  * @param {object} routeResult the route loaded, the store's modelPath
  * @param {object} loadedModel
  * @param {object} context
  * @param {string} context.installPrefix
+ * @param {object} context.report the load's reporter, ended
+ *   (loader/loadProgress.js#LoadReporter)
  * @param {{engagementStop: {current: *}, refusal: {current: *}, open: {current: *}}} context.refs
  *   CadView's stopModelEngagementRef, reportedRefusalRef and reportedOpenRef
  * @param {Function} context.setAlert the store's
  * @param {Function} context.getIsAuthenticated the latest auth state
  */
-export function reportModelOpened(routeResult, loadedModel, {installPrefix, refs, setAlert, getIsAuthenticated}) {
+export function reportModelOpened(routeResult, loadedModel, {installPrefix, report, refs, setAlert, getIsAuthenticated}) {
   // Replaces the retired `select_content` event, whose counts were
   // conflated with homepage visits because the demo model fired it
   // too. The isRealModelOpen guard keeps that from recurring — see
@@ -57,7 +55,7 @@ export function reportModelOpened(routeResult, loadedModel, {installPrefix, refs
   refs.engagementStop.current = null
   // The verdict the real_model_open below reports (load_outcome), read once
   // so the user's message and GA's count cannot disagree about this load.
-  const loadOutcome = getCompletedLoadOutcome()
+  const loadOutcome = report.completedOutcome()
   if (loadOutcome === LOAD_OUTCOMES.NO_GEOMETRY) {
     // The engine read the file and it has nothing to draw (Share#1962): say
     // so in place of leaving an empty viewer unexplained. Not a failure, so
@@ -104,7 +102,7 @@ export function reportModelOpened(routeResult, loadedModel, {installPrefix, refs
     // unusable verdict. loadTime stays the reporter's wall clock whatever
     // the engine says; see loadAnalytics#buildOutcomeParams.
     Object.assign(eventParams, buildOutcomeParams({
-      completedStats: getCompletedLoadStats() ?? undefined,
+      completedStats: report.completedStats() ?? undefined,
       loadStats: loadedModel.loadStats,
       loadOutcome,
     }))
@@ -123,7 +121,18 @@ export function reportModelOpened(routeResult, loadedModel, {installPrefix, refs
     // keeps it in the text slot; see analytics#getLocalHour.
     eventParams[LOCAL_HOUR_PARAM] = getLocalHour()
     if (isNewOpen) {
-      sendOpenEvents(routeResult, eventParams, getIsAuthenticated)
+      sendOpenEvents(routeResult, eventParams, report, getIsAuthenticated)
+      // The cookieless first-party report of the same open
+      // (app/modelOpenCount.js, design/new/model-open-counts.md), the main
+      // usage signal now that GA no longer runs in the browser. Same gate as
+      // real_model_open, so the two count the same opens; its outcome,
+      // size, timings and counts are read from the very params above.
+      reportModelOpenCount(routeResult, loadedModel, {outcomeParams: eventParams, openKind})
+      // The signed-in user's own record of the same open, with its timings
+      // and counts (app/accountUsage.js, design/new/account-usage.md):
+      // stored against the account unless they opted out in Profile. Waits
+      // for auth to settle; not awaited, never rejects.
+      reportAccountLoad(routeResult, loadedModel, eventParams, {openKind, getIsAuthenticated})
     }
     // The engagement window restarts on every load, a theme rebuild's
     // too: the stop above ended the last one, and the user is still on
@@ -143,13 +152,14 @@ export function reportModelOpened(routeResult, loadedModel, {installPrefix, refs
  *
  * @param {object} routeResult the route loaded, the store's modelPath
  * @param {object} eventParams real_model_open's params, assembled by reportModelOpened
+ * @param {object} report the load's reporter
  * @param {Function} getIsAuthenticated the latest auth state, read once auth settles
  */
-function sendOpenEvents(routeResult, eventParams, getIsAuthenticated) {
+function sendOpenEvents(routeResult, eventParams, report, getIsAuthenticated) {
   gtagEvent(FUNNEL_EVENTS.REAL_MODEL_OPEN, eventParams)
   // The normalized twin, beside — never instead of — real_model_open,
-  // which Ads and the dashboard key on. Sent once auth settles, with the
-  // auth state of then (privacy/modelActionTracking.js says why: a
+  // which the bizdev dashboard keys on. Sent once auth settles, with the
+  // auth state of then (app/modelActionTracking.js says why: a
   // non-GitHub load doesn't wait for auth, and the auth-change reload is
   // deduped). The route is read now, so a later navigation can't
   // relabel it. Always `gate: 'none'`: a view a soft gate let through
@@ -174,8 +184,8 @@ function sendOpenEvents(routeResult, eventParams, getIsAuthenticated) {
   // (conway#740; it does not yet), else the page-wide console tee the
   // reporter publishes as stats_pageErrorCount / stats_pageWarnCount.
   // Siting the call here is also what keeps it to real, successful
-  // opens. See loadProgress#captureLoadDiagnostics.
-  captureLoadDiagnostics({
+  // opens. See loadProgress.js#LoadReporter#captureDiagnostics.
+  report.captureDiagnostics({
     errorCount: eventParams.stats_errorCount ?? eventParams.stats_pageErrorCount,
     warningCount: eventParams.stats_warningCount ?? eventParams.stats_pageWarnCount,
     contentId: eventParams.content_id,
