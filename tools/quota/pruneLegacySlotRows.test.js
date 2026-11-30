@@ -13,8 +13,9 @@ const noSleep = () => Promise.resolve()
 
 /**
  * A fake Auth0 tenant behind `fetch`: the token grant, the v3 user search
- * (the `created_at` range query, `include_totals`, page/per_page and the
- * 1000-result cap, here `cap`), and GET/PATCH of one user with Auth0's
+ * (the `created_at` range query, `include_totals`, page/per_page, the
+ * 1000-result cap, here `cap`, which caps `total` too, and the uncapped
+ * count a `per_page=0` request returns), and GET/PATCH of one user with Auth0's
  * top-level `app_metadata` merge.
  *
  * @param {Array<object>} users
@@ -57,11 +58,17 @@ function fakeTenant(users, {cap = 1000, statusQueue = []} = {}) {
       matches.sort((a, b) => a.user_id.localeCompare(b.user_id))
       const page = Number(searchParams.get('page'))
       const perPage = Number(searchParams.get('per_page'))
+      if (perPage === 0) {
+        // Auth0's one uncapped count: no results, the real total.
+        return json(200, {users: [], total: matches.length, start: 0, limit: 0})
+      }
       if ((page + 1) * perPage > cap) {
         return json(400, {errorCode: 'too_many_results'})
       }
       const slice = matches.slice(page * perPage, (page + 1) * perPage)
-      return json(200, {users: structuredClone(slice), total: matches.length, start: page * perPage, limit: perPage})
+      // Like Auth0, the total is capped along with the results.
+      return json(200, {users: structuredClone(slice), total: Math.min(matches.length, cap), start: page * perPage,
+        limit: perPage})
     }
     const one = /^\/api\/v2\/users\/(.+)$/.exec(pathname)
     if (one) {
@@ -187,6 +194,7 @@ describe('pruneLegacySlotRows', () => {
     const admin = createAuth0Admin({domain: ENV.AUTH0_DOMAIN, clientId: 'x', clientSecret: 'y'},
       {fetchImpl: tenant.fetchImpl, sleep: noSleep})
     const summary = await pruneLegacySlotRows({admin, apply: true, now: NOW, cap: 4, pageSize: 2})
+    expect(summary.tenantTotal).toBe(9)
     expect(summary.usersScanned).toBe(9)
     expect(summary.usersWritten).toBe(9)
     for (const u of tenant.users.values()) {
@@ -194,6 +202,16 @@ describe('pruneLegacySlotRows', () => {
     }
     // Some search asked for a page past the first.
     expect(tenant.calls.some((c) => c.path === '/api/v2/users' && /(^|&)page=[1-9]/.test(c.query))).toBe(true)
+  })
+
+  it('splits a window holding exactly the cap, whose capped total looks like it fits', async () => {
+    const users = Array.from({length: 4}, (_, i) =>
+      user(`auth0|c${i}`, {usageQuota: {loads: [{key: `m${i}`, loadedAt: ago(10)}]}}, 10 + (i * 37)))
+    const tenant = fakeTenant([...users, user('auth0|c4', {}, 300)], {cap: 4})
+    const admin = createAuth0Admin({domain: ENV.AUTH0_DOMAIN, clientId: 'x', clientSecret: 'y'},
+      {fetchImpl: tenant.fetchImpl, sleep: noSleep})
+    const summary = await pruneLegacySlotRows({admin, apply: false, now: NOW, cap: 4, pageSize: 4})
+    expect(summary).toMatchObject({tenantTotal: 5, usersScanned: 5, rowsToPrune: 4})
   })
 
   it('retries a 429 and finishes the walk', async () => {

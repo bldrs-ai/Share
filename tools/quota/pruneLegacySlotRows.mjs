@@ -35,9 +35,11 @@
  * top-level key at a time). It is idempotent: a second run finds nothing.
  *
  * Paging: Auth0 serves at most 1000 results of one search however it is
- * paged, so the walk splits the tenant by `created_at` until each window's
- * total fits, and pages within each window. The tenant's own user count is
- * read first and compared with the count walked.
+ * paged, and caps the `total` it reports the same way, so the walk splits
+ * the tenant by `created_at` until each window's total is under the cap,
+ * and pages within each window. The tenant's own uncapped user count
+ * (a `per_page=0` request) is read first and compared with the count
+ * walked.
  *
  * Output: counts only. No user id, email or model key is printed, and a
  * failure is reported by its HTTP status. Exit codes: 0 done, 1 some users
@@ -148,7 +150,7 @@ export function createdBetween(from, to) {
 
 
 /**
- * Every user created in [from, to], each once. A window whose total exceeds
+ * Every user created in [from, to], each once. A window whose total reaches
  * the search cap is halved (the halves don't overlap: [from, mid] and
  * [mid + 1 ms, to]); one that fits is paged through.
  *
@@ -163,7 +165,9 @@ export function createdBetween(from, to) {
 export async function* usersCreatedBetween(admin, {from, to, cap = SEARCH_RESULT_CAP, pageSize = PAGE_SIZE}) {
   const q = createdBetween(from, to)
   const first = await admin.searchUsers({q, page: 0, perPage: pageSize, fields: FIELDS})
-  if (first.total > cap) {
+  // Auth0 caps `total` at the cap too (codex review on Share#2368), so a
+  // window reporting exactly the cap may hold more: split it.
+  if (first.total >= cap) {
     if (to <= from) {
       throw new Error(`more than ${cap} users were created in one millisecond; the walk can't split them`)
     }
@@ -184,6 +188,19 @@ export async function* usersCreatedBetween(admin, {from, to, cap = SEARCH_RESULT
     yield* users
     seen += users.length
   }
+}
+
+
+/**
+ * The tenant's real user count. A search's `total` is capped like its
+ * results, but a request for zero results per page returns the uncapped
+ * count (Auth0's "obtain users per tenant total number" support article).
+ *
+ * @param {object} admin
+ * @return {Promise<number>}
+ */
+async function tenantUserCount(admin) {
+  return (await admin.searchUsers({q: '', page: 0, perPage: 0})).total
 }
 
 
@@ -220,7 +237,7 @@ export async function pruneLegacySlotRows({admin, apply, now, log = () => undefi
   /** @type {PruneSummary} */
   const summary = {
     mode: apply ? 'apply' : 'report',
-    tenantTotal: (await admin.searchUsers({q: '', page: 0, perPage: 1, fields: ['user_id']})).total,
+    tenantTotal: await tenantUserCount(admin),
     usersScanned: 0,
     usersWithLoads: 0,
     usersWithRowsToPrune: 0,
