@@ -871,6 +871,18 @@ empty.
 
 #### The host's API
 
+**As built (slice 1b of [layering.md](../tracks/open-t200/layering.md)
+§7, cap 1):** `engine/EngineHost.js` with `acquire`, `acquireMainThread`,
+`portFor`, `whenEntryFree`, `closeAll`, `limits`, `snapshot` and
+`mayKeepInBackground`; `engine/engineBudget.js`;
+`utils/backgroundSessionsMode.js` with `disableBackgroundSessions`
+declared; `OPFS/entryGate.js` awaited by `OPFS/utils.js`'s mutators;
+`ModelSession#leases` and each run's engine port. `spawnEngine.js`'s
+`liveSessions` and `closeAllEngineSessions` are gone, and so is the
+engine half of `ShareIfc#dispose`. What 1b leaves for 3b: admission,
+the budget, backpressure, eviction for the count or bytes,
+`heldSourceBytes` on the worker's replies, and `onPause`/`onResume`.
+
 One `EngineHost` per page (`src/engine/EngineHost.js`). It owns every
 engine: each `WorkerEngine`, in a worker or in process, and each
 `ConwayEngine`, which wraps the main-thread `IfcAPI` that

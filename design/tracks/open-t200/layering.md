@@ -1910,6 +1910,28 @@ kill-switch numbers are in the PR.
 
 ### 1b. `EngineHost` at cap 1, and the lease
 
+**Status: built in #2320's PR.** As planned, with these readings, each
+settled by this section or §4.2:
+
+- **No count eviction at cap 1.** §4.2's net is the same-owner,
+  same-model supersede; the host evicts no other owner for the count,
+  because "a session evicted at cap 1 closes itself" needs the session's
+  `onEvict` handling, which is 3b's. The session host's close before the
+  next load acquires is what keeps one live owner, as in Phase 1a.
+- **The route is the host's.** `acquire` takes `isStreamed` (the load
+  feeds a streamed build) and asks `engineRoute.js`, so the loader passes
+  data and never a kind. A main-thread load gets a `ConwayEngine` the host
+  makes per load, with the page's wasm path (`host.setWasmPath`); 1a's
+  `ConwayEngine#forLoad` folded into that.
+- **`closeAll` closes the counted engines only.** A main-thread engine
+  holds no sync handle, so the viewer build's idle lease stays, as
+  `closeAllEngineSessions` left the viewer's engine.
+- **The open reply carries `entryPath`** (additive, no protocol bump), and
+  a `WorkerEngine` keeps it, so `whenEntryFree` narrows a lease from its
+  hint to the entry the engine opened.
+- **`heldSourceBytes` waits for 3b.** At cap 1 there is no budget, so the
+  snapshot's estimate is wasm plus the allowances only.
+
 - **Builds:**
   - `engine/EngineHost.js` (`acquire`, `whenEntryFree`, `closeAll`,
     `limits`, `snapshot`, `mayKeepInBackground`), `engineBudget.js`
@@ -2515,6 +2537,14 @@ values). The tripwire itself is not written; 3a writes it.
   and `index.step` (events, placements, reads, the `done` summary, and one
   GLB SHA-256 through either engine), and the PSB kill-switch load was
   measured before and after (n=3, in the PR);
+- ~~that the lease removes the three ownership faults without a viewer
+  close~~. Run in slice 1b: `engine/EngineHost.test.js` (release, closeAll,
+  supersede, whenEntryFree's wait, timeout and hint), the session tests
+  (`beginLoad`'s release; a `.bld` assembly's two leases in
+  `Loader.bldNested.test.js`), the static guards
+  (`engine/EngineHost.guards.test.js`), and `engine/EngineHost.spec.ts`
+  (A → B → C and the theme toggle, desktop and mobile), each shown red
+  with its bug put back;
 - that the `?view=` stack colours nothing (slice V's E2E). The owner's
   account agrees with the reading: old client work that never went
   anywhere (§9, item 3);

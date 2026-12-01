@@ -45,7 +45,7 @@ import {
 } from '@mui/icons-material'
 import {cacheClearSkippedAlert} from '../../OPFS/messages'
 import {clearOPFSCache} from '../../OPFS/utils'
-import {closeAllEngineSessions} from '../../engine/spawnEngine'
+import {getEngineHost} from '../../engine/EngineHost'
 import {clearRecentFilesBySource} from '../../connections/persistence'
 import {reloadAfterCacheClear} from '../../app/navigate'
 
@@ -435,9 +435,9 @@ export const useMock = process.env.OAUTH2_CLIENT_ID === 'cypresstestaudience'
 
 /**
  * How long to wait before clearing again what the first pass skipped. An
- * engine session still opening when the cache is cleared is terminated, not
- * closed politely (spawnEngine.js#closeAllEngineSessions), and the browser
- * lets its sync access handle's lock go a little after terminate() returns.
+ * engine still opening when the cache is cleared is terminated, not closed
+ * politely (EngineHost#closeAll), and the browser lets its sync access
+ * handle's lock go a little after terminate() returns.
  */
 export const CACHE_CLEAR_RETRY_MS = 500
 
@@ -445,13 +445,15 @@ export const CACHE_CLEAR_RETRY_MS = 500
 /**
  * Clear the local (OPFS) cache with the engines released first: an engine
  * worker reading its model through an OPFS sync access handle holds that
- * entry locked against removal (engine-worker.md §7 step 4). What the first
- * pass skips is cleared again once, after CACHE_CLEAR_RETRY_MS.
+ * entry locked against removal (engine-worker.md §7 step 4). The engine host
+ * closes them (`closeAll`), and the clear itself waits at the host's entry gate
+ * for any still closing (OPFS/entryGate.js). What the first pass skips is
+ * cleared again once, after CACHE_CLEAR_RETRY_MS.
  *
  * @return {Promise<Array<string>>} OPFS paths still left behind
  */
 export async function clearLocalCacheReleasingEngines() {
-  await closeAllEngineSessions()
+  await getEngineHost().closeAll()
   const skipped = await clearOPFSCache()
   if (skipped.length === 0) {
     return skipped

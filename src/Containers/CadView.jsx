@@ -1013,6 +1013,10 @@ export default function CadView({
     })
 
     const onProgress = (progressMsg) => report.progress(progressMsg)
+    // The run's engine port (ctx.engine, layering.md §4.3): every engine this
+    // load parses into is a lease the session records and releases
+    // (modelSession.js), never the viewer's.
+    const engine = job.enginePort()
     let loadedModel
     // Captured in the catch so the finally can tell the report's end whether
     // the load succeeded (success grace line) or failed (error grace line),
@@ -1044,7 +1048,7 @@ export default function CadView({
           const blobUrl = URL.createObjectURL(download.blob)
           try {
             loadedModel = await load(blobUrl, viewer, onProgress, false, publishOpfsFile, '',
-              {onIndexed, onFirstMesh, signal, report})
+              {onIndexed, onFirstMesh, signal, report, engine})
           } finally {
             // The URL pins the whole download for the life of the page, and
             // each load mints a new one (a theme toggle reloads the model).
@@ -1059,7 +1063,7 @@ export default function CadView({
           // published) downloads this way, which is why the quota meter
           // treats a Drive file loaded here as public.
           loadedModel = await load(routeResult.downloadUrl, viewer, onProgress, false, publishOpfsFile, '',
-            {onIndexed, onFirstMesh, signal, report})
+            {onIndexed, onFirstMesh, signal, report, engine})
         }
       } else {
         // Read the token at call time, not from the render closure — the
@@ -1071,7 +1075,7 @@ export default function CadView({
           (gitpath && gitpath === 'external') ? false : isOpfsAvailable, publishOpfsFile, tokenNow,
           // Route provenance, which the loader can't recover from `filepath`
           // alone: /v/local-only/<id> and /v/p/<id> give the same URL (#1956).
-          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report})
+          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report, engine})
       }
     } catch (error) {
       loadError = error
@@ -1120,9 +1124,6 @@ export default function CadView({
       // every load, so the next model gets it back.
       isPropertiesEnabled: !isVolumeModel(loadedModel),
     })
-    // The session owns the engine its model was parsed into: closing the
-    // session (a switch) closes it, and drops the session's hold on it.
-    job.session.bindEngine(loadedModel)
     // For App API.  TODO(pablo): doublecheck this method still works with this
     // arg.. expected a url
     updateLoadedFileInfo(job)

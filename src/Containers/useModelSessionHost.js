@@ -1,4 +1,5 @@
 import {useEffect, useRef} from 'react'
+import {getEngineHost} from '../engine/EngineHost'
 import {LoadReporter} from '../loader/loadProgress'
 import {ModelSessionHost} from '../session/modelSession'
 
@@ -38,6 +39,9 @@ export default function useModelSessionHost(onForget) {
       // Each load run's reporter (open-t200 slice R), injected so the
       // session layer imports no Sentry SDK (ModelSessionHost).
       makeReport: (options) => new LoadReporter(options),
+      // The page's engine host, where each run's engine port acquires its
+      // leases (open-t200 slice 1b), injected likewise.
+      engineHost: getEngineHost(),
     })
   }
   const isMountedRef = useRef(false)

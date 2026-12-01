@@ -216,6 +216,15 @@ export const flags = [
   // reads the static value before any URL flag, so no link can opt back into
   // the worker (engine-worker.md §7.2, "Rolling back").
   {name: 'disableEngineWorker', isActive: false},
+  // OFF-switch for background model sessions (open-205 #2031 decision 6;
+  // engine-worker.md §5.2 "The cap: one predicate"): under `?feature=workspace`
+  // a switch will keep the left model's engine and scene alive (slice 3b of
+  // design/tracks/open-t200/layering.md). `?feature=disableBackgroundSessions`
+  // forces one live model again for this session, and `isActive: true` here is
+  // the PROD ROLLBACK: utils/backgroundSessionsMode.js reads the static value
+  // before any URL flag, so a `?feature=workspace` link cannot widen the cap.
+  // Declared in slice 1b, before anything widens the cap.
+  {name: 'disableBackgroundSessions', isActive: false},
   // Render on demand for the whole session (open-205 story #2055,
   // design/new/offscreen-rendering.md §7.1): between loads as well as during
   // them (#2043), the viewer paints only when something changed, so an idle

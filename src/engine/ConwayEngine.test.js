@@ -14,6 +14,7 @@ import {createEngineModelLoad} from './engineModelLoad'
 import {EngineOpenFailureError} from './engineOpenFailure'
 import {UnsupportedSchemaError} from './unsupportedSchema'
 import {LoadAbortedError} from '../utils/loadAbort'
+import {acquireFrom} from './engineLease.fixture'
 
 
 /**
@@ -79,10 +80,10 @@ describe('engine/ConwayEngine', () => {
     buffer, ifcAPI, _settings, onProgress, onMeshBatch, onPreviewMesh, onIndexed, {signal} = {}) {
     const engine = new ConwayEngine({ifcAPI})
     const load = createEngineModelLoad({
-      spawn: async () => {
+      acquire: acquireFrom(async () => {
         await engine.init()
         return engine
-      },
+      }),
     })
     signal?.addEventListener('abort', () => load.abort(), {once: true})
     const {modelID, recapture} = await load.parse(buffer, {onProgress, onMeshBatch, onPreviewMesh, onIndexed})
@@ -1574,7 +1575,7 @@ describe('engine/ConwayEngine', () => {
         throw fault
       })
       const engine = new ConwayEngine({ifcAPI: api})
-      const load = createEngineModelLoad({spawn: () => Promise.resolve(engine)})
+      const load = createEngineModelLoad({acquire: acquireFrom(() => Promise.resolve(engine))})
       await expect(load.parse(new Uint8Array(4), {onMeshBatch: () => null})).rejects.toBe(fault)
       expect(fault.engineFailureKind).toBe('pump')
     })
@@ -1586,7 +1587,7 @@ describe('engine/ConwayEngine', () => {
         throw fault
       })
       const engine = new ConwayEngine({ifcAPI: api})
-      const load = createEngineModelLoad({spawn: () => Promise.resolve(engine)})
+      const load = createEngineModelLoad({acquire: acquireFrom(() => Promise.resolve(engine))})
       await expect(load.parse(new Uint8Array(4), {onMeshBatch: () => null})).rejects.toBe(fault)
     })
 
@@ -1617,19 +1618,6 @@ describe('engine/ConwayEngine', () => {
       finishInit()
       await expect(opening).rejects.toThrow(/closed/)
       expect(api.OpenModelStreamed).not.toHaveBeenCalled()
-    })
-
-    it('forLoad() makes a fresh engine of the same make, with the wasm path', () => {
-      const api = makeApi()
-      api.SetWasmPath = jest.fn()
-      const viewerEngine = new ConwayEngine({ifcAPI: api})
-      viewerEngine.setWasmPath('./static/js/')
-      const loadEngine = viewerEngine.forLoad()
-      expect(loadEngine).not.toBe(viewerEngine)
-      expect(loadEngine.kind).toBe('mainThread')
-      expect(loadEngine.wasmPath).toBe('./static/js/')
-      loadEngine.close()
-      expect(viewerEngine.closed).toBe(false)
     })
   })
 })

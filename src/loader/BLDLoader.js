@@ -22,9 +22,14 @@ export default class BLDLoader {
    *   (loadProgress.js#LoadReporter): each nested load's lines (its source,
    *   its model line) go to it, as they did when one reporter served the
    *   page. Their progress events do not, as before.
+   * @param {object} [options.engine] the assembly's engine port (layering.md
+   *   §4.3): each object acquires through its `child`, under a model key of
+   *   its own, so the session holds one lease per object and closing it
+   *   releases them all (before slice 1b only the viewer's dispose found
+   *   them), and siblings do not supersede each other
    * @return {Object3D}
    */
-  async parse(data, basePath, {report = null} = {}) {
+  async parse(data, basePath, {report = null, engine = null} = {}) {
     assertDefined(data)
     const model = JSON.parse(data)
     const root = new Object3D
@@ -53,7 +58,9 @@ export default class BLDLoader {
       // .bld hands the user whichever object finished last
       // (loader/glbArtifactPublish.js).
       // eslint-disable-next-line no-empty-function
-      const subModel = await load(subUrlStr, this.viewer, () => {}, () => {}, () => {}, '', {isNestedLoad: true, report})
+      const subModel = await load(subUrlStr, this.viewer, () => {}, () => {}, () => {}, '', {
+        isNestedLoad: true, report, engine: engine?.child?.(subUrlStr) ?? null,
+      })
       debug().log('adding submodel:', subModel)
       root.add(subModel)
 

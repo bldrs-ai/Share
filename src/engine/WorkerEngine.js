@@ -174,6 +174,11 @@ export class WorkerEngine {
     // (spill(), close()); null otherwise.
     this.spilling = null
     this.lastWasmBytes = 0
+    // The OPFS entry this engine opened, from its `open` reply: a path under
+    // the OPFS root, or null for a source not read from an OPFS entry.
+    // Undefined until the reply, while the engine host matches the lease on
+    // the load's hint instead (EngineHost#whenEntryFree, layering.md §4.7).
+    this.entryPath = undefined
     this.nextId = 1
     this.pending = new Map()
     this.listeners = new Map()
@@ -448,6 +453,7 @@ export class WorkerEngine {
         throw error
       }
       this.modelID = result.modelID
+      this.entryPath = typeof result.entryPath === 'string' ? result.entryPath : null
       // `syncHandle` when the engine holds an OPFS lock for this session
       // (engineSources.js), which close() then releases politely.
       this.sourceKind = result.source?.kind ?? null

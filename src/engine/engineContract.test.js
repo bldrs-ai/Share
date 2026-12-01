@@ -42,6 +42,7 @@ import ShareIfcLoader from '../loader/ShareIfcLoader'
 import {exportAndCacheGlb} from '../loader/glbExport'
 import {localCacheKey} from '../loader/sourceCacheKey'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
+import {leaseOf} from './engineLease.fixture'
 
 
 const mockWriteGlbBytesToOPFS = jest.fn()
@@ -155,8 +156,9 @@ function placementsOf(flatMeshes) {
 /**
  * Load one fixture through `ShareIfcLoader#parse` on the engine `make`
  * makes, recording what the engine sent, then read the model back and write
- * its GLB artifact. The parse is handed the engine as its spawn: it is the
- * same code whichever engine it gets, which is the point.
+ * its GLB artifact. The parse is handed the engine as its lease's (through
+ * an engine port that hands out that one engine): it is the same code
+ * whichever engine it gets, which is the point.
  *
  * @param {function(): Promise<object>} make
  * @param {'ifc'|'step'} format
@@ -186,16 +188,17 @@ async function loadOn(make, format) {
     addIfcModel: (model) => scene.add(model),
     context: {items: {ifcModels: []}, getScene: () => scene, ifcCamera: {}},
   }
-  const loader = new ShareIfcLoader({engine: new ConwayEngine({ifcAPI: {}}), ifc, spawnWorker: () => Promise.resolve(engine)})
+  const loader = new ShareIfcLoader({ifc})
   loader.type = format
-  // The route sends a Conway format with a scene to the worker spawn, here
-  // either engine (engineRoute.js); the parse does not ask which it got.
+  // The host decides which engine a load gets (EngineHost#acquire); here the
+  // port hands out either, and the parse does not ask which it got.
+  const port = {acquire: () => Promise.resolve(leaseOf(engine))}
   const bytes = new Uint8Array(fs.readFileSync(FIXTURES[format]))
   // Before the parse: a worker's open transfers (detaches) a bytes source.
   const sourceBytes = bytes.byteLength
   const model = await loader.parse(bytes, () => null, (e) => {
     throw e
-  })
+  }, {engine: port})
   expect(model, `${format} on ${engine.kind}: the parse built a model`).toBeTruthy()
   expect(model.engine).toBe(engine)
   const fromSummary = {

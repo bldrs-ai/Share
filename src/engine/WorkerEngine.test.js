@@ -336,7 +336,7 @@ describe('engine/transports worker transport', () => {
     // Review on #2081: the writer does not hold the session, so a cache
     // clear or a navigation can close it between `spill` going out and its
     // reply. Terminating then leaves the handle the spill just opened locked
-    // past closeAllEngineSessions().
+    // past the engine host's closeAll().
     const worker = makeFakeWorker()
     const session = new WorkerEngine(makeWorkerTransport(worker), {epoch: 2})
     const reply = (posted, result) => worker.dispatchEvent(new MessageEvent('message', {

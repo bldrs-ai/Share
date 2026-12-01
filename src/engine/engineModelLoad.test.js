@@ -11,6 +11,7 @@ import {ENGINE_PROTOCOL_VERSION} from './protocol'
 import {makeInProcessTransport} from './transports'
 import {UnsupportedSchemaError} from './unsupportedSchema'
 import {getConwayDirectLogs} from '../../tools/jest/conwayDirectLogCapture'
+import {acquireFrom} from './engineLease.fixture'
 
 
 // engine-worker.md §7 step 3: an IFC load streamed from an engine session.
@@ -158,7 +159,7 @@ function spawnOver(api) {
 describe('engine/engineModelLoad streamed IFC load', () => {
   it('delivers each batch to onMeshBatch with geometry served from the facade, once per shape', async () => {
     const api = makeStreamingApi()
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const seen = []
     const onMeshBatch = (flatMeshes, modelID, progress) => {
       // What incrementalBatchedBuilder does at delivery: resolve each new
@@ -191,14 +192,14 @@ describe('engine/engineModelLoad streamed IFC load', () => {
   })
 
   it('keeps no geometry on the page once each batch has been appended', async () => {
-    const load = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
     expect(load.ifcAPI.GetGeometry(0, 100)).toBeNull()
     expect(load.ifcAPI.GetGeometry(0, 101)).toBeNull()
   })
 
   it('serves the done packet through the facade: statistics, matrices, unit scale, version', async () => {
-    const load = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
     const stats = load.ifcAPI.getStatistics(0)
     expect(stats.getGeometryMemory()).toBe(12.5)
@@ -213,7 +214,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
   })
 
   it('forwards preview payloads, with their buffers', async () => {
-    const load = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     const previews = []
     await load.parse(new Blob(['x']), {onMeshBatch: () => null, onPreviewMesh: (p) => previews.push(p)})
     expect(previews).toHaveLength(1)
@@ -225,7 +226,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
   })
 
   it('calls onIndexed at the index, with properties answering through the facade', async () => {
-    const load = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     let indexedTree = null
     const onIndexed = async (id) => {
       indexedTree = await load.ifcAPI.properties.getSpatialStructure(id, 'names')
@@ -243,7 +244,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
         return -1
       },
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const source = new Blob(['ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'IFC4X3_ADD2\'));\nENDSEC;'])
     await expect(load.parse(source, {onMeshBatch: () => null})).rejects.toBeInstanceOf(UnsupportedSchemaError)
     expect(load.ifcAPI.engine.closed).toBe(true)
@@ -255,7 +256,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
         throw new RangeError('WebAssembly.Memory(): could not allocate memory')
       },
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     await expect(load.parse(new Blob(['x']), {onMeshBatch: () => null}))
       .rejects.toThrow('could not allocate memory')
     expect(load.ifcAPI.engine.closed).toBe(true)
@@ -268,7 +269,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
         cb(flatMesh(20, [{geometryExpressID: 101, flatTransformation: IDENTITY, color: {x: 1, y: 1, z: 1, w: 1}}]))
       },
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const parents = []
     const {recapture} = await load.parse(new Blob(['x']), {
       onMeshBatch: (fms) => fms.forEach((fm) => parents.push(fm.expressID)),
@@ -284,7 +285,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
       ExtractGeometryBatchAsync: async () => ({extracted: 0, remaining: 0}),
       StreamAllMeshesAsync: async () => undefined,
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const {recapture} = await load.parse(new Blob(['x']), {onMeshBatch: () => null})
     await expect(recapture()).resolves.toEqual([])
   })
@@ -298,7 +299,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
       opened = bytes
       return 0
     }
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const bytes = new Uint8Array([1, 2, 3, 4]).buffer
     await load.parse(bytes, {onMeshBatch: () => null})
     expect(bytes.byteLength).toBe(0)
@@ -316,7 +317,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
     })
     const text = 'ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'IFC4X3_RC2\'));\nENDSEC;\nDATA;\n'
     const bytes = new TextEncoder().encode(text.padEnd(200_000, ' ')).buffer
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const error = await load.parse(bytes, {onMeshBatch: () => null}).catch((e) => e)
     expect(bytes.byteLength).toBe(0)
     expect(error).toBeInstanceOf(UnsupportedSchemaError)
@@ -507,7 +508,7 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
       cb(next)
       return {extracted: 1, remaining: 0}
     }
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const batches = []
     const {recapture} = await load.parse(new Blob(['x']), {onMeshBatch: (fms) => batches.push(fms)})
     expect(batches).toHaveLength(1)
@@ -520,7 +521,7 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
         return 5
       },
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const ids = []
     await load.parse(new Blob(['x']), {onMeshBatch: (fms, id) => ids.push(id)})
     expect(ids[0]).toBe(5)
@@ -538,7 +539,7 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
     api.ExtractGeometryBatchAsync = () => new Promise((resolve) => {
       release = () => resolve({extracted: 0, remaining: 0})
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const parsing = load.parse(new Blob(['x']), {onMeshBatch: () => null})
     await new Promise((resolve) => setTimeout(resolve, 10))
     load.ifcAPI.engine.close()
@@ -552,7 +553,7 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
       ReleaseEntityCache: jest.fn(),
       ReleaseModelGeometry: jest.fn(() => true),
     })
-    const load = createEngineModelLoad({spawn: spawnOver(api)})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
     expect(load.ifcAPI.IsModelOpen(0)).toBe(true)
     load.ifcAPI.ReleaseEntityCache(0)
@@ -616,7 +617,7 @@ describe('engine/engineModelLoad with the real IncrementalBatchedBuilder', () =>
         break
       }
     }
-    const load = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     let viaWorker = null
     await load.parse(new Blob(['x']), {
       onMeshBatch: (flatMeshes, modelID) => {
@@ -705,7 +706,7 @@ function makeStepApi() {
 describe('engine/engineModelLoad streamed STEP load', () => {
   it('a STEP arrives as bytes and opens buffered, never trying the IFC-only windowed open', async () => {
     const api = makeStepApi()
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(api)})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(api))})
     const {summary} = await load.parse(new Uint8Array(9).buffer, {onMeshBatch: () => null})
     expect(api.calls.filter((c) => c.startsWith('Open'))).toEqual(['OpenModelStreamed:9'])
     expect(summary).toMatchObject({format: 'step', windowed: false, meshes: 3, geometries: 1})
@@ -716,14 +717,14 @@ describe('engine/engineModelLoad streamed STEP load', () => {
     // IFC payload named `.step` reaches the worker as a File, because the
     // Loader's header sniff read it as IFC, and must keep its windowed open.
     const api = makeStreamingApi()
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(api)})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(api))})
     const {summary} = await load.parse(new Blob(['ISO-10303-21;']), {onMeshBatch: () => null})
     expect(api.calls.filter((c) => c.startsWith('Open'))).toEqual(['OpenModelStream'])
     expect(summary).toMatchObject({format: 'step', windowed: true})
   })
 
   it('every placement keeps its own occurrence path through the worker', async () => {
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(makeStepApi())})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(makeStepApi()))})
     const paths = []
     await load.parse(new Uint8Array(4).buffer, {
       onMeshBatch: (flatMeshes) => {
@@ -739,7 +740,7 @@ describe('engine/engineModelLoad streamed STEP load', () => {
 
   it('the at-index tree asks the worker for STEP\'s sub-solids', async () => {
     const api = makeStepApi()
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(api)})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(api))})
     // What makeIndexedModelHandle's getSpatialStructure asks, for both formats.
     const onIndexed = (id) => load.ifcAPI.properties.getSpatialStructure(id, 'names', {includeSolids: true})
     await load.parse(new Uint8Array(4).buffer, {onMeshBatch: () => null, onIndexed})
@@ -747,7 +748,7 @@ describe('engine/engineModelLoad streamed STEP load', () => {
   })
 
   it('a STEP preview crosses with its element id and buffers', async () => {
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(makeStepApi())})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(makeStepApi()))})
     const previews = []
     await load.parse(new Uint8Array(4).buffer, {onMeshBatch: () => null, onPreviewMesh: (p) => previews.push(p)})
     expect(previews).toHaveLength(1)
@@ -756,9 +757,9 @@ describe('engine/engineModelLoad streamed STEP load', () => {
   })
 
   it('the pump line names the format, so a spec can tell a STEP worker load from an IFC one', async () => {
-    await createEngineModelLoad({format: 'step', spawn: spawnOver(makeStepApi())})
+    await createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(makeStepApi()))})
       .parse(new Uint8Array(4).buffer, {onMeshBatch: () => null})
-    await createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    await createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
       .parse(new Blob(['x']), {onMeshBatch: () => null})
     const pumpLines = getConwayDirectLogs().map((l) => l.text).filter((text) => text.includes('engine worker pump:'))
     expect(pumpLines).toHaveLength(2)
@@ -782,7 +783,7 @@ describe('engine/engineModelLoad streamed STEP load', () => {
         break
       }
     }
-    const load = createEngineModelLoad({format: 'step', spawn: spawnOver(makeStepApi())})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(makeStepApi()))})
     let viaWorker = null
     await load.parse(new Uint8Array(4).buffer, {
       onMeshBatch: (flatMeshes, modelID) => {

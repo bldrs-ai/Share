@@ -18,6 +18,7 @@ import {assertDefined} from '../utils/assert'
 import {withSentrySafeMessage, workerErrorLabel} from '../privacy/sentryRedaction'
 import {OPFS_DOWNLOAD_FAILURE_CONDITIONS, downloadSourceKind} from './messages'
 import debug, {WARN} from '../utils/debug'
+import {entryFree, modelEntryKey} from './entryGate'
 
 
 /**
@@ -105,6 +106,23 @@ function workerRequest(kickoff, onReply) {
 
 
 /**
+ * {@link workerRequest}, after every engine holding an entry under `entryKey`
+ * has let go of it (OPFS/entryGate.js; layering.md §4.7). Every export of this
+ * module that writes, renames or removes an entry goes through here
+ * (entryGate.test.js), so the OPFS worker never meets an engine's sync-handle
+ * lock on the entry it is about to replace.
+ *
+ * @param {string} entryKey a path prefix under the OPFS root; '' for all
+ * @param {function(string): void} kickoff see workerRequest
+ * @param {Function} onReply see workerRequest
+ * @return {Promise<*>}
+ */
+function gatedWorkerRequest(entryKey, kickoff, onReply) {
+  return entryFree(entryKey).then(() => workerRequest(kickoff, onReply))
+}
+
+
+/**
  * Write model to OPFS.
  *
  * @param {File} modelFile - The model file
@@ -116,7 +134,8 @@ function workerRequest(kickoff, onReply) {
  * @return {Promise<File>}
  */
 export function writeSavedGithubModelOPFS(modelFile, originalFilePath, commitHash, owner, repo, branch) {
-  return workerRequest(
+  return gatedWorkerRequest(
+    modelEntryKey(owner, repo, branch, originalFilePath),
     (requestId) => opfsWriteModelFileHandle(modelFile, originalFilePath, commitHash, owner, repo, branch, requestId),
     (data, settle) => {
       if (data.error) {
@@ -190,7 +209,8 @@ export function downloadToOPFS(
     repo,
     branch)
 
-  return workerRequest(
+  return gatedWorkerRequest(
+    modelEntryKey(owner, repo, branch, originalFilePath),
     (requestId) =>
       opfsDownloadToOPFS(objectUrl, commitHash, originalFilePath, owner, repo, branch, !!(onProgress), requestId),
     (data, settle) => {
@@ -266,6 +286,7 @@ export function writeBase64Model(
   setOpfsFile) {
   assertDefined(content, shaHash, originalFilePath, accessToken, owner, repo, branch, setOpfsFile)
   return awaitTerminalWorkerEvent(
+    modelEntryKey(owner, repo, branch, originalFilePath),
     (requestId) => opfsWriteBase64Model(content, shaHash, originalFilePath, owner, repo, branch, accessToken, requestId),
     {setOpfsFile})
 }
@@ -284,6 +305,7 @@ export function writeBase64Model(
  * Extracted from the duplicate listeners in `downloadModel` /
  * `writeBase64Model` so the protocol contract lives in one place.
  *
+ * @param {string} entryKey the entry the request writes (OPFS/entryGate.js)
  * @param {function(string): void} kickoff Invokes the corresponding
  *   `opfsService` entry point with the request id to stamp on the command.
  * @param {object} hooks
@@ -293,8 +315,8 @@ export function writeBase64Model(
  *   epoch ms if the terminal event carries it.
  * @return {Promise<File>}
  */
-function awaitTerminalWorkerEvent(kickoff, {setOpfsFile, onProgress, onLastModifiedGithub}) {
-  return workerRequest(kickoff, (data, settle) => {
+function awaitTerminalWorkerEvent(entryKey, kickoff, {setOpfsFile, onProgress, onLastModifiedGithub}) {
+  return gatedWorkerRequest(entryKey, kickoff, (data, settle) => {
     if (data.error) {
       debug().error(workerErrorLabel(data), data.error)
       settle.reject(workerError(data))
@@ -360,6 +382,7 @@ export function downloadModel(
   onLastModifiedGithub = null) {
   assertDefined(objectUrl, shaHash, originalFilePath, accessToken, owner, repo, branch, setOpfsFile, onProgress)
   return awaitTerminalWorkerEvent(
+    modelEntryKey(owner, repo, branch, originalFilePath),
     (requestId) =>
       opfsDownloadModel(
         objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, !!(onProgress), requestId),
@@ -378,13 +401,16 @@ export function downloadModel(
  * @param {string} eventStatus The specific event status the function waits for to resolve the promise
  *     This parameter allows the function to be used for various operations
  *     by specifying the expected success event type from the worker (e.g., 'deleted', 'written')
+ * @param {string|null} [entryKey] for a request that removes or rewrites an
+ *     entry, the entry it touches (OPFS/entryGate.js); null for a read
  * @return {Promise<boolean>} A promise that resolves to true if the worker completes the operation successfully
  *     and matches the `eventStatus`. If the worker encounters an error or if the event
  *     indicates that the file does not exist, the promise will reject with an error or
  *     resolve to false, respectively.
  */
-function makePromise(kickoff, eventStatus) {
-  return workerRequest(kickoff, (data, settle) => {
+function makePromise(kickoff, eventStatus, entryKey = null) {
+  const request = entryKey === null ? workerRequest : (k, r) => gatedWorkerRequest(entryKey, k, r)
+  return request(kickoff, (data, settle) => {
     if (data.error) {
       debug().error(workerErrorLabel(data), data.error)
       settle.reject(workerError(data))
@@ -514,7 +540,7 @@ export function snapshotOPFS(previewWindow = 0) {
  *   when everything went
  */
 export function clearOPFSCache() {
-  return workerRequest((requestId) => opfsClearCache(requestId), (data, settle) => {
+  return gatedWorkerRequest('', (requestId) => opfsClearCache(requestId), (data, settle) => {
     if (data.error) {
       debug().error(workerErrorLabel(data), data.error)
       settle.reject(workerError(data))
@@ -548,7 +574,8 @@ export function deleteFileFromOPFS(
 
   return makePromise(
     (requestId) => opfsDeleteModel(originalFilePath, commitHash, owner, repo, branch, requestId),
-    'deleted')
+    'deleted',
+    modelEntryKey(owner, repo, branch, originalFilePath))
 }
 
 
@@ -669,6 +696,7 @@ export async function deleteUploadFromOPFS(storageId) {
   if (!isLegalUploadEntryName(storageId)) {
     return false
   }
+  await entryFree(storageId)
   const root = await navigator.storage.getDirectory()
   try {
     await root.removeEntry(storageId, {recursive: true})
