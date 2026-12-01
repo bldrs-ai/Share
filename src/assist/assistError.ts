@@ -193,15 +193,18 @@ export function classifyError(error: unknown, aborted = false):
 export function assistErrorMessage(code: AssistErrorCode, provider: string, status?: number, tier?: string): string {
   switch (code) {
     case 'credits_exhausted':
+      // Names no window, as quota/aiCreditsCopy.js's dialog doesn't: the
+      // nested day, 7-day and period caps (Share#2368) mean any of the three
+      // can be the one that refused, and the resume time says when.
       if (tier === 'pro') {
-        return 'You\'ve used your Pro assistant credits for the last 30 days. They come back as the days roll ' +
-          'on; meanwhile you can add your own OpenRouter key in the assistant\'s settings.'
+        return 'You\'ve used your Pro assistant credits for now. They come back as the days, the week and your ' +
+          'period roll on; meanwhile you can add your own OpenRouter key in the assistant\'s settings.'
       }
       if (tier === 'free') {
-        return 'You\'ve used your free assistant credits for the last 30 days. Upgrade to Pro for substantially ' +
+        return 'You\'ve used your free assistant credits for now. Upgrade to Pro for substantially ' +
           'more, or add your own OpenRouter key in the assistant\'s settings.'
       }
-      return 'You\'ve used today\'s free assistant allowance. Sign in for more, or add your own OpenRouter key ' +
+      return 'You\'ve used the free assistant allowance for now. Sign in for more, or add your own OpenRouter key ' +
         'in the assistant\'s settings.'
     case 'free_requests_exhausted':
       return tier === 'anonymous' ?
