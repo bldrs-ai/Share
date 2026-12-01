@@ -883,13 +883,13 @@ export function instanceMapFromTriangleIds(
  * instead of per-FlatMesh.
  *
  * @param {object|Array} flatMeshes FlatMesh source (size()/get() or Array)
- * @param {object} api Conway-compatible IfcAPI (needs GetGeometry)
+ * @param {object} geometry a GeometrySource (engine/Engine.js): needs `GetGeometry`
  * @param {number} modelID
  * @param {object} [opts]
  * @param {BufferGeometry} [opts.geometry]
  * @return {IfcInstanceMap}
  */
-export function instanceMapFromFlatMeshes(flatMeshes, api, modelID, opts = {}) {
+export function instanceMapFromFlatMeshes(flatMeshes, geometry, modelID, opts = {}) {
   const ranges = []
   const size = typeof flatMeshes?.size === 'function' ?
     flatMeshes.size() : (flatMeshes?.length ?? 0)
@@ -907,7 +907,7 @@ export function instanceMapFromFlatMeshes(flatMeshes, api, modelID, opts = {}) {
       const placed = typeof placedVec.get === 'function' ?
         placedVec.get(j) : placedVec[j]
       // eslint-disable-next-line new-cap
-      const geom = api.GetGeometry(modelID, placed.geometryExpressID)
+      const geom = geometry.GetGeometry(modelID, placed.geometryExpressID)
       if (!geom) {
         continue
       }

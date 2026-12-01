@@ -19,33 +19,28 @@
 //   - `IfcUnits` — no consumer reads `viewer.IFC.units` (confirmed by
 //     the §5d.4 consumption sweep); dropped.
 //   - `IfcProperties` — property reads route through Conway
-//     (`ifcAPI.properties.*`) via `ShareIfcManager` / the per-model
+//     (the engine's `properties.*`) via `ShareIfcManager` / the per-model
 //     closures `decorateConwayDirectIfcModel` attaches.
 //
 // So this class is a thin Conway-backed surface exposing exactly what
 // live code reads off `viewer.IFC`: `engine` (the viewer's ConwayEngine),
 // `loader.ifcManager` (accessors over that engine's Conway object, for the
 // GLB cache hits and mesh models that share it), a material-slot `selector`,
-// `getProperties`, `addIfcModel`, `setWasmPath`, `dispose`, `context`,
-// `type`, `ifcLastError`.
+// `getProperties`, `addIfcModel`, `dispose`, `context`, `type`,
+// `ifcLastError`.
 //
-// The engine: one `ConwayEngine` (engine/ConwayEngine.js) per viewer build,
-// constructed where this class constructed Conway's `IfcAPI` before slice 1a
-// of design/tracks/open-t200/layering.md, with the same lifetime. It is idle
-// on both routes: what reads it directly is Loader.js#canOpenFromStore's
-// probe and the manager below, and a main-thread load (the kill switch)
-// parses into an engine of its make, `forLoad()`, so a load that fails and
-// closes its engine leaves this one for the next. Slice 1b makes it a
-// `mainThread` lease the engine host owns. ShareIfc is mocked in the
-// ShareViewer test harness (`__mocks__/shareViewerTestHarness.js`, which
-// gives the mock its own engine over a stub IfcAPI); ShareIfc.dispose.test.js
-// constructs the real one. The wasm `Init` is lazy (ConwayEngine#init, on an
-// engine's first open), so `setWasmPath` only records the path, which
-// `forLoad` passes on.
+// The engine: the viewer build's idle `ConwayEngine`, handed in. The viewer
+// owns no engine (design/tracks/open-t200/layering.md §2, slice 1b): it is a
+// `mainThread` lease of the page's engine host, which Containers/viewer.js
+// #initViewer acquires and disposeViewer releases, the same lifetime this
+// class's own engine had. What reads it directly is Loader.js#canOpenFromStore's
+// probe and the manager below. A load's engine is the load's own lease, held
+// by its model session, which releases it at the session's close or its next
+// run; this class neither constructs nor closes any engine (ShareIfc.test.js).
+// ShareIfc is mocked in the ShareViewer test harness
+// (`__mocks__/shareViewerTestHarness.js`, which gives the mock its own engine
+// over a stub IfcAPI).
 
-import {ConwayEngine} from '../../engine/ConwayEngine'
-import ShareIfcManager from '../../engine/ShareIfcManager'
-import {isSpaModelNavOn} from '../../utils/spaModelNavMode'
 import {installBvhPatches} from '../../model/bvhPatch'
 
 
@@ -100,21 +95,24 @@ export default class ShareIfc {
    * @param {object} context the vendored `IfcContext`
    *   (`src/viewer/three/context/`) — used by `addIfcModel` for the
    *   `items.{ifcModels,pickableIfcModels}` registries + `getScene()`.
+   * @param {object} [options]
+   * @param {object} [options.engine] the viewer build's idle ConwayEngine (see
+   *   the file header); none in a bare test construction
    */
-  constructor(context) {
+  constructor(context, {engine = null} = {}) {
     if (!context) {
       throw new Error('ShareIfc: context is required')
     }
     this.context = context
     // See the file header. Lazy-initialised by its first open.
-    this.engine = new ConwayEngine()
+    this.engine = engine
     // `loader.ifcManager` is the shape consumers read:
-    //   viewer.IFC.loader.ifcManager.{ifcAPI, state.models,
+    //   viewer.IFC.loader.ifcManager.{state.models,
     //     getSpatialStructure, getIfcType, getItemProperties, ...}
     // `ShareIfcManager` (slice 5d.1) provides exactly this surface over
     // the engine's Conway object. A live IFC/STEP model reads through its own
     // `model.engine`; a GLB cache hit and a mesh model read through this.
-    this.loader = {ifcManager: new ShareIfcManager(this.engine.ifcAPI)}
+    this.loader = {ifcManager: engine ? engine.makeManager() : null}
     this.selector = makeMaterialSlotSelector()
     // Canonical parse-error slot — `Loader.js` reads `viewer.IFC.ifcLastError`
     // and `ShareIfcLoader.parse` mirrors its writes here.
@@ -123,41 +121,6 @@ export default class ShareIfc {
     // (`'glb'`, `'obj'`, …). Capability flags on `ShareModel` (§8.2) are
     // the real source of truth; this stays a writable slot for compat.
     this.type = undefined
-    // Loads still parsing into this viewer (`ShareIfcLoader#parse`,
-    // `trackEngineLoad`). A model joins `context.items.ifcModels` only once
-    // its parse returns, so these are the engines `dispose` would otherwise
-    // miss (open-205 #2011 step A, #2031).
-    this.engineLoads = new Set()
-  }
-
-
-  /**
-   * Note a load that is parsing into this viewer, so `dispose` can close its
-   * engine if the viewer goes first.
-   *
-   * @param {{abort: Function}} engineLoad from engine/engineModelLoad.js
-   *   #createEngineModelLoad
-   * @return {function(): void} call once the parse has settled
-   */
-  trackEngineLoad(engineLoad) {
-    this.engineLoads.add(engineLoad)
-    return () => {
-      this.engineLoads.delete(engineLoad)
-    }
-  }
-
-
-  /**
-   * Record the directory the Conway wasm is served from. The actual
-   * `Init()` is lazy (ConwayEngine#init, on the first open), so this only
-   * stores the path — matching wit-three's `setWasmPath`, which also
-   * deferred `Init` to first parse. Not awaited at the single call site
-   * (`Containers/viewer.js`).
-   *
-   * @param {string} path relative wasm directory (e.g. `'./static/js/'`)
-   */
-  setWasmPath(path) {
-    this.engine?.setWasmPath(path)
   }
 
 
@@ -205,49 +168,13 @@ export default class ShareIfc {
 
 
   /**
-   * Tear down: close every engine this viewer holds and drop refs.
-   * Best-effort + guarded — the next `initViewer` builds a fresh ShareIfc
-   * (and engine) regardless.
+   * Tear down: drop refs. The engines are the host's: the viewer's own is
+   * released by Containers/viewer.js#disposeViewer, and each model's by its
+   * session (session/modelSession.js), so nothing here closes one.
    *
    * @return {void}
    */
   dispose() {
-    // Each registered model's engine (`model.engine`), the one its load
-    // made. A worker is terminated, which frees the whole engine at once
-    // (§3), the one thing `CloseModel` on a page engine cannot do; a page
-    // engine closes its model and drops its Conway object, which lets the
-    // wasm heap be collected once nothing else holds the model
-    // (in-app-model-switch.md §4.5).
-    for (const model of this.context?.items?.ifcModels ?? []) {
-      try {
-        model?.engine?.close()
-      } catch (e) {
-        console.warn('ShareIfc.dispose: engine close failed:', e)
-      }
-    }
-    // An engine still parsing into this viewer has no model registered yet.
-    // Under the in-app switch (on by default, utils/spaModelNavMode.js) its
-    // load is given up with the viewer: `abort` closes its engine and the
-    // parse rejects as aborted, which CadView, having aborted the load itself
-    // first, takes as the switch it is (Containers/CadView.jsx#abortLoadInFlight).
-    // With the kill switch (`?feature=disableSpaModelNav`) or the rollback on,
-    // the load keeps running into the disposed viewer, as before step F, on
-    // either route (a main-thread load has its own engine, `forLoad`, which
-    // this does not close): there, a viewer is disposed mid-load only by a
-    // theme change, and what that load does next is the pre-step-A behaviour.
-    if (isSpaModelNavOn()) {
-      for (const engineLoad of this.engineLoads) {
-        try {
-          engineLoad.abort()
-        } catch (e) {
-          console.warn('ShareIfc.dispose: engine load abort failed:', e)
-        }
-      }
-    }
-    this.engineLoads.clear()
-    // The viewer's own engine, idle (see the file header): closed and its
-    // Conway object dropped, with nothing left for this viewer to reach.
-    this.engine?.close().catch((e) => console.warn('ShareIfc.dispose: engine close failed:', e))
     this.engine = null
     this.selector = null
     this.loader = null

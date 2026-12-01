@@ -42,14 +42,14 @@ describeMobileAndDesktop('Assistant credits', () => {
     await sendAndWaitForReply(page, 'hello there', 1)
     const meter = page.getByTestId('BotChat-CreditsMeter')
     await expect(meter).toHaveAttribute('data-state', 'normal')
-    await expect(meter).toContainText('0% of today\'s AI credits used')
+    await expect(meter).toContainText('0% of your free AI credits used')
     // Credits, not money, for a signed-out user.
     await expect(meter).not.toContainText('$')
 
     await setRelay(page, {used: LOW_USED, limit: LIMIT})
     await sendAndWaitForReply(page, 'hello again', 2)
     await expect(meter).toHaveAttribute('data-state', 'low')
-    await expect(meter).toContainText('85% of today\'s AI credits used')
+    await expect(meter).toContainText('85% of your free AI credits used')
     await expect(meter.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '85')
   })
 
@@ -59,7 +59,7 @@ describeMobileAndDesktop('Assistant credits', () => {
 
     const dialog = page.getByTestId('dialog-ai-credits')
     await expect(dialog).toBeVisible()
-    await expect(dialog).toContainText('Out of assistant credits for today')
+    await expect(dialog).toContainText('Out of assistant credits for now')
     await expect(dialog).toContainText('Sign in for more')
     // The panel keeps its own record of it, and the meter shows the wall.
     await expect(page.getByTestId('BotChat-Error')).toContainText('Sign in for more')
@@ -89,7 +89,7 @@ describeMobileAndDesktop('Assistant credits', () => {
 
     const dialog = page.getByTestId('dialog-ai-credits')
     await expect(dialog).toBeVisible()
-    await expect(dialog).toContainText('last 30 days')
+    await expect(dialog).toContainText('used your free assistant credits for now')
     await expect(dialog.getByTestId('button-quota-subscribe')).toHaveText('Upgrade to Pro')
     await expect(dialog.getByTestId('button-quota-sign-in')).toHaveCount(0)
     await expect.poll(() => funnelEvents(page, 'quota_limit_reached')).toHaveLength(1)
@@ -101,7 +101,7 @@ describeMobileAndDesktop('Assistant credits', () => {
     await send(page, 'hello there')
 
     const dialog = page.getByTestId('dialog-ai-credits')
-    await expect(dialog).toContainText('They come back as the days roll on')
+    await expect(dialog).toContainText('They come back as the days, the week and your 30-day period roll on')
     await expect(dialog.getByTestId('button-quota-subscribe')).toHaveCount(0)
     await expect(dialog.getByTestId('button-quota-sign-in')).toHaveCount(0)
     await dialog.getByRole('button', {name: 'Close'}).click()

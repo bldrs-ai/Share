@@ -1,8 +1,9 @@
 /* eslint-disable require-await */
 // ShareIfcLoader#parse given up by its owner (open-205 #2011 step A): an
 // in-app switch (`spaModelNav`, on by default) aborts the load's signal. The
-// load's engine is closed (a worker terminated; the page's engine stops its
-// pump at the next batch), and either way the parse rejects as aborted with
+// load's lease is released, which closes its engine (a worker terminated; the
+// page's engine stops its pump at the next batch), and either way the parse
+// rejects as aborted with
 // nothing registered and no failure recorded. IFC and STEP, and both
 // engines, take the same parse; the engine load is mocked (its own abort is
 // engine/engineModelLoad.abort.test.js's, and each engine's the contract
@@ -12,6 +13,7 @@ import {assembleBatchedModel} from '../model/buildBatchedConwayModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
 import {createEngineModelLoad} from '../engine/engineModelLoad'
 import {makeFakeEngine, makeFakeEngineLoad} from './engineLoad.fixture'
+import {installTestEngineHost, uninstallTestEngineHost} from '../engine/engineHost.fixture'
 import {isFeatureEnabled} from '../FeatureFlags'
 import {LoadAbortedError} from '../utils/loadAbort'
 
@@ -55,21 +57,15 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 
 /**
- * A `viewer.IFC` stub with the scene `parse` needs and the in-flight
- * registry ShareIfc keeps (ShareIfc#trackEngineLoad).
+ * A `viewer.IFC` stub with the scene `parse` needs. It holds no engine and
+ * tracks no load: the engine is a lease of the load's port (slice 1b).
  *
  * @return {object}
  */
 function makeIfcNamespace() {
-  const tracked = new Set()
   return {
-    tracked,
     ifcLastError: null,
     addIfcModel: jest.fn(),
-    trackEngineLoad: jest.fn((engineLoad) => {
-      tracked.add(engineLoad)
-      return () => tracked.delete(engineLoad)
-    }),
     context: {
       items: {ifcModels: []},
       getScene: () => ({add: jest.fn(), remove: jest.fn()}),
@@ -79,8 +75,8 @@ function makeIfcNamespace() {
 }
 
 
-/** @return {object} the load's alias stub, for the tail of `parse` */
-function makeIfcAPI() {
+/** @return {object} the load's reads stub, for the tail of `parse` */
+function makeReads() {
   return {GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY)}
 }
 
@@ -106,6 +102,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
   afterEach(() => {
     infoSpy.mockRestore()
     errorSpy.mockRestore()
+    uninstallTestEngineHost()
   })
 
   describe('in the engine worker', () => {
@@ -115,13 +112,14 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
     beforeEach(() => {
       isFeatureEnabled.mockImplementation((name) => name === 'demandGeometry' || name === 'engineWorker')
       engineLoad = {
-        ifcAPI: makeIfcAPI(),
+        reads: makeReads(),
         engine: makeFakeEngine({kind: 'worker'}),
         parse: jest.fn(() => new Promise((resolve, reject) => {
           rejectParse = reject
         })),
         // As engineModelLoad's: the parse rejects once the engine is gone.
         abort: jest.fn(() => rejectParse(new Error('engine session closed'))),
+        release: jest.fn(),
         get aborted() {
           return this.abort.mock.calls.length > 0
         },
@@ -131,13 +129,12 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
 
     it('terminates the engine and rejects as aborted, registering nothing', async () => {
       const ifc = makeIfcNamespace()
-      const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc})
+      const loader = new ShareIfcLoader({ifc})
       loader.type = type
       const onError = jest.fn()
       const controller = new AbortController()
       const parsing = loader.parse(new ArrayBuffer(4), jest.fn(), onError, {signal: controller.signal})
       await Promise.resolve()
-      expect(ifc.tracked.has(engineLoad)).toBe(true)
 
       controller.abort()
 
@@ -148,25 +145,21 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       expect(ifc.ifcLastError).toBeNull()
       expect(loader.ifcLastError).toBeNull()
       expect(onError).not.toHaveBeenCalled()
-      // Untracked once settled: a later dispose has nothing left to abort.
-      expect(ifc.tracked.size).toBe(0)
     })
 
-    it('rejects as aborted when the viewer\'s dispose gave the engine up, with no signal', async () => {
+    // Review of #2417, round 2 (N-b): the engine port rejects as aborted when
+    // the lease landed after its run was superseded (EngineHost#portFor),
+    // with no signal of its own and the load never aborted.
+    it('takes a LoadAbortedError from the load as an abort, not a failure', async () => {
+      engineLoad.parse.mockRejectedValue(new LoadAbortedError())
       const ifc = makeIfcNamespace()
-      const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc})
+      const loader = new ShareIfcLoader({ifc})
       loader.type = type
-      const parsing = loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())
-      await Promise.resolve()
-
-      // ShareIfc#dispose under spaModelNav: every tracked load is aborted.
-      for (const tracked of ifc.tracked) {
-        tracked.abort()
-      }
-
-      await expect(parsing).rejects.toBeInstanceOf(LoadAbortedError)
-      expect(ifc.addIfcModel).not.toHaveBeenCalled()
+      const onError = jest.fn()
+      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), onError)).rejects.toBeInstanceOf(LoadAbortedError)
+      expect(onError).not.toHaveBeenCalled()
       expect(ifc.ifcLastError).toBeNull()
+      expect(loader.ifcLastError).toBeNull()
     })
 
     it('a load whose signal is never aborted completes and stops listening', async () => {
@@ -175,7 +168,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
         return {modelID: 0, recapture: async () => [], summary: {}}
       })
       const ifc = makeIfcNamespace()
-      const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc})
+      const loader = new ShareIfcLoader({ifc})
       loader.type = type
       const controller = new AbortController()
       const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal})
@@ -183,12 +176,11 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       expect(ifc.addIfcModel).toHaveBeenCalledWith(model)
       controller.abort()
       expect(engineLoad.abort).not.toHaveBeenCalled()
-      expect(ifc.tracked.size).toBe(0)
     })
 
     it('never starts for a signal aborted before the parse', async () => {
       const ifc = makeIfcNamespace()
-      const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc})
+      const loader = new ShareIfcLoader({ifc})
       loader.type = type
       const controller = new AbortController()
       controller.abort()
@@ -203,7 +195,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       isFeatureEnabled.mockImplementation((name) => name === 'demandGeometry' || name === 'disableEngineWorker')
     })
 
-    it('runs on an engine of the viewer\'s make, closes it on the abort, and drops a parse that returns after it', async () => {
+    it('runs on a main-thread engine of its own, releases it on the abort, and drops a parse that returns after it', async () => {
       const controller = new AbortController()
       const finalize = jest.fn(() => ({batches: [], stats: {vertexCount: 3, triangleCount: 1}}))
       IncrementalBatchedBuilder.mockImplementation(() => ({
@@ -213,14 +205,14 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
         hasContent: () => true,
         finalize,
       }))
-      const viewerEngine = makeFakeEngine()
       const loadEngine = makeFakeEngine()
-      viewerEngine.forLoad.mockReturnValue(loadEngine)
+      const spawnWorker = jest.fn()
+      const host = installTestEngineHost({makeConwayEngine: () => loadEngine, spawnWorker})
       let load
-      createEngineModelLoad.mockImplementation(() => {
+      createEngineModelLoad.mockImplementation(({acquire}) => {
         load = makeFakeEngineLoad({
-          ifcAPI: makeIfcAPI(),
-          engine: loadEngine,
+          reads: makeReads(),
+          acquire,
           play: ({onMeshBatch}) => {
             onMeshBatch([{expressID: 101, geometries: {size: () => 1}}], 0, {done: 1, total: 1})
             // The open cannot be interrupted; it returns after the user left.
@@ -231,18 +223,20 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
         return load
       })
       const ifc = makeIfcNamespace()
-      const loader = new ShareIfcLoader({engine: viewerEngine, ifc})
+      const loader = new ShareIfcLoader({ifc})
       loader.type = type
 
       await expect(loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal}))
         .rejects.toBeInstanceOf(LoadAbortedError)
 
-      // The route gave the load a page engine of the viewer's make, not a
-      // worker, and the abort closed that one, never the viewer's own.
-      await expect(createEngineModelLoad.mock.calls[0][0].spawn()).resolves.toBe(loadEngine)
+      // The host gave the load a page engine of its own, not a worker, and
+      // the abort released that lease, which closed it and left the host's
+      // table empty.
+      expect(load.engine).toBe(loadEngine)
+      expect(spawnWorker).not.toHaveBeenCalled()
       expect(load.abort).toHaveBeenCalledTimes(1)
       expect(loadEngine.close).toHaveBeenCalled()
-      expect(viewerEngine.close).not.toHaveBeenCalled()
+      expect(host.snapshot()).toEqual([])
       // Dropped straight after the parse, before the streamed batches are
       // even assembled into a model.
       expect(finalize).not.toHaveBeenCalled()

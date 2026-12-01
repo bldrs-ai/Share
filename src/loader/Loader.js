@@ -22,6 +22,9 @@ import {
   writeBase64Model,
 } from '../OPFS/utils'
 import {UploadNotInBrowserError} from '../OPFS/messages'
+import {modelEntryKey} from '../OPFS/entryGate'
+import {getEngineHost} from '../engine/EngineHost'
+import {engineName} from '../engine/Engine'
 import {getInMemoryUpload} from './inMemoryUploads'
 import {fileNameFromPath, uploadedDisplayFileName} from './uploadedFileName'
 import {HTTP_NOT_FOUND} from '../net/http'
@@ -69,6 +72,7 @@ import {
   validAppliedCoordination,
   validCoordinationOffset,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY, validEarthFrame} from '../model/earthFrame'
 import {hydrateBatchedModelFromInstancedGlb} from '../model/instancedGlbToBatchedModel'
 import {EvictedOpfsSourceError, isUnusableOpfsSource} from './opfsSourceHealth'
 import {PART21_LOADER_TYPES, engineFormatOf} from '../engine/part21Formats'
@@ -289,7 +293,7 @@ function reportLoadDiagnostics(model, {format, kind, bufferedReason, sourceBytes
   // Only for an engine that runs the source policy (engine/sourcePolicy.js):
   // the page's engine has none, so it has nothing to report a fallback from,
   // and its loads report as they always did (nothing).
-  const summary = model?.ifcManager?.ifcAPI?.summary
+  const summary = model?.engine?.summary
   if (model?.engine?.capabilities?.sourcePolicy === true && summary) {
     const {source, sourceMode} = summary
     if (sourceMode?.reason === SourceModeReason.BUFFERED_FAILED) {
@@ -322,6 +326,35 @@ function probeLfsBytes(data) {
     return null
   }
   return data
+}
+
+
+/**
+ * The load context (design/tracks/open-t200/layering.md §4.3), built from
+ * `load()`'s present arguments on its first line: the adapter that lets the
+ * body move onto `ctx.*` one field per slice without a rewrite. Slice R
+ * supplied `report`; slice 1b supplies `engine` for real. `root` (2a),
+ * `state` and `env` (3a) are still read the old way, and the signature flips
+ * to `load(source, ctx)` last (3a).
+ *
+ * @param {object} options load()'s options
+ * @param {AbortSignal} [options.signal]
+ * @param {object|null} [options.report]
+ * @param {object|null} [options.engine] the caller's engine port
+ * @param {Function} [options.onIndexed]
+ * @param {Function} [options.onFirstMesh]
+ * @return {{signal: (AbortSignal|undefined), report: (object|null), engine: object, hooks: object}}
+ */
+export function legacyLoadContext({signal, report = null, engine = null, onIndexed, onFirstMesh}) {
+  return {
+    signal,
+    report,
+    // A caller with no session (a bare load in a test or a tool) acquires
+    // under an owner of its own, and nothing releases its lease: every load
+    // the page makes passes its session's port (CadView, BLDLoader's child).
+    engine: engine ?? getEngineHost().portFor({owner: 'unowned'}),
+    hooks: {onIndexed, onFirstMesh},
+  }
 }
 
 
@@ -368,8 +401,14 @@ function probeLfsBytes(data) {
  *   the engine's lines and the BVH depth cap. The caller's `onProgress`
  *   normally feeds the same reporter. Without one, nothing is reported. A
  *   nested load gets its parent's (BLDLoader), as before slice R, when the
- *   one page-wide reporter took the child's lines too. Becomes `ctx.report`
- *   with slice 1b's load context (layering.md §4.3).
+ *   one page-wide reporter took the child's lines too. `ctx.report` in the
+ *   load context (legacyLoadContext).
+ * @param {object} [options.engine] this load's engine port (layering.md
+ *   §4.3, `ctx.engine`; engine/EngineHost.js#portFor): what an IFC/STEP
+ *   parse acquires its engine lease through. CadView passes its run's
+ *   (modelSession.js#enginePort), whose session records and releases every
+ *   lease; a nested load gets its parent's port's `child`. Without one the
+ *   parse takes an unowned port over the page's engine host.
  * @return {object} The model or undefined
  */
 export async function load(
@@ -380,9 +419,10 @@ export async function load(
   setOpfsFile,
   accessToken = '',
   {isNestedLoad = false, isUploadedRoute = false, onIndexed = undefined, onFirstMesh = undefined,
-    signal = undefined, report = null} = {},
+    signal = undefined, report = null, engine: enginePort = null} = {},
 ) {
   assertDefined(path, viewer, onProgress, isOpfsAvailable, setOpfsFile, accessToken)
+  const ctx = legacyLoadContext({signal, report, engine: enginePort, onIndexed, onFirstMesh})
   // Each is the identity without a signal (utils/loadAbort.js).
   onProgress = unlessLoadAborted(onProgress, signal)
   setOpfsFile = unlessLoadAborted(setOpfsFile, signal)
@@ -493,6 +533,11 @@ export async function load(
   // GA diagnostics reported with the OPFS conditions below
   // (reportLoadDiagnostics.js). Kind stays null until the OPFS path names it.
   let sourceKind = null
+  // The OPFS path prefix the source is staged at (OPFS/entryGate.js#modelEntryKey),
+  // handed to the parse as its lease's entry hint: the engine host's entry gate
+  // matches a lease still opening on it (layering.md §4.7). Null for an upload
+  // and anything not staged, which the gate then treats as any entry.
+  let opfsEntryHint = null
   let bufferedReason = 'unknown'
   if (inMemoryFile !== undefined) {
     bufferedReason = 'in-memory'
@@ -554,6 +599,7 @@ export async function load(
         kindLabel = 'local'
         debug().log('Loader#load: local file:', path)
         evictOpfsSource = () => deleteFileFromOPFS(path, 'bldrs-ai', 'BldrsLocalStorage', 'V1', 'Projects')
+        opfsEntryHint = modelEntryKey('BldrsLocalStorage', 'V1', 'Projects', path)
         file = await untilAborted(downloadToOPFS(
           path,
           path,
@@ -583,6 +629,7 @@ export async function load(
           // shaHash — the key must match the one the OPFS lookup uses.
           opfsEntryKey = {filePath, shaHash, owner, repo, branch}
           evictOpfsSource = () => deleteFileFromOPFS(filePath, shaHash, owner, repo, branch)
+          opfsEntryHint = modelEntryKey(owner, repo, branch, filePath)
 
           // GitHub gives us a stable upstream sha *before* we download — so
           // the GLB cache lookup can happen pre-download (fastest hit path).
@@ -635,6 +682,7 @@ export async function load(
           // BldrsLocalStorage/V1/Projects.
           evictOpfsSource = () =>
             deleteFileFromOPFS(opfsFilename, pathUrl.host, 'BldrsLocalStorage', 'V1', 'Projects')
+          opfsEntryHint = modelEntryKey('BldrsLocalStorage', 'V1', 'Projects', opfsFilename)
           debug().log(`Loader#load: downloadToOPFS with opfsFilename:`, opfsFilename)
           file = await untilAborted(downloadToOPFS(
             path,
@@ -1037,11 +1085,6 @@ export async function load(
   // for IFC loads, or a generic error otherwise), so `model` is always
   // truthy past this point — no post-call null check is needed here.
   let model
-  // The engine of a model parsed after the load was given up; nothing else
-  // would close it if the viewer outlived the abort.
-  const closeEngineOf = (parsed) => {
-    parsed?.engine?.close?.()
-  }
   try {
     // Before the parse: the stretch since the last raced await (hashing, the
     // cache lookup, buffering, the gzip and archive envelopes) is not.
@@ -1049,29 +1092,20 @@ export async function load(
     // An IFC/STEP parse takes the signal itself (ShareIfcLoader#parse). The
     // mesh loaders cannot be stopped: their parse runs on and its model is
     // dropped, never registered with the viewer (below).
-    const reading = readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
-      onProgress, {onIndexed, onFirstMesh, signal, report})
-    try {
-      model = await untilAborted(reading)
-    } catch (e) {
-      if (isAborted(signal)) {
-        reading.then(closeEngineOf, () => null)
-      }
-      throw e
-    }
+    // An engine a parse given up on still holds is a lease of the load's
+    // port, so the session that holds it releases it (when it closes, or
+    // begins its next run): nothing here closes an engine (layering.md §4.3).
+    model = await untilAborted(readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
+      onProgress, {...ctx.hooks, signal: ctx.signal, report: ctx.report, engine: ctx.engine, entryHint: opfsEntryHint}))
   } catch (e) {
     // The OPFS condition is dropped, unreported: this load failed, so
     // CadView's captureException already covers it, and a message as well
     // would make one failure two events (Share#2103 review).
     throw markIfOutOfMemory(e)
   }
-  if (isAborted(signal)) {
-    // Parsed, but given up before it could be used. An IFC/STEP model is
-    // registered with the viewer, whose dispose closes its engine too; close
-    // it now so a viewer that outlives the abort doesn't keep it.
-    closeEngineOf(model)
-    throwIfLoadAborted(signal)
-  }
+  // Parsed, but given up before it could be used: its engine's lease is the
+  // session's to release.
+  throwIfLoadAborted(signal)
   // "Recovered" means the fallback actually produced a model: the direct
   // fetch succeeded AND its bytes passed the LFS, gzip/archive and readModel
   // steps above. Only then is the OPFS condition a degraded-but-working load
@@ -1106,8 +1140,9 @@ export async function load(
     // would sit in the engine's heap through the idle wait before the writer
     // runs. Burn-in gated with the demand path, as it always was.
     if (isFeatureEnabled('demandGeometry')) {
-      // eslint-disable-next-line new-cap
-      model.ifcManager.ifcAPI.ReleaseModelGeometry?.(model.modelID)
+      // Fire and forget, as the load's reads did before slice N: a failed
+      // release only leaves the heap as it was.
+      engine.release?.({geometry: true})?.catch?.(() => null)
     }
   }
 
@@ -1352,7 +1387,7 @@ export async function load(
         capture: engine ? (opts) => engine.capture(opts).then((captured) => {
           // Page-side, so a spec can tell where the captures ran: the
           // worker's own `[glb]` lines print in the worker's console.
-          glbVerbose(`writer: engine captures ran in the ${engine.kind} engine ` +
+          glbVerbose(`writer: engine captures ran in the ${engineName(engine)} engine ` +
             `in ${Math.round(captured.captureMs)}ms`)
           return captured
         }) : null,
@@ -1425,7 +1460,7 @@ function spillEngineSource(engine, sourceFile) {
   return engine.spill(sourceFile ?? null).then((result) => {
     if (result?.spilled) {
       glbInfo(
-        `source spill (${engine.kind} engine): released resident source buffer (${sourceFile?.size}B); ` +
+        `source spill (${engineName(engine)} engine): released resident source buffer (${sourceFile?.size}B); ` +
         `property reads now page windows through ${result.source?.kind ?? 'a store'}`)
     } else if (result?.released) {
       // A windowed open on the Blob store, which held the whole file for the
@@ -1433,13 +1468,13 @@ function spillEngineSource(engine, sourceFile) {
       // is the store's own count, there being no File on the no-writer path.
       const bytes = result.source?.residentBytes ?? sourceFile?.size
       glbInfo(
-        `source spill (${engine.kind} engine): released the Blob store's whole-file copy (${bytes}B); ` +
+        `source spill (${engineName(engine)} engine): released the Blob store's whole-file copy (${bytes}B); ` +
         'property reads now page windows from the File')
     } else {
-      glbVerbose(`source spill (${engine.kind} engine): kept resident (${result?.reason ?? 'no reason given'})`)
+      glbVerbose(`source spill (${engineName(engine)} engine): kept resident (${result?.reason ?? 'no reason given'})`)
     }
   }).catch((e) => {
-    glbVerbose(`source spill (${engine.kind} engine): failed (kept resident):`, e?.message ?? e)
+    glbVerbose(`source spill (${engineName(engine)} engine): failed (kept resident):`, e?.message ?? e)
   })
 }
 
@@ -2085,6 +2120,12 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
   for (const [key, validate] of [
     [APPLIED_COORDINATION_KEY, validAppliedCoordination],
     [COORDINATION_OFFSET_KEY, validCoordinationOffset],
+    // The model's place on Earth rides with them (Share#2412); a frozen
+    // frame is copied so the model's userData stays a plain object.
+    [EARTH_FRAME_KEY, (v) => {
+      const frame = validEarthFrame(v)
+      return frame ? {...frame} : null
+    }],
   ]) {
     if (!model.userData || !(key in model.userData)) {
       continue
@@ -2324,7 +2365,8 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
  * @param {Function} [onProgress] progress callback for IFC loading
  * @param {object} [parseOptions] passed to an IFC/STEP loader's `parse` as
  *   its options (`ShareIfcLoader#parse`: `onIndexed`, `onFirstMesh`,
- *   `signal`, `report`); a BLDLoader takes its `report`
+ *   `signal`, `report`, `engine`, `entryHint`); a BLDLoader takes its
+ *   `report` and `engine`
  * @return {object}
  */
 export async function readModel(
@@ -2365,10 +2407,11 @@ export async function readModel(
       if (onProgress) {
         onProgress('Parsing model data...')
       }
-      // A `.bld` assembly's nested loads report into this load's report
-      // (BLDLoader#parse); no other async loader takes options.
+      // A `.bld` assembly's nested loads report into this load's report and
+      // acquire through this load's engine port (BLDLoader#parse); no other
+      // async loader takes options.
       model = await (loader instanceof BLDLoader ?
-        loader.parse(modelData, basePath, {report: parseOptions.report}) :
+        loader.parse(modelData, basePath, {report: parseOptions.report, engine: parseOptions.engine}) :
         loader.parse(modelData, basePath))
     }
   } else {

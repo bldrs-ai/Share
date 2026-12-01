@@ -110,7 +110,7 @@ function makeViewer(engine) {
       ifcLastError: null,
       addIfcModel: jest.fn(),
       loader: {
-        ifcManager: {state: {models: []}, ifcAPI: {}},
+        ifcManager: {state: {models: []}},
       },
       context: {items: {ifcModels: []}, fitToFrame: jest.fn()},
     },
@@ -122,7 +122,7 @@ function makeViewer(engine) {
       model.add(new Mesh(new BufferGeometry()))
       model.modelID = 0
       model.engine = engine
-      model.ifcManager = {ifcAPI: {}}
+      model.ifcManager = {}
       return model
     }),
   }

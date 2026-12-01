@@ -134,7 +134,7 @@ const REAL = 4
 
 /**
  * A model whose engine resolves references the way both of Share's engines do:
- * `deref` calls `ifcAPI.properties.getItemProperties(0, id, true)`, and each
+ * `deref` calls the engine's `propertiesApi.getItemProperties(0, id, true)`, and each
  * call hands back a FRESH copy, as the worker facade (a structured clone) and
  * the main-thread compat surface both do.
  *
@@ -145,7 +145,7 @@ function engineModel(byId) {
   const read = (id) => (byId[id] === undefined ? undefined : structuredClone(byId[id]))
   return {
     getItemProperties: (id) => Promise.resolve(read(id)),
-    ifcManager: {ifcAPI: {properties: {getItemProperties: (modelID, id) => Promise.resolve(read(id))}}},
+    engine: {propertiesApi: {getItemProperties: (modelID, id) => Promise.resolve(read(id))}},
   }
 }
 

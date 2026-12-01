@@ -19,6 +19,7 @@ import {
 import {UploadNotInBrowserError} from '../OPFS/messages'
 import ShareIfcLoader from './ShareIfcLoader'
 import {ConwayEngine} from '../engine/ConwayEngine'
+import {installTestEngineHost} from '../engine/engineHost.fixture'
 import useStore from '../store/useStore'
 import {constructUploadedBlobPath, load, NotFoundError} from './Loader'
 import {dereferenceAndProxyDownloadContents} from './urls'
@@ -206,17 +207,20 @@ class MockFile {
 
 
 /**
- * The loader's arguments over a real ConwayEngine wrapping `ifcAPI` (a stub),
- * installed on the viewer's IFC namespace as ShareIfc installs its own, so
- * the parse and Loader.js#canOpenFromStore both see it.
+ * The loader's arguments, with a real ConwayEngine wrapping `ifcAPI` (a stub)
+ * on the viewer's IFC namespace, as Containers/viewer.js gives ShareIfc its
+ * own, so Loader.js#canOpenFromStore sees it; and an engine host that makes
+ * every load's engine over the same stub (installTestEngineHost), since the
+ * host makes each load's engine (open-t200 slice 1b).
  *
  * @param {object} ifc the `viewer.IFC` stub
  * @param {object} ifcAPI the Conway IfcAPI stub
- * @return {object} `{engine, ifc}`
+ * @return {object} `{ifc}`
  */
 function withViewerEngine(ifc, ifcAPI) {
   ifc.engine = new ConwayEngine({ifcAPI})
-  return {engine: ifc.engine, ifc}
+  installTestEngineHost({ifcAPI})
+  return {ifc}
 }
 
 describe('Loader exported helpers', () => {

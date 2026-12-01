@@ -47,8 +47,11 @@
 //   capabilities                        {openStream, openFromIndex, asyncPump,
 //                                       propertyTables, sourcePolicy, recapture}
 //   propertiesApi                       the web-ifc `properties` shape over the
-//                                       reads above, for the model's alias
-//                                       (`model.ifcManager.ifcAPI`, until slice N)
+//                                       reads above
+//   summary                             the `done` packet's summary, set by
+//                                       engineModelLoad when the load ends, null
+//                                       before (what a model reports its
+//                                       source mode from)
 //   modelID, closed, kind, info         `info.conwayVersion` once initialised
 import {IfcTypesMap} from '@bldrs-ai/conway/src/compat/web-ifc/types-map'
 import {Ev} from './protocol'
@@ -60,8 +63,33 @@ import {Ev} from './protocol'
  * @property {boolean} closed whether close() has run
  * @property {number} modelID -1 until the index
  * @property {object|null} capabilities see the file header
- * @property {object} geometry GeometrySource
+ * @property {GeometrySource} geometry the synchronous shape reads the batch builder makes
+ * @property {object|null} summary the `done` packet's summary; null before it
  * @property {object} propertiesApi the web-ifc `properties` shape
+ */
+
+
+/**
+ * The synchronous geometry reads a model's builders make of each new shape
+ * (`incrementalBatchedBuilder`, the `flatMeshTo*` builders, `IfcItemsMap`,
+ * `IfcInstanceMap`): exactly these three calls and no others, so a builder
+ * never reaches an engine's other surface. Named for web-ifc's calls, which
+ * Conway's compat layer serves for IFC and STEP alike. The `modelID` is the
+ * engine's own: an engine holds one model.
+ *
+ * A WorkerEngine serves them from the shapes its worker copied out and
+ * transferred, a ConwayEngine from the wasm heap; a load's `reads`
+ * (engineModelLoad.js#makeLoadReads) is one too, delegating to its current
+ * engine's.
+ *
+ * @typedef {object} GeometrySource
+ * @property {function(number, number): object} GetGeometry
+ *   `(modelID, geometryExpressID)` → an IfcGeometry (vertex/index data
+ *   pointers and sizes), or null for a shape that has none
+ * @property {function(number, number): Float32Array} GetVertexArray
+ *   `(pointer, size)` → interleaved position + normal
+ * @property {function(number, number): Uint32Array} GetIndexArray
+ *   `(pointer, size)` → triangle indices
  */
 
 
@@ -101,6 +129,20 @@ export const ENGINE_CLOSED = 'engine session closed'
 
 
 /**
+ * Where an engine runs, for a log line: `worker`, `inProcess` or
+ * `mainThread`. A caller outside `src/engine` reads it only through here, and
+ * only to print it; one that must behave differently asks
+ * `engine.capabilities` (EngineHost.guards.test.js, layering.md §4.1).
+ *
+ * @param {object|null} engine
+ * @return {string}
+ */
+export function engineName(engine) {
+  return engine?.kind ?? 'unknown'
+}
+
+
+/**
  * Conway's static type table: an IFC type code's name. The same table on
  * every engine, so `typeName` never needs one.
  *
@@ -115,7 +157,7 @@ export function ifcTypeName(code) {
 /**
  * The web-ifc `ifcAPI.properties` shape over an engine's reads, so
  * `makeIndexedModelHandle` and every consumer that reads a model's
- * `ifcManager.ifcAPI.properties` can be handed either engine unchanged. The
+ * `ifcManager.ifcAPI.properties` (the viewer's `ShareIfcManager`) can be handed either engine unchanged. The
  * leading `modelID` every method takes is ignored: an engine holds one model.
  *
  * @param {Engine} engine

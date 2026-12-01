@@ -57,8 +57,8 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 const OPENED_MODEL_ID = 7
 
 
-/** @return {object} IfcAPI stub for `parse` and the handle's reads */
-function makeIfcAPI() {
+/** @return {object} engine-reads stub for `parse` and the handle's reads */
+function makeReads() {
   return {
     GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
     OpenModel: jest.fn(),
@@ -100,7 +100,7 @@ describe('loader/ShareIfcLoader at the model\'s index (open-205 #2029)', () => {
     engine = makeFakeEngine({modelID: OPENED_MODEL_ID})
     createEngineModelLoad.mockImplementation(() => {
       load = makeFakeEngineLoad({
-        ifcAPI: makeIfcAPI(),
+        reads: makeReads(),
         engine,
         play: async ({onMeshBatch, onIndexed}) => {
           await onIndexed?.(OPENED_MODEL_ID)
@@ -142,10 +142,10 @@ describe('loader/ShareIfcLoader at the model\'s index (open-205 #2029)', () => {
     expect(order).toEqual(['indexed', 'batch'])
     expect(handle.isIndexedModel).toBe(true)
     expect(handle.modelID).toBe(OPENED_MODEL_ID)
-    // Its reads go to the engine that opened the model, and its alias is the
-    // load's.
+    // Its reads go to the engine that opened the model, and it carries no
+    // alias of the load (slice N removed `ifcManager.ifcAPI`).
     expect(handle.engine).toBe(engine)
-    expect(handle.ifcManager.ifcAPI).toBe(load.ifcAPI)
+    expect(handle.ifcManager).not.toHaveProperty('ifcAPI')
     await handle.getSpatialStructure(0, 'names')
     expect(engine.tree).toHaveBeenCalledWith({mode: 'names', includeSolids: true})
   })

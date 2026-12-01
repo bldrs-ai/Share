@@ -178,7 +178,7 @@ ColorManagement.enabled = true
  *      `web-ifc-viewer/dist/components/context/context.js`).
  *   2. `ShareIfc` — the in-repo Conway-backed IFC namespace (slice
  *      5d.4, replaced the fork's `IfcManager`). Constructs Conway's
- *      `IfcAPI` directly and exposes the `loader.ifcManager` /
+ *      `ConwayEngine` and exposes the `loader.ifcManager` /
  *      `selector` / `getProperties` / `addIfcModel` surface live code
  *      reads off `this.IFC`. Dropping it removed the last
  *      `web-ifc-viewer` import.
@@ -261,7 +261,7 @@ export class ShareViewer {
     //      unused before — are gone from the bundle.
     //   2. `ShareIfc` — in-repo Conway-backed IFC namespace (slice 5d.4,
     //      was the fork's `IfcManager`). Holds `IFC.loader.ifcManager`
-    //      (a `ShareIfcManager` over Conway's IfcAPI), a material-slot
+    //      (a `ShareIfcManager` over the viewer's ConwayEngine), a material-slot
     //      `IFC.selector`, plus `getProperties` / `addIfcModel` /
     //      `setWasmPath` / `dispose`. No `web-ifc-viewer` import remains.
     //
@@ -277,17 +277,17 @@ export class ShareViewer {
     this.context = new ThreeContext(ifcContext)
     // Slice 5d.4: in-repo Conway-backed IFC namespace (was the fork's
     // `IfcManager` via `makeForkIfc(ifcContext)`).
-    this.IFC = new ShareIfc(ifcContext)
+    // Its engine is the viewer build's idle ConwayEngine, a lease the
+    // caller holds (Containers/viewer.js#initViewer): the viewer owns none
+    // (design/tracks/open-t200/layering.md slice 1b).
+    this.IFC = new ShareIfc(ifcContext, {engine: options?.engine ?? null})
     // Install `ShareIfcLoader` at the top-level `viewer.ifcLoader` slot
     // (slice 5d.1). It owns the Conway-direct `parse(buffer)` entry point
-    // `Loader.js#findLoader` reads for `case 'ifc'`, and shares ShareIfc's
-    // engine (`viewer.IFC.engine`, the main-thread route's). Kept distinct
-    // from `viewer.IFC.loader` — which since 5d.4 is ShareIfc's own
-    // `ShareIfcManager` (Conway-backed), not a wit-three IFCLoader.
-    const engine = this.IFC.engine
-    if (engine) {
-      this.ifcLoader = new ShareIfcLoader({engine, ifc: this.IFC})
-    }
+    // `Loader.js#findLoader` reads for `case 'ifc'`; each load's engine is a
+    // lease the load's port acquires. Kept distinct from `viewer.IFC.loader`
+    // — which since 5d.4 is ShareIfc's own `ShareIfcManager` (Conway-backed),
+    // not a wit-three IFCLoader.
+    this.ifcLoader = new ShareIfcLoader({ifc: this.IFC})
     const renderer = this.context.getRenderer()
     const scene = this.context.getScene()
     const camera = this.context.getCamera()
@@ -832,14 +832,14 @@ export class ShareViewer {
         console.warn('IFC.dispose failed:', e)
       }
     }
-    // ShareIfc#dispose drops its own engine, but the loader shares it
-    // (constructor above). On the main-thread route
-    // (`?feature=disableEngineWorker`) that engine holds the whole WASM heap
-    // with the model's, and a disposed viewer can stay reachable for a while
-    // (stale React render scopes keep it). So after an in-app model switch
-    // the left model's engine stayed alive through the loader (open-205,
-    // #2019). A load reads `ifcLoader` when it starts (Loader.js#findLoader),
-    // and nothing loads into a disposed viewer.
+    // The loader is dropped with the viewer: a disposed viewer can stay
+    // reachable for a while (stale React render scopes keep it), and what it
+    // reaches it keeps alive. Before slice 1b the loader shared the viewer's
+    // engine, which on the main-thread route held the whole WASM heap, so the
+    // left model's engine stayed alive through it after an in-app switch
+    // (open-205, #2019); it holds no engine now, but nothing loads into a
+    // disposed viewer either. A load reads `ifcLoader` when it starts
+    // (Loader.js#findLoader).
     this.ifcLoader = null
     if (this.context) {
       try {

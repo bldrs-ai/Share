@@ -15,7 +15,12 @@ import {ESLint} from 'eslint'
  *   - a grep for a dynamic `import()` of Conway outside `src/engine`, which
  *     the rule does not see;
  *   - `ShareIfcLoader.js` on one parse path: no `engineLoad` fork, and no
- *     `IfcAPI` named.
+ *     `IfcAPI` named;
+ *   - slice N: no `ifcAPI` or `IfcAPI` identifier anywhere in production code
+ *     outside `src/engine`. The importing rule stops a file naming Conway's
+ *     package; this stops it calling its own object by IFC's name when the
+ *     object also serves STEP (builders take a `geometry`, readers use
+ *     `model.engine`). A comment may still cite Conway's class.
  */
 
 
@@ -142,5 +147,22 @@ describe('engine/conwayImportBoundary', () => {
     expect(code).not.toMatch(/engineLoad\s*[!=]==?\s*null/)
     expect(code).not.toMatch(/\bIfcAPI\b/)
     expect(code).not.toMatch(/parseIfcWithConway/)
+  })
+
+
+  it('slice N: no ifcAPI or IfcAPI identifier in production code outside src/engine', () => {
+    // Any identifier carrying the name (`ifcAPI`, `makeIfcAPI`, `.ifcAPI`).
+    const named = /[iI]fcAPI/
+    const mentions = (file) => named.test(withoutComments(fs.readFileSync(file, 'utf8')))
+    const relOf = (file) => path.relative(SRC, file).split(path.sep).join('/')
+    const outside = sourceFiles(SRC).filter((file) => isGuarded(relOf(file)))
+    // Not vacuous: the scan covers the model's builders, and it does find the
+    // name where it is allowed to live, in the engine.
+    expect(outside.map(relOf)).toEqual(expect.arrayContaining([
+      'model/incrementalBatchedBuilder.js', 'model/flatMeshToBatchedModel.js', 'loader/ShareIfcLoader.js']))
+    expect(sourceFiles(path.join(SRC, 'engine')).some(mentions)).toBe(true)
+    expect(named.test(withoutComments('export function f(ifcAPI) {\n  return ifcAPI\n}'))).toBe(true)
+    expect(named.test(withoutComments('// Conway\'s IfcAPI\n/** @param {object} ifcAPI */'))).toBe(false)
+    expect(outside.filter(mentions).map(relOf)).toEqual([])
   })
 })
