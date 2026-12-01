@@ -5,6 +5,7 @@ import {
   NO_FRAME,
   compoundAngleToDegrees,
   earthFrameFromIfcSite,
+  metresPerUnitFromStamp,
   normalizeTrueNorth,
   renderToEcefMatrix,
 } from './earthFrame'
@@ -96,6 +97,14 @@ describe('earthFrameFromIfcSite', () => {
     expect(frame.trueNorth[1]).toBeCloseTo(0.8, 12)
   })
 
+  it('reads RefElevation in the file\'s unit: a millimetre site at 432 m', () => {
+    const mmStamp = new Matrix4().makeScale(0.001, 0.001, 0.001).multiply(new Matrix4().fromArray(NORMALIZE))
+    const metresPerUnit = metresPerUnitFromStamp({appliedCoordination: mmStamp.toArray()})
+    expect(metresPerUnit).toBeCloseTo(0.001, 12)
+    const {frame} = earthFrameFromIfcSite({...INDEX_SITE, RefElevation: 432000}, {metresPerUnit})
+    expect(frame.height).toBeCloseTo(432, 9)
+  })
+
   it('says why there is no frame', () => {
     expect(earthFrameFromIfcSite(null).reason).toBe(NO_FRAME.MISSING)
     expect(earthFrameFromIfcSite({RefLatitude: [46, 54, 0]}).reason).toBe(NO_FRAME.MISSING)
@@ -166,6 +175,14 @@ describe('renderToEcefMatrix', () => {
     const m = renderToEcefMatrix(frame, {})
     expectNear(apply(m, [10, 0, 0]), along(origin, east, 10))
     expectNear(apply(m, [0, 10, 0]), along(origin, up, 10))
+  })
+
+  it('treats a singular stamp as no stamp rather than producing NaN', () => {
+    const zeros = new Array(16).fill(0)
+    const m = renderToEcefMatrix(frame, {appliedCoordination: zeros})
+    expect(m.elements.every(Number.isFinite)).toBe(true)
+    expectNear(apply(m, [10, 0, 0]), along(origin, east, 10))
+    expect(metresPerUnitFromStamp({appliedCoordination: zeros})).toBe(1)
   })
 
   it('ignores a malformed stamp rather than producing NaN', () => {

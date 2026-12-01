@@ -53,6 +53,9 @@ const MAX_LAT_DEG = 90
 const MAX_LON_DEG = 180
 // A TrueNorth shorter than this has no direction to normalize.
 const MIN_DIRECTION_LENGTH = 1e-9
+// A stamp whose determinant is this small has no usable inverse. A real one is
+// the unit scale cubed: 1e-9 for millimetres, far above this.
+const MIN_DETERMINANT = 1e-30
 
 
 /**
@@ -101,11 +104,14 @@ export function normalizeTrueNorth(value) {
  * @param {object} site the IfcSite's attributes, as the property reader
  *   returns them (`RefLatitude`, `RefLongitude`, `RefElevation`)
  * @param {object} [opts]
+ * @param {number} [opts.metresPerUnit] the file's length unit in metres
+ *   (0.001 for a millimetre IFC). RefElevation is in that unit. Read it off
+ *   the model's coordination stamp with {@link metresPerUnitFromStamp}.
  * @param {*} [opts.trueNorth] the geometric representation context's
  *   TrueNorth ratios
  * @return {{frame: ?object, reason: ?string}} the frame, or null and why not
  */
-export function earthFrameFromIfcSite(site, {trueNorth} = {}) {
+export function earthFrameFromIfcSite(site, {metresPerUnit = 1, trueNorth} = {}) {
   if (!site || site.RefLatitude === undefined || site.RefLatitude === null ||
     site.RefLongitude === undefined || site.RefLongitude === null) {
     return {frame: null, reason: NO_FRAME.MISSING}
@@ -119,13 +125,14 @@ export function earthFrameFromIfcSite(site, {trueNorth} = {}) {
   return checkedFrame({
     lat,
     lon,
-    // RefElevation is above sea level in the file's length unit; with no
+    // RefElevation is above sea level in the file's length unit (scaled to
+    // metres here: a millimetre site at 432 m says 432000); with no
     // geoid model in the page, it is taken as metres above the ellipsoid.
     // The geoid departs from WGS84 by up to ~100 m, which the Earth layer's
     // terrain will show as the model floating or sinking; the map
     // conversion path (#2405) carries an orthogonal height datum and
     // replaces this.
-    height: Number.isFinite(elevation) ? elevation : 0,
+    height: Number.isFinite(elevation) && Number.isFinite(metresPerUnit) ? elevation * metresPerUnit : 0,
     trueNorth: normalizeTrueNorth(unwrap(trueNorth)),
     source: 'ifcSite',
   })
@@ -158,6 +165,49 @@ function unwrap(v) {
     return v.value
   }
   return v
+}
+
+
+/**
+ * @param {Array<number>} a column-major mat4
+ * @return {number} the length of its first column: conway's unit scale, since
+ *   `A = scale · NormalizeMat · translate(-anchor)`
+ */
+function columnLength(a) {
+  return Math.hypot(a[0], a[1], a[2])
+}
+
+
+/**
+ * The stamp, when it is a frame that can be inverted; null otherwise.
+ * `validAppliedCoordination` checks shape and finiteness, which a zeroed or
+ * otherwise singular matrix passes (a hand-edited or corrupt cache artifact
+ * can carry one), and its inverse is NaN everywhere.
+ *
+ * @param {*} value candidate stamp
+ * @return {?Array<number>}
+ */
+function invertibleStamp(value) {
+  const a = validAppliedCoordination(value)
+  if (!a) {
+    return null
+  }
+  const det = new Matrix4().fromArray(a).determinant()
+  return Number.isFinite(det) && Math.abs(det) > MIN_DETERMINANT && columnLength(a) > 0 ? a : null
+}
+
+
+/**
+ * The file's length unit in metres, from the model's coordination stamp.
+ * 1 when there's no usable stamp (three's loaders deliver metres).
+ *
+ * @param {object} [stamp] the model's `userData`
+ * @param {Array<number>} [stamp.appliedCoordination]
+ * @return {number}
+ */
+export function metresPerUnitFromStamp({appliedCoordination} = {}) {
+  const a = invertibleStamp(appliedCoordination)
+  return a ? columnLength(a) : 1
 }
 
 
@@ -197,13 +247,13 @@ const NORMALIZE = new Matrix4().set(
  * @return {Matrix4}
  */
 export function renderToEcefMatrix(frame, {appliedCoordination, coordinationOffset} = {}) {
-  const a = validAppliedCoordination(appliedCoordination)
+  const a = invertibleStamp(appliedCoordination)
   const offset = validCoordinationOffset(coordinationOffset) ?? [0, 0, 0]
 
   const renderToWorldMetres = new Matrix4()
   if (a) {
     const aMat = new Matrix4().fromArray(a)
-    const unit = Math.hypot(a[0], a[1], a[2])
+    const unit = columnLength(a)
     renderToWorldMetres
       .makeScale(unit, unit, unit)
       .multiply(aMat.clone().invert())
