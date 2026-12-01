@@ -3,9 +3,11 @@ import {clickGate, dismissLoadSnackbar} from '../../tests/e2e/export'
 import {resetGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
 import {
   HTTP_UNAUTHORIZED,
+  CACHE_HIT_AFTER_READY_MS,
   LIVE_TEST_TIMEOUT_MS,
   openLiveModel,
   opfsContainers,
+  reloadLiveModel,
   requireLive,
   setReturningVisitor,
   waitForArtifactWritten,
@@ -117,7 +119,7 @@ test.describe('Live smoke: anonymous', () => {
     expect(containers.map((c) => [c.version, c.codec])).toEqual(containers.map(() => [3, 'gzip']))
 
     resetGlbLogs(glbLogs)
-    await page.reload({waitUntil: 'domcontentloaded'})
-    await waitForGlbLog(glbLogs, 'cache HIT', LIVE_TEST_TIMEOUT_MS)
+    await reloadLiveModel(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_HIT_AFTER_READY_MS)
   })
 })
