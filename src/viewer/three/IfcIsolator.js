@@ -430,17 +430,19 @@ export default class IfcIsolator {
    *      from order-in-children).
    *
    * @param {Mesh|Mesh[]|null} subset
+   * @param {object|null} [parent] where to attach it instead of the scene:
+   *   the session's root, for the model itself (_restoreModelToScene)
    * @private
    */
-  _addSubsetToScene(subset) {
+  _addSubsetToScene(subset, parent = null) {
     const meshes = this._subsetMeshes(subset)
     if (meshes.length === 0) {
       return
     }
-    const scene = this.context.getScene()
+    const target = parent ?? this.context.getScene()
     const pickable = this.context.getPickableModels()
     for (const m of meshes) {
-      scene.attach(m)
+      target.attach(m)
       pickable.push(m)
     }
   }
@@ -657,7 +659,10 @@ export default class IfcIsolator {
       this._applyBatchedVisibility()
       return
     }
-    this._addSubsetToScene(this.ifcModel)
+    // Back under the session's root it was detached from, not loose in the
+    // scene: everything a load added stays under its root (layering.md §7
+    // "2a"), which is what a fit with no target frames.
+    this._addSubsetToScene(this.ifcModel, this.context.getModelRoot?.() ?? null)
   }
 
 

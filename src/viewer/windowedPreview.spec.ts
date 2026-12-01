@@ -60,8 +60,9 @@ async function holdIndex(page: Page) {
 function previewOnScreen(page: Page): Promise<{meshes: number, elements: number}> {
   return page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
-    const scene = (window as any).store.getState().viewer.context.getScene()
-    const meshes = scene.children.filter((c: any) => c.userData?.isLoadPreview)
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = (window as any).store.getState().viewer.context.getModelRoot() ?? {children: []}
+    const meshes = sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)
       .flatMap((g: any) => g.children)
       .filter((m: any) => m.userData?.previewExpressID !== undefined)
     return {meshes: meshes.length, elements: new Set(meshes.map((m: any) => m.userData.previewExpressID)).size}

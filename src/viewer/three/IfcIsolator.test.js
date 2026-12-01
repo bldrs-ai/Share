@@ -23,6 +23,7 @@ import {
 } from 'three'
 import {applyVisibilityHash, writeVisibilityHash} from '../../Components/Residency/visibilityHash'
 import IfcIsolator from './IfcIsolator'
+import {createModelRoot} from '../../model/loadEvents'
 
 
 // Mock the heavy dependencies so the constructor doesn't crash.
@@ -57,6 +58,7 @@ function makeIsolator(overrides = {}) {
   const pickable = overrides.pickable ?? []
   const context = {
     getScene: () => scene,
+    getModelRoot: () => overrides.modelRoot ?? null,
     getPickableModels: () => pickable,
     getClippingPlanes: () => [],
     renderer: {
@@ -624,6 +626,29 @@ describe('viewer/three/IfcIsolator', () => {
       expect(pickable).toContain(model)
       expect(iso.unhiddenSubset).toBeNull()
       expect(iso.hiddenIds).toEqual([])
+    })
+
+    // layering.md §7 "2a": the model lives under its session's root, and a
+    // hide that detached it must put it back there, not loose in the scene,
+    // where a fit with no target (the root) would no longer find it.
+    it('unhide-all restores the model under its session root, not loose in the scene', () => {
+      const scene = new Group()
+      const root = createModelRoot()
+      scene.add(root)
+      const pickable = []
+      const iso = makeIsolator({scene, pickable, modelRoot: root})
+      const {model} = makeHierarchicalModel()
+      root.add(model)
+      pickable.push(model)
+      iso.ifcModel = model
+      iso.visualElementsIds = [100, 200, 300]
+      iso.spatialStructure = {}
+      iso.hiddenIds = [100]
+      iso.initHideOperationsSubset([200, 300])
+      expect(model.parent === null).toBe(true)
+      iso.unHideAllElements()
+      expect(model.parent === root).toBe(true)
+      expect(scene.children.includes(model)).toBe(false)
     })
 
     it('hideOccurrence hides one occurrence\'s instances, leaving the reused part\'s siblings', () => {

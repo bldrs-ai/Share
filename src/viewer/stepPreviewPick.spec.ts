@@ -133,9 +133,10 @@ function previewMeshes(page: Page): Promise<Array<{uuid: string, id: number, pat
   painted: boolean}>> {
   return page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
-    const scene = (window as any).store.getState().viewer.context.getScene()
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = (window as any).store.getState().viewer.context.getModelRoot() ?? {children: []}
     const out: any[] = []
-    for (const group of scene.children.filter((c: any) => c.userData?.isLoadPreview)) {
+    for (const group of sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)) {
       for (const mesh of group.children) {
         const u = mesh.userData ?? {}
         if (Number.isFinite(u.previewExpressID) && Array.isArray(u.previewOccurrencePath)) {
@@ -164,13 +165,14 @@ function previewTargets(page: Page): Promise<PreviewTarget[]> {
   return page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const scene = viewer.context.getScene()
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = viewer.context.getModelRoot() ?? {children: []}
     const camera = viewer.context.getCamera()
     const canvas = document.querySelector('canvas') as HTMLCanvasElement
     const rect = canvas.getBoundingClientRect()
     const ON_SCREEN = 0.9
     const out: any[] = []
-    for (const group of scene.children.filter((c: any) => c.userData?.isLoadPreview)) {
+    for (const group of sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)) {
       group.updateMatrixWorld(true)
       for (const mesh of group.children) {
         const u = mesh.userData ?? {}
@@ -217,7 +219,7 @@ async function previewAt(page: Page, x: number, y: number): Promise<string | nul
   return await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const targets = viewer.context.getScene().children.filter((c: any) => c.userData?.isLoadPreview)
+    const targets = (viewer.context.getModelRoot()?.children ?? []).filter((c: any) => c.userData?.isLoadPreview)
     targets.forEach((t: any) => t.updateMatrixWorld(true))
     for (const hit of viewer.context.castRay(targets)) {
       if (Array.isArray(hit.object?.userData?.previewOccurrencePath)) {
