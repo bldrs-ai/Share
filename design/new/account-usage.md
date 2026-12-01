@@ -385,6 +385,12 @@ existing behaviour, shared with every function that uses it.
   `checkout_first_reached` goes out a second time. Keeping a dedupe record
   through an opt-out would keep account-keyed analytics the user asked us to
   drop, so the rare double count is the accepted cost (codex on #2407).
+  A narrower form of it: a send that fails deletes its marker, and Blobs has
+  no conditional delete. So an opt-out and an opt-in landing inside one GA
+  send's 1.5 s timeout, followed by another step, could see the late
+  failure delete the newer marker, and a later step counts again. Closing
+  that needs a "failed" state claimed with `onlyIfMatch`, which every reader
+  then has to skip. That's not worth it for a sequence this narrow.
 - **An opt-out can finish while a first-reached send is in flight.** The
   marker write is followed by a fresh preference read, and only an
   opted-in answer lets the GA send go. An opt-out that completes between
