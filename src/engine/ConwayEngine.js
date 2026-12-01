@@ -39,6 +39,7 @@
 // stays idle, a `mainThread` lease of its own, for what reads it directly:
 // Loader.js#canOpenFromStore's probe and the manager a GLB cache hit and a
 // mesh model share. Only the host constructs one (EngineHost.test.js).
+import {readIfcSiteReference} from './ifcSiteReference'
 import {IfcAPI} from '@bldrs-ai/conway/web-ifc'
 import {isFeatureEnabled} from '../FeatureFlags'
 import debug, {WARN} from '../utils/debug'
@@ -647,6 +648,9 @@ export class ConwayEngine {
         // unstamped, as it does for an engine without the call.
       }
     }
+    // Where the file says it is (Share#2412), as engineHandler.js reports
+    // it for the worker, so both engines' summaries carry the same thing.
+    summary.ifcSiteReference = await readIfcSiteReference(api, modelID)
     if (typeof api.GetLinearScalingFactor === 'function') {
       // eslint-disable-next-line new-cap
       summary.linearScalingFactor = api.GetLinearScalingFactor(modelID)

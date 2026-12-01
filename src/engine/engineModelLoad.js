@@ -127,6 +127,14 @@ export function makeEngineIfcApi() {
   Object.defineProperty(facade, 'getStatistics', {
     get: () => (facade.summary?.statistics ? () => statisticsView(facade.summary.statistics) : undefined),
   })
+  // Where the file says it is on Earth (Share#2412): the IfcSite's reference
+  // location, which both engines put on the summary (engineHandler.js,
+  // ConwayEngine.js). ShareIfcLoader#stampEarthFrame reads it; absent, as
+  // the other summary reads are, when the engine didn't report one.
+  Object.defineProperty(facade, 'GetIfcSiteReference', {
+    get: () => (facade.summary && 'ifcSiteReference' in facade.summary ?
+      () => facade.summary.ifcSiteReference : undefined),
+  })
   Object.defineProperty(facade, 'GetAppliedCoordinationMatrix', {
     get: () => (facade.summary?.appliedCoordination !== undefined ?
       () => facade.summary.appliedCoordination : undefined),

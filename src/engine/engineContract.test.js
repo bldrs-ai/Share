@@ -52,6 +52,12 @@ jest.mock('../OPFS/utils', () => ({
 }))
 
 
+// index.ifc's IfcSite RefLatitude, and the same in degrees (Share#2412).
+// eslint-disable-next-line no-magic-numbers
+const INDEX_SITE_LATITUDE = [46, 54, 0, 0]
+const INDEX_SITE_LATITUDE_DEG = 46.9
+const DEG_DIGITS = 12
+
 const FIXTURES = {
   ifc: path.resolve(__dirname, '../../public/index.ifc'),
   step: path.resolve(__dirname, '../../public/index.step'),
@@ -138,6 +144,8 @@ function readsOfSummary(summary) {
     coordinationMatrix: summary.coordinationMatrix,
     appliedCoordination: summary.appliedCoordination,
     linearScalingFactor: summary.linearScalingFactor,
+    // Where the file says it is (Share#2412).
+    ifcSiteReference: summary.ifcSiteReference,
   }
 }
 
@@ -227,6 +235,7 @@ async function loadOn(make, format) {
     // What the parse stamped from it, so a value the alias misread shows too.
     modelMatrix: Array.from(model.matrix.elements),
     modelAppliedCoordination: model.userData.appliedCoordination,
+    modelEarthFrame: model.userData.earthFrame,
   }
 
   const tree = await engine.tree({mode: 'names', includeSolids: true})
@@ -330,6 +339,19 @@ describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
     expect(onPage.fromSummary.coordinationMatrix).toHaveLength(MAT4_ELEMENTS)
     expect(onPage.fromSummary.statistics.getProductCount).toBeGreaterThan(0)
     expect(onWorker.fromSummary).toEqual(onPage.fromSummary)
+  })
+
+  it('places the model on Earth the same way on either engine', () => {
+    if (format === 'ifc') {
+      // index.ifc's IfcSite: 46°54' N, 8°15' E.
+      expect(onPage.fromSummary.ifcSiteReference.RefLatitude).toEqual(INDEX_SITE_LATITUDE)
+      expect(onPage.fromSummary.modelEarthFrame.lat).toBeCloseTo(INDEX_SITE_LATITUDE_DEG, DEG_DIGITS)
+    } else {
+      // A STEP file has no IfcSite; neither engine invents one.
+      expect(onPage.fromSummary.ifcSiteReference).toBeNull()
+      expect(onPage.fromSummary.modelEarthFrame).toBeUndefined()
+    }
+    expect(onWorker.fromSummary.modelEarthFrame).toEqual(onPage.fromSummary.modelEarthFrame)
   })
 
   it('answers the same reads', () => {

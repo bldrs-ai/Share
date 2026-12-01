@@ -72,6 +72,7 @@ import {
   validAppliedCoordination,
   validCoordinationOffset,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY, validEarthFrame} from '../model/earthFrame'
 import {hydrateBatchedModelFromInstancedGlb} from '../model/instancedGlbToBatchedModel'
 import {EvictedOpfsSourceError, isUnusableOpfsSource} from './opfsSourceHealth'
 import {PART21_LOADER_TYPES, engineFormatOf} from '../engine/part21Formats'
@@ -2118,6 +2119,12 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
   for (const [key, validate] of [
     [APPLIED_COORDINATION_KEY, validAppliedCoordination],
     [COORDINATION_OFFSET_KEY, validCoordinationOffset],
+    // The model's place on Earth rides with them (Share#2412); a frozen
+    // frame is copied so the model's userData stays a plain object.
+    [EARTH_FRAME_KEY, (v) => {
+      const frame = validEarthFrame(v)
+      return frame ? {...frame} : null
+    }],
   ]) {
     if (!model.userData || !(key in model.userData)) {
       continue
