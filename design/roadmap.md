@@ -1,7 +1,7 @@
 # Bldrs Share Roadmap
 
-**Status:** Draft v0.25 — documented the shipped Share dialog, local-only gate and GLB export
-**Date:** 2026-11-25
+**Status:** Draft v0.26 — formats and the Earth layer placed: city-model epics, `view-310`, Track `apps-t301`
+**Date:** 2026-11-30
 **Owner:** Pablo
 **Source baseline:** `Share Requirements` Google Doc (Aug 2021, last updated Nov 2022); PDF extract is in this repo's history.
 
@@ -12,6 +12,8 @@ This doc owns the epic list, IDs, tiers and phases (§3.1), the Tracks (§3.2), 
 - **Epic** = verb-shaped product capability the user experiences (Open, View, Share, …); one `epic`-labeled issue each.
 - **Story** = scoped user-visible feature with E2E (Playwright) coverage as the acceptance gate; one `story`-labeled issue each.
 - **Track** = orthogonal subsystem rebuild that unblocks several Epics; each has a design doc in `design/new/`.
+- **Formats** (decided 2026-11-30): a format, or a family of formats, that brings an audience of its own is an Open epic, with the stories that audience needs beyond opening the file (`open-310` VoxCity, `open-320` CityGML and CityJSON). One more loader for a format the same users already bring is a task under `open-100`. There is no format track: how a format is added is [adding-model-formats.md](new/adding-model-formats.md), the load pipeline is `view-t100`'s and `open-t200`'s, and a model's place on Earth is `apps-t301`'s.
+- **Layers from other renderers** (decided 2026-11-30): what the user sees is a View epic (`view-310`, the Earth); hosting the other renderer inside Share's view through Portal/NetGL is Track `apps-t301`, which sandboxed apps will draw through too.
 
 §3 is the overview (one table per verb group and one for the Tracks, each linking its issues), §4 and §5 are retired notes, §6 the MVP plan, §7 the AI-workspace pivot, §8 the post-MVP backlog.
 
@@ -50,7 +52,7 @@ One table per verb group. Each group has its purpose and its status, so there is
 
 User can open a model from local, cloud, or shared link, with format breadth and multi-model composition.
 
-**Status:** The 100-band epics (local, GitHub, Drive) are shipped, and Recents (`open-130`) is polish for Phase E. **Workspace shell:** projects drawer, TopBar and Profile/Share relocation are shipped behind `?feature=workspace` (`open-200`, renumbered from `assist-300` on 2026-11-18). Layout decided 2026-11-10 and refined 2026-11-18: the left nav lists each project's models and sessions, and a session's models open as tabs (`design/reqs/workspace.md`). **In flight:** the remaining half of in-app model switching (`open-205` Phase 1b: session-owned workers, close and eviction; the switch itself is on by default). Viewing several models together (`open-210`) is post-MVP.
+**Status:** The 100-band epics (local, GitHub, Drive) are shipped, and Recents (`open-130`) is polish for Phase E. **Workspace shell:** projects drawer, TopBar and Profile/Share relocation are shipped behind `?feature=workspace` (`open-200`, renumbered from `assist-300` on 2026-11-18). Layout decided 2026-11-10 and refined 2026-11-18: the left nav lists each project's models and sessions, and a session's models open as tabs (`design/reqs/workspace.md`). **In flight:** the remaining half of in-app model switching (`open-205` Phase 1b: session-owned workers, close and eviction; the switch itself is on by default). Viewing several models together (`open-210`) is post-MVP. **City models** (`open-310` VoxCity, `open-320` CityGML and CityJSON; design in [city-models.md](new/city-models.md)) are Pro-band and not started; VoxCity goes first, as the smallest first customer of the Earth layer.
 
 | Verb | ID | Name | Status | Phase | Tracks | Issue |
 |---|---|---|---|---|---|---|
@@ -62,12 +64,14 @@ User can open a model from local, cloud, or shared link, with format breadth and
 | Open | `open-205` | In-app model switching | 🟡 | AI | `open-t200`, `view-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2011" target="_blank" rel="noopener noreferrer">#2011</a> |
 | Open | `open-210` | View several models together | ⬜ | Post | `open-t200` | <a href="https://github.com/bldrs-ai/Share/issues/2192" target="_blank" rel="noopener noreferrer">#2192</a> |
 | Open | `open-300` | Open from any account I've connected | 🟡 | B | `identity-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2262" target="_blank" rel="noopener noreferrer">#2262</a> |
+| Open | `open-310` | Open a VoxCity city model (NEW) | ⬜ | Post | `apps-t301` | <a href="https://github.com/bldrs-ai/Share/issues/2399" target="_blank" rel="noopener noreferrer">#2399</a> |
+| Open | `open-320` | Open a CityGML or CityJSON city model (NEW) | ⬜ | Post | `apps-t301` | <a href="https://github.com/bldrs-ai/Share/issues/2402" target="_blank" rel="noopener noreferrer">#2402</a> |
 
 #### View
 
 User can inspect the model in 3D with the navigation, properties, search-by-element, slice, and isolation controls expected of a BIM viewer.
 
-**Status:** **Viewer and engine:** rebuilt on Conway-direct with the GLB cache (`view-t100`/`share-t101`), default-on. The per-model engine worker, render on demand and motion residency are on by default (kill switches `disableEngineWorker`, `disableRenderOnDemand`, `disableMotionResidency`), and hover is drawn on a held frame. Per the owner (2026-11-10), this was tested extensively and gives a mostly smooth frame rate on a ~900 MB IFC, with interactivity during load. **Remaining:** the public-launch gate (`view-130`, required for MVP, §6.0 item 1). `view-100` to `view-120` are shipped; `view-200` onward are post-MVP (§8).
+**Status:** **Viewer and engine:** rebuilt on Conway-direct with the GLB cache (`view-t100`/`share-t101`), default-on. The per-model engine worker, render on demand and motion residency are on by default (kill switches `disableEngineWorker`, `disableRenderOnDemand`, `disableMotionResidency`), and hover is drawn on a held frame. Per the owner (2026-11-10), this was tested extensively and gives a mostly smooth frame rate on a ~900 MB IFC, with interactivity during load. **Remaining:** the public-launch gate (`view-130`, required for MVP, §6.0 item 1). `view-100` to `view-120` are shipped; `view-200` onward are post-MVP (§8). **The Earth layer** (`view-310`) draws Cesium's Earth under a model placed on Earth, as a Portal/NetGL guest (Track `apps-t301`); design only.
 
 | Verb | ID | Name | Status | Phase | Tracks | Issue |
 |---|---|---|---|---|---|---|
@@ -81,6 +85,7 @@ User can inspect the model in 3D with the navigation, properties, search-by-elem
 | View | `view-220` | Common view ops (nav-cube, explode, undo, IDS) | ⬜ | Post | — | <a href="https://github.com/bldrs-ai/Share/issues/1881" target="_blank" rel="noopener noreferrer">#1881</a> |
 | View | `view-230` | Placemarks + maps-style issues w/filtering (🥇) | 🟡 | C, Post | `view-t100`, `notes-t200` | <a href="https://github.com/bldrs-ai/Share/issues/2276" target="_blank" rel="noopener noreferrer">#2276</a> |
 | View | `view-300` | ETL / Table view (❤️ Markus) | 🔮 | Post | `view-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2277" target="_blank" rel="noopener noreferrer">#2277</a> |
+| View | `view-310` | See a model in place on Earth (NEW) | ⬜ | Post | `apps-t301` | <a href="https://github.com/bldrs-ai/Share/issues/2403" target="_blank" rel="noopener noreferrer">#2403</a> |
 
 #### Share
 
@@ -144,7 +149,7 @@ User signs in, links data sources, and the system honors that even across primar
 
 Third-party (and dogfooded) apps add capabilities to Share via a stable API.
 
-**Status:** `apps-100` and `apps-110` are shipped. `apps-300` and `apps-310` are re-scoped by the AI pivot (MCP-first, shared with the in-app agent). The broken iframe integration (<a href="https://github.com/bldrs-ai/Share/issues/1386" target="_blank" rel="noopener noreferrer">#1386</a>) is the pivot's blocker (§7.4 AI.0).
+**Status:** `apps-100` and `apps-110` are shipped. `apps-300` and `apps-310` are re-scoped by the AI pivot (MCP-first, shared with the in-app agent). Track `apps-t301` hosts other renderers in the viewer through Portal/NetGL, Cesium's Earth first (`view-310`); the same host is how sandboxed apps will draw into the viewer. The broken iframe integration (<a href="https://github.com/bldrs-ai/Share/issues/1386" target="_blank" rel="noopener noreferrer">#1386</a>) is the pivot's blocker (§7.4 AI.0).
 
 | Verb | ID | Name | Status | Phase | Tracks | Issue |
 |---|---|---|---|---|---|---|
@@ -236,6 +241,7 @@ Each track has a tracking issue (the Issue column) that holds its status, its wo
 | T9 | Growth funnel & SEO surfaces (NEW) | → bizdev | G | bizdev | — | `grow-100`, `grow-200`, `grow-120` |
 | `assist-t300` | Agent runtime & conversation store (NEW) | 🟡 | AI (§7) | <a href="https://github.com/bldrs-ai/Share/issues/2303" target="_blank" rel="noopener noreferrer">#2303</a> | [ai-workspace](new/ai-workspace.md) | `assist-310`, `assist-400`, `search-310` |
 | `apps-t300` | App sandbox + MCP bridge (NEW) | 🟡 | AI (§7) | <a href="https://github.com/bldrs-ai/Share/issues/2225" target="_blank" rel="noopener noreferrer">#2225</a> | [snapshot](tracks/apps-t300.md), [ai-workspace](new/ai-workspace.md) | `assist-310`, `assist-320`, `create-310`, `apps-300`, `apps-310` |
+| `apps-t301` | Portal guest renderers in the viewer (NetGL), Earth first (NEW) | ⬜ | Post | <a href="https://github.com/bldrs-ai/Share/issues/2405" target="_blank" rel="noopener noreferrer">#2405</a> | [snapshot](tracks/apps-t301/README.md), [earth](tracks/apps-t301/earth.md) | `view-310`, `open-310`, `open-320`, `assist-320`, `apps-300` |
 | `create-t300` | Model edit substrate (NEW) | 🟡 | AI (§7) | <a href="https://github.com/bldrs-ai/Share/issues/2304" target="_blank" rel="noopener noreferrer">#2304</a> | [model-edit](new/model-edit.md), [create-engine](new/create-engine.md) | `create-300`, `create-310`, `create-320`, `share-200` V1+, §7.4 AI.5 |
 
 ## 4. Epic catalogue (retired)
@@ -393,6 +399,7 @@ Held over for after Phase E; items marked **→ §7** ride the pivot instead. Ro
 18. PDF "Social Updates" (ActivityPub); no current pull.
 19. `assist-410` Social broadcast plugins; placeholder from `conversational-cad.md` §5.
 20. `share-200` Model versioning and sharing ([#2144](https://github.com/bldrs-ai/Share/issues/2144)): S0 feasibility → V0 whole-file history → S1 public links; V1+ semantic stages coordinate with `create-t300` / AI.5. [Milestones and dispatch](new/model-versioning.md#8-milestones-and-acceptance-gates).
+21. Generate a city model for a place (NEW): pick a rectangle on the Earth layer and a server-side VoxCity job returns the `.h5`. An app rather than a format; no epic yet ([city-models.md](new/city-models.md) §5).
 
 ## 9. Issues and wiki
 
@@ -428,6 +435,7 @@ Standing convention (the original migration is done):
 
 # Changelog
 
+- **v0.26 (2026-11-30):** placed formats and the Earth layer (owner's request, after evaluating VoxCity and VoxCityGML). §1 now says where a format goes (an Open epic when it brings its own audience, a task under `open-100` otherwise, no format track) and where a layer from another renderer goes (a View epic, with its renderer hosting in a track). Added epics `open-310` VoxCity (<a href="https://github.com/bldrs-ai/Share/issues/2399" target="_blank" rel="noopener noreferrer">#2399</a>, stories <a href="https://github.com/bldrs-ai/Share/issues/2400" target="_blank" rel="noopener noreferrer">#2400</a>, <a href="https://github.com/bldrs-ai/Share/issues/2401" target="_blank" rel="noopener noreferrer">#2401</a>), `open-320` CityGML and CityJSON (<a href="https://github.com/bldrs-ai/Share/issues/2402" target="_blank" rel="noopener noreferrer">#2402</a>) and `view-310` the Earth (<a href="https://github.com/bldrs-ai/Share/issues/2403" target="_blank" rel="noopener noreferrer">#2403</a>, story <a href="https://github.com/bldrs-ai/Share/issues/2404" target="_blank" rel="noopener noreferrer">#2404</a>), and Track `apps-t301` (<a href="https://github.com/bldrs-ai/Share/issues/2405" target="_blank" rel="noopener noreferrer">#2405</a>): Portal/NetGL guest renderers in the viewer, Cesium's Earth first, the drawing half of the apps architecture beside `apps-t300`'s tools. Design: [city-models.md](new/city-models.md), [apps-t301](tracks/apps-t301/README.md). §8 gains the city-generation app. All Pro-band hypotheses; §6.0 is unchanged.
 - **v0.25 (2026-11-25):** documented the shipped Share dialog and its acceptance story ([#2374](https://github.com/bldrs-ai/Share/issues/2374)), the local-only Share gate and default-on GLB export. Updated the [scope snapshot](reqs/share-100.md) and [triage](reqs/share-100-triage.md). Epic IDs, phases and the MVP bar are unchanged.
 - **v0.24 (2026-11-24):** added Track `community-t100` (<a href="https://github.com/bldrs-ai/Share/issues/2330" target="_blank" rel="noopener noreferrer">#2330</a>): the feedback pipeline every feedback surface records through (`src/feedback/` and the `feedback` function, landed in <a href="https://github.com/bldrs-ai/Share/issues/2313" target="_blank" rel="noopener noreferrer">#2313</a> for the assistant's reply rating), with the store's reader, retention and rate limit as its first work item (<a href="https://github.com/bldrs-ai/Share/issues/2329" target="_blank" rel="noopener noreferrer">#2329</a>). Moved `design/new/feedback.md` into `design/tracks/community-t100/`. <a href="https://github.com/bldrs-ai/Share/issues/2312" target="_blank" rel="noopener noreferrer">#2312</a>, the app-wide feedback item, is now a `community-110` story. No IDs changed.
 - **v0.23 (2026-11-24):** added Track `open-t200` (<a href="https://github.com/bldrs-ai/Share/issues/2315" target="_blank" rel="noopener noreferrer">#2315</a>): the technical work behind the `open-2xx` epics (who holds an engine and a scene, and for how long), with its slices as sub-issues and its design in `design/tracks/open-t200/`. Renamed `design/dx/` to `design/tracks/` and its rubric to `tracks-rubric.md` (owner's decision); a track with design docs of its own is now a directory there.
