@@ -86,8 +86,10 @@ those limits in every region:
   retention 14 months. Those settings live in GA's admin; the owner sets
   them.
 - **Lifetime at most 13 months, never extended.** The draw time is part of
-  the id. An id older than 13 months (396 days) is replaced with a fresh
-  one, which isn't linked to the old one. A visit doesn't extend it.
+  the id. From the 13-month calendar anniversary of its draw
+  (`visitorId.js#visitorIdExpiryS`, in UTC; a 31st ends on the shorter
+  month's last day), it is replaced with a fresh one, which isn't linked
+  to the old one, and the functions drop it. A visit doesn't extend it.
 - **Data kept at most 25 months.** GA's retention is set to 14.
 - **An opt-out that works, and is easy to find.** "Count my visits" in the
   Profile menu, signed in or not (`ProfileControl.jsx`). Turning it off deletes the id and stores `off` in its place,

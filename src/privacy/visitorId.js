@@ -44,12 +44,32 @@ export const VISITOR_ID_PATTERN = /^\d{1,10}\.\d{1,10}$/
 const SECONDS_PER_DAY = 86400
 const MS_PER_SECOND = 1000
 
+// CNIL's cap on such an identifier's lifetime, in calendar months.
+const MAX_AGE_MONTHS = 13
+const MONTHS_PER_YEAR = 12
+
+
 /**
- * 13 months, rounded up to whole days: CNIL's cap on such an identifier's
- * lifetime. An id this old is replaced, and the functions drop one this old.
+ * When an id drawn at `drawnS` stops being in force: the 13-month calendar
+ * anniversary of the draw, in UTC. A fixed day count would run past it for
+ * draws in short months (codex on #2414: 396 days from 1 February reaches 4
+ * March). A draw on a day the target month lacks (31 January) ends on that
+ * month's last day, never spilling into the next.
+ *
+ * @param {number} drawnS the draw time, unix seconds
+ * @return {number} the expiry, unix seconds; an id is in force strictly before it
  */
-const MAX_AGE_DAYS = 396
-export const VISITOR_ID_MAX_AGE_S = MAX_AGE_DAYS * SECONDS_PER_DAY
+export function visitorIdExpiryS(drawnS) {
+  const drawn = new Date(drawnS * MS_PER_SECOND)
+  const months = drawn.getUTCMonth() + MAX_AGE_MONTHS
+  const year = drawn.getUTCFullYear() + Math.floor(months / MONTHS_PER_YEAR)
+  const month = months % MONTHS_PER_YEAR
+  // Day 0 of the next month is the last day of this one.
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  const expiry = Date.UTC(year, month, Math.min(drawn.getUTCDate(), lastDay),
+    drawn.getUTCHours(), drawn.getUTCMinutes(), drawn.getUTCSeconds())
+  return Math.floor(expiry / MS_PER_SECOND)
+}
 
 /**
  * The one host where an id is kept. `localStorage` is per origin, so an
@@ -96,7 +116,7 @@ export function isValidVisitorId(id, nowMs = Date.now()) {
   }
   const drawnS = Number(id.split('.')[1])
   const nowS = Math.floor(nowMs / MS_PER_SECOND)
-  return drawnS <= nowS + FUTURE_SLACK_S && nowS - drawnS <= VISITOR_ID_MAX_AGE_S
+  return drawnS <= nowS + FUTURE_SLACK_S && nowS < visitorIdExpiryS(drawnS)
 }
 
 

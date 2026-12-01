@@ -1,5 +1,4 @@
 import {
-  VISITOR_ID_MAX_AGE_S,
   VISITOR_ID_PATTERN,
   VISITOR_KEY,
   VISITOR_OFF,
@@ -10,6 +9,7 @@ import {
   isVisitorIdShape,
   setVisitorCounting,
   visitorId,
+  visitorIdExpiryS,
 } from './visitorId'
 
 
@@ -18,6 +18,8 @@ const NOW_MS = Date.UTC(2026, 11, 1, 12)
 const NOW_S = NOW_MS / 1000
 const DAY_S = 86400
 const HOST = 'bldrs.ai'
+// 2025-11-01 12:00 UTC: the 13-month anniversary of which is NOW_MS.
+const THIRTEEN_MONTHS_AGO_S = Date.UTC(2025, 10, 1, 12) / 1000
 
 
 /** @return {object} a Storage-like map, so each test starts empty */
@@ -65,7 +67,7 @@ describe('privacy/visitorId', () => {
 
     it('replaces an id past 13 months with an unrelated one', () => {
       const storage = memoryStorage()
-      storage.setItem(VISITOR_KEY, `7.${NOW_S - VISITOR_ID_MAX_AGE_S - 1}`)
+      storage.setItem(VISITOR_KEY, `7.${THIRTEEN_MONTHS_AGO_S}`)
       const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(99), nowMs: NOW_MS, hostname: HOST})
       expect(id).toBe(`99.${NOW_S}`)
       expect(storage.data.get(VISITOR_KEY)).toBe(id)
@@ -189,11 +191,31 @@ describe('privacy/visitorId', () => {
     })
   })
 
+  // codex on #2414: the 13-month calendar anniversary, not a day count.
+  describe('visitorIdExpiryS', () => {
+    const at = (y, m, d) => Date.UTC(y, m, d, 9, 30, 15) / 1000
+    it.each([
+      ['1 February 2025, a short month away', at(2025, 1, 1), at(2026, 2, 1)],
+      ['15 June 2025', at(2025, 5, 15), at(2026, 6, 15)],
+      ['31 January 2025: February has no 31st, so its last day', at(2025, 0, 31), at(2026, 1, 28)],
+      ['31 January 2027: into a leap February', at(2027, 0, 31), at(2028, 1, 29)],
+      ['1 December 2025, across the year end', at(2025, 11, 1), at(2027, 0, 1)],
+    ])('%s', (_, drawnS, expected) => {
+      expect(visitorIdExpiryS(drawnS)).toBe(expected)
+    })
+
+    it('an id drawn 1 February is out of force on 1 March a year later, not days after', () => {
+      const drawnS = at(2025, 1, 1)
+      expect(isValidVisitorId(`1.${drawnS}`, (at(2026, 2, 1) - 1) * 1000)).toBe(true)
+      expect(isValidVisitorId(`1.${drawnS}`, at(2026, 2, 1) * 1000)).toBe(false)
+    })
+  })
+
   describe('checks the functions use', () => {
     it.each([
       ['a fresh id', `1.${NOW_S}`, true, true],
-      ['13 months less a second', `1.${NOW_S - VISITOR_ID_MAX_AGE_S}`, true, true],
-      ['past 13 months', `1.${NOW_S - VISITOR_ID_MAX_AGE_S - 1}`, true, false],
+      ['13 months less a second', `1.${THIRTEEN_MONTHS_AGO_S + 1}`, true, true],
+      ['13 months to the second', `1.${THIRTEEN_MONTHS_AGO_S}`, true, false],
       ['a day ahead of the clock', `1.${NOW_S + DAY_S}`, true, true],
       ['days ahead of the clock', `1.${NOW_S + (2 * DAY_S)}`, true, false],
       ['a first word over uint32', `4294967296.${NOW_S}`, false, false],

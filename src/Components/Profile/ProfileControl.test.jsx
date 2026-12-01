@@ -503,6 +503,18 @@ describe('ProfileControl', () => {
       expect(localStorage.getItem('bldrs.visitor')).toBeNull()
     })
 
+    it('follows a change made in another tab', async () => {
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+      // Another tab turns it off: localStorage changes, and this tab hears it.
+      localStorage.setItem('bldrs.visitor', 'off')
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', {key: 'bldrs.visitor', newValue: 'off'}))
+      })
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'false')
+    })
+
     it('is offered signed in too', async () => {
       mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
       const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})

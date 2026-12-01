@@ -17,7 +17,7 @@ import {reportAuthFailure} from '../../Auth0/reportAuthFailure'
 import {getRenderMode, setRenderMode as saveRenderMode} from '../../privacy/preferences'
 import {trackSubscriptionFromToken} from '../../app/subscriptionTracking'
 import {setUsageReportsPreference, usageReportsEnabled} from '../../app/accountUsage'
-import {hasGlobalPrivacyControl, isVisitorCountingOn, setVisitorCounting} from '../../privacy/visitorId'
+import {VISITOR_KEY, hasGlobalPrivacyControl, isVisitorCountingOn, setVisitorCounting} from '../../privacy/visitorId'
 import useStore from '../../store/useStore'
 import {Themes} from '../../theme/Theme'
 import {assertDefinedBoolean} from '../../utils/assert'
@@ -123,6 +123,18 @@ export default function ProfileControl() {
     }
     setIsVisitCountingOn(isVisitorCountingOn())
   }
+  // Another tab of ours can change the setting; follow it, so the checkbox
+  // shows what the reports here will do (codex on #2414). `key` is null when
+  // that tab cleared all of localStorage.
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key === VISITOR_KEY || event.key === null) {
+        setIsVisitCountingOn(isVisitorCountingOn())
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
 
   useEffect(() => {
