@@ -355,6 +355,12 @@ export default function CadView({
         reportClientCapability('webgl_unavailable')
         setViewer(null)
         setIsWebglUnavailable(true)
+        // initViewer disposed the viewer the active session's model was in,
+        // and no next run will begin (beginLoad is what releases the previous
+        // run's engines), so release them here: the viewer owns no engine
+        // since open-t200 slice 1b, and nothing else would free the model's
+        // worker while the page shows this notice (Codex on #2417).
+        sessionHost.active?.releaseLeases()
         return
       }
       // Apply the persisted §6e render look (profile-menu toggle). Runs on

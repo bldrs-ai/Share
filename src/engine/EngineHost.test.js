@@ -147,6 +147,12 @@ describe('engine/EngineHost', () => {
       expect(host.snapshot().map((row) => row.owner).sort()).toEqual([1, 2])
     })
 
+    it('a port whose holder released the lease as it landed rejects as aborted, never with a null engine', async () => {
+      const port = host.portFor({owner: 1, modelKey: 'A', onLease: (lease) => lease.release()})
+      await expect(port.acquire({format: 'ifc'})).rejects.toBeInstanceOf(LoadAbortedError)
+      expect(host.snapshot()).toEqual([])
+    })
+
     it('a .bld object\'s own model key does not supersede its sibling\'s', async () => {
       const port = host.portFor({owner: 1, modelKey: 'scene.bld'})
       const a = await port.child('a.ifc').acquire({format: 'ifc'})
@@ -283,6 +289,26 @@ describe('engine/EngineHost', () => {
       expect(onEvict).toHaveBeenCalledWith({reason: EvictReason.RESTAGE})
       expect(shown.engine).toBe(foreground)
       expect(foreground.close).not.toHaveBeenCalled()
+    })
+
+    it('matches one way: a key longer than the entry does not match it', async () => {
+      // A hint is file-shaped, as every key is; `o/r/main/m` is not the
+      // entry `o/r/main/m.ifc` names (review of #2417, N2).
+      const engine = makeEngine()
+      ;(await acquireOn(engine, {entryHint: 'o/r/main/m'})).release()
+      expect(await settlesSoon(host.whenEntryFree('o/r/main/m.ifc'))).toBe(true)
+      expect(await settlesSoon(host.whenEntryFree('o/r/main/m'))).toBe(false)
+      engine.settleClose()
+    })
+
+    it('never waits for a main-thread engine, even one given a hint that has not said where it reads', async () => {
+      // A ConwayEngine says `entryPath: null`; this double says nothing, so
+      // only the host's own rule (a main-thread engine holds no sync handle)
+      // keeps the hint from matching (review of #2417, N2).
+      host.makeConwayEngine.mockImplementationOnce(() => makeEngine({kind: 'mainThread'}))
+      const lease = await host.acquire({owner: 1, modelKey: 'A', isStreamed: false, entryHint: 'o/r/main/m.ifc'})
+      lease.release()
+      expect(await settlesSoon(host.whenEntryFree('o/r/main/m.ifc'))).toBe(true)
     })
 
     it('never waits for a main-thread engine, which holds no sync handle', async () => {

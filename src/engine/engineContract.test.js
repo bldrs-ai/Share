@@ -57,8 +57,29 @@ const FIXTURES = {
   step: path.resolve(__dirname, '../../public/index.step'),
 }
 // Two cold engine instantiations (wasm compiles) and two parses per format,
-// then the cache writer twice.
-const TIMEOUT_MS = 120_000
+// then the cache writer twice: about 20 s alone, but well past 120 s under
+// the pre-commit hook's full parallel Jest pass on a busy 4-core machine
+// (review of #2417, N4), where real Conway competes with every other suite.
+const TIMEOUT_MS = 300_000
+
+
+/**
+ * An engine's event sequence with each run of consecutive `batch` events
+ * folded into one. How many batches a load is cut into is not part of the
+ * contract: conway's AP214 pump ends a call at a wall-clock budget as well as
+ * at the batch size (`AP214_PUMP_BATCH_BUDGET_MS`, 50 ms, in
+ * `compat/web-ifc/ifc_api_proxy_ap214.js#pumpDemandUnits_`), so a slower or
+ * busier engine cuts the same stream into more batches. N's CI (#2416) saw
+ * the worker deliver index.step's geometry in one batch where the page used
+ * two. What must agree is the order of the kinds of event and the placements
+ * the batches carry, concatenated, which the placements case compares.
+ *
+ * @param {Array<string>} events
+ * @return {Array<string>}
+ */
+function collapseBatches(events) {
+  return events.filter((ev, at) => ev !== EngineEvent.BATCH || events[at - 1] !== EngineEvent.BATCH)
+}
 
 
 // Every CloseModel either engine makes, by model handle.
@@ -297,7 +318,7 @@ describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
       expect(events.indexOf(EngineEvent.INDEXED)).toBeLessThan(events.indexOf(EngineEvent.BATCH))
       expect(events[events.length - 1]).toBe(EngineEvent.DONE)
     }
-    expect(onWorker.events).toEqual(onPage.events)
+    expect(collapseBatches(onWorker.events)).toEqual(collapseBatches(onPage.events))
   })
 
   it('streams the same placements, field for field', () => {
@@ -354,4 +375,20 @@ describe('engine/contract on index.step: occurrence paths', () => {
       consoleWarn.mockRestore()
     }
   }, TIMEOUT_MS)
+})
+
+
+// The shape N's CI recorded on index.step (#2416, job 142465505882): the
+// same stream cut into a different number of batches is the same contract.
+describe('engine/contract: the batch count is not compared', () => {
+  const page = [EngineEvent.MODEL_INFO, EngineEvent.INDEXED, EngineEvent.BATCH, EngineEvent.BATCH, EngineEvent.DONE]
+  const worker = [EngineEvent.MODEL_INFO, EngineEvent.INDEXED, EngineEvent.BATCH, EngineEvent.DONE]
+
+  it('folds a run of batches into one, and keeps every other event and its order', () => {
+    expect(collapseBatches(page)).toEqual(collapseBatches(worker))
+    expect(collapseBatches(worker)).toEqual(worker)
+    // A batch on either side of another event is not folded across it.
+    expect(collapseBatches([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH]))
+      .toEqual([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH])
+  })
 })

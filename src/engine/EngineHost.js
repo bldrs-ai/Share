@@ -21,8 +21,10 @@
 // Slice 1b is cap 1: one live owner, which is the in-app switch's close as
 // Phase 1a built it. The session host closes the left session before the next
 // load acquires (session/modelSession.js#open), so the host evicts nothing for
-// the count: a session evicted at cap 1 has to close itself (engine-worker.md
-// §5.2), which needs the session's `onEvict` handling of slice 3b. Admission
+// the count and an `acquire` leaves another owner's lease alone: a session
+// evicted for the count has to close itself, which needs the session's
+// `onEvict` handling of slice 3b (owner, 2026-12-01; engine-worker.md §8.1
+// item 14). Admission
 // against a byte budget, backpressure and the LRU tiers are slice 3b too
 // (`IS_CAP_N_BUILT`), and nothing in this slice widens the cap.
 import {setEntryGate} from '../OPFS/entryGate'
@@ -312,6 +314,12 @@ export class EngineHost {
       acquire: async (meta = {}) => {
         const lease = await this.acquire({...meta, owner, modelKey: meta.modelKey ?? modelKey})
         onLease?.(lease)
+        if (lease.state !== LeaseState.LIVE) {
+          // The holder released it as it landed: the run it was for has been
+          // superseded (ModelSession#recordLease). The load gives up as an
+          // abort, never with a null engine (review of #2417, N1).
+          throw new LoadAbortedError()
+        }
         return lease
       },
       release: (lease) => lease.release(),
@@ -572,10 +580,11 @@ export class EngineHost {
 
 
 /**
- * Whether an entry overlaps a key: one is a prefix of the other, so a key
- * naming a file matches a lease on any version of it, and a hint naming a
- * directory matches a key inside it. Waiting for one engine too many costs at
- * most its close.
+ * Whether an entry falls under a key: the key is a prefix of the entry's path,
+ * so a key naming a file (OPFS/entryGate.js#modelEntryKey, no commit) matches
+ * a lease on any version of it, and the empty key every lease. Hints and keys
+ * are both file-shaped, so the prefix runs one way. Waiting for one engine too
+ * many costs at most its close.
  *
  * @param {object} entry from EngineHost#entryOf_
  * @param {string} key
@@ -588,7 +597,7 @@ function entryMatches(entry, key) {
   if (entry.any || key === '') {
     return true
   }
-  return entry.path.startsWith(key) || key.startsWith(entry.path)
+  return entry.path.startsWith(key)
 }
 
 

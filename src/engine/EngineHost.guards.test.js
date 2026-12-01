@@ -71,9 +71,19 @@ function productionSources() {
 
 const SPAWN_IMPORT = /from\s+['"][^'"]*\/spawnEngine['"]|import\(\s*['"][^'"]*\/spawnEngine['"]\s*\)/
 const CONSTRUCTS_CONWAY_ENGINE = /new\s+ConwayEngine\s*\(/
+const CONSTRUCTS_WORKER_ENGINE = /new\s+WorkerEngine\s*\(/
+const CONSTRUCTS_IFC_API = /new\s+IfcAPI\s*\(/
+// Where each lower-level construction is the engine's own: spawnEngine.js
+// makes the WorkerEngine the host asks for; ConwayEngine.js and the worker's
+// handler each wrap one Conway IfcAPI (review of #2417, N3).
+const MAY_CONSTRUCT_WORKER_ENGINE = new Set(['engine/spawnEngine.js'])
+const MAY_CONSTRUCT_IFC_API = new Set(['engine/ConwayEngine.js', 'engine/engineHandler.js'])
 const READS_KIND = /\b(?:engine|lease|Engine|Lease)\??\.kind\b/
 // What constructing or closing an engine looks like in ShareIfc.js.
-const SHARE_IFC_OWNS = [/new\s+ConwayEngine\s*\(/, /new\s+IfcAPI\s*\(/, /spawnWorkerEngine/, /\.close\s*\(/, /\.release\s*\(/]
+const SHARE_IFC_OWNS = [
+  /new\s+ConwayEngine\s*\(/, /new\s+IfcAPI\s*\(/, /spawnWorkerEngine/, /\.close\s*\(/, /\.release\s*\(/,
+  /CloseModel\s*\(/, /terminate\s*\(/,
+]
 
 
 /**
@@ -82,8 +92,11 @@ const SHARE_IFC_OWNS = [/new\s+ConwayEngine\s*\(/, /new\s+IfcAPI\s*\(/, /spawnWo
  */
 function engineMakers(sources) {
   return sources
-    .filter(({rel, code}) => rel !== 'engine/EngineHost.js' && rel !== 'engine/spawnEngine.js' &&
-      (SPAWN_IMPORT.test(code) || CONSTRUCTS_CONWAY_ENGINE.test(code)))
+    .filter(({rel, code}) =>
+      (rel !== 'engine/EngineHost.js' && rel !== 'engine/spawnEngine.js' &&
+        (SPAWN_IMPORT.test(code) || CONSTRUCTS_CONWAY_ENGINE.test(code))) ||
+      (!MAY_CONSTRUCT_WORKER_ENGINE.has(rel) && CONSTRUCTS_WORKER_ENGINE.test(code)) ||
+      (!MAY_CONSTRUCT_IFC_API.has(rel) && CONSTRUCTS_IFC_API.test(code)))
     .map(({rel}) => rel)
 }
 
@@ -109,17 +122,26 @@ describe('engine/EngineHost: the one owner of every engine (static guards)', () 
   it('ShareIfc.js constructs no engine and closes none', () => {
     const {code} = sources.find(({rel}) => rel === 'viewer/ifc/ShareIfc.js')
     expect(SHARE_IFC_OWNS.filter((pattern) => pattern.test(code)).map(String)).toEqual([])
-    // Fires on what ShareIfc did before slice 1b.
-    expect(SHARE_IFC_OWNS.some((pattern) => pattern.test('this.engine = new ConwayEngine()'))).toBe(true)
-    expect(SHARE_IFC_OWNS.some((pattern) => pattern.test('model?.engine?.close()'))).toBe(true)
+    // Fires on what ShareIfc did before slice 1b, and on the lower-level ways
+    // to end an engine.
+    for (const planted of [
+      'this.engine = new ConwayEngine()', 'model?.engine?.close()', 'this.ifcAPI.CloseModel(0)',
+      'worker.terminate()', 'this.ifcAPI = new IfcAPI()',
+    ]) {
+      expect(SHARE_IFC_OWNS.some((pattern) => pattern.test(planted)), planted).toBe(true)
+    }
   })
 
-  it('only EngineHost.js imports spawnEngine.js or constructs a ConwayEngine', () => {
+  it('only EngineHost.js imports spawnEngine.js or constructs a ConwayEngine, and nothing else news an engine', () => {
     expect(engineMakers(sources)).toEqual([])
     expect(engineMakers([
       {rel: 'loader/ShareIfcLoader.js', code: 'import {spawnWorkerEngine} from \'../engine/spawnEngine\''},
       {rel: 'viewer/ifc/ShareIfc.js', code: 'this.engine = new ConwayEngine()'},
-    ])).toEqual(['loader/ShareIfcLoader.js', 'viewer/ifc/ShareIfc.js'])
+      {rel: 'app/engineDevHook.js', code: 'const session = new WorkerEngine(transport)'},
+      {rel: 'engine/engineModelLoad.js', code: 'const api = new IfcAPI()'},
+      {rel: 'engine/spawnEngine.js', code: 'const session = new WorkerEngine(transport)'},
+      {rel: 'engine/engineHandler.js', code: 'created = new IfcAPI()'},
+    ])).toEqual(['loader/ShareIfcLoader.js', 'viewer/ifc/ShareIfc.js', 'app/engineDevHook.js', 'engine/engineModelLoad.js'])
   })
 
   it('no production file outside src/engine reads a lease\'s or an engine\'s kind', () => {

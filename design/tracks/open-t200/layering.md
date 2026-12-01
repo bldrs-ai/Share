@@ -1913,11 +1913,13 @@ kill-switch numbers are in the PR.
 **Status: built in #2320's PR.** As planned, with these readings, each
 settled by this section or §4.2:
 
-- **No count eviction at cap 1.** §4.2's net is the same-owner,
-  same-model supersede; the host evicts no other owner for the count,
-  because "a session evicted at cap 1 closes itself" needs the session's
-  `onEvict` handling, which is 3b's. The session host's close before the
-  next load acquires is what keeps one live owner, as in Phase 1a.
+- **No count eviction at cap 1 (owner, 2026-12-01).** At cap 1 a new
+  `acquire` leaves another owner's lease alone. §4.2's net is the
+  same-owner, same-model supersede; "a session evicted at cap 1 closes
+  itself" needs the session's `onEvict` handling, so count eviction moves
+  to 3b with it (engine-worker.md §8.1 item 14). The session host's close
+  before the next load acquires is what keeps one live owner, as in
+  Phase 1a.
 - **The route is the host's.** `acquire` takes `isStreamed` (the load
   feeds a streamed build) and asks `engineRoute.js`, so the loader passes
   data and never a kind. A main-thread load gets a `ConwayEngine` the host
@@ -2217,7 +2219,10 @@ A → B equals a fresh page's B.
 
 ### 3b. Cap N under `workspace`
 
-As engine-worker.md §7 step 8's item 3, on the lease API. Its
+As engine-worker.md §7 step 8's item 3, on the lease API. It also owns
+count eviction, with the session's `onEvict` handling, at every cap
+including 1: slice 1b builds none (owner, 2026-12-01; engine-worker.md
+§8.1 item 14). Its
 prerequisites are now earlier slices: per-load module state (R, 2a, 3a),
 the session's own state (3a), one viewer on by default (2e).
 

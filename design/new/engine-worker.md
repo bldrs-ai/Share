@@ -858,10 +858,14 @@ budget, or the live count would exceed `maxLiveEngines`:
    the budget; and a lease acquired to rehydrate, until its first
    `update({phase: 'ready'})`.
 
-**Under cap 1 there is no LRU.** The session host closes the left session
-before B's load acquires (§5.3, "Switch"), which is Phase 1a's behaviour
-exactly. Should a second owner ever hold a lease at cap 1, admission
-evicts it, and a session evicted at cap 1 closes itself.
+**Under cap 1 there is no LRU, and no count eviction.** The session host
+closes the left session before B's load acquires (§5.3, "Switch"), which
+is Phase 1a's behaviour exactly. At cap 1 a new `acquire` leaves another
+owner's lease alone: evicting it would leave that session holding a dead
+engine, since a session that closes itself on eviction needs `onEvict`
+handling. Count eviction arrives with slice 3b's `onEvict` (owner,
+2026-12-01; §8.1 item 14). The same-owner, same-model supersede is cap 1's
+only net (layering.md §4.2).
 
 **How this squares with #2031 and in-app-model-switch.md §4.0.** Close and
 eviction stay the only paths that cancel a load. With the engine in a
@@ -2477,6 +2481,14 @@ Decided later on 2026-11-24 (#2011 decision 10; [layering.md](../tracks/open-t20
     serves the model surface and the builder's geometry reads today;
     under `Engine` the first is `model.engine` and the second is
     `engine.geometry`.
+
+Decided on 2026-12-01 (owner, on #2417, slice 1b):
+
+14. **No count eviction at cap 1.** A new `acquire` leaves another owner's
+    lease alone; the host evicts for the count only from slice 3b, together
+    with the session's `onEvict` handling, so an evicted session can close
+    itself (§5.2, "Under cap 1"). The 2026-11-19 text's "should a second
+    owner ever hold a lease at cap 1, admission evicts it" is superseded.
 
 ## 9. Where this meets OffscreenCanvas rendering
 

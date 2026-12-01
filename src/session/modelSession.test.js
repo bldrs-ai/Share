@@ -4,6 +4,7 @@ import {HANG_TIMEOUT_MS, LoadReporter, loadFailureInfoOf} from '../loader/loadPr
 import {consoleTeeHolder} from '../loader/consoleTee'
 import {LoadState, ModelSessionHost} from './modelSession'
 import {EngineHost} from '../engine/EngineHost'
+import {createEngineModelLoad} from '../engine/engineModelLoad'
 
 
 // open-205 #2019 (Phase 1b step 1): a model session owns its load job, and
@@ -178,13 +179,34 @@ describe('session/modelSession', () => {
     expect(session.leases.size).toBe(1)
   })
 
+  // Review of #2417, N1, the reviewer's repro: a run that is not abortable
+  // (the kill switch's) and is superseded while its spawn is in flight got
+  // its lease back released, and the load then read `on` off a null engine.
+  it('a load whose lease lands after its run was superseded gives up as aborted', async () => {
+    let land
+    engineHost.spawnWorker = () => new Promise((resolve) => {
+      land = resolve
+    })
+    const session = host.open('A')
+    const job = session.beginLoad({isAbortable: false})
+    const load = createEngineModelLoad({format: 'ifc', acquire: (meta) => job.enginePort().acquire(meta)})
+    const parsing = load.parse(new Uint8Array(8), {})
+    await Promise.resolve()
+    session.beginLoad({isAbortable: false})
+    const late = makeFakeEngine('worker')
+    land(late)
+    await expect(parsing).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(late.close).toHaveBeenCalledTimes(1)
+    expect(session.leases.size).toBe(0)
+  })
+
   it('a lease that lands after its run was superseded is released at once, never recorded', async () => {
     const session = host.open('A')
     const firstPort = session.beginLoad({isAbortable: true}).enginePort()
     const acquiring = firstPort.acquire({format: 'ifc'})
     session.beginLoad({isAbortable: true})
-    const late = await acquiring
-    expect(late.engine).toBeNull()
+    // Released as it landed, and the port says so as an abort.
+    await expect(acquiring).rejects.toBeInstanceOf(LoadAbortedError)
     expect(session.leases.size).toBe(0)
     expect(workerRows()).toEqual([])
   })
