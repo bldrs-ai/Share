@@ -75,8 +75,8 @@ function makeIfcNamespace() {
 }
 
 
-/** @return {object} the load's alias stub, for the tail of `parse` */
-function makeIfcAPI() {
+/** @return {object} the load's reads stub, for the tail of `parse` */
+function makeReads() {
   return {GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY)}
 }
 
@@ -112,7 +112,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
     beforeEach(() => {
       isFeatureEnabled.mockImplementation((name) => name === 'demandGeometry' || name === 'engineWorker')
       engineLoad = {
-        ifcAPI: makeIfcAPI(),
+        reads: makeReads(),
         engine: makeFakeEngine({kind: 'worker'}),
         parse: jest.fn(() => new Promise((resolve, reject) => {
           rejectParse = reject
@@ -211,7 +211,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       let load
       createEngineModelLoad.mockImplementation(({acquire}) => {
         load = makeFakeEngineLoad({
-          ifcAPI: makeIfcAPI(),
+          reads: makeReads(),
           acquire,
           play: ({onMeshBatch}) => {
             onMeshBatch([{expressID: 101, geometries: {size: () => 1}}], 0, {done: 1, total: 1})

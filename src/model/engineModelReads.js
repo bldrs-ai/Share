@@ -9,9 +9,8 @@
 //   - `model.ifcManager`: the wit-three-`IFCManager`-shaped shim several call
 //     sites still discriminate on (`if (!m.ifcManager)` in CadView#onModel)
 //     and read (`ifcManager.getSpatialStructure(0, false)` in IfcIsolator).
-//     Its `ifcAPI` is the load's IfcAPI-shaped alias of the engine
-//     (engine/engineModelLoad.js#makeEngineIfcApi), kept until slice N
-//     renames its readers onto `model.engine`;
+//     It carries no engine alias: slice N removed `ifcManager.ifcAPI`, and a
+//     reader that needs more than these calls reads `model.engine`;
 //   - `getSpatialStructure`, `getItemProperties`, `getPropertySets`,
 //     `getIfcType`: the cache-hit closure shape (`Loader.js
 //     #convertToShareModel`), so call sites dispatch on `typeof model.X ===
@@ -27,15 +26,13 @@ import {instanceMapFromGeometry} from './IfcInstanceMap'
  *
  * @param {object} target the model, or the model at its index
  * @param {object} engine an Engine
- * @param {object} ifcAPI the load's alias of it (`model.ifcManager.ifcAPI`)
  * @return {object} target
  */
-export function attachEngineReads(target, engine, ifcAPI) {
+export function attachEngineReads(target, engine) {
   target.engine = engine
   // The IfcIsolator's surface: product-only, no `includeSolids` (hide and
   // isolate key on product subsets, and a sub-solid has no meaning there yet).
   target.ifcManager = {
-    ifcAPI,
     getSpatialStructure: (_modelIDArg, withProperties = false) => engine.tree({mode: withProperties}),
     getItemProperties: (_modelIDArg, expressID, recursive = false) => engine.properties(expressID, {recursive}),
     getPropertySets: (_modelIDArg, expressID, recursive = false) => engine.propertySets(expressID, {recursive}),
@@ -88,11 +85,10 @@ export function attachEngineReads(target, engine, ifcAPI) {
  * `model` (store/IFCSlice.js).
  *
  * @param {object} engine the load's Engine, at its index
- * @param {object} ifcAPI the load's alias of it
  * @return {object} the handle
  */
-export function makeIndexedModelHandle(engine, ifcAPI) {
-  return attachEngineReads({isIndexedModel: true, modelID: engine.modelID}, engine, ifcAPI)
+export function makeIndexedModelHandle(engine) {
+  return attachEngineReads({isIndexedModel: true, modelID: engine.modelID}, engine)
 }
 
 
@@ -117,7 +113,6 @@ export function makeIndexedModelHandle(engine, ifcAPI) {
  *
  * @param {object} ifcModel the merged Mesh
  * @param {object} engine the load's Engine
- * @param {object} ifcAPI the load's alias of it
  * @param {number} modelID the engine's handle for the model
  * @param {object} [opts]
  * @param {object|null} [opts.scene] the parent subsets fall back to when the
@@ -125,7 +120,7 @@ export function makeIndexedModelHandle(engine, ifcAPI) {
  * @param {Function} [opts.onDepthCap] the load's BVH depth-cap callback
  *   (model/bvhBuild.js), for the tree built here
  */
-export function decorateConwayDirectIfcModel(ifcModel, engine, ifcAPI, modelID, {scene = null, onDepthCap} = {}) {
+export function decorateConwayDirectIfcModel(ifcModel, engine, modelID, {scene = null, onDepthCap} = {}) {
   ifcModel.modelID = modelID
   // Optional-chained because tests `jest.mock('three')`, whose mocked
   // BufferGeometry has none of these; a real one always does.
@@ -184,5 +179,5 @@ export function decorateConwayDirectIfcModel(ifcModel, engine, ifcAPI, modelID, 
   // In production the model is parented into the scene before any subset is
   // built (viewer.js adds it), so `scene` is only the backstop.
   attachInstanceMapSubsets(ifcModel, scene)
-  attachEngineReads(ifcModel, engine, ifcAPI)
+  attachEngineReads(ifcModel, engine)
 }

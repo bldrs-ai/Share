@@ -106,9 +106,8 @@ function makeViewer(modelExtras, parseError, viewerIfcAPI = {}) {
  */
 function workerModel(summary) {
   return {
-    engine: {kind: 'worker', capabilities: {sourcePolicy: true},
+    engine: {kind: 'worker', capabilities: {sourcePolicy: true}, summary,
       spill: jest.fn(async () => ({spilled: false})), capture: jest.fn()},
-    ifcManager: {ifcAPI: {summary}},
   }
 }
 

@@ -47,7 +47,7 @@ function isMeaningfulName(name) {
  *
  * @param {number} expressID the geometry item's express id
  * @param {object|null} [item] resolved item from
- *   `ifcAPI.properties.getItemProperties(modelID, expressID)` — may be null
+ *   `engine.properties(expressID)` — may be null
  *   (lookup failed) or typeless (older Conway)
  * @return {string}
  */

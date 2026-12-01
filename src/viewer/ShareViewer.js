@@ -178,7 +178,7 @@ ColorManagement.enabled = true
  *      `web-ifc-viewer/dist/components/context/context.js`).
  *   2. `ShareIfc` — the in-repo Conway-backed IFC namespace (slice
  *      5d.4, replaced the fork's `IfcManager`). Constructs Conway's
- *      `IfcAPI` directly and exposes the `loader.ifcManager` /
+ *      `ConwayEngine` and exposes the `loader.ifcManager` /
  *      `selector` / `getProperties` / `addIfcModel` surface live code
  *      reads off `this.IFC`. Dropping it removed the last
  *      `web-ifc-viewer` import.
@@ -261,7 +261,7 @@ export class ShareViewer {
     //      unused before — are gone from the bundle.
     //   2. `ShareIfc` — in-repo Conway-backed IFC namespace (slice 5d.4,
     //      was the fork's `IfcManager`). Holds `IFC.loader.ifcManager`
-    //      (a `ShareIfcManager` over Conway's IfcAPI), a material-slot
+    //      (a `ShareIfcManager` over the viewer's ConwayEngine), a material-slot
     //      `IFC.selector`, plus `getProperties` / `addIfcModel` /
     //      `setWasmPath` / `dispose`. No `web-ifc-viewer` import remains.
     //

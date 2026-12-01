@@ -8,7 +8,7 @@
 // GA's stats_* params (products-with-geometry does; the data-defect count
 // does not).
 //
-// Over a mocked IfcAPI for the reason ShareIfcLoader.coordination.test.js
+// Over a mocked engine reads for the reason ShareIfcLoader.coordination.test.js
 // gives: no jest test here instantiates the conway wasm engine. The real
 // engine's answer for a geometry-less file is checked by the E2E spec
 // Containers/noGeometryAlert.spec.ts.
@@ -105,9 +105,9 @@ function makeStatistics(counts) {
 /**
  * @param {?object} statistics what `getStatistics` answers, or null for an
  *   engine with no statistics API at all (e.g. an older Conway or a mock)
- * @return {object} IfcAPI stub for the post-build tail of `parse`
+ * @return {object} engine-reads stub for the post-build tail of `parse`
  */
-function makeIfcAPI(statistics) {
+function makeReads(statistics) {
   const api = {
     GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
     OpenModel: jest.fn(),
@@ -175,13 +175,13 @@ describe('loader/ShareIfcLoader counts for the no-geometry verdict (Share#1962)'
   /**
    * Run one load through a real reporter, as CadView does.
    *
-   * @param {?object} statistics see makeIfcAPI
+   * @param {?object} statistics see makeReads
    * @return {Promise<{model: object, outcome: string}>}
    */
   async function loadAndClassify(statistics) {
     const report = new LoadReporter({fileInfo: 'shell.ifc'})
-    const ifcAPI = makeIfcAPI(statistics)
-    createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({ifcAPI, play}))
+    const reads = makeReads(statistics)
+    createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({reads, play}))
     const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc: makeIfcNamespace()})
     const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {report})
     report.end()
@@ -248,7 +248,7 @@ describe('loader/ShareIfcLoader counts for the no-geometry verdict (Share#1962)'
 
   // On a deferred (demand) open the counts are 0 / the open's value until the
   // pump runs, and conway refreshes them on each pump call
-  // (IfcAPI#recordPumpStatistics_). The engine snapshots them into the `done`
+  // (Conway IfcAPI#recordPumpStatistics_). The engine snapshots them into the `done`
   // summary once the pump has drained (ConwayEngine#summarize_), and parse
   // awaits the load BEFORE it reads them, so the read is post-drain. Pinned here because the verdict depends on it: read
   // before the pump, "0 products with geometry" would call this file empty

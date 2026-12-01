@@ -1305,7 +1305,7 @@ export class LoadReporter {
 
   /**
    * Report the engine identity (log line 2), e.g. "Conway v1.377.1188" from
-   * ifcAPI.getConwayVersion().
+   * the engine's `info.conwayVersion`.
    *
    * @param {string} versionLine
    */

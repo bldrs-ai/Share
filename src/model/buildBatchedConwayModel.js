@@ -45,7 +45,7 @@ import {applyProductPalette} from './productPalette'
  * hide work like the merged path.
  *
  * @param {Array} capturedFlatMeshes FlatMeshes captured during the parse
- * @param {object} ifcAPI Conway-compatible IfcAPI
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where shapes are read
  * @param {number} modelID
  * @param {object} [opts]
  * @param {object} [opts.engine] the load's Engine (see assembleBatchedModel)
@@ -57,10 +57,10 @@ import {applyProductPalette} from './productPalette'
  *   the deferred trees (decorateBatchMeshes)
  * @return {object} `{model, stats}` — `model` is a BatchedMesh or a Group of them.
  */
-export function buildBatchedConwayModel(capturedFlatMeshes, ifcAPI, modelID, opts = {}) {
+export function buildBatchedConwayModel(capturedFlatMeshes, geometry, modelID, opts = {}) {
   const {batches, stats} =
-    flatMeshToBatchedModel(capturedFlatMeshes, ifcAPI, modelID, {coordination: opts.coordination})
-  return {model: assembleBatchedModel(batches, ifcAPI, modelID, opts), stats}
+    flatMeshToBatchedModel(capturedFlatMeshes, geometry, modelID, {coordination: opts.coordination})
+  return {model: assembleBatchedModel(batches, modelID, opts), stats}
 }
 
 
@@ -165,9 +165,6 @@ export function decorateBatchMeshes(batches, {onDepthCap = undefined} = {}) {
  * the end.
  *
  * @param {Array} batches BatchHandle list (`{mesh, instanceParents, ...}`)
- * @param {object} ifcAPI the load's IfcAPI-shaped alias of its engine
- *   (engine/engineModelLoad.js#makeEngineIfcApi), kept on the model's
- *   `ifcManager` until slice N
  * @param {number} modelID
  * @param {object} [opts]
  * @param {object} [opts.engine] the load's Engine: the model's reads
@@ -179,7 +176,7 @@ export function decorateBatchMeshes(batches, {onDepthCap = undefined} = {}) {
  * @param {Function} [opts.onDepthCap] as for decorateBatchMeshes
  * @return {object} the decorated model
  */
-export function assembleBatchedModel(batches, ifcAPI, modelID, opts = {}) {
+export function assembleBatchedModel(batches, modelID, opts = {}) {
   if (batches.length === 0) {
     // Degenerate (no renderable geometry). Throw so ShareIfcLoader falls
     // back to the merged path rather than adding an empty model.
@@ -226,7 +223,7 @@ export function assembleBatchedModel(batches, ifcAPI, modelID, opts = {}) {
   // this an IFC model?" by `if (!m.ifcManager)`; without it the NavTree and
   // search index are skipped) and the property and spatial closures:
   // identical to the merged path, so the STEP/IFC metadata surface is too.
-  attachEngineReads(model, opts.engine ?? null, ifcAPI)
+  attachEngineReads(model, opts.engine ?? null)
 
   return model
 }

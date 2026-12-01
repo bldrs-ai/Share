@@ -4,7 +4,7 @@ import {WorkerEngine, decodePlacements, makeGeometryStore} from './WorkerEngine'
 import {createEngineHandler} from './engineHandler'
 import {
   createEngineModelLoad,
-  makeEngineIfcApi,
+  makeLoadReads,
   statisticsView,
 } from './engineModelLoad'
 import {makeBatchEncoder, makeLogForwarder, previewMessage, snapshotStatistics} from './engineStream'
@@ -168,8 +168,8 @@ describe('engine/engineModelLoad streamed IFC load', () => {
       for (const fm of flatMeshes) {
         for (let i = 0; i < fm.geometries.length; i++) {
           const gid = fm.geometries[i].geometryExpressID
-          const geom = load.ifcAPI.GetGeometry(modelID, gid)
-          seen.push([fm.expressID, gid, geom ? Array.from(load.ifcAPI.GetVertexArray(geom.GetVertexData()).slice(0, 2)) : null])
+          const geom = load.reads.GetGeometry(modelID, gid)
+          seen.push([fm.expressID, gid, geom ? Array.from(load.reads.GetVertexArray(geom.GetVertexData()).slice(0, 2)) : null])
         }
       }
       seen.push(['progress', progress.done, progress.total])
@@ -195,23 +195,23 @@ describe('engine/engineModelLoad streamed IFC load', () => {
   it('keeps no geometry on the page once each batch has been appended', async () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
-    expect(load.ifcAPI.GetGeometry(0, 100)).toBeNull()
-    expect(load.ifcAPI.GetGeometry(0, 101)).toBeNull()
+    expect(load.reads.GetGeometry(0, 100)).toBeNull()
+    expect(load.reads.GetGeometry(0, 101)).toBeNull()
   })
 
   it('serves the done packet through the facade: statistics, matrices, unit scale, version', async () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
-    const stats = load.ifcAPI.getStatistics(0)
+    const stats = load.reads.getStatistics(0)
     expect(stats.getGeometryMemory()).toBe(12.5)
     expect(stats.getLoadStatus()).toBe('OK')
     expect(stats.projectName).toBe('Stub project')
     // A getter the engine lacked stays absent, so callers' ?.() read unknown.
     expect(stats.getErrorCount).toBeUndefined()
-    await expect(load.ifcAPI.GetCoordinationMatrix(0)).resolves.toEqual(IDENTITY)
-    expect(load.ifcAPI.GetAppliedCoordinationMatrix(0)).toEqual(IDENTITY)
-    expect(load.ifcAPI.GetLinearScalingFactor(0)).toBe(0.001)
-    expect(load.ifcAPI.getConwayVersion()).toBe('Conway v-test')
+    await expect(load.reads.GetCoordinationMatrix(0)).resolves.toEqual(IDENTITY)
+    expect(load.reads.GetAppliedCoordinationMatrix(0)).toEqual(IDENTITY)
+    expect(load.reads.GetLinearScalingFactor(0)).toBe(0.001)
+    expect(load.reads.getConwayVersion()).toBe('Conway v-test')
   })
 
   it('carries the IfcSite reference to the facade (Share#2412), and null without one', async () => {
@@ -220,11 +220,11 @@ describe('engine/engineModelLoad streamed IFC load', () => {
       GetLine: (_m, id) => (id === 9 ? {RefLatitude: [{value: 46}, {value: 54}, {value: 0}], RefLongitude: [8, 15, 0]} : null),
     })))})
     await withSite.parse(new Blob(['x']), {onMeshBatch: () => null})
-    expect(withSite.ifcAPI.GetIfcSiteReference(0)).toEqual({RefLatitude: [46, 54, 0], RefLongitude: [8, 15, 0]})
+    expect(withSite.reads.GetIfcSiteReference(0)).toEqual({RefLatitude: [46, 54, 0], RefLongitude: [8, 15, 0]})
 
     const withoutSite = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     await withoutSite.parse(new Blob(['x']), {onMeshBatch: () => null})
-    expect(withoutSite.ifcAPI.GetIfcSiteReference(0)).toBeNull()
+    expect(withoutSite.reads.GetIfcSiteReference(0)).toBeNull()
   })
 
   it('forwards preview payloads, with their buffers', async () => {
@@ -243,7 +243,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(makeStreamingApi()))})
     let indexedTree = null
     const onIndexed = async (id) => {
-      indexedTree = await load.ifcAPI.properties.getSpatialStructure(id, 'names')
+      indexedTree = await load.reads.properties.getSpatialStructure(id, 'names')
     }
     await load.parse(new Blob(['x']), {onMeshBatch: () => null, onIndexed})
     expect(indexedTree).toMatchObject({type: 'IFCPROJECT'})
@@ -261,7 +261,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const source = new Blob(['ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'IFC4X3_ADD2\'));\nENDSEC;'])
     await expect(load.parse(source, {onMeshBatch: () => null})).rejects.toBeInstanceOf(UnsupportedSchemaError)
-    expect(load.ifcAPI.engine.closed).toBe(true)
+    expect(load.reads.engine.closed).toBe(true)
   })
 
   it('a pump failure rejects the parse with the engine\'s message and frees the engine', async () => {
@@ -273,7 +273,7 @@ describe('engine/engineModelLoad streamed IFC load', () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     await expect(load.parse(new Blob(['x']), {onMeshBatch: () => null}))
       .rejects.toThrow('could not allocate memory')
-    expect(load.ifcAPI.engine.closed).toBe(true)
+    expect(load.reads.engine.closed).toBe(true)
   })
 
   it('a model the pump could not stream is re-emitted as batches by the engine', async () => {
@@ -504,7 +504,7 @@ describe('engine/engineStream helpers', () => {
     expect(store.api.GetGeometry(0, 1).GetVertexDataSize()).toBe(6)
     store.drop([{id: 1}])
     expect(store.size).toBe(0)
-    expect(makeEngineIfcApi(store).GetLinearScalingFactor).toBeUndefined()
+    expect(makeLoadReads(store).GetLinearScalingFactor).toBeUndefined()
   })
 })
 
@@ -556,7 +556,7 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     const parsing = load.parse(new Blob(['x']), {onMeshBatch: () => null})
     await new Promise((resolve) => setTimeout(resolve, 10))
-    load.ifcAPI.engine.close()
+    load.reads.engine.close()
     release()
     await expect(parsing).rejects.toThrow('engine session closed')
   })
@@ -569,9 +569,9 @@ describe('engine/engineModelLoad review fixes (#2058 round 1)', () => {
     })
     const load = createEngineModelLoad({acquire: acquireFrom(spawnOver(api))})
     await load.parse(new Blob(['x']), {onMeshBatch: () => null})
-    expect(load.ifcAPI.IsModelOpen(0)).toBe(true)
-    load.ifcAPI.ReleaseEntityCache(0)
-    load.ifcAPI.ReleaseModelGeometry(0)
+    expect(load.reads.IsModelOpen(0)).toBe(true)
+    load.reads.ReleaseEntityCache(0)
+    load.reads.ReleaseModelGeometry(0)
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(api.ReleaseEntityCache).toHaveBeenCalledWith(0)
     expect(api.ReleaseModelGeometry).toHaveBeenCalledWith(0)
@@ -635,7 +635,7 @@ describe('engine/engineModelLoad with the real IncrementalBatchedBuilder', () =>
     let viaWorker = null
     await load.parse(new Blob(['x']), {
       onMeshBatch: (flatMeshes, modelID) => {
-        viaWorker = viaWorker ?? new IncrementalBatchedBuilder(load.ifcAPI, modelID)
+        viaWorker = viaWorker ?? new IncrementalBatchedBuilder(load.reads, modelID)
         viaWorker.appendBatch(flatMeshes)
       },
     })
@@ -756,7 +756,7 @@ describe('engine/engineModelLoad streamed STEP load', () => {
     const api = makeStepApi()
     const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(spawnOver(api))})
     // What makeIndexedModelHandle's getSpatialStructure asks, for both formats.
-    const onIndexed = (id) => load.ifcAPI.properties.getSpatialStructure(id, 'names', {includeSolids: true})
+    const onIndexed = (id) => load.reads.properties.getSpatialStructure(id, 'names', {includeSolids: true})
     await load.parse(new Uint8Array(4).buffer, {onMeshBatch: () => null, onIndexed})
     expect(api.treeCalls).toEqual([['names', {includeSolids: true}]])
   })
@@ -801,7 +801,7 @@ describe('engine/engineModelLoad streamed STEP load', () => {
     let viaWorker = null
     await load.parse(new Uint8Array(4).buffer, {
       onMeshBatch: (flatMeshes, modelID) => {
-        viaWorker = viaWorker ?? new IncrementalBatchedBuilder(load.ifcAPI, modelID)
+        viaWorker = viaWorker ?? new IncrementalBatchedBuilder(load.reads, modelID)
         viaWorker.appendBatch(flatMeshes)
       },
     })

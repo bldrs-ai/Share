@@ -38,7 +38,7 @@ export function makeFakeEngine({kind = 'mainThread', canRecapture = kind === 'ma
  * `recapture` to an empty stream.
  *
  * @param {object} options
- * @param {object} options.ifcAPI the load's alias (`load.ifcAPI`), the stub
+ * @param {object} options.reads the load's reads (`load.reads`), the stub
  *   the tail of `parse` reads (coordination, statistics)
  * @param {function(object): Promise<object>|object} options.play given
  *   `{onProgress, onMeshBatch, onPreviewMesh, onIndexed}`; resolves to
@@ -47,13 +47,13 @@ export function makeFakeEngine({kind = 'mainThread', canRecapture = kind === 'ma
  * @param {Function} [options.acquire] the `acquire` the parse handed
  *   createEngineModelLoad: when given, the load's engine is the lease's it
  *   resolves to (the engine host's, by the route), not `engine`
- * @return {object} `{ifcAPI, engine, parse, abort, release, aborted}`
+ * @return {object} `{reads, engine, parse, abort, release, aborted}`
  */
-export function makeFakeEngineLoad({ifcAPI, play, engine = makeFakeEngine(), acquire = null}) {
-  ifcAPI.engine = engine
+export function makeFakeEngineLoad({reads, play, engine = makeFakeEngine(), acquire = null}) {
+  reads.engine = engine
   let lease = null
   const load = {
-    ifcAPI,
+    reads,
     engine,
     aborted: false,
     abort: jest.fn(() => {
@@ -69,7 +69,7 @@ export function makeFakeEngineLoad({ifcAPI, play, engine = makeFakeEngine(), acq
       if (acquire !== null) {
         lease = await acquire({purpose: 'load'})
         load.engine = lease.engine
-        ifcAPI.engine = lease.engine
+        reads.engine = lease.engine
       }
       return {
         modelID: load.engine.modelID,

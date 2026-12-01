@@ -29,9 +29,11 @@
 // (engine/part21Formats.js), which is not evidence of the schema, so it
 // decides nothing.
 //
-// The model keeps an IfcAPI-shaped alias of its engine (`makeEngineIfcApi`,
-// at `model.ifcManager.ifcAPI`) until slice N renames its readers onto
-// `model.engine`. Through it:
+// The load's `reads` (`makeLoadReads`) is what the loader reads its engine
+// through while the load runs; no model keeps it (slice N removed the
+// `model.ifcManager.ifcAPI` alias: a model's readers use `model.engine`). It
+// is shaped like the web-ifc calls the builders and the load report were
+// written against, so it is also a `GeometrySource` (Engine.js). Through it:
 //   - the builder's three geometry calls are the engine's `geometry`: the
 //     shapes a worker copied out and transferred (§2.4 G1), or the wasm heap;
 //   - `properties.*` are the engine's reads (Engine.js#makePropertiesApi);
@@ -79,14 +81,14 @@ export function statisticsView(snapshot) {
 
 
 /**
- * The IfcAPI-shaped alias of a load's engine (see the file header).
+ * The load's reads of its engine, web-ifc-shaped (see the file header).
  * `engine` is set when the load's engine is up (a windowed retry replaces
  * it), and `summary` by the `done` packet; nothing reads either before then,
  * because the reads they serve all come after the build.
  *
  * @return {object}
  */
-export function makeEngineIfcApi() {
+export function makeLoadReads() {
   const facade = {
     engine: null,
     summary: null,
@@ -165,13 +167,13 @@ export function makeEngineIfcApi() {
  *   the engine line, `engineLog(log)` for the worker's forwarded log, and
  *   `line(text)` for the source and retry lines. Each optional; the loader
  *   passes its `LoadReporter`
- * @return {{ifcAPI: object, parse: Function, abort: Function, aborted: boolean, engine: (object|null)}}
+ * @return {{reads: object, parse: Function, abort: Function, aborted: boolean, engine: (object|null)}}
  */
 export function createEngineModelLoad({format = null, acquire, report = null} = {}) {
   if (typeof acquire !== 'function') {
     throw new Error('createEngineModelLoad: acquire is required')
   }
-  const ifcAPI = makeEngineIfcApi()
+  const reads = makeLoadReads()
   // The lease the load runs on now; a windowed retry replaces it.
   let lease = null
   // open-205 #2011 step A: the load can be given up before its parse ends —
@@ -269,7 +271,7 @@ export function createEngineModelLoad({format = null, acquire, report = null} = 
      * @return {Promise<object>} the `done` summary, or the stream's failure
      */
     const wire = (engine) => {
-      ifcAPI.engine = engine
+      reads.engine = engine
       engine.on(EngineEvent.PROGRESS, (msg) => onProgress?.(msg.event))
       engine.on(EngineEvent.MODEL_INFO, (msg) => onProgress?.({modelInfo: msg.info}))
       engine.on(EngineEvent.LOG, (msg) => report?.engineLog?.(msg))
@@ -400,16 +402,19 @@ export function createEngineModelLoad({format = null, acquire, report = null} = 
       await engine.pump(holdMidPump !== null ? 'step' : 'run')
     }
     try {
-      ifcAPI.summary = await finished
+      reads.summary = await finished
+      // The model reads it through its engine (Loader.js#reportLoadDiagnostics):
+      // no alias of the load outlives the parse.
+      engine.summary = reads.summary
     } catch (e) {
       lease.release()
       // A closed engine ends the stream with `failed {kind: 'closed'}`,
       // which says nothing of why: say it was given up.
       throw isAbortedLoad ? new LoadAbortedError() : e
     }
-    report?.line?.(sourceModeLine(ifcAPI.summary.sourceMode))
-    report?.line?.(sourceIoLine(ifcAPI.summary.source))
-    report?.line?.(indexLine(ifcAPI.summary.index))
+    report?.line?.(sourceModeLine(reads.summary.sourceMode))
+    report?.line?.(sourceIoLine(reads.summary.source))
+    report?.line?.(indexLine(reads.summary.index))
     // The degraded end-of-load builds in ShareIfcLoader#parse read the whole
     // stream back through `recapture`. The page's engine can re-extract it
     // (`capabilities.recapture`). A worker cannot, and re-emits a one-shot
@@ -426,11 +431,11 @@ export function createEngineModelLoad({format = null, acquire, report = null} = 
         Promise.reject(new Error('engine worker load: the stream is not retained; ' +
           'the incremental build is the only build')) :
         Promise.resolve([]))
-    return {modelID, recapture, summary: ifcAPI.summary}
+    return {modelID, recapture, summary: reads.summary}
   }
 
   return {
-    ifcAPI,
+    reads,
     parse,
     abort,
     /**
@@ -446,7 +451,7 @@ export function createEngineModelLoad({format = null, acquire, report = null} = 
     },
     /** @return {object|null} the load's engine, once spawned */
     get engine() {
-      return ifcAPI.engine
+      return reads.engine
     },
   }
 }

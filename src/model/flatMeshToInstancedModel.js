@@ -165,14 +165,14 @@ function computeStats(groupsById, instanceCount) {
  *
  * @param {object|Array} flatMeshes FlatMesh source (Conway `Vector` or
  *   Array of FlatMesh-shaped objects).
- * @param {object} api Conway-compatible IfcAPI. Needs `GetGeometry`
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where shapes are read. Needs `GetGeometry`
  *   returning an `IfcGeometry` with `GetVertexDataSize()` /
  *   `GetIndexDataSize()`. Vertex/index *data* is NOT read here — only
  *   sizes, to record the shared shape's vert/triangle counts.
  * @param {number} modelID
  * @return {InstancedModel}
  */
-export function flatMeshToInstancedModel(flatMeshes, api, modelID) {
+export function flatMeshToInstancedModel(flatMeshes, geometry, modelID) {
   const groupsById = new Map()
   let skippedFlatMeshes = 0
   let skippedPlacedGeometries = 0
@@ -191,7 +191,7 @@ export function flatMeshToInstancedModel(flatMeshes, api, modelID) {
       if (group === undefined) {
         // First time we see this shape — measure it once.
         // eslint-disable-next-line new-cap
-        const geom = api.GetGeometry(modelID, geomExpressID)
+        const geom = geometry.GetGeometry(modelID, geomExpressID)
         if (!geom) {
           skippedPlacedGeometries++
           return

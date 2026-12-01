@@ -7,6 +7,7 @@
 // the rule (no engine constructed or closed in the source) is
 // engine/EngineHost.guards.test.js.
 import ShareIfc from './ShareIfc'
+import ShareIfcManager from '../../engine/ShareIfcManager'
 
 
 /** @return {object} the context surface ShareIfc reads */
@@ -17,7 +18,14 @@ function makeContext() {
 
 /** @return {object} an engine double that records closes */
 function makeEngine() {
-  return {kind: 'mainThread', ifcAPI: {properties: {}}, close: jest.fn(() => Promise.resolve())}
+  const ifcAPI = {properties: {}}
+  return {
+    kind: 'mainThread',
+    ifcAPI,
+    // As ConwayEngine#makeManager: the viewer never names the Conway object.
+    makeManager: () => new ShareIfcManager(ifcAPI),
+    close: jest.fn(() => Promise.resolve()),
+  }
 }
 
 
