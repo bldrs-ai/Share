@@ -1,6 +1,6 @@
 # `apps-t301`: Portal guest renderers in the viewer (NetGL), Earth first
 
-> **Snapshot, 2026-11-30.** Status, progress and open decisions live in the track issue, [#2405](https://github.com/bldrs-ai/Share/issues/2405). This page changes only when the track's work items do ([tracks rubric](../tracks-rubric.md) §"Docs in the repo").
+> **Snapshot, 2026-12-01.** Status, progress and open decisions live in the track issue, [#2405](https://github.com/bldrs-ai/Share/issues/2405). This page changes only when the track's work items do ([tracks rubric](../tracks-rubric.md) §"Docs in the repo").
 
 **Primary:** `apps` (`apps-300`, `assist-320`: apps that draw into the viewer). **Also serves:** `view-310` (the Earth layer, [#2403](https://github.com/bldrs-ai/Share/issues/2403)), `open-310` (VoxCity, [#2399](https://github.com/bldrs-ai/Share/issues/2399)), `open-320` (CityGML and CityJSON, [#2402](https://github.com/bldrs-ai/Share/issues/2402)). **Related tracks:** `apps-t300` ([#2225](https://github.com/bldrs-ai/Share/issues/2225), the tool surface and sandbox), `view-t100` ([#2300](https://github.com/bldrs-ai/Share/issues/2300), the render loop), `open-t200` ([#2315](https://github.com/bldrs-ai/Share/issues/2315), one viewer for the page).
 
@@ -19,11 +19,11 @@ So the Earth is one track with two customers: `view-310` now, and sandboxed apps
 
 ## Work items
 
-Each becomes a sub-issue of #2405 when picked up; until then it is a line there.
+A picked-up item is a sub-issue of #2405 (linked below); the rest are lines there until picked up.
 
 | Work item | What becomes possible | Evidence that proves it |
 |---|---|---|
-| A model's place on Earth as one frame | The Earth layer, and later measurement and export, place any georeferenced model from one stamp (IFC `appliedCoordination`, VoxCity corners, a CityJSON/CityGML CRS). | Unit tests with surveyed points (a Swiss LV95 IFC, the VoxCity fixture) landing within 0.5 m. |
+| [#2412](https://github.com/bldrs-ai/Share/issues/2412) A model's place on Earth as one frame | The Earth layer, and later measurement and export, place any georeferenced model from one frame: IFC's `IfcSite` first, then its map conversion, VoxCity corners, a CityJSON/CityGML CRS. | Agreement with Cesium's own ECEF and ENU values to a millimetre; each factor of the composition shown to matter; a surveyed point on a Swiss LV95 IFC within 0.5 m once the map conversion lands. |
 | A NetGL host in Share's render loop | A guest draws into Share's canvas, after the model, repainting only while it has work. | An E2E with a three.js test guest: its pixels appear, and paints stop when it is idle. Perf panel frame time with and without it. |
 | The Cesium guest | The Earth under a model (`view-310`, [#2404](https://github.com/bldrs-ai/Share/issues/2404)). | That story's E2E; the build output has no Cesium in Share's chunks. |
 | Footprint clipping | The Earth's own buildings don't show through the model. | A pixel test: no tile building drawn inside the footprint. |
