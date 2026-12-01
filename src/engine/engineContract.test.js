@@ -6,7 +6,9 @@
 // answer must be the same, or `ShareIfcLoader#parse`'s one path would build
 // two different models:
 //   - the events: `indexed` before the first `batch`, `done` last, and the
-//     same sequence of everything but progress on both;
+//     same sequence of everything but progress on both, a run of batches
+//     counted once (a batch ends on a wall-clock budget, so their count is
+//     the machine's);
 //   - every batch's placements, field for field, STEP's occurrence paths
 //     included (a field one engine dropped is a difference here);
 //   - the reads: `tree`, `properties` of a known element, `propertySets`,
