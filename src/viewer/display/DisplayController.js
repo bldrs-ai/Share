@@ -3,6 +3,7 @@ import {motionResidencyOrDefault, setMotionResidencyMode} from './motionResidenc
 import {residencyOrDefault, setResidencyMode} from './residencyMode'
 import {ShadingMode, activeShadingMode, modelSupportsShading, setShadingMode} from './shadingMode'
 import {setVolumeMode, volumeOf, volumeOrDefault} from './volumeMode'
+import {gridOrDefault, modelCanFetchGrid} from './gridMode'
 import {resolveAppearance} from './overrideStack'
 
 
@@ -214,10 +215,15 @@ export function applyMotionResidencyOverrides(driver, overrides) {
  * With no model there is nothing to gate on and the stack is the only truth,
  * so the gates open rather than suppressing everything.
  *
+ * The grid follows the same rule with one difference: whether a model HAS a
+ * grid is an engine read the menu makes later, so the gate here is whether it
+ * can fetch one at all (gridMode.js#modelCanFetchGrid). A GLB cache hit,
+ * which has no engine, resolves `grid` to off even under a link's `grid=1`.
+ *
  * @param {object} model BatchedMesh or Group, may be null
  * @param {Array<{scope: object, appearance: object}>} overrides
  * @return {{color: string, shading: string, residency: object,
- *   motionResidency: object, volume: object}}
+ *   motionResidency: object, volume: object, grid: boolean}}
  */
 export function resolvedAppearance(model, overrides) {
   return {
@@ -230,5 +236,18 @@ export function resolvedAppearance(model, overrides) {
     residency: resolvedResidency(overrides),
     motionResidency: resolvedMotionResidency(overrides),
     volume: resolvedVolume(overrides),
+    grid: (!model || modelCanFetchGrid(model)) && resolvedGrid(overrides),
   }
+}
+
+
+/**
+ * The model-scope grid axis (gridMode.js): whether the model's IfcGrid axes
+ * are drawn. The stack is the only truth: the overlay is what it set.
+ *
+ * @param {Array<{scope: object, appearance: object}>} overrides
+ * @return {boolean}
+ */
+export function resolvedGrid(overrides) {
+  return gridOrDefault(resolveAppearance(overrides, {}).grid)
 }

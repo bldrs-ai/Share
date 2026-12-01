@@ -208,6 +208,8 @@ describe('resolvedAppearance', () => {
       motionResidency: {mode: 'manual', percent: 25, metric: ResidencyMetric.DISTANCE},
       // A model with no volume: the axis' defaults.
       volume: {window: null, opacity: 100},
+      // No engine to fetch one with: off.
+      grid: false,
     })
   })
 

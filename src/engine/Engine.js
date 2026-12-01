@@ -40,12 +40,16 @@
 //   capture({geometryExpressIds}) / spill(file) / release({entityCache, geometry}) / stats()
 //   close() → Promise                   idempotent; settles once the engine let go
 //   recapture() → Promise<Array>        only with `capabilities.recapture`
+//   gridAxes() → Promise<Array>         only with `capabilities.gridAxes`: the
+//                                       model's IfcGrid axes as polylines in
+//                                       authored world space (Share#2421)
 //
 //   on(event, cb) → unsubscribe         the events below
 //   geometry                            GeometrySource: the synchronous reads the
 //                                       batch builder makes of each new shape
 //   capabilities                        {openStream, openFromIndex, asyncPump,
-//                                       propertyTables, sourcePolicy, recapture}
+//                                       propertyTables, sourcePolicy, recapture,
+//                                       gridAxes}
 //   propertiesApi                       the web-ifc `properties` shape over the
 //                                       reads above
 //   summary                             the `done` packet's summary, set by

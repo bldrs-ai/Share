@@ -93,7 +93,9 @@ describe('engine/WorkerEngine over the in-process transport', () => {
     const {session, api} = inProcessSession()
     const info = await session.init({flags: {}})
     expect(info.conwayVersion).toBe('Conway v-test')
-    expect(info.capabilities).toEqual({openStream: true, openFromIndex: false, asyncPump: true, propertyTables: true})
+    // The fake api has no GetGridAxes: a conway without it says no.
+    expect(info.capabilities).toEqual({openStream: true, openFromIndex: false, asyncPump: true, propertyTables: true,
+      gridAxes: false})
     expect(info.wasmBytes).toBe(16 * MB)
     // The engine's own, plus the one only a page engine has: a worker keeps
     // no copy of the stream to rebuild from (Engine.js `recapture`).
@@ -169,6 +171,23 @@ describe('engine/WorkerEngine over the in-process transport', () => {
     expect(await session.properties(2)).toEqual({expressID: 2, Name: {value: 'n2'}})
     expect(await session.propertySets(2)).toEqual([{expressID: 102}])
     expect(await session.itemsOfType('IFCWALL')).toEqual([7, 8])
+  })
+
+  it('reads the model\'s grid axes, and says it can when conway can (Share#2421)', async () => {
+    const grids = [{expressID: 9, globalId: 'g', name: null, skippedAxes: 0,
+      axes: [{expressID: 10, tag: 'A', family: 'U', points: [0, 0, 0, 1, 0, 0]}]}]
+    const {session, api} = inProcessSession(makeStubApi({
+      async GetGridAxes(modelID) {
+        api.calls.push(['GetGridAxes', modelID])
+        return grids
+      },
+    }))
+    await session.init()
+    expect(session.capabilities.gridAxes).toBe(true)
+    await expect(session.gridAxes()).rejects.toThrow('no model is open')
+    await session.open({file: new Blob(['x'])})
+    expect(await session.gridAxes()).toEqual(grids)
+    expect(api.calls).toContainEqual(['GetGridAxes', 0])
   })
 
   it('propertiesMany is ONE request for N ids, answered in id order', async () => {

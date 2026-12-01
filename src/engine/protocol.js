@@ -29,6 +29,10 @@
 //   2  capture, spill (§7 step 5). Not capabilities: the main thread has no
 //      engine to capture with, so a worker without `capture` cannot write a
 //      worker load's GLB artifact at all (review on #2081).
+//
+// Added since 2 by capability, with no bump: `gridAxes` (Share#2421) — the
+// page can do without a model's grid, so a stale worker that does not
+// declare it only hides the Display menu's Grid switch.
 export const ENGINE_PROTOCOL_VERSION = 2
 
 
@@ -60,6 +64,10 @@ export const Op = Object.freeze({
   // the writer's `finally` sends it after the capture, as Loader.js runs
   // `ConwayEngine#spill` for a main-thread model. `{spilled, reason?, source}`.
   SPILL: 'spill',
+  // The model's IfcGrid axes as polylines in authored world space
+  // (conway's `GetGridAxes`, Share#2421): `{}` → `Array<GridAxes>`. Only
+  // when `init` declared the `gridAxes` capability.
+  GRID_AXES: 'gridAxes',
 })
 
 

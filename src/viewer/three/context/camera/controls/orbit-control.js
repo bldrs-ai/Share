@@ -64,7 +64,10 @@ export class OrbitControl extends IfcComponent {
     // TODO(#1561): frame the loader's named primary-model object, not the
     // last scene child. Lights/helpers/isolation subsets appended after the
     // model can otherwise become the framing target.
-    const framed = object ?? scene.children[scene.children.length - 1]
+    // An overlay that marks itself `excludeFromFraming` (the model's grid
+    // lines, viewer/display/gridMode.js) is passed over: it is added after
+    // the model and would otherwise become the target.
+    const framed = object ?? scene.children.findLast((child) => child.userData?.excludeFromFraming !== true)
     if (!framed) {
       return null
     }

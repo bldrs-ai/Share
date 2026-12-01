@@ -298,6 +298,7 @@ New prefix `d` (free — see §1 table), following the `cp:` convention
 
 term      := global | scoped
 global    := color=auto|src | wire=0|1|edges | res=<pct>[.<metric>]
+           | grid=0|1
            | hide=<refs> | show=<refs> | iso=<refs>
 refs      := scopeRef[+scopeRef]*
 scoped    := <scopeRef>=<flags>
@@ -400,6 +401,54 @@ negative or fractional). Details:
 [adding-model-formats.md](adding-model-formats.md) §"A DICOM series becomes
 one NRRD".
 
+### 6.3b The model's grid — the `grid` axis (Share#2421)
+
+An IFC model's `IfcGrid` axes, drawn as lines, behind the Display menu's
+**Grid** switch. Off by default: most viewers hide grids, and a grid can
+reach well past the building. It is a model-scope boolean axis, `grid`
+(`viewer/display/gridMode.js`), in `APPEARANCE_AXES`, written `#d:grid=1`
+(only the non-default is written; `grid=0` is read, like `wire=0`).
+
+- **Where the lines come from.** Conway's `IfcAPI.GetGridAxes` (conway#828),
+  through the model's engine (`engine.gridAxes()`, an `Op.GRID_AXES` request
+  on a worker; `capabilities.gridAxes`, no protocol bump). It is a read
+  made when the menu first opens or the axis turns on, not part of the
+  load's stream, so a load pays nothing for a grid nobody looks at, and no
+  mesh output (FlatMesh, picking BVH, GLB export, regression digests) ever
+  carries a grid axis. Conway answers each axis as a polyline in the
+  model's *authored* world space. `gridMode.js` places it the way every
+  authored point is placed (`model/appliedCoordination.js`):
+  `rendered = (A * world) - coordinationOffset`. It composes in float64,
+  then stores float32.
+- **Where they go.** They are one `LineSegments` at the scene root, beside
+  the model, never under it. Under the model they would be in everything
+  that walks it: framing (`robustBoundsFor`), the GLB export, residency,
+  the look, shading, and hide/isolate. At the root they are in none of
+  those. Two exclusions are explicit:
+  - `raycast` is a no-op, because CadView's double-click casts at every
+    scene child.
+  - `userData.excludeFromFraming` keeps orbit-control's last-child
+    fallback (#1561) off them.
+- **When the switch shows.** Only for a model whose engine has at least one
+  axis to draw. A model whose file has no `IfcGrid` gets no switch.
+- **GLB cache hit: no switch.** A cache hit has no engine (the
+  artifact carries the tree and properties, not a grid), so there is
+  nothing to read the axes from. The menu shows no switch rather than a
+  disabled one: without the engine it can't tell whether the model has a
+  grid at all, and a disabled switch on every cached IFC and STEP model
+  would be noise. A `#d:grid=1` link opened on a cache hit draws nothing.
+  `resolvedAppearance` resolves `grid` to off for a model that can't fetch
+  one, so a later write of the token drops the term. Carrying the axes in
+  the artifact is the follow-up. They are small JSON and could ride the
+  scene extras beside `appliedCoordination`.
+- **v1 scope.**
+  - The lines are drawn without `AxisTag` labels. The tags come back with
+    the lines and are a follow-up.
+  - A grid axis can't be selected, and has no Properties.
+  - Conway draws polylines, lines, point-trimmed lines and indexed
+    polycurves without arcs. A radial grid's arcs are counted and skipped.
+  - IFC2x3 and IFC4 are covered; IFC4X3 is a conway follow-up.
+
 ### 6.4 The live view link — one rule for camera, cut planes and display
 
 Every piece of view state the link carries follows one rule, set for the
@@ -416,7 +465,7 @@ to what the user is looking at.
 |---|---|---|
 | Camera `#c:` | camera-controls input that moved the camera, a ViewCube move (`Camera/liveCameraLink.js`) | every camera `update` |
 | Cut planes `#cp:` | a plane's drag (`CutPlaneMenu`'s `onPlaneMoved`) | each drag; turning a plane on or off stays its own history step |
-| Display `#d:` | a Display menu choice, a hide or unhide, isolation (`viewLink.js#noteUserDisplayChange`, from `ResidencyControl`, `ElementsControl`, `HideToggleButton`, the H / U / I keys) | every change of the override stack and of hide / isolate (`LiveDisplayLink.jsx`) |
+| Display `#d:` (incl. `grid=`, §6.3b) | a Display menu choice, a hide or unhide, isolation (`viewLink.js#noteUserDisplayChange`, from `ResidencyControl`, `ElementsControl`, `HideToggleButton`, the H / U / I keys) | every change of the override stack and of hide / isolate (`LiveDisplayLink.jsx`) |
 
 Why it waits for the user: until then every change is the page's (the load's
 framing, a link's own terms applied on load, the Display menu seeding itself

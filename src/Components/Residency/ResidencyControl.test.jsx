@@ -1,6 +1,6 @@
 /* eslint-disable no-magic-numbers */
 import React from 'react'
-import {Sphere, Vector3} from 'three'
+import {Scene, Sphere, Vector3} from 'three'
 import {act, fireEvent, render, renderHook} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
@@ -12,6 +12,7 @@ import {DEFAULT_COLOR} from '../../model/flatMeshToBatchedModel'
 import {activeColorMode} from '../../viewer/display/colorMode'
 import {activeShadingMode} from '../../viewer/display/shadingMode'
 import {ResidencyMetric} from '../../model/ResidencyController'
+import {gridOverlayIn} from '../../viewer/display/gridMode'
 
 
 // ShareMock pulls in BaseRoutesMock, whose module-top `jest.mock('three')`
@@ -615,5 +616,142 @@ describe('ResidencyControl volume section', () => {
     expect(uniforms.opacity.value).toBe(0.5)
     expect(uniforms.ramp.value[0]).toBeCloseTo(1024 / 4095)
     expect(uniforms.ramp.value[1]).toBeCloseTo(1424 / 4095)
+  })
+})
+
+
+describe('ResidencyControl grid section', () => {
+  // conway's A for a metre model near the origin: the Z-up -> Y-up change of
+  // basis and nothing else (column-major).
+  const Y_UP = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]
+  const GRID_RECORDS = [{
+    expressID: 9010, globalId: 'g', name: 'Grid', skippedAxes: 0,
+    axes: [
+      {expressID: 9011, tag: 'A', family: 'U', points: [0, -1, 0, 0, 2, 0]},
+      {expressID: 9012, tag: '1', family: 'V', points: [-1, 0, 0, 2, 0, 0]},
+    ],
+  }]
+
+  /**
+   * The color-only double, as a fresh IFC parse leaves it: its engine (which
+   * serves `gridRecords`) and the frame stamp.
+   *
+   * @param {Array<object>} gridRecords what the engine answers
+   * @param {object} [options]
+   * @param {boolean} [options.engine] false for a GLB cache hit, which has none
+   * @return {object} model double
+   */
+  function gridModel(gridRecords = GRID_RECORDS, {engine = true} = {}) {
+    const model = colorOnlyModel()
+    model.userData.appliedCoordination = Y_UP
+    model.engine = engine ? {
+      capabilities: {gridAxes: true},
+      closed: false,
+      gridAxes: jest.fn(() => Promise.resolve(gridRecords)),
+    } : null
+    return model
+  }
+
+  /** @return {object} a viewer double whose context has a real Scene */
+  function sceneViewer() {
+    const scene = new Scene()
+    return {context: {getScene: () => scene}, scene}
+  }
+
+  /**
+   * @param {object} model
+   * @return {Promise<object>} render result plus the viewer double
+   */
+  async function renderGrid(model) {
+    mockIsFeatureEnabled.mockReturnValue(false)
+    const viewer = sceneViewer()
+    await act(() => {
+      useStore.getState().setViewer(viewer)
+    })
+    // Inside an act: a link's `grid=1` starts the engine read during the
+    // mount, and its reply lands in the microtask right after it.
+    await act(() => {
+      useStore.getState().setModel(model)
+      useStore.getState().setIsModelReady(true)
+    })
+    let rendered
+    await act(async () => {
+      rendered = render(<><ResidencyControl/><LiveDisplayLink/></>, {wrapper: ShareMock})
+      await Promise.resolve()
+    })
+    return {...rendered, viewer}
+  }
+
+  /** Let the engine's grid read resolve and React commit it. */
+  async function settleFetch() {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+
+  afterEach(async () => {
+    mockIsFeatureEnabled.mockReset()
+    window.location.hash = ''
+    await act(() => {
+      useStore.getState().setModel(null)
+      useStore.getState().setViewer(null)
+      useStore.getState().resetDisplayOverrides()
+    })
+  })
+
+  it('reads the engine only once the menu opens, then offers the switch, off', async () => {
+    const model = gridModel()
+    const {getByTestId, queryByTestId, viewer} = await renderGrid(model)
+    await settleFetch()
+    expect(model.engine.gridAxes).not.toHaveBeenCalled()
+    fireEvent.click(getByTestId('control-button-residency'))
+    await settleFetch()
+    expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
+    expect(queryByTestId('grid-toggle').querySelector('input').checked).toBe(false)
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
+  })
+
+  it('draws the grid in the scene, beside the model, and writes grid=1; off takes it out', async () => {
+    const {getByTestId, viewer} = await renderGrid(gridModel())
+    fireEvent.click(getByTestId('control-button-residency'))
+    await settleFetch()
+    fireEvent.click(getByTestId('grid-toggle').querySelector('input'))
+    await settleFetch()
+    const overlay = gridOverlayIn(viewer.scene)
+    expect(overlay.parent).toBe(viewer.scene)
+    // Two two-point axes: two segments, four points.
+    expect(overlay.geometry.attributes.position.count).toBe(4)
+    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(true)
+    await settleLink()
+    expect(window.location.hash).toContain('grid=1')
+
+    fireEvent.click(getByTestId('grid-toggle').querySelector('input'))
+    await settleFetch()
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
+    await settleLink()
+    expect(window.location.hash).not.toContain('grid')
+  })
+
+  it('draws a #d:grid=1 link\'s grid without the menu being opened', async () => {
+    window.location.hash = '#d:grid=1'
+    const model = gridModel()
+    const {viewer} = await renderGrid(model)
+    await settleFetch()
+    expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
+    expect(gridOverlayIn(viewer.scene)).toBeDefined()
+  })
+
+  it('offers no switch for a model whose file has no grid', async () => {
+    const {getByTestId, queryByTestId} = await renderGrid(gridModel([]))
+    fireEvent.click(getByTestId('control-button-residency'))
+    await settleFetch()
+    expect(queryByTestId('grid-toggle')).toBeNull()
+  })
+
+  it('offers no switch on a GLB cache hit, which has no engine, and draws nothing for a link', async () => {
+    window.location.hash = '#d:grid=1'
+    const {getByTestId, queryByTestId, viewer} = await renderGrid(gridModel(GRID_RECORDS, {engine: false}))
+    fireEvent.click(getByTestId('control-button-residency'))
+    await settleFetch()
+    expect(queryByTestId('grid-toggle')).toBeNull()
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
   })
 })

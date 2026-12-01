@@ -318,3 +318,32 @@ describe('the volume terms', () => {
     expect(location.hash).toBe('#d:vw=1_2,hide=e5')
   })
 })
+
+
+describe('the grid term', () => {
+  it('writes nothing for the grid off, its default', () => {
+    expect(modelDisplayParams(appearance({grid: false}))).toEqual({})
+    expect(modelDisplayParams(appearance({}))).toEqual({})
+  })
+
+  it('writes grid=1 for the grid on, after the volume terms and before hide', () => {
+    expect(modelDisplayParams(appearance({grid: true}))).toEqual({grid: '1'})
+    const location = loc('#d:hide=e5')
+    writeModelDisplayHash(location, appearance({color: SOURCE, grid: true}))
+    expect(location.hash).toBe('#d:color=src,grid=1,hide=e5')
+  })
+
+  it('round-trips on, and drops the term when it goes back off', () => {
+    const location = loc()
+    writeModelDisplayHash(location, appearance({grid: true}))
+    expect(readModelDisplayHash(location)).toEqual({grid: true})
+    writeModelDisplayHash(location, appearance({grid: false}))
+    expect(location.hash).not.toContain('grid')
+  })
+
+  it('reads an explicit grid=0, and ignores anything else', () => {
+    expect(readModelDisplayHash(loc('#d:grid=0'))).toEqual({grid: false})
+    expect(readModelDisplayHash(loc('#d:grid=yes'))).toEqual({})
+    expect(readModelDisplayHash(loc('#d:grid'))).toEqual({})
+  })
+})

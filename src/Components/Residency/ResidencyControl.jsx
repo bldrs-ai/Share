@@ -35,6 +35,8 @@ import {isLookOn} from '../../model/lookMode'
 import {setRenderPanelShown} from '../../viewer/debugPanels'
 import {noteUserDisplayChange} from '../Share/viewLink'
 import {readModelDisplayHash} from './displayHash'
+import {useGridAxes, useGridOverlay} from './useGridOverlay'
+import {gridAxisCount} from '../../viewer/display/gridMode'
 
 
 /**
@@ -53,6 +55,11 @@ import {readModelDisplayHash} from './displayHash'
  *   - **Residency** (B2 / #1613) — a slider (100% = whole model … 0% = fully
  *     evicted) plus the priority metric that orders what survives in between.
  *     Doubles as the instrumentation surface for picking a default policy.
+ *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
+ *     off by default. Shown only for a model whose engine has at least one
+ *     grid axis to draw, which is read from the engine the first time the
+ *     menu opens (or a `#d:grid=1` link turns it on); a GLB cache hit has no
+ *     engine and offers none (viewer/display/gridMode.js).
  *   - **While moving** (B3; on by default, `?feature=disableMotionResidency`
  *     hides it and builds no driver) — the same slider and metric for while
  *     the camera moves, plus Auto (on by default), which picks the percent
@@ -135,6 +142,15 @@ function ResidencyMenu() {
   // Shading section (S4) — gated on `displayControls` (default-on since the
   // S7 landing; the gate is kept for S5's scoped controls). Whole-model scope.
   const showShading = isFeatureEnabled('displayControls') && modelHasShadingChoice(model)
+
+  // Grid section (Share#2421): read from the engine when first wanted, the
+  // menu opening or the axis on, so a load pays nothing for a grid nobody
+  // looks at. The overlay follows the axis; both hooks run before the early
+  // return below, so a `#d:grid=1` link draws with the menu closed.
+  const gridOn = appearance.grid
+  const gridRecords = useGridAxes(model, anchorEl !== null || gridOn)
+  const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
+  useGridOverlay(model, viewer, gridRecords, gridOn)
 
   // Controller lifecycle belongs to an EFFECT, not useMemo: React
   // StrictMode's simulated unmount runs effect cleanups once on mount,
@@ -262,7 +278,7 @@ function ResidencyMenu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  if (!controller && !showColor && !showShading && !volumeFound) {
+  if (!controller && !showColor && !showShading && !volumeFound && !showGrid) {
     return null
   }
 
@@ -323,6 +339,9 @@ function ResidencyMenu() {
   const onShadingMode = (event) => {
     setModelAppearance({shading: event.target.value})
   }
+  const onGrid = (event) => {
+    setModelAppearance({grid: event.target.checked})
+  }
   // The volume sliders, like the residency one: the store and the scene on
   // every tick (a uniform; nothing to rebuild), the user's change noted on
   // release. The axis carries both halves, since `setDisplayOverride` merges
@@ -347,7 +366,7 @@ function ResidencyMenu() {
         variant='solid'
         selected={anchorEl !== null || percent < RESIDENCY_FULL ||
           colorMode === ColorMode.SOURCE || shadingMode === ShadingMode.WIREFRAME ||
-          !isDefaultVolume(volume)}
+          !isDefaultVolume(volume) || gridOn}
         dataTestId='control-button-residency'
       />
       <Popover
@@ -424,7 +443,25 @@ function ResidencyMenu() {
               </RadioGroup>
             </>}
 
-          {(showShading || showColor) && controller && <Divider/>}
+          {(showShading || showColor) && showGrid && <Divider/>}
+
+          {showGrid &&
+            <>
+              <Typography variant='subtitle2'>Grid</Typography>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size='small'
+                    checked={gridOn}
+                    onChange={onGrid}
+                    data-testid='grid-toggle'
+                  />
+                }
+                label='Show grid'
+              />
+            </>}
+
+          {(showShading || showColor || showGrid) && controller && <Divider/>}
 
           {controller &&
             <>
