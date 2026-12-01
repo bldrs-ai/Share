@@ -7,6 +7,7 @@ import {
   overflowNotice,
   resetAssistChat,
 } from './assistState'
+import {METER_LINKED_KEY} from '../../quota/meterToken'
 
 
 describe('Bot/assistState hosted side', () => {
@@ -21,6 +22,12 @@ describe('Bot/assistState hosted side', () => {
     assistAnonTokens.set('ba1.x.1.sig')
     expect(localStorage.getItem(ANON_TOKEN_KEY)).toBe('ba1.x.1.sig')
     expect(assistAnonTokens.get()).toBe('ba1.x.1.sig')
+  })
+
+  it('a signed-out turn reading the token makes the next sign-in link it again', () => {
+    localStorage.setItem(METER_LINKED_KEY, 'bm1.t')
+    assistAnonTokens.get()
+    expect(localStorage.getItem(METER_LINKED_KEY)).toBeNull()
   })
 
   it('a blocked localStorage means no token, not a failed turn', () => {
