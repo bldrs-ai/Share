@@ -664,7 +664,7 @@ export class ConwayEngine {
     }
     // Where the file says it is (Share#2412), as engineHandler.js reports
     // it for the worker, so both engines' summaries carry the same thing.
-    summary.ifcSiteReference = readIfcSiteReference(api, modelID)
+    summary.ifcSiteReference = await readIfcSiteReference(api, modelID)
     if (typeof api.GetLinearScalingFactor === 'function') {
       // eslint-disable-next-line new-cap
       summary.linearScalingFactor = api.GetLinearScalingFactor(modelID)

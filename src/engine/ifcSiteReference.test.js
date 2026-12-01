@@ -8,6 +8,9 @@ import {readIfcSiteReference} from './ifcSiteReference'
 const DEMO_IFC = path.resolve(__dirname, '../../public/index.ifc')
 // A cold engine instantiation (wasm compile), plus a parse.
 const TIMEOUT_MS = 60_000
+// The windowed case's window size: small enough that most records of the
+// 18 KB demo are not resident.
+const WINDOW_BYTES = 4096
 
 
 describe('engine/ifcSiteReference', () => {
@@ -19,12 +22,27 @@ describe('engine/ifcSiteReference', () => {
       const id = await api.OpenModel(new Uint8Array(fs.readFileSync(DEMO_IFC)))
       // index.ifc: IFCSITE(..., (46,54,0,0), (8,15,0,0), 0., ...), and a
       // Model context whose TrueNorth is (0, 1).
-      expect(readIfcSiteReference(api, id)).toEqual({
+      const resident = await readIfcSiteReference(api, id)
+      expect(resident).toEqual({
         RefLatitude: [46, 54, 0, 0],
         RefLongitude: [8, 15, 0, 0],
         RefElevation: 0,
         trueNorth: [0, 1],
       })
+
+      // A windowed source (#2038; how every IFC staged in OPFS opens): spill
+      // the 18 KB demo into 4 KiB windows with one resident, as
+      // bldrsCaptureWindowed.test.js does, so a sync read of the site
+      // record throws. The reader must still find it (Codex on #2415).
+      const bytes = new Uint8Array(fs.readFileSync(DEMO_IFC))
+      expect(api.SpillModelSource(id, {
+        byteLength: bytes.byteLength,
+        read: (offset, length) => Promise.resolve(bytes.slice(offset, offset + length)),
+      }, WINDOW_BYTES, 1)).toBe(true)
+      const proxy = api.getPassthrough(id)
+      expect(proxy.sourceIsExternal).toBe(true)
+      expect(() => api.GetLine(id, api.GetLineIDsWithType(id, IFCSITE).get(0), false)).toThrow(/not resident/)
+      await expect(readIfcSiteReference(api, id)).resolves.toEqual(resident)
       api.CloseModel(id)
     } finally {
       consoleLog.mockRestore()
@@ -45,7 +63,7 @@ describe('engine/ifcSiteReference', () => {
     }
   }
 
-  it('takes the first site that has a location, and the Model context\'s north', () => {
+  it('takes the first site that has a location, and the Model context\'s north', async () => {
     const api = stubApi({
       1: {RefLatitude: null, RefLongitude: null},
       2: {RefLatitude: [{value: 40}, {value: 0}, {value: 0}], RefLongitude: [-73, 0, 0]},
@@ -54,21 +72,21 @@ describe('engine/ifcSiteReference', () => {
       20: {DirectionRatios: [1, 0]},
       21: {DirectionRatios: [{value: 0.6}, {value: 0.8}]},
     }, {[IFCSITE]: [1, 2], [IFCGEOMETRICREPRESENTATIONCONTEXT]: [10, 11]})
-    expect(readIfcSiteReference(api, 0)).toEqual({
+    await expect(readIfcSiteReference(api, 0)).resolves.toEqual({
       RefLatitude: [40, 0, 0],
       RefLongitude: [-73, 0, 0],
       trueNorth: [0.6, 0.8],
     })
   })
 
-  it('answers null for no site, no engine, or an engine that throws', () => {
-    expect(readIfcSiteReference(stubApi({}, {}), 0)).toBeNull()
-    expect(readIfcSiteReference(null, 0)).toBeNull()
-    expect(readIfcSiteReference({
+  it('answers null for no site, no engine, or an engine that throws', async () => {
+    await expect(readIfcSiteReference(stubApi({}, {}), 0)).resolves.toBeNull()
+    await expect(readIfcSiteReference(null, 0)).resolves.toBeNull()
+    await expect(readIfcSiteReference({
       GetLineIDsWithType: () => {
         throw new Error('closed')
       },
       GetLine: () => null,
-    }, 0)).toBeNull()
+    }, 0)).resolves.toBeNull()
   })
 })

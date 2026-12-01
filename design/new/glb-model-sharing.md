@@ -113,7 +113,7 @@ uncompressed files.
 **Rule: the schema version is in the artifact's path, and any bump makes
 every older artifact a cache miss.** It is `BLDRS_GLB_SCHEMA_VERSION` in
 [`glbCacheKey.js`](https://github.com/bldrs-ai/Share/blob/8c28c7db619f81dab318885715af5f26d85e0549/src/loader/glbCacheKey.js#L334)
-(0.25.0 here), whose comment logs each bump. Bump it whenever an older
+(0.26.0 since Share#2412), whose comment logs each bump. Bump it whenever an older
 reader would misread the writer's output; the miss re-parses and rewrites,
 so there is no migration code. The container's own version is separate
 (glb-export-premium.md §1.1a).

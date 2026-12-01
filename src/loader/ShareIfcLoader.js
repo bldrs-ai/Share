@@ -327,14 +327,14 @@ export function stampAppliedCoordination(ifcModel, ifcAPI, modelID) {
  * @param {object} ifcAPI
  * @param {number} modelID
  * @param {object} [report] the load's LoadReporter
- * @return {?object} the stamped frame, or null
+ * @return {Promise<?object>} the stamped frame, or null
  */
-export function stampEarthFrame(ifcModel, ifcAPI, modelID, report) {
+export async function stampEarthFrame(ifcModel, ifcAPI, modelID, report) {
   try {
     const ref = typeof ifcAPI?.GetIfcSiteReference === 'function' ?
       // eslint-disable-next-line new-cap
       ifcAPI.GetIfcSiteReference(modelID) :
-      readIfcSiteReference(ifcAPI, modelID)
+      await readIfcSiteReference(ifcAPI, modelID)
     const {frame, reason} = earthFrameFromIfcSite(ref, {
       metresPerUnit: metresPerUnitFromStamp(ifcModel?.userData),
       trueNorth: ref?.trueNorth,
@@ -772,7 +772,7 @@ export default class ShareIfcLoader {
       stampAppliedCoordination(ifcModel, ifcAPI, modelID)
       // Where the file says it is on Earth (Share#2412), after the frame
       // above so its unit scale is final.
-      stampEarthFrame(ifcModel, ifcAPI, modelID, report)
+      await stampEarthFrame(ifcModel, ifcAPI, modelID, report)
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)

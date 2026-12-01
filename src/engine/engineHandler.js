@@ -964,7 +964,7 @@ export function createEngineHandler({
     }
     // Where the file says it is (Share#2412), read engine-side so the
     // worker's load can stamp it too; plain numbers, so it clones.
-    summary.ifcSiteReference = readIfcSiteReference(api, modelID)
+    summary.ifcSiteReference = await readIfcSiteReference(api, modelID)
     if (typeof api.GetLinearScalingFactor === 'function') {
       // eslint-disable-next-line new-cap
       summary.linearScalingFactor = api.GetLinearScalingFactor(modelID)
