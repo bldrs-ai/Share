@@ -3,7 +3,7 @@ import {motionResidencyOrDefault, setMotionResidencyMode} from './motionResidenc
 import {residencyOrDefault, setResidencyMode} from './residencyMode'
 import {ShadingMode, activeShadingMode, modelSupportsShading, setShadingMode} from './shadingMode'
 import {setVolumeMode, volumeOf, volumeOrDefault} from './volumeMode'
-import {gridOrDefault, modelCanFetchGrid} from './gridMode'
+import {gridOrDefault, modelOffersGrid} from './gridMode'
 import {resolveAppearance} from './overrideStack'
 
 
@@ -216,9 +216,10 @@ export function applyMotionResidencyOverrides(driver, overrides) {
  * so the gates open rather than suppressing everything.
  *
  * The grid follows the same rule with one difference: whether a model HAS a
- * grid is an engine read the menu makes later, so the gate here is whether it
- * can fetch one at all (gridMode.js#modelCanFetchGrid). A GLB cache hit,
- * which has no engine, resolves `grid` to off even under a link's `grid=1`.
+ * grid is an engine read the menu makes later, so the gate is whether it
+ * offers one as far as is known (gridMode.js#modelOffersGrid). A GLB cache
+ * hit, which has no engine, resolves `grid` to off even under a link's
+ * `grid=1`, and so does a gridless model once its read has answered.
  *
  * @param {object} model BatchedMesh or Group, may be null
  * @param {Array<{scope: object, appearance: object}>} overrides
@@ -236,7 +237,7 @@ export function resolvedAppearance(model, overrides) {
     residency: resolvedResidency(overrides),
     motionResidency: resolvedMotionResidency(overrides),
     volume: resolvedVolume(overrides),
-    grid: (!model || modelCanFetchGrid(model)) && resolvedGrid(overrides),
+    grid: (!model || modelOffersGrid(model)) && resolvedGrid(overrides),
   }
 }
 

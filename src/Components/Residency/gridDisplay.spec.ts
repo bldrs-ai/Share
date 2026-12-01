@@ -107,10 +107,11 @@ describeMobileAndDesktop('Display menu: grid', () => {
     await page.goto(MODEL)
     await waitForModelReady(page)
     const toggle = page.getByTestId('grid-toggle').locator('input')
-    // The baseline after one open and close of the menu, which by itself
-    // repaints the frame differently from the as-loaded one (measured: 0.14
-    // of the cells, with no grid involved). It also makes the menu read the
-    // engine, and shows the switch off.
+    // The baseline after one open and close of the menu: a pointer resting on
+    // the Display button tints the model as hovered (#2425; 0.135 of the
+    // cells, with no grid involved), and it stays there for every capture
+    // below. It also makes the menu read the engine, and shows the switch
+    // off.
     await withDisplayMenu(page, () => expect(toggle).not.toBeChecked())
     expect(await gridPointsInScene(page)).toBeNull()
     const before = await captureRenderedFrame(page)

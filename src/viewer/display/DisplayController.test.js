@@ -15,6 +15,7 @@ import {ShadingMode} from './shadingMode'
 import {DEFAULT_COLOR} from '../../model/flatMeshToBatchedModel'
 import {ResidencyMetric} from '../../model/ResidencyController'
 import nrrdToThree from '../../loader/nrrd'
+import {fetchGridAxes} from './gridMode'
 
 
 const grey = () => ({x: DEFAULT_COLOR.x, y: DEFAULT_COLOR.y, z: DEFAULT_COLOR.z, w: 1})
@@ -191,6 +192,39 @@ describe('applyResidencyOverrides', () => {
 
 
 describe('resolvedAppearance', () => {
+  describe('the grid axis (Share#2421)', () => {
+    const Y_UP = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]
+    const gridOn = [{scope: {kind: 'model'}, appearance: {grid: true}}]
+
+    /**
+     * @param {object} [engine] what a fresh IFC parse leaves on the model
+     * @return {object} a model double with the frame stamp
+     */
+    function gridModel(engine = {capabilities: {gridAxes: true}, closed: false, gridAxes: () => Promise.resolve([])}) {
+      return {...colorlessModel(), userData: {appliedCoordination: Y_UP}, engine}
+    }
+
+    it('is on when the stack says so and the model can fetch a grid', () => {
+      expect(resolvedAppearance(gridModel(), gridOn).grid).toBe(true)
+      expect(resolvedAppearance(gridModel(), []).grid).toBe(false)
+    })
+
+    it('is off on a GLB cache hit, which has no engine, whatever the stack says', () => {
+      expect(resolvedAppearance(gridModel(null), gridOn).grid).toBe(false)
+    })
+
+    it('is off once the model\'s read has found no grid', async () => {
+      const model = gridModel()
+      expect(resolvedAppearance(model, gridOn).grid).toBe(true)
+      await fetchGridAxes(model)
+      expect(resolvedAppearance(model, gridOn).grid).toBe(false)
+    })
+
+    it('follows the stack alone with no model to gate on', () => {
+      expect(resolvedAppearance(null, gridOn).grid).toBe(true)
+    })
+  })
+
   it('carries every axis at once', () => {
     const model = colorlessModel()
     expect(resolvedAppearance(model, [{

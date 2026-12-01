@@ -67,7 +67,14 @@ export class OrbitControl extends IfcComponent {
     // An overlay that marks itself `excludeFromFraming` (the model's grid
     // lines, viewer/display/gridMode.js) is passed over: it is added after
     // the model and would otherwise become the target.
-    const framed = object ?? scene.children.findLast((child) => child.userData?.excludeFromFraming !== true)
+    // A reverse loop, not `findLast`: the build targets es2021 with no
+    // polyfill (Safari 11.1 has no Array#findLast).
+    let framed = object
+    for (let i = scene.children.length - 1; framed === null && i >= 0; i--) {
+      if (scene.children[i].userData?.excludeFromFraming !== true) {
+        framed = scene.children[i]
+      }
+    }
     if (!framed) {
       return null
     }

@@ -36,12 +36,16 @@ import {requestPaint} from '../three/renderDemand'
  * the result goes to float32, then placed by the model's world matrix, which
  * is the identity for a loaded IFC.
  *
- * **When there are none.** A model without an engine that serves them (a GLB
- * cache hit, which drops the engine; a mesh format; a stale worker) or
- * without the frame stamp offers no grid, and a model whose file has no
- * IfcGrid offers none either: the Display menu shows the switch only for a
- * model with at least one axis. A `#d:grid=1` link on such a model draws
- * nothing and keeps its term (the menu has no switch to turn it off with).
+ * **When there are none.** A model offers no grid when it has no engine that
+ * serves one (a GLB cache hit, which drops the engine; a mesh format; a
+ * stale worker), when it has no frame stamp, or when its read came back with
+ * no axis (a gridless IFC, any STEP). The Display menu then shows no switch,
+ * and the axis resolves to off whatever the stack says
+ * (DisplayController.js#resolvedAppearance): a `#d:grid=1` link on such a
+ * model draws nothing, doesn't light the Display button, and is dropped
+ * from the link at the next write. For a gridless file that is known only
+ * once the read has answered, so it is the read's answer that turns the
+ * axis off ({@link modelOffersGrid}).
  */
 
 
@@ -59,7 +63,10 @@ function noRaycast() {
 export const GRID_DEFAULT = false
 
 
-/** The neutral mid-grey the lines are drawn in when no color is given. */
+/**
+ * The neutral mid-grey the lines are drawn in when no color is given: MUI's
+ * grey 500, the theme's `palette.grey[500]`, which the Display menu passes.
+ */
 export const GRID_COLOR = '#9e9e9e'
 
 
@@ -106,6 +113,22 @@ export function modelCanFetchGrid(model) {
 // Per model: one engine read, however many times the menu opens.
 const fetched = new WeakMap()
 
+// Models whose read answered with no axis to draw.
+const gridless = new WeakSet()
+
+
+/**
+ * Whether this model offers a grid as far as is known now: it can fetch one
+ * ({@link modelCanFetchGrid}) and its read, if it has answered, found at
+ * least one axis. True for a model whose read is still to come.
+ *
+ * @param {object} model
+ * @return {boolean}
+ */
+export function modelOffersGrid(model) {
+  return modelCanFetchGrid(model) && !gridless.has(model)
+}
+
 
 /**
  * The model's grid records (conway `GridAxes`), each axis's points checked,
@@ -125,6 +148,11 @@ export function fetchGridAxes(model) {
     pending = model.engine.gridAxes().then(validGridRecords, (error) => {
       console.warn('Grid axes could not be read:', error?.name ?? 'Error')
       return []
+    }).then((records) => {
+      if (gridAxisCount(records) === 0) {
+        gridless.add(model)
+      }
+      return records
     })
     fetched.set(model, pending)
   }
@@ -224,7 +252,9 @@ export function createGridOverlay(model, records, {color = GRID_COLOR} = {}) {
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(gridLinePositions(records, frame), 3))
-  const material = new LineBasicMaterial({color, transparent: true, opacity: 0.8, depthWrite: false})
+  // Out of tone mapping, so the grey on screen is the grey asked for under
+  // every look (§6e's tone mapping would otherwise darken it).
+  const material = new LineBasicMaterial({color, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false})
   const overlay = new LineSegments(geometry, material)
   overlay.name = 'Grid'
   overlay.userData.isGridOverlay = true

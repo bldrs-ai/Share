@@ -429,8 +429,14 @@ reach well past the building. It is a model-scope boolean axis, `grid`
     scene child.
   - `userData.excludeFromFraming` keeps orbit-control's last-child
     fallback (#1561) off them.
-- **When the switch shows.** Only for a model whose engine has at least one
-  axis to draw. A model whose file has no `IfcGrid` gets no switch.
+- **When the switch shows.** The switch shows only for a model whose engine
+  has at least one axis to draw. While the read is out, the section holds
+  its place with the switch disabled, so the open menu doesn't grow under
+  the pointer.
+- **A model with no grid** (a gridless IFC, any STEP) gets no switch once
+  its read has answered. The axis then resolves to off whatever the stack
+  says (`gridMode.js#modelOffersGrid`): a `#d:grid=1` link draws nothing,
+  doesn't light the Display button, and is dropped at the next write.
 - **GLB cache hit: no switch.** A cache hit has no engine (the
   artifact carries the tree and properties, not a grid), so there is
   nothing to read the axes from. The menu shows no switch rather than a
@@ -438,9 +444,16 @@ reach well past the building. It is a model-scope boolean axis, `grid`
   grid at all, and a disabled switch on every cached IFC and STEP model
   would be noise. A `#d:grid=1` link opened on a cache hit draws nothing.
   `resolvedAppearance` resolves `grid` to off for a model that can't fetch
-  one, so a later write of the token drops the term. Carrying the axes in
-  the artifact is the follow-up. They are small JSON and could ride the
-  scene extras beside `appliedCoordination`.
+  one, so a later write of the token drops the term. **Because a reload is
+  usually a cache hit, most re-opens lose the grid.** Carrying the axes in
+  the artifact is #2426.
+- **Appearance.** The lines use the theme's mid-grey (`palette.grey[500]`)
+  at 0.8 opacity. They are kept out of tone mapping, so that grey is stable
+  under every look. It reads on the Day and Night canvas alike and leaves
+  cyan to selection.
+- **Cut planes and isolation (v1).** Cut planes clip the grid like any
+  geometry, through the renderer's global clipping planes. Isolation leaves
+  the grid visible: a grid is a reference, not an element.
 - **v1 scope.**
   - The lines are drawn without `AxisTag` labels. The tags come back with
     the lines and are a follow-up.

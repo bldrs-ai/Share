@@ -9,6 +9,7 @@ import {
   gridOrDefault,
   gridOverlayIn,
   modelCanFetchGrid,
+  modelOffersGrid,
   showGridOverlay,
   validGridRecords,
 } from './gridMode'
@@ -197,6 +198,16 @@ describe('viewer/display/gridMode', () => {
       }
     })
 
+    it('marks a model whose read found no axis as offering no grid', async () => {
+      const gridlessModel = modelDouble({gridAxes: () => Promise.resolve([])})
+      expect(modelOffersGrid(gridlessModel)).toBe(true)
+      await fetchGridAxes(gridlessModel)
+      expect(modelOffersGrid(gridlessModel)).toBe(false)
+      const model = modelDouble()
+      await fetchGridAxes(model)
+      expect(modelOffersGrid(model)).toBe(true)
+    })
+
     it('checks the engine\'s reply', async () => {
       const model = modelDouble({gridAxes: () => Promise.resolve([{axes: [{points: [0, 0, 0, Infinity, 0, 0]}]}])})
       expect(await fetchGridAxes(model)).toEqual([])
@@ -217,6 +228,8 @@ describe('viewer/display/gridMode', () => {
       expect(overlay.userData).toEqual({isGridOverlay: true, excludeFromFraming: true})
       expect(overlay.geometry.attributes.position.count).toBe(6)
       expect(overlay.matrixAutoUpdate).toBe(false)
+      // The grey asked for, under any look's tone mapping.
+      expect(overlay.material.toneMapped).toBe(false)
       expect(overlay.matrix.elements[12]).toBe(5)
     })
 

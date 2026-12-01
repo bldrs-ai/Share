@@ -50,8 +50,9 @@ export function useGridAxes(model, wanted) {
  * @param {object} viewer the ShareViewer, whose scene the lines go in
  * @param {Array<object>|null} records from {@link useGridAxes}
  * @param {boolean} shown the grid axis' resolved value
+ * @param {string} [color] the lines' CSS color (the theme's mid-grey)
  */
-export function useGridOverlay(model, viewer, records, shown) {
+export function useGridOverlay(model, viewer, records, shown, color) {
   useEffect(() => {
     if (!shown || !records || !model) {
       return undefined
@@ -68,7 +69,7 @@ export function useGridOverlay(model, viewer, records, shown) {
     if (!scene) {
       return undefined
     }
-    const overlay = createGridOverlay(model, records)
+    const overlay = createGridOverlay(model, records, color ? {color} : undefined)
     return overlay ? showGridOverlay(scene, overlay) : undefined
-  }, [model, viewer, records, shown])
+  }, [model, viewer, records, shown, color])
 }

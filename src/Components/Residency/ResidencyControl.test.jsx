@@ -13,6 +13,7 @@ import {activeColorMode} from '../../viewer/display/colorMode'
 import {activeShadingMode} from '../../viewer/display/shadingMode'
 import {ResidencyMetric} from '../../model/ResidencyController'
 import {gridOverlayIn} from '../../viewer/display/gridMode'
+import {resolvedAppearance} from '../../viewer/display/DisplayController'
 
 
 // ShareMock pulls in BaseRoutesMock, whose module-top `jest.mock('three')`
@@ -744,6 +745,43 @@ describe('ResidencyControl grid section', () => {
     fireEvent.click(getByTestId('control-button-residency'))
     await settleFetch()
     expect(queryByTestId('grid-toggle')).toBeNull()
+  })
+
+  it('turns a link\'s grid=1 off on a model whose file has no grid: no switch, no highlight', async () => {
+    // Review of #2424: without this the Display button stayed lit for a
+    // grid=1 nobody could see or clear.
+    window.location.hash = '#d:grid=1'
+    const model = gridModel([])
+    const {getByTestId, queryByTestId, viewer} = await renderGrid(model)
+    await settleFetch()
+    expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
+    // The stack still holds the link's grid=1; what the button lights from
+    // and the live link writes, the resolved appearance, says off. (The
+    // double's color choice lights the button on its own, so the button's
+    // state isn't the witness here.)
+    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(true)
+    expect(resolvedAppearance(model, Object.values(useStore.getState().displayOverrides)).grid).toBe(false)
+    fireEvent.click(getByTestId('control-button-residency'))
+    expect(queryByTestId('grid-toggle')).toBeNull()
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
+  })
+
+  it('holds the Grid section\'s place, disabled, while the read is out', async () => {
+    let answer
+    const model = gridModel()
+    model.engine.gridAxes = jest.fn(() => new Promise((resolve) => {
+      answer = resolve
+    }))
+    const {getByTestId} = await renderGrid(model)
+    fireEvent.click(getByTestId('control-button-residency'))
+    await settleFetch()
+    expect(getByTestId('grid-toggle').querySelector('input').disabled).toBe(true)
+    await act(async () => {
+      answer(GRID_RECORDS)
+      await Promise.resolve()
+    })
+    await settleFetch()
+    expect(getByTestId('grid-toggle').querySelector('input').disabled).toBe(false)
   })
 
   it('offers no switch on a GLB cache hit, which has no engine, and draws nothing for a link', async () => {

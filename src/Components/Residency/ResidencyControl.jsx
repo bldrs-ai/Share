@@ -1,4 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import {useTheme} from '@mui/material/styles'
 import {
   Box,
   Button,
@@ -36,7 +37,7 @@ import {setRenderPanelShown} from '../../viewer/debugPanels'
 import {noteUserDisplayChange} from '../Share/viewLink'
 import {readModelDisplayHash} from './displayHash'
 import {useGridAxes, useGridOverlay} from './useGridOverlay'
-import {gridAxisCount} from '../../viewer/display/gridMode'
+import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
 
 
 /**
@@ -147,10 +148,15 @@ function ResidencyMenu() {
   // menu opening or the axis on, so a load pays nothing for a grid nobody
   // looks at. The overlay follows the axis; both hooks run before the early
   // return below, so a `#d:grid=1` link draws with the menu closed.
+  const theme = useTheme()
   const gridOn = appearance.grid
   const gridRecords = useGridAxes(model, anchorEl !== null || gridOn)
   const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
-  useGridOverlay(model, viewer, gridRecords, gridOn)
+  // While the read is out, the section is there, disabled, so the open menu
+  // doesn't grow under the pointer when it answers. It goes again only for a
+  // model whose read found no grid (fast: a type-index scan).
+  const gridPending = gridRecords === null && modelCanFetchGrid(model)
+  useGridOverlay(model, viewer, gridRecords, gridOn, theme.palette.grey?.[500])
 
   // Controller lifecycle belongs to an EFFECT, not useMemo: React
   // StrictMode's simulated unmount runs effect cleanups once on mount,
@@ -278,7 +284,7 @@ function ResidencyMenu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  if (!controller && !showColor && !showShading && !volumeFound && !showGrid) {
+  if (!controller && !showColor && !showShading && !volumeFound && !showGrid && !gridPending) {
     return null
   }
 
@@ -443,9 +449,9 @@ function ResidencyMenu() {
               </RadioGroup>
             </>}
 
-          {(showShading || showColor) && showGrid && <Divider/>}
+          {(showShading || showColor) && (showGrid || gridPending) && <Divider/>}
 
-          {showGrid &&
+          {(showGrid || gridPending) &&
             <>
               <Typography variant='subtitle2'>Grid</Typography>
               <FormControlLabel
@@ -454,6 +460,7 @@ function ResidencyMenu() {
                     size='small'
                     checked={gridOn}
                     onChange={onGrid}
+                    disabled={!showGrid}
                     data-testid='grid-toggle'
                   />
                 }
@@ -461,7 +468,7 @@ function ResidencyMenu() {
               />
             </>}
 
-          {(showShading || showColor || showGrid) && controller && <Divider/>}
+          {(showShading || showColor || showGrid || gridPending) && controller && <Divider/>}
 
           {controller &&
             <>
