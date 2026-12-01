@@ -44,6 +44,7 @@ import ShareIfcLoader from '../loader/ShareIfcLoader'
 import {exportAndCacheGlb} from '../loader/glbExport'
 import {localCacheKey} from '../loader/sourceCacheKey'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
+import {leaseOf} from './engineLease.fixture'
 
 
 const mockWriteGlbBytesToOPFS = jest.fn()
@@ -64,8 +65,29 @@ const FIXTURES = {
   step: path.resolve(__dirname, '../../public/index.step'),
 }
 // Two cold engine instantiations (wasm compiles) and two parses per format,
-// then the cache writer twice.
-const TIMEOUT_MS = 120_000
+// then the cache writer twice: about 20 s alone, but well past 120 s under
+// the pre-commit hook's full parallel Jest pass on a busy 4-core machine
+// (review of #2417, N4), where real Conway competes with every other suite.
+const TIMEOUT_MS = 300_000
+
+
+/**
+ * An engine's event sequence with each run of consecutive `batch` events
+ * folded into one. How many batches a load is cut into is not part of the
+ * contract: conway's AP214 pump ends a call at a wall-clock budget as well as
+ * at the batch size (`AP214_PUMP_BATCH_BUDGET_MS`, 50 ms, in
+ * `compat/web-ifc/ifc_api_proxy_ap214.js#pumpDemandUnits_`), so a slower or
+ * busier engine cuts the same stream into more batches. N's CI (#2416) saw
+ * the worker deliver index.step's geometry in one batch where the page used
+ * two. What must agree is the order of the kinds of event and the placements
+ * the batches carry, concatenated, which the placements case compares.
+ *
+ * @param {Array<string>} events
+ * @return {Array<string>}
+ */
+function collapseBatches(events) {
+  return events.filter((ev, at) => ev !== EngineEvent.BATCH || events[at - 1] !== EngineEvent.BATCH)
+}
 
 
 // Every CloseModel either engine makes, by model handle.
@@ -165,8 +187,9 @@ function placementsOf(flatMeshes) {
 /**
  * Load one fixture through `ShareIfcLoader#parse` on the engine `make`
  * makes, recording what the engine sent, then read the model back and write
- * its GLB artifact. The parse is handed the engine as its spawn: it is the
- * same code whichever engine it gets, which is the point.
+ * its GLB artifact. The parse is handed the engine as its lease's (through
+ * an engine port that hands out that one engine): it is the same code
+ * whichever engine it gets, which is the point.
  *
  * @param {function(): Promise<object>} make
  * @param {'ifc'|'step'} format
@@ -196,16 +219,17 @@ async function loadOn(make, format) {
     addIfcModel: (model) => scene.add(model),
     context: {items: {ifcModels: []}, getScene: () => scene, ifcCamera: {}},
   }
-  const loader = new ShareIfcLoader({engine: new ConwayEngine({ifcAPI: {}}), ifc, spawnWorker: () => Promise.resolve(engine)})
+  const loader = new ShareIfcLoader({ifc})
   loader.type = format
-  // The route sends a Conway format with a scene to the worker spawn, here
-  // either engine (engineRoute.js); the parse does not ask which it got.
+  // The host decides which engine a load gets (EngineHost#acquire); here the
+  // port hands out either, and the parse does not ask which it got.
+  const port = {acquire: () => Promise.resolve(leaseOf(engine))}
   const bytes = new Uint8Array(fs.readFileSync(FIXTURES[format]))
   // Before the parse: a worker's open transfers (detaches) a bytes source.
   const sourceBytes = bytes.byteLength
   const model = await loader.parse(bytes, () => null, (e) => {
     throw e
-  })
+  }, {engine: port})
   expect(model, `${format} on ${engine.kind}: the parse built a model`).toBeTruthy()
   expect(model.engine).toBe(engine)
   const fromSummary = {
@@ -271,14 +295,6 @@ function firstLeaf(node) {
 }
 
 
-/**
- * @param {Array<string>} events engine event types, in order
- * @return {Array<string>} the same, with each run of consecutive batches as one
- */
-function collapseBatchRuns(events) {
-  return events.filter((ev, i) => ev !== EngineEvent.BATCH || events[i - 1] !== EngineEvent.BATCH)
-}
-
 describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
   let consoleLog
   let consoleInfo
@@ -313,13 +329,7 @@ describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
       expect(events.indexOf(EngineEvent.INDEXED)).toBeLessThan(events.indexOf(EngineEvent.BATCH))
       expect(events[events.length - 1]).toBe(EngineEvent.DONE)
     }
-    // The pumps end a batch on a wall-clock budget as well as a unit count
-    // (conway's AP214_PUMP_BATCH_BUDGET_MS is 50 ms), so how many batches a
-    // load splits into depends on the machine, and a slow CI runner can split
-    // one engine's stream where the other's didn't (Share#2420). The contract
-    // is the order of the events; the meshes themselves are compared field
-    // for field below. So a run of batches is compared as one.
-    expect(collapseBatchRuns(onWorker.events)).toEqual(collapseBatchRuns(onPage.events))
+    expect(collapseBatches(onWorker.events)).toEqual(collapseBatches(onPage.events))
   })
 
   it('streams the same placements, field for field', () => {
@@ -389,4 +399,20 @@ describe('engine/contract on index.step: occurrence paths', () => {
       consoleWarn.mockRestore()
     }
   }, TIMEOUT_MS)
+})
+
+
+// The shape N's CI recorded on index.step (#2416, job 142465505882): the
+// same stream cut into a different number of batches is the same contract.
+describe('engine/contract: the batch count is not compared', () => {
+  const page = [EngineEvent.MODEL_INFO, EngineEvent.INDEXED, EngineEvent.BATCH, EngineEvent.BATCH, EngineEvent.DONE]
+  const worker = [EngineEvent.MODEL_INFO, EngineEvent.INDEXED, EngineEvent.BATCH, EngineEvent.DONE]
+
+  it('folds a run of batches into one, and keeps every other event and its order', () => {
+    expect(collapseBatches(page)).toEqual(collapseBatches(worker))
+    expect(collapseBatches(worker)).toEqual(worker)
+    // A batch on either side of another event is not folded across it.
+    expect(collapseBatches([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH]))
+      .toEqual([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH])
+  })
 })

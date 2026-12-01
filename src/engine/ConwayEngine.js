@@ -33,11 +33,12 @@
 // WorkerEngine's is: one model per engine, and a load that fails or is given
 // up closes its engine. So a load never parses into the viewer's own engine
 // (ShareIfc#engine), which has to outlive any one load: it gets one of its
-// own, `forLoad()`, of the same make (review of #2373, round 1: a failed load
-// had closed the viewer's engine under every later parse into that viewer, an
-// auth retry's included). The viewer's stays idle, for what reads it
-// directly until slice 1b: Loader.js#canOpenFromStore's probe and the
-// manager a GLB cache hit and a mesh model share.
+// own, made by the engine host for that load's lease (EngineHost#acquire;
+// review of #2373, round 1: a failed load had closed the viewer's engine under
+// every later parse into that viewer, an auth retry's included). The viewer's
+// stays idle, a `mainThread` lease of its own, for what reads it directly:
+// Loader.js#canOpenFromStore's probe and the manager a GLB cache hit and a
+// mesh model share. Only the host constructs one (EngineHost.test.js).
 import {readIfcSiteReference} from './ifcSiteReference'
 import {IfcAPI} from '@bldrs-ai/conway/web-ifc'
 import {isFeatureEnabled} from '../FeatureFlags'
@@ -84,14 +85,15 @@ export class ConwayEngine {
    * @param {object} [options]
    * @param {object} [options.ifcAPI] a Conway `IfcAPI`; one is made when not
    *   given (tests pass a stub)
-   * @param {function(): object} [options.makeIfcAPI] how {@link forLoad} makes
-   *   the next engine's: a new `IfcAPI` by default, or the `ifcAPI` stub given
    * @param {function(): number} [options.now] clock, for timings
    */
-  constructor({ifcAPI = null, makeIfcAPI = null, now = () => performance.now()} = {}) {
-    this.makeIfcAPI = makeIfcAPI ?? (ifcAPI ? () => ifcAPI : () => new IfcAPI())
-    ifcAPI = ifcAPI ?? this.makeIfcAPI()
+  constructor({ifcAPI = null, now = () => performance.now()} = {}) {
+    ifcAPI = ifcAPI ?? new IfcAPI()
     this.kind = 'mainThread'
+    // A main-thread engine holds no OPFS entry: sync access handles are a
+    // worker's, so this engine reads a File through a Blob store (the engine
+    // host's whenEntryFree never waits for it).
+    this.entryPath = null
     // Conway's object, exposed for the two holders slice 1b and slice N
     // remove: the viewer's `ShareIfcManager` (a GLB cache hit's and a mesh
     // model's manager) and a spec's WeakRef proving it is collected
@@ -164,22 +166,6 @@ export class ConwayEngine {
     this.wasmPath = path
     // eslint-disable-next-line new-cap
     this.ifcAPI?.SetWasmPath?.(path)
-  }
-
-
-  /**
-   * A fresh engine of the same make, with the same wasm path, for one load
-   * (see the file header): what a main-thread load parses into, so that its
-   * close, on a failure or an abort, never reaches this one.
-   *
-   * @return {ConwayEngine}
-   */
-  forLoad() {
-    const engine = new ConwayEngine({makeIfcAPI: this.makeIfcAPI, now: this.now})
-    if (this.wasmPath !== null) {
-      engine.setWasmPath(this.wasmPath)
-    }
-    return engine
   }
 
 

@@ -3,6 +3,7 @@ import {disposeViewer, initViewer} from './viewer'
 import {MAX_INTERVAL_MS} from '../viewer/hoverPick'
 import {flags} from '../FeatureFlags'
 import ThreeContext from '../viewer/three/ThreeContext'
+import {getEngineHost} from '../engine/EngineHost'
 
 
 /**
@@ -119,8 +120,23 @@ describe('Containers/viewer', () => {
       const viewer = initViewer('/share/v/p')
       expect(viewer).toBeDefined()
       expect(viewer.container).toBeInstanceOf(HTMLElement)
-      expect(viewer.IFC.setWasmPath).toHaveBeenCalledWith('./static/js/')
       expect(viewer.clipper.active).toBe(true)
+    })
+
+    // open-t200 slice 1b: the viewer build's idle ConwayEngine is a
+    // `mainThread` lease of the engine host, held for the build's lifetime.
+    it('acquires the build\'s main-thread engine lease, with the wasm path, and its dispose releases it', () => {
+      const host = getEngineHost()
+      initViewer('/share/v/p')
+      expect(host.wasmPath).toBe('./static/js/')
+      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([
+        expect.objectContaining({kind: 'mainThread', state: 'live'}),
+      ])
+      // A rebuild releases the last build's lease before taking its own.
+      initViewer('/share/v/p')
+      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toHaveLength(1)
+      disposeViewer()
+      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
     })
 
     it('registers window mousedown / mouseup / mousemove handlers', () => {

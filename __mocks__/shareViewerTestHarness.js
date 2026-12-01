@@ -252,10 +252,18 @@ const impl = {
   setInstanceSelection: jest.fn(),
   takeScreenshot: jest.fn(),
 }
-// The viewer's engine (ShareIfc#engine), over the stub IfcAPI above. Each
-// load parses into one of its make (ConwayEngine#forLoad), over the same stub.
+// The viewer's engine (ShareIfc#engine), over the stub IfcAPI above. Every
+// engine is the engine host's to make (open-t200 slice 1b), so the page's host
+// here makes each main-thread engine over the same stub: the viewer build's
+// lease (Containers/viewer.js#initViewer) and a main-thread load's.
 const {ConwayEngine: HarnessConwayEngine} = jest.requireActual('../src/engine/ConwayEngine')
 impl.IFC.engine = new HarnessConwayEngine({ifcAPI: impl.IFC.loader.ifcManager.ifcAPI})
+const {EngineHost: HarnessEngineHost, setEngineHostForTests: setHarnessEngineHost} =
+  jest.requireActual('../src/engine/EngineHost')
+setHarnessEngineHost(new HarnessEngineHost({
+  makeConwayEngine: () => new HarnessConwayEngine({ifcAPI: impl.IFC.loader.ifcManager.ifcAPI}),
+  installGate: false,
+}))
 // This harness can be evaluated more than once within a test run (it's
 // re-required across separate module registries — e.g. a test's explicit
 // `import` of this harness plus a transitive load). Without dedup, each

@@ -20,8 +20,6 @@
 export function makeFakeEngine({kind = 'mainThread', canRecapture = kind === 'mainThread', modelID = 4} = {}) {
   return {
     kind,
-    // ConwayEngine#forLoad: a fresh engine of the same make for one load.
-    forLoad: jest.fn(() => makeFakeEngine({kind, canRecapture, modelID})),
     modelID,
     closed: false,
     capabilities: {recapture: canRecapture},
@@ -46,23 +44,39 @@ export function makeFakeEngine({kind = 'mainThread', canRecapture = kind === 'ma
  *   `{onProgress, onMeshBatch, onPreviewMesh, onIndexed}`; resolves to
  *   `{modelID, recapture}`, or throws as a failed load
  * @param {object} [options.engine] from {@link makeFakeEngine}
- * @return {object} `{ifcAPI, engine, parse, abort, aborted}`
+ * @param {Function} [options.acquire] the `acquire` the parse handed
+ *   createEngineModelLoad: when given, the load's engine is the lease's it
+ *   resolves to (the engine host's, by the route), not `engine`
+ * @return {object} `{ifcAPI, engine, parse, abort, release, aborted}`
  */
-export function makeFakeEngineLoad({ifcAPI, play, engine = makeFakeEngine()}) {
+export function makeFakeEngineLoad({ifcAPI, play, engine = makeFakeEngine(), acquire = null}) {
   ifcAPI.engine = engine
+  let lease = null
   const load = {
     ifcAPI,
     engine,
     aborted: false,
     abort: jest.fn(() => {
       load.aborted = true
-      engine.close()
+      if (lease !== null) {
+        lease.release()
+      } else {
+        load.engine.close()
+      }
     }),
-    parse: jest.fn(async (buffer, callbacks) => ({
-      modelID: engine.modelID,
-      recapture: () => Promise.resolve([]),
-      ...(await play(callbacks, buffer)),
-    })),
+    release: jest.fn(() => (lease !== null ? lease.release() : load.engine.close())),
+    parse: jest.fn(async (buffer, callbacks) => {
+      if (acquire !== null) {
+        lease = await acquire({purpose: 'load'})
+        load.engine = lease.engine
+        ifcAPI.engine = lease.engine
+      }
+      return {
+        modelID: load.engine.modelID,
+        recapture: () => Promise.resolve([]),
+        ...(await play(callbacks, buffer)),
+      }
+    }),
   }
   return load
 }

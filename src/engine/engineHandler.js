@@ -702,6 +702,10 @@ export function createEngineHandler({
     const result = {
       modelID, windowed, format, openMs: now() - t0, wasmBytes: wasmBytesOf(api),
       source: sourceSummary(), sourceMode: openSourceMode,
+      // The OPFS entry this open reads, for the page's engine host to know
+      // which entry this engine may hold locked (EngineHost#whenEntryFree,
+      // layering.md §4.7). Additive: an older page ignores it.
+      entryPath: opened?.entryPath ?? null,
     }
     emit(Ev.INDEXED, {modelID, windowed})
     if (stream) {

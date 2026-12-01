@@ -34,6 +34,8 @@ import {
   publishGlbArtifact,
 } from './glbArtifactPublish'
 import {dereferenceAndProxyDownloadContents} from './urls'
+import {installTestEngineHost, uninstallTestEngineHost} from '../engine/engineHost.fixture'
+import {ModelSessionHost} from '../session/modelSession'
 
 
 jest.mock('axios')
@@ -76,10 +78,11 @@ const BLD_MANIFEST = JSON.stringify({metadata: {type: 'bld'}, objects: [{href: '
  * Page-level load of the two-object assembly, OPFS off for the outer file.
  *
  * @param {object} viewer
+ * @param {object} [engine] the load's engine port (ctx.engine)
  * @return {Promise<object>}
  */
-function loadBld(viewer) {
-  return load('https://example.com/scene.bld', viewer, () => {}, false, () => {})
+function loadBld(viewer, engine = null) {
+  return load('https://example.com/scene.bld', viewer, () => {}, false, () => {}, '', {engine})
 }
 
 
@@ -178,18 +181,24 @@ async function flushScheduledWriters() {
 
 
 /**
- * The loader's arguments over a real ConwayEngine wrapping `ifcAPI` (a stub),
- * installed on the viewer's IFC namespace as ShareIfc installs its own, so
- * the parse and Loader.js#canOpenFromStore both see it.
+ * The loader's arguments, with a real ConwayEngine wrapping `ifcAPI` (a stub)
+ * on the viewer's IFC namespace, as Containers/viewer.js gives ShareIfc its
+ * own, so Loader.js#canOpenFromStore sees it; and an engine host that makes
+ * each child's engine over the same stub (open-t200 slice 1b).
  *
  * @param {object} ifc the `viewer.IFC` stub
  * @param {object} ifcAPI the Conway IfcAPI stub
- * @return {object} `{engine, ifc}`
+ * @return {object} `{ifc}`
  */
 function withViewerEngine(ifc, ifcAPI) {
   ifc.engine = new ConwayEngine({ifcAPI})
-  return {engine: ifc.engine, ifc}
+  engineHost = installTestEngineHost({ifcAPI})
+  return {ifc}
 }
+
+
+// The host withViewerEngine installed for the current test.
+let engineHost = null
 
 describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
   let viewer
@@ -240,6 +249,33 @@ describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
 
   afterEach(() => {
     useStore.getState().setGlbArtifact(null)
+    uninstallTestEngineHost()
+  })
+
+  // open-t200 slice 1b (layering.md §4.2): each object parses in an engine of
+  // its own, through the assembly's engine port under a model key of its
+  // own. The session records both leases, so closing it releases both. Before
+  // 1b the session bound only the top model's engine (bindEngine), and the
+  // children's were found only by the viewer's dispose.
+  it('holds one lease per engine-backed object in the session, and the session\'s close releases them all', async () => {
+    const sessions = new ModelSessionHost({onForget: () => null, makeReport: () => null, engineHost})
+    const session = sessions.open('scene.bld')
+    const job = session.beginLoad({isAbortable: true})
+
+    const root = await loadBld(viewer, job.enginePort())
+    await flushScheduledWriters()
+
+    expect(root.children).toHaveLength(2)
+    expect(session.leases.size).toBe(2)
+    const engines = [...session.leases].map((lease) => lease.engine)
+    expect(new Set(engines).size).toBe(2)
+    expect(engineHost.snapshot().filter((row) => row.owner === session.id)).toHaveLength(2)
+
+    session.close()
+
+    expect(session.leases.size).toBe(0)
+    expect(engineHost.snapshot().filter((row) => row.owner === session.id)).toEqual([])
+    expect(engines.every((engine) => engine.closed)).toBe(true)
   })
 
   it('leaves the assembly with no artifact, though every child produced one', async () => {

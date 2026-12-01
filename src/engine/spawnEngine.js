@@ -3,11 +3,15 @@
 // `?feature=engineWorker`, or in process — on this thread, through the same
 // handler and protocol — where module workers are missing or the caller
 // asks for it.
+//
+// Imported by engine/EngineHost.js alone (EngineHost.test.js's static guard):
+// the host is the one owner of every engine and the only thing that spawns
+// one (design/tracks/open-t200/layering.md §4.1). The page-wide list of live
+// engines this module kept for Clear cache is the host's lease table now.
 import {flags, isFeatureEnabled} from '../FeatureFlags'
 import {MOBILE_WIDTH} from '../utils/constants'
 import {WorkerEngine} from './WorkerEngine'
 import {createEngineHandler} from './engineHandler'
-import {Ev} from './protocol'
 import {makeInProcessTransport, makeWorkerTransport} from './transports'
 
 
@@ -158,11 +162,6 @@ export async function spawnWorkerEngine({
  */
 async function initSession(transport, timeoutMs = undefined) {
   const session = new WorkerEngine(transport, {epoch: nextEpoch++})
-  // Registered before init, not after: a session still initialising can
-  // already be on its way to an open, and must be closable by a page-wide
-  // close too.
-  liveSessions.add(session)
-  session.on(Ev.FAILED, () => liveSessions.delete(session))
   try {
     await session.init({
       verbose: isFeatureEnabled('glbVerbose'), flags: engineFlagSnapshot(), device: engineDeviceSnapshot(), timeoutMs,
@@ -172,36 +171,6 @@ async function initSession(transport, timeoutMs = undefined) {
     throw e
   }
   return session
-}
-
-
-// Every session not yet closed or crashed (`failed` fires for both),
-// initialising ones included, so a page-wide action can end them all:
-// closeAllEngineSessions.
-const liveSessions = new Set()
-
-
-/**
- * Close every live engine session, and wait until each has let go of what
- * it holds. Clearing the OPFS cache needs this first: an engine reading its
- * model through a read-only sync access handle locks that model's OPFS
- * entry against removal (engine-worker.md §7 step 4), and the clear would
- * have to skip it. The page reloads after a clear, so nothing is lost by
- * closing the models on screen.
- *
- * Only a session whose open or spill has replied is known to hold a handle,
- * and only it is closed politely (WorkerEngine#close), after any spill still
- * in flight has replied; one still opening is terminated, and its lock goes
- * shortly AFTER this resolves. A caller that
- * must see the entry free (ProfileControl's clear) retries what it skipped.
- *
- * @return {Promise<number>} how many sessions were closed
- */
-export async function closeAllEngineSessions() {
-  const sessions = Array.from(liveSessions)
-  liveSessions.clear()
-  await Promise.all(sessions.map((session) => session.close()))
-  return sessions.length
 }
 
 

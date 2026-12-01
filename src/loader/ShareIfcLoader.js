@@ -42,7 +42,7 @@ import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {isFeatureEnabled} from '../FeatureFlags'
 import {createEngineModelLoad, engineFormatOf} from '../engine/engineModelLoad'
 import {MainThreadReason, mainThreadEngineNote, mainThreadEngineReason} from '../engine/engineRoute'
-import {spawnWorkerEngine} from '../engine/spawnEngine'
+import {getEngineHost} from '../engine/EngineHost'
 import {runIfcItemsMapParityCheck} from '../model/ifcItemsMapParity'
 import ProgressiveLoadSession from './ProgressiveLoadSession'
 import {beginLoadSelection, endLoadSelection} from '../model/streamingBatchPick'
@@ -397,26 +397,16 @@ function isEngineWorkerCandidate(loaderType, scene) {
 export default class ShareIfcLoader {
   /**
    * @param {object} args
-   * @param {object} args.engine the viewer's ConwayEngine (`viewer.IFC.engine`):
-   *   the make of the engine a load runs on when the route keeps it off a
-   *   worker (`forLoad`)
    * @param {object} args.ifc The IFC namespace (`viewer.IFC`) — used
    *   to reach `context.items.ifcModels` (model registry) +
    *   `addIfcModel(model)` (scene-graph install) + the context's
    *   `getScene()` / `fitToFrame()` from inside `parse(...)`.
-   * @param {function(): Promise<object>} [args.spawnWorker] spawns a
-   *   WorkerEngine for a load the route sends to a worker; for tests
    */
-  constructor({engine, ifc, spawnWorker = spawnWorkerEngine}) {
-    if (!engine) {
-      throw new Error('ShareIfcLoader: engine is required')
-    }
+  constructor({ifc}) {
     if (!ifc) {
       throw new Error('ShareIfcLoader: ifc namespace is required')
     }
     this._ifc = ifc
-    this.engine = engine
-    this.spawnWorker = spawnWorker
     // The canonical `ifcLastError` slot lives on the IFC namespace
     // (`viewer.IFC.ifcLastError`) — pre-5d.1 callers read it from
     // there (`Loader.js:404`). We mirror via `_ifc.ifcLastError`
@@ -461,11 +451,20 @@ export default class ShareIfcLoader {
    * @param {object} [options.report] the load's reporter
    *   (loadProgress.js#LoadReporter), handed to the engine and the model's
    *   BVH builds as callbacks (open-t200 slice R); none in a bare parse
+   * @param {object} [options.engine] the load's engine port (layering.md
+   *   §4.3, `ctx.engine`): `acquire(meta) → Promise<EngineLease>`, the
+   *   session's, which records each lease so closing the session releases it
+   *   (session/modelSession.js#enginePort). A bare parse gets an unowned port
+   *   over the page's engine host
+   * @param {string|null} [options.entryHint] the OPFS path prefix the source
+   *   was staged at, for the host's entry gate (layering.md §4.7)
    * @return {Promise<object|null>} the loaded IfcModel, or null on
    *   handled error (re-throws on OOM so the caller can show a
    *   tailored UX message).
    */
-  async parse(buffer, onProgress, onError, {onIndexed, onFirstMesh, signal, report = null} = {}) {
+  async parse(buffer, onProgress, onError, {
+    onIndexed, onFirstMesh, signal, report = null, engine: enginePort = null, entryHint = null,
+  } = {}) {
     const ifc = this._ifc
     // Clear any error stashed by a prior load on this shared IFC namespace.
     // readModel (Loader.js) reads `viewer.IFC.ifcLastError` to surface the
@@ -512,36 +511,31 @@ export default class ShareIfcLoader {
     let builder = null
     // The first error the incremental builder hit on a batch, if any.
     let batchError = null
-    // The load runs over one Engine of its own, and which is the route's
-    // decision: a WorkerEngine (engine-worker.md §7 steps 3, 6 and 9: the
-    // default), or a ConwayEngine of the viewer's make (`forLoad`) when the
-    // route keeps the load on the main thread (the kill switch, the
-    // rollback), or when there is no streamed build for a worker's batches
-    // to feed (`demandGeometry` off, no scene). Its own, on either route,
-    // because a failed or given-up load closes its engine, and the viewer's
-    // must survive that for the next parse into it (an auth retry, CadView's
-    // re-run after a failure; ConwayEngine.js says why close is terminal).
-    // Everything below is the same code for both: `ifcAPI` is the load's
-    // web-ifc-shaped alias of the engine (engine/engineModelLoad.js), and IFC
-    // and STEP alike, STEP's occurrence paths arriving on the same placements
-    // the builder reads.
+    // The load runs over one Engine of its own, a lease the engine host hands
+    // the load's port (layering.md §4.2–§4.3). Which engine is the route's
+    // decision, made in the host: a WorkerEngine (engine-worker.md §7 steps
+    // 3, 6 and 9: the default), or a ConwayEngine of its own when the route
+    // keeps loads on the main thread (the kill switch, the rollback), or when
+    // there is no streamed build for a worker's batches to feed
+    // (`demandGeometry` off, no scene: `isStreamed`). Its own, on either
+    // route, because a failed or given-up load closes its engine (ConwayEngine.js
+    // says why close is terminal). The port is the session's, so closing the
+    // session, or its next run (a theme change, the authed retry), releases
+    // the lease: the viewer holds none (#2031). Everything below is the same
+    // code for both: `ifcAPI` is the load's web-ifc-shaped alias of the
+    // engine (engine/engineModelLoad.js), and IFC and STEP alike, STEP's
+    // occurrence paths arriving on the same placements the builder reads.
     const onWorker = isEngineWorkerLoad(this.type, scene)
-    const viewerEngine = this.engine
+    const isStreamed = isEngineWorkerCandidate(this.type, scene)
+    const port = enginePort ?? getEngineHost().portFor({owner: 'unowned'})
     const engineLoad = createEngineModelLoad({
       format: engineFormatOf(this.type),
       report,
-      spawn: onWorker ? this.spawnWorker : async () => {
-        const engine = viewerEngine.forLoad()
-        await engine.init()
-        return engine
-      },
+      acquire: (meta) => port.acquire({...meta, isStreamed, entryHint, signal}),
     })
-    // open-205 #2011 step A, the engine's close path for a load that never
-    // registers: a model joins `ifcModels` (which ShareIfc#dispose closes)
-    // only at the end of this parse, so an engine given up mid-parse was
-    // never closed (#2031). Tracked on the viewer until the parse settles,
-    // and closed on the owner's abort.
-    const untrackEngineLoad = typeof ifc.trackEngineLoad === 'function' ? ifc.trackEngineLoad(engineLoad) : null
+    // open-205 #2011 step A: the owner's abort gives the load up at once (its
+    // lease released, so a worker is terminated); the parse then rejects as
+    // aborted.
     const abortEngineLoad = signal ? () => engineLoad.abort() : null
     if (abortEngineLoad !== null) {
       signal.addEventListener('abort', abortEngineLoad, {once: true})
@@ -981,15 +975,15 @@ export default class ShareIfcLoader {
 
       // Read by Loader.js#load after the whole load succeeded.
       ifcModel.previewUnitsSkipped = previewUnitsSkipped
-      // Registered above; an abort during the awaits since leaves it to the
-      // viewer's dispose, which closes registered models' engines.
+      // Registered above; an abort during the awaits since leaves its lease to
+      // the session, which releases it when it closes or begins its next run.
       throwIfLoadAborted(signal)
       return ifcModel
     } catch (err) {
       session.abort()
-      // A failed load's engine has nothing left to serve: free it now rather
-      // than when the viewer goes (Engine.js `close`).
-      engineLoad.engine?.close()
+      // A failed load's engine has nothing left to serve: release its lease
+      // now rather than when the session goes.
+      engineLoad.release()
       // A partially assembled incremental group must not survive a
       // failed load — remove it (its wasm-side twin is released by the
       // engine's own error paths).
@@ -1000,7 +994,9 @@ export default class ShareIfcLoader {
       } catch {
         // best-effort
       }
-      if (isAborted(signal) || engineLoad.aborted) {
+      // A LoadAbortedError is an abort whoever raised it: the port's, for a
+      // lease that landed after its run was superseded (EngineHost#portFor).
+      if (isAborted(signal) || engineLoad.aborted || isLoadAbortedError(err)) {
         // Given up, not failed: whatever the abort made the parse throw (a
         // closed session's rejection, most often) is its consequence, not a
         // fault. No ifcLastError and no error line, which the caller would
@@ -1026,7 +1022,6 @@ export default class ShareIfcLoader {
       if (abortEngineLoad !== null) {
         signal.removeEventListener('abort', abortEngineLoad)
       }
-      untrackEngineLoad?.()
     }
   }
 }
