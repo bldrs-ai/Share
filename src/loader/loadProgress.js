@@ -1323,10 +1323,16 @@ export class LoadReporter {
    * load will draw under (reportRendererLimits.js).
    *
    * @param {string} line e.g. 'Source: OPFS cache HIT (GitHub content unchanged)'
+   * @param {object} [opts]
+   * @param {string} [opts.sentryLine] the line as the Sentry copy carries it,
+   *   when the shown one holds what Sentry must not get (a private model's
+   *   location: earthFrame's `Location:` line)
+   * @param {boolean} [opts.echo] mirror to the console (default true). Off
+   *   for such a line too: console output can reach Sentry as a breadcrumb.
    */
-  line(line) {
+  line(line, {sentryLine = line, echo = true} = {}) {
     if (!this.ended && line) {
-      this.addReportLine(line)
+      this.addReportLine(line, echo, sentryLine)
     }
   }
 

@@ -1,4 +1,5 @@
 /* eslint-disable no-magic-numbers, require-await, new-cap */
+import {IFCSITE} from '@bldrs-ai/conway/web-ifc'
 import {WorkerEngine, decodePlacements, makeGeometryStore} from './WorkerEngine'
 import {createEngineHandler} from './engineHandler'
 import {
@@ -210,6 +211,19 @@ describe('engine/engineModelLoad streamed IFC load', () => {
     expect(load.ifcAPI.GetAppliedCoordinationMatrix(0)).toEqual(IDENTITY)
     expect(load.ifcAPI.GetLinearScalingFactor(0)).toBe(0.001)
     expect(load.ifcAPI.getConwayVersion()).toBe('Conway v-test')
+  })
+
+  it('carries the IfcSite reference to the facade (Share#2412), and null without one', async () => {
+    const withSite = createEngineModelLoad({spawn: spawnOver(makeStreamingApi({
+      GetLineIDsWithType: (_m, type) => (type === IFCSITE ? [9] : []),
+      GetLine: (_m, id) => (id === 9 ? {RefLatitude: [{value: 46}, {value: 54}, {value: 0}], RefLongitude: [8, 15, 0]} : null),
+    }))})
+    await withSite.parse(new Blob(['x']), {onMeshBatch: () => null})
+    expect(withSite.ifcAPI.GetIfcSiteReference(0)).toEqual({RefLatitude: [46, 54, 0], RefLongitude: [8, 15, 0]})
+
+    const withoutSite = createEngineModelLoad({spawn: spawnOver(makeStreamingApi())})
+    await withoutSite.parse(new Blob(['x']), {onMeshBatch: () => null})
+    expect(withoutSite.ifcAPI.GetIfcSiteReference(0)).toBeNull()
   })
 
   it('forwards preview payloads, with their buffers', async () => {

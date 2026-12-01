@@ -13,6 +13,7 @@ import {
   APPLIED_COORDINATION_KEY,
   COORDINATION_OFFSET_KEY,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY} from '../model/earthFrame'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
 import {attachElementSubsets} from '../model/elementSubsets'
 
@@ -846,5 +847,29 @@ describe('Loader/convertToShareModel — cached backstop offset (Share#1633 item
     const mesh = new Mesh(new BufferGeometry())
     convertToShareModel(mesh, makeViewerStub(), {fileName: 'index.ifc'})
     expect(COORDINATION_OFFSET_KEY in mesh.userData).toBe(false)
+  })
+
+  // The model's place on Earth (Share#2412) crosses the cache beside the
+  // frame and is re-validated the same way.
+  it('keeps a cached place on Earth that is one', () => {
+    const earth = {lat: 46.9, lon: 8.25, height: 432, trueNorth: [0, 1], source: 'ifcSite'}
+    const mesh = new Mesh(new BufferGeometry())
+    mesh.userData[EARTH_FRAME_KEY] = {...earth}
+    convertToShareModel(mesh, makeViewerStub(), {fileName: 'index.ifc'})
+    expect(mesh.userData[EARTH_FRAME_KEY]).toEqual(earth)
+  })
+
+  it('drops a cached place on Earth that is not one', () => {
+    for (const bad of [
+      {lat: 0, lon: 0, height: 0, trueNorth: [0, 1], source: 'ifcSite'},
+      {lat: 46.9, lon: 8.25, height: 0, trueNorth: [0, 1], source: 'somewhere'},
+      {lat: 46.9, lon: 8.25, height: null, trueNorth: [0, 1], source: 'ifcSite'},
+      'Switzerland',
+    ]) {
+      const mesh = new Mesh(new BufferGeometry())
+      mesh.userData[EARTH_FRAME_KEY] = bad
+      convertToShareModel(mesh, makeViewerStub(), {fileName: 'index.ifc'})
+      expect(EARTH_FRAME_KEY in mesh.userData).toBe(false)
+    }
   })
 })
