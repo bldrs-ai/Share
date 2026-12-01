@@ -1,7 +1,7 @@
 /**
  * Picking and highlighting the parse-time preview meshes (open-205 #2043).
  *
- * While a Conway load parses, the scene holds only the progressive session's
+ * While a Conway load parses, its root holds only the progressive session's
  * preview group (`ProgressiveLoadSession`): render-only meshes built from
  * conway's ON_PREVIEW_MESH payloads (`model/parsePreviewMesh.js`), each stamped
  * with the element it belongs to. There is no model yet, so the finished
@@ -9,7 +9,7 @@
  * have nothing to work on. These helpers are the preview's equivalents, kept
  * out of CadView and ShareViewer so they can be tested without either:
  *
- *  - `loadPreviewGroups` finds the preview group(s) in a scene,
+ *  - `loadPreviewGroups` finds the preview group(s) under a session's root,
  *  - `pickPreviewExpressId` reads the element id off a raycast against them,
  *  - `paintPreviewSelection` paints the selected element's preview meshes
  *    with the selection material, and puts the old material back when it is
@@ -48,15 +48,15 @@ export const LOAD_PREVIEW_GROUP_KEY = 'isLoadPreview'
 
 
 /**
- * The progressive-load preview groups among the scene's top-level children.
- * ProgressiveLoadSession adds its group straight to the scene, so this never
- * walks the scene graph.
+ * The progressive-load preview groups among a session root's children.
+ * ProgressiveLoadSession adds its group straight under the load's root
+ * (layering.md §7 "2a"), so this never walks the scene graph.
  *
- * @param {object} scene three.js scene (or anything with `children`)
+ * @param {object} root the session's root (or anything with `children`)
  * @return {Array<object>} preview groups, usually zero or one
  */
-export function loadPreviewGroups(scene) {
-  const children = scene?.children
+export function loadPreviewGroups(root) {
+  const children = root?.children
   if (!Array.isArray(children)) {
     return []
   }
@@ -138,7 +138,7 @@ export function previewOccurrencePickOf(hit) {
  * pick named one, its geometry: `rootGeometryId`, so a pick of one root
  * shell does not light its siblings, which share the owner.
  *
- * @param {object} scene three.js scene
+ * @param {object|null} root the session's root
  * @param {Array<number|string>} expressIds the selection
  * @param {object|null} material the viewer's selection material; null
  *   (no selector yet) restores everything and paints nothing
@@ -148,7 +148,7 @@ export function previewOccurrencePickOf(hit) {
  * @return {number} preview meshes now painted
  */
 export function paintPreviewSelection(
-  scene, expressIds, material, occurrencePath = null, solidExpressId = null, rootGeometryId = null) {
+  root, expressIds, material, occurrencePath = null, solidExpressId = null, rootGeometryId = null) {
   const wanted = new Set((expressIds ?? []).map(Number))
   const path = Array.isArray(occurrencePath) && occurrencePath.length > 0 ? occurrencePath.map(Number) : null
   const solid = solidExpressId === null || solidExpressId === undefined ? null : Number(solidExpressId)
@@ -165,7 +165,7 @@ export function paintPreviewSelection(
       (solid === null || Number(userData[PREVIEW_GEOMETRY_ID_KEY]) === solid)
   }
   let painted = 0
-  for (const group of loadPreviewGroups(scene)) {
+  for (const group of loadPreviewGroups(root)) {
     for (const mesh of group.children) {
       const userData = mesh.userData
       const id = userData?.[PREVIEW_EXPRESS_ID_KEY]

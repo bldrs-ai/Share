@@ -12,6 +12,9 @@ import {dicomSeriesToNrrd, groupSeries, parseDicomSlice} from './dicom'
 import {load, readModel} from './Loader'
 import {LoadReporter} from './loadProgress'
 import {ZipArchiveError} from './zipArchive'
+import {loadAddedToScene, makeViewerScene} from './sessionRoot.fixture'
+import {SPARK_RENDERER_NAME} from './splats'
+import {MODEL_ROOT_KEY} from '../model/loadEvents'
 
 
 // Spark's real module boots a wasm sorter + workers that don't exist in
@@ -324,6 +327,33 @@ describe('Loader', () => {
       restoreArrayBuffer()
     }
   })
+
+  // layering.md §7 "2a": a mesh format's model goes under the load's root
+  // like an IFC or STEP one (sessionRoot.test.js), registered through the
+  // viewer's real addIfcModel, and the scene ends the load holding the
+  // viewer's own objects and that root. A splat's SparkRenderer is the one
+  // thing still added to the scene itself, by name, until slice 2b.
+  it.each([['glb', 'glb/cube.glb'], ['splat', 'splat/cube.splat']])(
+    'puts a %s model under the load\'s root, and nothing else in the scene', async (type, testPath) => {
+      const {scene, own, root, ifc} = makeViewerScene()
+      mockViewer.IFC.type = type
+      mockViewer.IFC.addIfcModel = (model) => ifc.addIfcModel(model)
+      mockViewer.context = {getScene: () => scene, getRenderer: () => ({}), getRenderDemand: () => null}
+      const sceneAdds = []
+      const sceneAdd = scene.add.bind(scene)
+      scene.add = (obj) => sceneAdds.push(obj) && sceneAdd(obj)
+      const restoreArrayBuffer = testPathToContent(testPath)
+      try {
+        const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '', {root})
+        expect(model.parent === root).toBe(true)
+        expect(ifc.context.items.ifcModels.length === 1 && ifc.context.items.ifcModels[0] === model).toBe(true)
+        expect(loadAddedToScene(scene, own)).toEqual([MODEL_ROOT_KEY])
+        // Only the SparkRenderer went in the scene itself; the model did not.
+        expect(sceneAdds.map((obj) => obj.name)).toEqual(type === 'splat' ? [SPARK_RENDERER_NAME] : [])
+      } finally {
+        restoreArrayBuffer()
+      }
+    })
 
   it('loads a USDA model', async () => {
     mockViewer.IFC.type = 'usda'

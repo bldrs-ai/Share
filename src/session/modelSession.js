@@ -28,6 +28,7 @@
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
 import {modelLoadingState} from '../store/IFCSlice'
 import useStore from '../store/useStore'
+import {createModelRoot} from '../model/loadEvents'
 
 
 /**
@@ -324,6 +325,12 @@ export class ModelSession {
     // Other listeners bound for this session (the camera's `rest` count),
     // each a function that removes its own.
     this.closers = []
+    // Everything this session's loads add to a scene goes under it
+    // (layering.md §4.3 `ctx.root`, slice 2a); the viewer adds it to its
+    // scene at the start of each load (ShareViewer#addModelRoot). The
+    // viewer's dispose frees what is in it: disposeViewer walks the scene it
+    // is in, and the context's dispose takes the registered model out of it.
+    this.root = createModelRoot()
   }
 
   /** @return {boolean} whether the view is bound to this session */
@@ -352,6 +359,11 @@ export class ModelSession {
     // used to free the old run's engine at its dispose holds none any more
     // (layering.md §4.2, "A new run supersedes the last one's engine").
     this.releaseLeases()
+    // Likewise its scene content, which was disposed with the viewer it
+    // loaded into (a theme change rebuilds the viewer, then runs again here):
+    // the new run starts from an empty root rather than drawing it again
+    // beside its own model.
+    this.root.clear()
     if (previous !== null) {
       const wasGivenUp = isAborted(previous.signal) && !previous.isComplete
       previous.leave()

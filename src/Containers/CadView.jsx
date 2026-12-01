@@ -55,6 +55,8 @@ import {
 } from '../utils/occurrencePaths'
 import {isOutOfMemoryError} from '../utils/oom'
 import {isAborted, raceLoadAbort} from '../utils/loadAbort'
+import {hasParams} from '../utils/location'
+import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
 import {setKeydownListeners} from '../app/shortcutKeys'
@@ -1027,6 +1029,20 @@ export default function CadView({
     // load parses into is a lease the session records and releases
     // (modelSession.js), never the viewer's.
     const engine = job.enginePort()
+    // The run's root (ctx.root, layering.md §4.3): everything the load adds
+    // goes under it, and the viewer shows it from now and follows the load's
+    // events on it (ShareViewer#addModelRoot, viewer/loadFollow.js).
+    const root = job.session.root
+    viewer.addModelRoot(root, {
+      // A `#c:` permalink pins the camera to an exact pose — the user asked
+      // for THAT view, not an auto-frame. The load-time camera follow then
+      // leaves the camera where the permalink put it, so streaming geometry
+      // can't drag it off the pinned pose (the follow's last portrait fit was
+      // overriding the permalink on uncached mobile loads, where a desktop
+      // cache-hit — which runs no progressive session — showed it correctly).
+      // The preview meshes still render; only the camera stays put.
+      isCameraPinned: () => hasParams(HASH_PREFIX_CAMERA),
+    })
     let loadedModel
     // Captured in the catch so the finally can tell the report's end whether
     // the load succeeded (success grace line) or failed (error grace line),
@@ -1058,7 +1074,7 @@ export default function CadView({
           const blobUrl = URL.createObjectURL(download.blob)
           try {
             loadedModel = await load(blobUrl, viewer, onProgress, false, publishOpfsFile, '',
-              {onIndexed, onFirstMesh, signal, report, engine})
+              {onIndexed, onFirstMesh, signal, report, engine, root})
           } finally {
             // The URL pins the whole download for the life of the page, and
             // each load mints a new one (a theme toggle reloads the model).
@@ -1073,7 +1089,7 @@ export default function CadView({
           // published) downloads this way, which is why the quota meter
           // treats a Drive file loaded here as public.
           loadedModel = await load(routeResult.downloadUrl, viewer, onProgress, false, publishOpfsFile, '',
-            {onIndexed, onFirstMesh, signal, report, engine})
+            {onIndexed, onFirstMesh, signal, report, engine, root})
         }
       } else {
         // Read the token at call time, not from the render closure — the
@@ -1085,7 +1101,7 @@ export default function CadView({
           (gitpath && gitpath === 'external') ? false : isOpfsAvailable, publishOpfsFile, tokenNow,
           // Route provenance, which the loader can't recover from `filepath`
           // alone: /v/local-only/<id> and /v/p/<id> give the same URL (#1956).
-          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report, engine})
+          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report, engine, root})
       }
     } catch (error) {
       loadError = error
@@ -1670,8 +1686,8 @@ export default function CadView({
       // the very tables finalize stamps. The nearest hit on either wins; where
       // they overlap (IFC: the preview and the durable instance of one element)
       // both name the same element.
-      const scene = viewer.context.getScene()
-      const loadTargets = [...loadPreviewGroups(scene), ...streamingBatchRoots(scene)]
+      const root = viewer.context.getModelRoot()
+      const loadTargets = [...loadPreviewGroups(root), ...streamingBatchRoots(root)]
       if (loadTargets.length > 0) {
         // The loop may be painting on demand (three/renderDemand.js), which
         // leaves a mesh added since the last paint without its world matrix.

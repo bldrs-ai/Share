@@ -333,22 +333,30 @@ function probeLfsBytes(data) {
  * The load context (design/tracks/open-t200/layering.md §4.3), built from
  * `load()`'s present arguments on its first line: the adapter that lets the
  * body move onto `ctx.*` one field per slice without a rewrite. Slice R
- * supplied `report`; slice 1b supplies `engine` for real. `root` (2a),
- * `state` and `env` (3a) are still read the old way, and the signature flips
- * to `load(source, ctx)` last (3a).
+ * supplied `report`; slice 1b supplies `engine` for real; slice 2a supplies
+ * `root`. `state` and `env` (3a) are still read the old way, and the
+ * signature flips to `load(source, ctx)` last (3a).
  *
  * @param {object} options load()'s options
  * @param {AbortSignal} [options.signal]
  * @param {object|null} [options.report]
  * @param {object|null} [options.engine] the caller's engine port
+ * @param {object|null} [options.root] the caller's root
  * @param {Function} [options.onIndexed]
  * @param {Function} [options.onFirstMesh]
- * @return {{signal: (AbortSignal|undefined), report: (object|null), engine: object, hooks: object}}
+ * @return {{signal: (AbortSignal|undefined), report: (object|null), engine: object,
+ *   root: (object|null), hooks: object}}
  */
-export function legacyLoadContext({signal, report = null, engine = null, onIndexed, onFirstMesh}) {
+export function legacyLoadContext({signal, report = null, engine = null, root = null, onIndexed, onFirstMesh}) {
   return {
     signal,
     report,
+    // Everything the load adds to a scene goes under it (layering.md §4.3,
+    // slice 2a). Every load the page makes passes one: CadView its session's
+    // (modelSession.js), a `.bld` assembly's nested loads their parent's
+    // (BLDLoader). A bare load (a test, a tool) has none, and puts its model
+    // in no scene.
+    root,
     // A caller with no session (a bare load in a test or a tool) acquires
     // under an owner of its own, and nothing releases its lease: every load
     // the page makes passes its session's port (CadView, BLDLoader's child).
@@ -409,6 +417,12 @@ export function legacyLoadContext({signal, report = null, engine = null, onIndex
  *   (modelSession.js#enginePort), whose session records and releases every
  *   lease; a nested load gets its parent's port's `child`. Without one the
  *   parse takes an unowned port over the page's engine host.
+ * @param {object} [options.root] this load's root (layering.md §4.3,
+ *   `ctx.root`; model/loadEvents.js): the preview group, the streaming
+ *   batches and the model go under it, and the load's events are sent on it,
+ *   for the viewer that shows it to follow. CadView passes its session's
+ *   (modelSession.js), already in the viewer's scene; a nested load gets its
+ *   parent's. Without one the model is in no scene.
  * @return {object} The model or undefined
  */
 export async function load(
@@ -419,10 +433,10 @@ export async function load(
   setOpfsFile,
   accessToken = '',
   {isNestedLoad = false, isUploadedRoute = false, onIndexed = undefined, onFirstMesh = undefined,
-    signal = undefined, report = null, engine: enginePort = null} = {},
+    signal = undefined, report = null, engine: enginePort = null, root = null} = {},
 ) {
   assertDefined(path, viewer, onProgress, isOpfsAvailable, setOpfsFile, accessToken)
-  const ctx = legacyLoadContext({signal, report, engine: enginePort, onIndexed, onFirstMesh})
+  const ctx = legacyLoadContext({signal, report, engine: enginePort, root, onIndexed, onFirstMesh})
   // Each is the identity without a signal (utils/loadAbort.js).
   onProgress = unlessLoadAborted(onProgress, signal)
   setOpfsFile = unlessLoadAborted(setOpfsFile, signal)
@@ -1096,7 +1110,8 @@ export async function load(
     // port, so the session that holds it releases it (when it closes, or
     // begins its next run): nothing here closes an engine (layering.md §4.3).
     model = await untilAborted(readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
-      onProgress, {...ctx.hooks, signal: ctx.signal, report: ctx.report, engine: ctx.engine, entryHint: opfsEntryHint}))
+      onProgress, {...ctx.hooks, signal: ctx.signal, report: ctx.report, engine: ctx.engine, root: ctx.root,
+        entryHint: opfsEntryHint}))
   } catch (e) {
     // The OPFS condition is dropped, unreported: this load failed, so
     // CadView's captureException already covers it, and a message as well
@@ -1199,9 +1214,9 @@ export async function load(
   // only be set by `BldrsInstanceTablesReader`, so this cannot fire on a
   // live IFC parse.
   if (isGlbBatchedActive() && model?.userData?.bldrsInstanceTables) {
-    const hydrateScene =
-      typeof viewer?.context?.getScene === 'function' ? viewer.context.getScene() : null
-    const hydrated = hydrateBatchedModelFromInstancedGlb(model, {scene: hydrateScene, onDepthCap: report?.onLateDepthCap})
+    // `scene` is the parent a subset falls back to while its source mesh has
+    // none: the load's root, like everything else the load adds.
+    const hydrated = hydrateBatchedModelFromInstancedGlb(model, {scene: ctx.root, onDepthCap: report?.onLateDepthCap})
     if (hydrated) {
       // "instance-table", not "batched-native": the portable rewrite of the
       // same artifact (#1849) hydrates through this very line, and it carries
@@ -1248,6 +1263,10 @@ export async function load(
       }
     }
     convertToShareModel(model, viewer, {fileName: sourceFileName})
+    // Under the load's root, then registered for picking: addIfcModel puts
+    // nothing in a scene (layering.md §7 "2a"). ShareIfcLoader#parse does the
+    // same for IFC and STEP.
+    ctx.root?.add(model)
     viewer.IFC.addIfcModel(model)
     viewer.IFC.loader.ifcManager.state.models.push(model)
   }
@@ -1301,11 +1320,11 @@ export async function load(
   // don't clobber it.
   if (model.capabilities.expressIdPicking && !model.capabilities.ifcSubsets &&
       !model.capabilities.batchedPicking) {
-    const scene = typeof viewer.context?.getScene === 'function' ? viewer.context.getScene() : null
+    // The subsets' fallback parent, as for the hydration above.
     if (model.capabilities.instancePicking) {
-      attachInstanceMapSubsets(model, scene)
+      attachInstanceMapSubsets(model, ctx.root)
     } else {
-      attachElementSubsets(model, scene)
+      attachElementSubsets(model, ctx.root)
     }
     // Diagnostic: how many distinct per-vertex element IDs are in
     // this model? Compared against the IFC's true element count, a
@@ -2407,11 +2426,11 @@ export async function readModel(
       if (onProgress) {
         onProgress('Parsing model data...')
       }
-      // A `.bld` assembly's nested loads report into this load's report and
-      // acquire through this load's engine port (BLDLoader#parse); no other
-      // async loader takes options.
+      // A `.bld` assembly's nested loads report into this load's report,
+      // acquire through this load's engine port and add under this load's
+      // root (BLDLoader#parse); no other async loader takes options.
       model = await (loader instanceof BLDLoader ?
-        loader.parse(modelData, basePath, {report: parseOptions.report, engine: parseOptions.engine}) :
+        loader.parse(modelData, basePath, {report: parseOptions.report, engine: parseOptions.engine, root: parseOptions.root}) :
         loader.parse(modelData, basePath))
     }
   } else {

@@ -13,6 +13,7 @@
 // serves it through `recapture()`, the page engine's capability.
 
 import ShareIfcLoader from './ShareIfcLoader'
+import {createModelRoot} from '../model/loadEvents'
 import {assembleBatchedModel, buildBatchedConwayModel} from '../model/buildBatchedConwayModel'
 import {buildConwayIfcModel} from '../model/buildConwayIfcModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
@@ -94,7 +95,7 @@ function makeModel(tag) {
 
 
 /**
- * A `viewer.IFC` stub with the scene `parse` needs to open a preview group.
+ * A `viewer.IFC` stub; the root a preview group opens under is the parse's (`root`).
  *
  * @return {object}
  */
@@ -104,7 +105,6 @@ function makeIfcNamespace() {
     addIfcModel: jest.fn(),
     context: {
       items: {ifcModels: []},
-      getScene: () => ({add: jest.fn(), remove: jest.fn()}),
       ifcCamera: {cameraControls: null, perspectiveCamera: null},
     },
   }
@@ -201,7 +201,7 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
    * @return {Promise<object>} the model `parse` resolved with
    */
   async function parseOnce() {
-    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())
+    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {root: createModelRoot()})
     return model
   }
 
@@ -308,18 +308,17 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
       .toBeLessThan(appendBatch.mock.invocationCallOrder[0])
   })
 
-  it('a failed load leaves no selection waiting on the scene for the next load', async () => {
+  it('a failed load leaves no selection waiting on its root for the next load', async () => {
     // The review of 9d4c25eb on #2084: the waiting selection
     // (streamingBatchPick.js#LOAD_SELECTION_KEY) was dropped only by a
     // builder's finalize, which a failed load never reaches.
-    const scene = {add: jest.fn(), remove: jest.fn(), userData: {}}
-    ifc.context.getScene = () => scene
+    const root = createModelRoot()
     IncrementalBatchedBuilder.mockImplementation(() => {
       throw new Error('builder construction failed')
     })
     recapture.mockRejectedValue(new Error('the re-walk resolved none of the model'))
-    expect(await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())).toBeNull()
-    expect('loadSelection' in scene.userData).toBe(false)
+    expect(await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {root})).toBeNull()
+    expect('loadSelection' in root.userData).toBe(false)
   })
 
   it('fails the load loudly when the whole-model ask rejects', async () => {
@@ -352,7 +351,7 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
       'and the re-walk resolved none of the model')
     recapture.mockRejectedValue(evicted)
     const onError = jest.fn()
-    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), onError)
+    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), onError, {root: createModelRoot()})
     expect(model).toBeNull()
     expect(onError).toHaveBeenCalledWith(evicted)
     expect(loader.ifcLastError).toBe(evicted)
