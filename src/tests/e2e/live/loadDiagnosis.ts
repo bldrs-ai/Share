@@ -313,9 +313,10 @@ export function describeArtifactFailure(reason: string, {glbLines, opfs, diagnos
  *
  * @param render what the page looked like at the timeout
  * @param diagnostics page errors and console errors/warnings
+ * @param requests from {@link describeOpenRequests}; omitted when not captured
  * @return the message
  */
-export function describeModelNotReady(render: RenderState | null, diagnostics: string[]): string {
+export function describeModelNotReady(render: RenderState | null, diagnostics: string[], requests?: string): string {
   const lines = []
   if (render === null) {
     lines.push('The page could not be read.')
@@ -338,6 +339,10 @@ export function describeModelNotReady(render: RenderState | null, diagnostics: s
   }
   lines.push('Page errors and console errors/warnings:')
   lines.push(indentOrNone(diagnostics))
+  if (requests !== undefined) {
+    lines.push('Requests open or failed at the timeout:')
+    lines.push(requests)
+  }
   return lines.join('\n')
 }
 
@@ -392,4 +397,92 @@ export function pushDiagnostic(buffer: string[], line: string) {
  */
 function indentOrNone(lines: string[]): string {
   return lines.length === 0 ? '  (none)' : lines.map((l) => `  ${l}`).join('\n')
+}
+
+
+/**
+ * One request the page made, as `liveSession.ts#captureRequests` saw it.
+ * Times are `Date.now()` stamps from the harness, not the browser's own
+ * timing: they only need to say how long a request had been open.
+ */
+export type RequestObservation = {
+  method: string
+  url: string
+  resourceType: string
+  startedMs: number
+  /** When the response's headers arrived; null while none has. */
+  respondedMs: number | null
+  status: number | null
+  /** When the request finished or failed; null while it is still open. */
+  endedMs: number | null
+  /** `requestfailed`'s errorText; null unless it failed. */
+  failure: string | null
+}
+
+const MAX_REQUEST_LINES = 12
+
+
+/**
+ * A URL as a failure message may print it: origin and path only. A query
+ * can carry an OAuth `code` or `state`, and these lines end up in CI
+ * annotations of a public repository.
+ *
+ * @param url the request's URL
+ * @return origin + path, or the scheme alone for a URL that does not parse
+ */
+export function printableUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'data:' || parsed.protocol === 'blob:') {
+      return `${parsed.protocol}…`
+    }
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return '<unparsable url>'
+  }
+}
+
+
+/**
+ * The requests that were still open, or had failed, when a wait timed out.
+ *
+ * Written after live run 46503462580 against production, where loads of an
+ * 18 KB `index.ifc` sat on "Downloading model data…" for the full 90 s
+ * while the same run's Node-side probe of `record-export` died with `read
+ * ETIMEDOUT`. The body text named the loader's stage but not whether the
+ * browser's request for the model was waiting on the network (no response
+ * headers), had its headers and a stalled body, or was never made at all —
+ * the three point at the network, the CDN and the app respectively.
+ *
+ * @param requests every request the page made, in order
+ * @param nowMs when the wait gave up
+ * @return the lines to print; one "(none)" line when nothing was open or failed
+ */
+export function describeOpenRequests(requests: RequestObservation[], nowMs: number): string {
+  const secs = (ms: number) => `${(ms / MS_PER_SECOND).toFixed(1)}s`
+  // blob: and data: requests (worker scripts the app starts from a blob)
+  // never report finishing in Playwright's events, so they would read as
+  // open forever; they never touch the network anyway.
+  const open = requests.filter((r) => r.endedMs === null && !/^(?:blob|data):/.test(r.url))
+  // ERR_ABORTED is a cancellation (navigation, teardown, the app aborting
+  // a load it replaced), not the network refusing; see gotoLiveModel.
+  const failed = requests.filter((r) => r.failure !== null && r.failure !== 'net::ERR_ABORTED')
+  const lines = []
+  for (const r of open.slice(0, MAX_REQUEST_LINES)) {
+    const head = `${r.method} ${printableUrl(r.url)} (${r.resourceType})`
+    lines.push(r.respondedMs === null ?
+      `open: ${head}: no response headers after ${secs(nowMs - r.startedMs)}` :
+      `open: ${head}: HTTP ${r.status} headers after ${secs(r.respondedMs - r.startedMs)}, ` +
+        `body still open after ${secs(nowMs - r.startedMs)}`)
+  }
+  for (const r of failed.slice(0, MAX_REQUEST_LINES)) {
+    const ended = r.endedMs ?? nowMs
+    lines.push(`failed: ${r.method} ${printableUrl(r.url)} (${r.resourceType}): ${r.failure} ` +
+      `after ${secs(ended - r.startedMs)}${r.respondedMs === null ? ', before any response' : ''}`)
+  }
+  const dropped = Math.max(0, open.length - MAX_REQUEST_LINES) + Math.max(0, failed.length - MAX_REQUEST_LINES)
+  if (dropped > 0) {
+    lines.push(`(${dropped} more not shown)`)
+  }
+  return indentOrNone(lines)
 }
