@@ -63,6 +63,31 @@ describe('model-open-count', () => {
     expect(JSON.parse(init.body)).toEqual({client_id: MODEL_OPEN_COUNT_CLIENT_ID, events: [{name: 'model_open_count', params: REPORT}]})
   })
 
+  // design/new/analytics-consent.md §"The visitor id" (owner, 2026-12-01)
+  describe('the visitor id', () => {
+    const nowS = Math.floor(Date.now() / 1000)
+    const VISITOR = `987654321.${nowS - 3600}`
+
+    it('is the GA client id, never a parameter', async () => {
+      expect((await handler(request({body: JSON.stringify({...REPORT, visitor_id: VISITOR})}))).status).toBe(204)
+      expect(JSON.parse(fetchSpy.mock.calls[0][1].body))
+        .toEqual({client_id: VISITOR, events: [{name: 'model_open_count', params: REPORT}]})
+    })
+
+    it('past 13 months, is left out and the count goes under the fixed id', async () => {
+      const stale = `987654321.${nowS - (397 * 86400)}`
+      expect((await handler(request({body: JSON.stringify({...REPORT, visitor_id: stale})}))).status).toBe(204)
+      expect(JSON.parse(fetchSpy.mock.calls[0][1].body))
+        .toEqual({client_id: MODEL_OPEN_COUNT_CLIENT_ID, events: [{name: 'model_open_count', params: REPORT}]})
+    })
+
+    it('malformed, refuses the report', async () => {
+      const res = await handler(request({body: JSON.stringify({...REPORT, visitor_id: 'visitor-1'})}))
+      expect(res.status).toBe(400)
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+  })
+
   // Nothing but the enum fields can be passed through.
   it.each([
     ['an empty body', '{}'],

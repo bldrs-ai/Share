@@ -473,6 +473,69 @@ describe('ProfileControl', () => {
   })
 
 
+  // design/new/analytics-consent.md §"The visitor id": the opt-out from the
+  // first-party visitor id, offered signed in or out.
+  describe('"Count my visits"', () => {
+    const savedGpc = Object.getOwnPropertyDescriptor(navigator, 'globalPrivacyControl')
+    beforeEach(() => {
+      localStorage.removeItem('bldrs.visitor')
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
+    })
+    afterEach(() => {
+      localStorage.removeItem('bldrs.visitor')
+      if (savedGpc) {
+        Object.defineProperty(navigator, 'globalPrivacyControl', savedGpc)
+      } else {
+        delete navigator.globalPrivacyControl
+      }
+    })
+
+    it('is offered signed out, on by default; off deletes the id and remembers the choice', async () => {
+      const msPerSecond = 1000
+      localStorage.setItem('bldrs.visitor', `12345.${Math.floor(Date.now() / msPerSecond)}`)
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      const item = await findByTestId('menu-visit-counting')
+      expect(item).toHaveTextContent('Count my visits')
+      expect(item).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(item)
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'false')
+      expect(localStorage.getItem('bldrs.visitor')).toBe('off')
+      fireEvent.click(await findByTestId('menu-visit-counting'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+      expect(localStorage.getItem('bldrs.visitor')).toBeNull()
+    })
+
+    it('follows a change made in another tab', async () => {
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+      // Another tab turns it off: localStorage changes, and this tab hears it.
+      localStorage.setItem('bldrs.visitor', 'off')
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', {key: 'bldrs.visitor', newValue: 'off'}))
+      })
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('is offered signed in too', async () => {
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('reads off, and can\'t be turned on, while the browser sends Global Privacy Control', async () => {
+      Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, configurable: true})
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      const item = await findByTestId('menu-visit-counting')
+      expect(item).toHaveAttribute('aria-checked', 'false')
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+    })
+  })
+
+
   it('sends "Upgrade to Pro" through goToSubscription as the profile entry point', async () => {
     mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
     act(() => {

@@ -7,17 +7,20 @@
  * why it exists: GA no longer runs in the browser (owner, 2026-11-25), and
  * these cookieless first-party reports are the main usage signal.
  *
- * Every field is a closed enum, a bounded integer, or the in-memory page
- * session id. Nothing here can carry a URL, a file name, a path or a content
+ * Every field is a closed enum, a bounded integer, the in-memory page
+ * session id, or the optional first-party visitor id (privacy/visitorId.js;
+ * owner, 2026-12-01), which the function sends as GA's client id. Nothing here can carry a URL, a file name, a path or a content
  * id: the function rejects any report with a key or value it doesn't know.
  * The one model name allowed is a sample's, from the Open dialog's roster
  * (Components/Open/sampleModelRoster.js): those models are ours and public.
  *
- * Browser-safe and Node-safe: no imports, no globals. That is why the lists
- * below are written out rather than imported (Filetype.js pulls in axios and
- * three; the roster lives under Components); modelOpenCountReport.test.js
- * holds each equal to its source.
+ * Browser-safe and Node-safe: no globals, and its one import is a base leaf
+ * (visitorId.js). That is why the lists below are written out rather than
+ * imported (Filetype.js pulls in axios and three; the roster lives under
+ * Components); modelOpenCountReport.test.js holds each equal to its source.
  */
+
+import {VISITOR_ID_FIELD, isValidVisitorId, isVisitorIdShape} from './visitorId.js'
 
 
 /** The GA event the function sends for a report. */
@@ -128,10 +131,13 @@ export const MODEL_OPEN_COUNT_MEASURES = Object.freeze([
  * A report as the function will accept it, or null.
  *
  * @param {string} text the request body
+ * @param {number} [nowMs] the clock a visitor id's age is read against
  * @return {?object} every MODEL_OPEN_COUNT_FIELDS key with a known value,
- *   `session_id`, and any of MODEL_OPEN_COUNT_MEASURES; nothing else
+ *   `session_id`, any of MODEL_OPEN_COUNT_MEASURES, and `visitor_id` if sent
+ *   and in force (a malformed one refuses the report; an out-of-date one is
+ *   left out); nothing else
  */
-export function parseModelOpenCountReport(text) {
+export function parseModelOpenCountReport(text, nowMs = Date.now()) {
   if (typeof text !== 'string' || text.length === 0 || text.length > MAX_REPORT_BYTES) {
     return null
   }
@@ -155,10 +161,20 @@ export function parseModelOpenCountReport(text) {
     return null
   }
   report.session_id = value.session_id
+  if (Object.prototype.hasOwnProperty.call(value, VISITOR_ID_FIELD)) {
+    // Malformed: refused whole. Well formed but past 13 months or ahead of
+    // the clock: the count is kept and goes under the fixed id.
+    if (!isVisitorIdShape(value[VISITOR_ID_FIELD])) {
+      return null
+    }
+    if (isValidVisitorId(value[VISITOR_ID_FIELD], nowMs)) {
+      report[VISITOR_ID_FIELD] = value[VISITOR_ID_FIELD]
+    }
+  }
   for (const key of Object.keys(value)) {
     // Own keys only: `in` would also find Object.prototype's, and so wave a
     // body key like `constructor` through unchecked.
-    if (Object.prototype.hasOwnProperty.call(report, key)) {
+    if (Object.prototype.hasOwnProperty.call(report, key) || key === VISITOR_ID_FIELD) {
       continue
     }
     if (!MODEL_OPEN_COUNT_MEASURES.includes(key) || !Number.isSafeInteger(value[key]) || value[key] < 0) {

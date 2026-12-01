@@ -27,7 +27,7 @@ export default function PrivacyPage() {
           <strong>Effective Date:</strong> January 1, 2022
         </Typography>
         <Typography variant="body2" sx={{opacity: 0.75, mb: 3}}>
-          <strong>Last Updated:</strong> November 25, 2026
+          <strong>Last Updated:</strong> December 1, 2026
         </Typography>
 
         <Typography variant="body1">
@@ -74,30 +74,37 @@ export default function PrivacyPage() {
           legitimate interest in keeping Bldrs Share secure and working.
         </Typography>
         <Typography variant="body1">
-          <strong>How models load.</strong> There is no Google Analytics or other tracking
-          code in the app: no analytics cookies, and no identifier that follows your
-          browser between visits. To learn how Bldrs Share is used and how it performs,
-          the app reports each model you open to our server: the kind of file, its size
-          range, where it came from (your computer, GitHub, Google Drive or a web
-          address), whether it was the first model on the page, how long it took to load,
-          how complex it was, roughly how many errors and warnings it raised, whether it
-          loaded or failed and at what stage, and whether you’re on a phone or a computer.
-          A report never includes a model’s name, path, web address or contents; the only
-          model it names is one of our own sample models, if that’s what you opened. It
-          carries one random ID that lives only while the page is open, so the models
-          opened in one visit can be counted together; it is never stored, and a reload
-          starts a new one. The app also reports each time you open a page: what kind of
-          page it was (the home page, or the viewer and where its model comes from), what
-          kind of site you came from (a search engine, a social network, our own site,
-          another site, or none), a campaign name only if it is one we know, and whether
-          you’re on a phone or a computer. It never includes the page’s address or the
-          site you came from, and it carries the same random ID, so a visit can be counted
-          with the models opened in it. Our server adds your country, as its hosting
-          provider locates the request, and keeps it nowhere. Our server passes these
-          reports on to Google Analytics under
-          one shared ID, so Google never sees your browser or network address. They are
-          always on, on the basis of our legitimate interest in running and improving the
-          service.
+          <strong>How models load.</strong> There is no Google Analytics tag or other third-party analytics code
+          in the app, and no analytics cookies. To learn how Bldrs Share is used and how it performs, the app reports each model
+          you open to our server: the kind of file, its size range, where it came from (your computer, GitHub,
+          Google Drive or a web address), whether it was the first model on the page, how long it took to load,
+          how complex it was, roughly how many errors and warnings it raised, whether it loaded or failed and at
+          what stage, and whether you’re on a phone or a computer. A report never includes a model’s name, path,
+          web address or contents; the only model it names is one of our own sample models, if that’s what you
+          opened. It carries one random ID that lives only while the page is open, so the models opened in one
+          visit can be counted together; it is never stored, and a reload starts a new one. The app also reports
+          each time you open a page: what kind of page it was (the home page, or the viewer and where its model
+          comes from), what kind of site you came from (a search engine, a social network, our own site, another
+          site, or none), a campaign name only if it is one we know, and whether you’re on a phone or a
+          computer. It never includes the page’s address or the site you came from, and it carries the same
+          random ID, so a visit can be counted with the models opened in it. Our server adds your country, as
+          its hosting provider locates the request, and keeps it nowhere. Our server passes these reports on to
+          Google Analytics, so Google never sees your browser or network address. They are always on, on the
+          basis of our legitimate interest in running and improving the service.
+        </Typography>
+        <Typography variant="body1">
+          <strong>Counting visits.</strong> So that we can count how many people use Bldrs Share and whether
+          they come back, the model and page reports also carry a visitor ID: a random number this site keeps in
+          your browser, with the date it was made. It is used only for our own statistics about how the site is
+          used. It is never sent with your account, never combined with other information about you, and never
+          used for advertising. Our server passes it on to Google Analytics, which keeps these statistics for us
+          and is not allowed to use them for its own purposes; Google never receives your browser’s cookies or
+          network address. The ID is replaced with a new, unrelated one after 13 months, and the statistics are
+          kept for 14 months. To turn it off, use “Count my visits” in the Profile menu, which deletes the ID;
+          if your browser sends Global Privacy Control, no ID is kept. Without one, your visits are still
+          counted, but not linked to each other. This needs no consent, on the basis of our legitimate interest
+          in measuring how the service is used, within the limits data protection authorities set for audience
+          measurement: first party, our statistics only, and easy to turn off.
         </Typography>
         <Typography variant="body1">
           <strong>Your account’s usage.</strong> If you’re signed in, the report of each
