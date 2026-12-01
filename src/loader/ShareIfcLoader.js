@@ -948,7 +948,9 @@ export default class ShareIfcLoader {
       } catch {
         // best-effort
       }
-      if (isAborted(signal) || engineLoad.aborted) {
+      // A LoadAbortedError is an abort whoever raised it: the port's, for a
+      // lease that landed after its run was superseded (EngineHost#portFor).
+      if (isAborted(signal) || engineLoad.aborted || isLoadAbortedError(err)) {
         // Given up, not failed: whatever the abort made the parse throw (a
         // closed session's rejection, most often) is its consequence, not a
         // fault. No ifcLastError and no error line, which the caller would

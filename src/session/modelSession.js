@@ -88,6 +88,9 @@ export class LoadJob {
     // its first: what a failure or an abort of the run reads its phase from.
     /** @type {object|null} a loader/loadProgress.js#LoadReporter */
     this.report = null
+    // Set once the run is left (leave): a lease that lands for it after that
+    // is released at once (ModelSession#recordLease), abortable or not.
+    this.hasLeft = false
   }
 
   /** @return {AbortSignal|undefined} handed down the load (utils/loadAbort.js) */
@@ -289,6 +292,7 @@ export class LoadJob {
    * for the abort's GA event.
    */
   leave() {
+    this.hasLeft = true
     this.abort()
     this.report?.dispose()
   }
@@ -370,14 +374,14 @@ export class ModelSession {
 
   /**
    * Record a lease a run's engine port acquired (LoadJob#enginePort), or
-   * release it at once if that run is no longer this session's current one
-   * or the session is closed.
+   * release it at once if that run is no longer this session's current one,
+   * has been left, or the session is closed.
    *
    * @param {object} lease an EngineLease
    * @param {LoadJob} job the run it was acquired for
    */
   recordLease(lease, job) {
-    if (this.isClosed || this.job !== job) {
+    if (this.isClosed || this.job !== job || job.hasLeft) {
       lease.release()
       return
     }

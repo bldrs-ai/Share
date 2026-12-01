@@ -200,6 +200,27 @@ describe('session/modelSession', () => {
     expect(session.leases.size).toBe(0)
   })
 
+  // Review of #2417, round 2 (N-a): CadView's WebGL-failure branch leaves the
+  // run and releases the session's leases; a non-abortable run's acquire
+  // still in flight then lands, and must be released, not recorded.
+  it('a lease that lands after its run was left is released at once, even for a run that is not abortable', async () => {
+    let land
+    engineHost.spawnWorker = () => new Promise((resolve) => {
+      land = resolve
+    })
+    const session = host.open('A')
+    const job = session.beginLoad({isAbortable: false})
+    const acquiring = job.enginePort().acquire({format: 'ifc'})
+    await Promise.resolve()
+    job.leave()
+    session.releaseLeases()
+    const late = makeFakeEngine('worker')
+    land(late)
+    await expect(acquiring).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(late.close).toHaveBeenCalledTimes(1)
+    expect(session.leases.size).toBe(0)
+  })
+
   it('a lease that lands after its run was superseded is released at once, never recorded', async () => {
     const session = host.open('A')
     const firstPort = session.beginLoad({isAbortable: true}).enginePort()

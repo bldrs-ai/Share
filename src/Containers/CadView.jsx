@@ -359,7 +359,11 @@ export default function CadView({
         // and no next run will begin (beginLoad is what releases the previous
         // run's engines), so release them here: the viewer owns no engine
         // since open-t200 slice 1b, and nothing else would free the model's
-        // worker while the page shows this notice (Codex on #2417).
+        // worker while the page shows this notice (Codex on #2417). The run is
+        // left first, so a lease its acquire is still waiting on (a run that
+        // is not abortable, under the kill switch) is released as it lands
+        // instead of being recorded (review of #2417, round 2).
+        sessionHost.active?.job?.leave()
         sessionHost.active?.releaseLeases()
         return
       }

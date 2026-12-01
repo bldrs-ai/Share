@@ -147,6 +147,21 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       expect(onError).not.toHaveBeenCalled()
     })
 
+    // Review of #2417, round 2 (N-b): the engine port rejects as aborted when
+    // the lease landed after its run was superseded (EngineHost#portFor),
+    // with no signal of its own and the load never aborted.
+    it('takes a LoadAbortedError from the load as an abort, not a failure', async () => {
+      engineLoad.parse.mockRejectedValue(new LoadAbortedError())
+      const ifc = makeIfcNamespace()
+      const loader = new ShareIfcLoader({ifc})
+      loader.type = type
+      const onError = jest.fn()
+      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), onError)).rejects.toBeInstanceOf(LoadAbortedError)
+      expect(onError).not.toHaveBeenCalled()
+      expect(ifc.ifcLastError).toBeNull()
+      expect(loader.ifcLastError).toBeNull()
+    })
+
     it('a load whose signal is never aborted completes and stops listening', async () => {
       engineLoad.parse.mockImplementation(async (buffer, {onMeshBatch}) => {
         onMeshBatch?.([{expressID: 101, geometries: {size: () => 1}}], 0, {done: 1, total: 1})
