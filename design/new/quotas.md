@@ -561,14 +561,25 @@ can't reset a budget:
   remote loads are unlimited; the remote-load carry records how far the
   visitor got signed out, for the funnel.
 - **AI spend is the carry that limits something.** The token's AI spend is
-  added to the account's AI ledger record (`aiLedger.js#carryAnonymousSpend`,
-  once per token, remembered by a keyed digest), so it counts toward the free
-  account's day, 7-day and period caps (ai-workspace.md §6).
-- **Only the current token is linked**, once; the ledger marks it merged. No
-  older period is backfilled. The token keeps metering after a sign-out, so
-  the visitor who signs out is where they were (`anonMeter.spec.ts`).
+  added to the account's AI ledger record (`aiLedger.js#carryAnonymousSpend`),
+  so it counts toward the free account's day, 7-day and period caps
+  (ai-workspace.md §6). The carry is a per-day delta: the account's record
+  remembers, under a keyed digest of the token, how much of each day it
+  holds, and adds only what the token spent since.
+- **Only the current token is linked.** No older period is backfilled. The
+  token keeps metering after a sign-out, so the visitor who signs out is
+  where they were (`anonMeter.spec.ts`). The page asks for the link once per
+  token, and again after any signed-out use of it (a remote load, an
+  assistant turn: `meterToken.js#forgetMeterLink`). So spend made after
+  signing out reaches the account at the next sign-in instead of staying
+  outside its caps (codex review on Share#2368). The ledger marks the token
+  merged at the first link. Only that one answers `merged: true` and sends
+  `anon_limit_signin`, so the event is at most once per token; later links
+  answer `already_merged`, carry only what is new, and write nothing to
+  Auth0 when nothing changed. A request still held when the link runs and
+  settled after it is left out, unless the token is used signed-out again.
 - The account write comes first and the merge mark second, so a failure
-  between them is retried at the next sign-in and writes the same thing.
+  between them is retried at the next sign-in and adds nothing twice.
 - **A known race:** the link's Auth0 write and a `record-load` (or
   `pro-module`) write at the same sign-in are both read-modify-writes of
   `usageQuota` with no compare-and-swap (§"Out of scope": the Auth0 store

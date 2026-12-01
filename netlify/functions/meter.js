@@ -233,16 +233,19 @@ async function remoteLoad(req, context, {store, secret, nowMs, key}) {
 
 /**
  * The link at sign-in: carry the token's current-period counts and stage
- * into the signed-in account, once. Only the token the browser holds now is
+ * into the signed-in account. Only the token the browser holds now is
  * linked (no backfill of older periods), and it keeps metering afterwards,
- * so signing out leaves the visitor where they were.
+ * so signing out leaves the visitor where they were. A token linked before
+ * is carried again: what it gained since (a signed-out use after the first
+ * link, or a request still held then) reaches the account too.
  *
  * Order: the account is written first (its `usageQuota.anonymous`, then the
  * token's AI spend into the account's AI ledger record), then the token is
- * marked merged. Both account writes are idempotent (a max-merge,
- * `mergeAnonymousCarry`, and a carry remembered by digest,
- * `aiLedger.js#carryAnonymousSpend`), so a retry after a failed mark writes
- * the same thing again rather than adding twice.
+ * marked merged. Neither account write adds twice (a max-merge,
+ * `mergeAnonymousCarry`, and a per-day delta remembered by digest,
+ * `aiLedger.js#carryAnonymousSpend`), so a retry or a later link writes only
+ * what is new. The first mark alone answers `merged: true` and sends the
+ * funnel event; every later link answers `already_merged`.
  *
  * @param {Request} req
  * @param {object} context
@@ -266,9 +269,10 @@ async function link(req, context, {store, secret, nowMs}) {
   }
   try {
     const record = await readAnonRecord(store, verified.anonId, verified.period)
-    if (record.mergedAt !== null) {
-      return json(HTTP_OK, {merged: false, reason: 'already_merged'})
-    }
+    // A token already merged is carried again, not refused: the visitor may
+    // have signed out and used it since (codex review on Share#2368), and
+    // both carries below add only what the account doesn't hold yet. The
+    // page links again only after such a use (`quota/meterToken.js`).
     const carried = carriedCounts(record)
     const appMetadata = await getUserAppMetadata(auth.sub)
     const usageQuota = isPlainObject(appMetadata.usageQuota) ? appMetadata.usageQuota : {}
@@ -277,10 +281,16 @@ async function link(req, context, {store, secret, nowMs}) {
       tokenPeriod: verified.period,
       nowMs,
     })
-    await patchUserAppMetadata(auth.sub, {usageQuota: {...usageQuota, anonymous}})
+    // `mergedAt` is when the carry was last written; nothing else changed
+    // means nothing to write.
+    const withoutStamp = (value) => JSON.stringify({...(isPlainObject(value) ? value : {}), mergedAt: null})
+    if (!isPlainObject(usageQuota.anonymous) || withoutStamp(anonymous) !== withoutStamp(usageQuota.anonymous)) {
+      await patchUserAppMetadata(auth.sub, {usageQuota: {...usageQuota, anonymous}})
+    }
     // The carry that limits something: the token's AI spend counts toward
-    // the account's day, 7-day and period caps (owner, 2026-11-25). Once per
-    // token, by a keyed digest the account's AI record remembers.
+    // the account's day, 7-day and period caps (owner, 2026-11-25). A
+    // per-day delta, remembered under a keyed digest of the token in the
+    // account's AI record, so a retry or a later link adds only new spend.
     await carryAnonymousSpend(getStore({name: AI_LEDGER_STORE, consistency: 'strong'}), {
       fromKey: `ai/anonymous/${verified.anonId}`,
       toKey: `ai/user/${encodeURIComponent(auth.sub)}`,
@@ -288,10 +298,11 @@ async function link(req, context, {store, secret, nowMs}) {
       tokenPeriod: verified.period,
       nowMs,
     })
-    // Two tabs settling the same sign-in can both get this far: the account
-    // writes above are idempotent (a max-merge, and an AI carry keyed by
-    // `carryId`), but the funnel event is counted by bizdev one per token,
-    // so only the call whose mark lands sends it.
+    // Two tabs settling the same sign-in, or a later link of a token merged
+    // before, can all get this far: the account writes above add nothing
+    // twice (a max-merge, and the AI delta), but the funnel event is
+    // counted by bizdev one per token, so only the call whose mark lands
+    // sends it.
     const {merged} = await markMerged(store, verified.anonId, verified.period, nowMs)
     if (!merged) {
       return json(HTTP_OK, {merged: false, reason: 'already_merged'})

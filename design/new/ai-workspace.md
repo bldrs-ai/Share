@@ -641,9 +641,11 @@ What follows from that:
   never reach it.
 - **Carried at sign-in.** A visitor who signs in brings the token's AI spend
   with them: the link at sign-in (quotas.md §"Link at sign-in") adds the
-  token's days into the account's record, once per token
+  token's days into the account's record as a per-day delta
   (`aiLedger.js#carryAnonymousSpend`), so it counts toward the free
-  account's day, 7-day and period caps.
+  account's day, 7-day and period caps. A token used signed-out after a
+  link is linked again at the next sign-in, and only the new spend is
+  added.
 - **The breaker *B* is a multiple of expected spend, capped by the ad budget.**
   - Set the anonymous breaker *B* at about 3–7× *E*, and never above *A*,
     so the worst anonymous day, viral or abusive, costs no more than one

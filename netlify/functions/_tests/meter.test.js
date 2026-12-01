@@ -337,8 +337,13 @@ describe('meter', () => {
       // The account write holds no id of the token.
       expect(JSON.stringify(appMetadata)).not.toContain(verifyMeteringToken(SECRET, token).anonId)
 
-      // Only once: a second sign-in with the same token carries nothing more.
+      // Only once: a second sign-in with the same token carries nothing more,
+      // writes nothing to the account and counts no second sign-in.
+      fetchSpy.mockClear()
+      jest.mocked(axios.patch).mockClear()
       expect((await linkWith(token)).body).toEqual({merged: false, reason: 'already_merged'})
+      expect(axios.patch).not.toHaveBeenCalled()
+      expect(gaEvents()).toEqual([])
       // ...and signing out keeps the token, still gated.
       expect((await load(URL_D, {token})).status).toBe(403)
     })
@@ -366,6 +371,26 @@ describe('meter', () => {
       expect(user).toMatchObject({days: {[today]: {spent: 4000, free: 0}}, periodStart: period.start})
       expect(JSON.stringify(user)).not.toContain(anonId)
       expect((await linkWith(token)).body).toEqual({merged: false, reason: 'already_merged'})
+    })
+
+    // Codex review on Share#2368: link, sign out, spend more anonymously,
+    // sign in again; the new spend must reach the account's caps.
+    it('carries AI spend made after the first link at the next one', async () => {
+      const {body: {token}} = await load(GH_A)
+      const {anonId} = verifyMeteringToken(SECRET, token)
+      const today = new Date().toISOString().slice(0, 10)
+      const anonSpend = (spent) => fake.store.set(`ai/anonymous/${anonId}`, JSON.stringify({v: 1,
+        days: {[today]: {spent, free: 0}}, holds: {}, estimates: {}}))
+      const userSpend = () => JSON.parse([...fake.data.entries()]
+        .find(([path]) => path.endsWith('ai/user/auth0%7Cvisitor'))[1].body).days[today].spent
+      await anonSpend(4000)
+      expect((await linkWith(token)).body).toMatchObject({merged: true})
+      expect(userSpend()).toBe(4000)
+      await anonSpend(6500)
+      fetchSpy.mockClear()
+      expect((await linkWith(token)).body).toEqual({merged: false, reason: 'already_merged'})
+      expect(userSpend()).toBe(6500)
+      expect(gaEvents()).toEqual([])
     })
 
     it('carries nothing for a token whose period has ended', async () => {

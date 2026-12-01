@@ -102,6 +102,19 @@ describe('quota/anonMeter', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
     })
 
+    // Codex review on Share#2368: what a signed-out use adds after a link
+    // must reach the account at the next sign-in.
+    it('links again after the token is used signed-out', async () => {
+      window.localStorage.setItem(METER_TOKEN_KEY, 'bm1.t')
+      const fetch = answering(200, {merged: true})
+      await linkAnonMeter(() => Promise.resolve('at'), fetch)
+      expect(await linkAnonMeter(() => Promise.resolve('at'), fetch)).toBeNull()
+      await meterAnonRemoteLoad('/share/v/g/x', answering(200, {allowed: true, used: 2, limit: 2}))
+      expect(window.localStorage.getItem(METER_LINKED_KEY)).toBeNull()
+      expect(await linkAnonMeter(() => Promise.resolve('at'), answering(200, {merged: false, reason: 'already_merged'})))
+        .toMatchObject({reason: 'already_merged'})
+    })
+
     it('tries again after a failure', async () => {
       window.localStorage.setItem(METER_TOKEN_KEY, 'bm1.t')
       expect(await linkAnonMeter(() => Promise.resolve('at'), answering(503, {}))).toBeNull()

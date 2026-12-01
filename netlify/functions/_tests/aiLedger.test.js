@@ -534,12 +534,27 @@ describe('aiLedger', () => {
       expect(await carryAnonymousSpend(fake.store, carry)).toEqual({carried: true, micro: 10})
       expect(await carryAnonymousSpend(fake.store, carry)).toEqual({carried: false, micro: 0})
       const user = storedRecord(fake, 'ai/user/u3')
-      expect(user).toMatchObject({periodStart: tokenPeriod.start, carried: ['c1'],
+      expect(user).toMatchObject({periodStart: tokenPeriod.start, carried: {c1: {[dayOf(1)]: 7, [TODAY]: 3}},
         days: {[dayOf(1)]: {spent: 7, free: 0}, [TODAY]: {spent: 3, free: 0}}})
       // It counts toward the account's day cap now.
       const b = nested({key: 'ai/user/u3', period: 'self', windows: [{days: 1, limit: 3}, {days: 7, limit: 70},
         {days: PERIOD_DAYS, limit: 300}]})
       expect((await reserve(fake.store, b, {id: 'r1', micro: 1, free: false, nowMs: NOW})).ok).toBe(false)
+    })
+
+    // Codex review on Share#2368: a visitor who links, signs out and spends
+    // more anonymously must not keep that spend out of the account's caps.
+    it('carries only what the token spent since the last carry', async () => {
+      const fake = createFakeBlobs({delayMs: 1})
+      const tokenPeriod = {start: NOW - (2 * DAY_MS)}
+      const carry = {fromKey: 'ai/anonymous/a8', toKey: 'ai/user/u4', carryId: 'c2', tokenPeriod, nowMs: NOW}
+      await seed(fake, 'ai/anonymous/a8', {days: {[dayOf(1)]: {spent: 7, free: 0}}})
+      expect(await carryAnonymousSpend(fake.store, carry)).toEqual({carried: true, micro: 7})
+      // Signed out again: more spend yesterday's bucket can't get, and today's.
+      await seed(fake, 'ai/anonymous/a8', {days: {[dayOf(1)]: {spent: 7, free: 0}, [TODAY]: {spent: 5, free: 0}}})
+      expect(await carryAnonymousSpend(fake.store, carry)).toEqual({carried: true, micro: 5})
+      expect(await carryAnonymousSpend(fake.store, carry)).toEqual({carried: false, micro: 0})
+      expect(storedRecord(fake, 'ai/user/u4').days).toEqual({[dayOf(1)]: {spent: 7, free: 0}, [TODAY]: {spent: 5, free: 0}})
     })
 
     // Review on Share#2368: the period's first day must still count on the

@@ -169,10 +169,40 @@ function normalize(data) {
     // shape it always has: `periodStart` (a signed-in identity's metering
     // period, applyPeriod) and `carried` (carryAnonymousSpend).
     ...(Number.isFinite(data.periodStart) ? {periodStart: data.periodStart} : {}),
-    ...(Array.isArray(data.carried) ?
-      {carried: data.carried.filter((c) => typeof c === 'string').slice(-MAX_CARRIED)} :
-      {}),
+    ...(isCarriedMap(data.carried) ? {carried: normalizeCarried(data.carried)} : {}),
   }
+}
+
+
+/**
+ * @param {*} value
+ * @return {boolean} a `carried` map: `{<carryId>: {<day>: micro}}`
+ */
+function isCarriedMap(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+
+/**
+ * The last `MAX_CARRIED` tokens' carried days, each a non-negative integer.
+ *
+ * @param {object} carried
+ * @return {object}
+ */
+function normalizeCarried(carried) {
+  const out = {}
+  for (const [id, days] of Object.entries(carried).slice(-MAX_CARRIED)) {
+    if (!isCarriedMap(days)) {
+      continue
+    }
+    out[id] = {}
+    for (const [day, micro] of Object.entries(days)) {
+      if (Number.isInteger(micro) && micro > 0) {
+        out[id][day] = micro
+      }
+    }
+  }
+  return out
 }
 
 
@@ -565,9 +595,12 @@ function bucketResumeAt(record, bucket, micro, nowMs) {
  * sign-in (netlify/functions/meter.js, design/new/quotas.md §"Link at
  * sign-in"): the anonymous token's days are added to the account's, so the
  * visitor's day, 7-day and period spend count toward the account's caps.
- * Once per token: `carryId` (a keyed digest of the token, never its id) is
- * remembered in the account's record, so a retry adds nothing. An account
- * with no period running starts one at the token's period start.
+ * A delta, per day: the account's record remembers, under `carryId` (a
+ * keyed digest of the token, never its id), how much of each of the
+ * token's days it already holds, and adds only what the token spent since.
+ * So a retry adds nothing, and a link after the visitor signed out and
+ * spent more anonymously carries just that (codex review on Share#2368).
+ * An account with no period running starts one at the token's period start.
  *
  * @param {object} store the AI ledger
  * @param {object} carry
@@ -586,25 +619,32 @@ export async function carryAnonymousSpend(store, {fromKey, toKey, carryId, token
   } catch (err) {
     throw new LedgerUnavailableError('store', {cause: err})
   }
-  const days = Object.entries(from.days).filter(([day]) => day >= utcDay(tokenPeriod.start))
-  const micro = days.reduce((sum, [, entry]) => sum + entry.spent, 0)
-  if (micro === 0) {
+  const days = Object.entries(from.days).filter(([day, entry]) => day >= utcDay(tokenPeriod.start) && entry.spent > 0)
+  if (days.length === 0) {
     return {carried: false, micro: 0}
   }
-  const {carried} = await compareAndSwap(store, toKey, (record) => {
-    if ((record.carried ?? []).includes(carryId)) {
+  const {carried, micro} = await compareAndSwap(store, toKey, (record) => {
+    const already = record.carried?.[carryId] ?? {}
+    const deltas = days
+      .map(([day, entry]) => [day, entry.spent - (already[day] ?? 0)])
+      .filter(([, delta]) => delta > 0)
+    if (deltas.length === 0) {
       return {write: false, carried: false, micro: 0}
     }
     if (!(Number.isFinite(record.periodStart) && nowMs < record.periodStart + PERIOD_MS)) {
       record.periodStart = tokenPeriod.start
     }
-    for (const [day, entry] of days) {
-      addToDay(record, day, entry.spent, 0)
+    for (const [day, delta] of deltas) {
+      addToDay(record, day, delta, 0)
     }
-    record.carried = [...(record.carried ?? []), carryId]
-    return {carried: true}
+    // Re-inserted last, so the bound in normalize keeps the newest tokens.
+    const carriedMap = {...(record.carried ?? {})}
+    delete carriedMap[carryId]
+    carriedMap[carryId] = {...already, ...Object.fromEntries(days.map(([day, entry]) => [day, entry.spent]))}
+    record.carried = carriedMap
+    return {carried: true, micro: deltas.reduce((sum, [, delta]) => sum + delta, 0)}
   })
-  return {carried, micro: carried ? micro : 0}
+  return {carried, micro}
 }
 
 

@@ -27,14 +27,12 @@
 import {isFeatureEnabled} from '../FeatureFlags'
 import {HTTP_FORBIDDEN} from '../net/http'
 import {isAnonMeteredKey} from './anonMeterKeys'
-import {METER_TOKEN_HEADER, METER_TOKEN_KEY} from './meterToken'
+import {METER_LINKED_KEY, METER_TOKEN_HEADER, METER_TOKEN_KEY, forgetMeterLink} from './meterToken'
 import {modelSlotKey} from './modelSlotKey'
 
 
 export const METER_ENDPOINT = '/.netlify/functions/meter'
-export {METER_TOKEN_HEADER, METER_TOKEN_KEY}
-/** localStorage: the token last carried into an account, so the link is asked for once. */
-export const METER_LINKED_KEY = 'bldrs.meter.linked'
+export {METER_LINKED_KEY, METER_TOKEN_HEADER, METER_TOKEN_KEY}
 export const ANON_NOTICES = Object.freeze({LAST_FREE: 'last_free'})
 
 
@@ -123,6 +121,7 @@ function storeMeterToken(token) {
  */
 export async function meterAnonRemoteLoad(key, fetchImpl = globalThis.fetch) {
   const token = readMeterToken()
+  forgetMeterLink()
   let res
   let body
   try {
@@ -150,8 +149,9 @@ export async function meterAnonRemoteLoad(key, fetchImpl = globalThis.fetch) {
 
 /**
  * The link at sign-in: carry this browser's metering token's current period
- * into the account, once per token. Only the token held now; the server
- * marks it merged, and it keeps metering after a sign-out. Never rejects.
+ * into the account. Asked for once per token until the token is used
+ * signed-out again (`meterToken.js#forgetMeterLink`); only the token held
+ * now; it keeps metering after a sign-out. Never rejects.
  *
  * @param {Function} getAccessToken resolves an Auth0 access token
  * @param {Function} [fetchImpl]

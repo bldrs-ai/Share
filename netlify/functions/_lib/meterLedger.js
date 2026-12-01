@@ -222,9 +222,10 @@ export function fail(reason, cause) {
  * (no IP count either); a token at its limit is refused (gated); a network
  * at its day cap is refused (gated, `gatedBy: 'ip'`) without counting; else
  * the network's day count and the token's count go up, and reaching the
- * limit is the last-free stage. The network is counted before the token, so
- * a race between the two can only over-count the network by one, the safe
- * direction.
+ * limit is the last-free stage. The network is counted before the token;
+ * when the token step then doesn't count the use (another request counted
+ * the same model first, or took the token's last use), the network's count
+ * is given back, so concurrent requests can't run up a shared cap.
  *
  * @param {object} store
  * @param {object} use
@@ -294,7 +295,7 @@ export async function recordUse(store, {anonId, period, feature, digest, limit, 
     }
   }
 
-  return compareAndSwap(store, key, {
+  const decision = await compareAndSwap(store, key, {
     normalize: (data) => normalizeAnon(data, period),
     fail,
     change: (record) => {
@@ -327,6 +328,43 @@ export async function recordUse(store, {anonId, period, feature, digest, limit, 
         firstReached, lastFree: entry.count >= limit}
     },
   })
+  if (ipBucket && !(decision.allowed && !decision.alreadyCounted)) {
+    // The network was counted for a use the token then didn't count: tabs
+    // opening the same new model together (one counts it, the rest find it
+    // counted), or one that lost the race to the token's limit. Give the
+    // network its count back, so such races can't use up a shared day cap
+    // (codex review on Share#2368).
+    await uncountNetwork(store, ipBucket.key)
+  }
+  return decision
+}
+
+
+/**
+ * Take back one count from a network's day bucket, never below zero.
+ * Best-effort: a failure leaves the network over-counted by one, the safe
+ * direction, and doesn't change the use's answer.
+ *
+ * @param {object} store
+ * @param {string} bucketKey
+ * @return {Promise<void>}
+ */
+async function uncountNetwork(store, bucketKey) {
+  try {
+    await compareAndSwap(store, bucketKey, {
+      normalize: (data) => ({v: RECORD_VERSION, count: Number.isInteger(data?.count) ? data.count : 0}),
+      fail,
+      change: (record) => {
+        if (record.count <= 0) {
+          return {write: false}
+        }
+        record.count -= 1
+        return {}
+      },
+    })
+  } catch {
+    // Over-counted by one; the bucket is deleted the day after its day.
+  }
 }
 
 

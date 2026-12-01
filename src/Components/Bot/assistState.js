@@ -1,7 +1,7 @@
 import {v4 as uuid} from 'uuid'
 import {createMemoryConversationStore, createSessionKeyStore} from '../../assist'
 import {AI_TIERS} from '../../quota/aiCredits'
-import {METER_TOKEN_KEY} from '../../quota/meterToken'
+import {METER_TOKEN_KEY, forgetMeterLink} from '../../quota/meterToken'
 import {assistModelChoice, hostedModelFor} from './assistModelChoice'
 
 
@@ -212,7 +212,10 @@ export const ANON_TOKEN_KEY = METER_TOKEN_KEY
  * continuity; a blocked or full localStorage just means a new token next time.
  */
 export const assistAnonTokens = {
+  // Read only for a signed-out turn (assist/transport.ts), so this is a
+  // signed-out use of the shared token: the next sign-in links it again.
   get: () => {
+    forgetMeterLink()
     try {
       return localStorage.getItem(ANON_TOKEN_KEY)
     } catch {

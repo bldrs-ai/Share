@@ -7,9 +7,9 @@ import {isAnonMeteringEnabled, linkAnonMeter} from './anonMeter'
  * The link at sign-in (design/new/quotas.md §"Anonymous metering"): once
  * Auth0 settles signed in, carry this browser's metering token, if it holds
  * one, into the account's current period, so signing in or out can't reset
- * a signed-out visitor's budget. Once per token (`anonMeter.js#linkAnonMeter`
- * remembers it, and the server marks the token merged); a failure is tried
- * again at the next settle. Mounted once, in Share.jsx, beside
+ * a signed-out visitor's budget. Once per token until it is used signed-out
+ * again (`anonMeter.js#linkAnonMeter`, `meterToken.js#forgetMeterLink`); a
+ * failure is tried again at the next settle. Mounted once, in Share.jsx, beside
  * useSignedOutDriveCleanup, and keyed on the settled state the same way, so
  * every way of signing in is covered.
  */
