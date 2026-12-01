@@ -80,10 +80,11 @@ export default function QuotaLimitDialog({
     reportedRefusalRef.current = refusalId
     for (let i = 0; i < refusalCount; i++) {
       gtagFunnelEvent(FUNNEL_EVENTS.QUOTA_LIMIT_REACHED, {tier, feature})
+      // The visitor funnel's "Hit a limit" (app/funnelStep.js), once per
+      // refusal too, so a batch that landed while nothing was shown counts
+      // each one (codex on #2418).
+      reportFunnelStepVisit(FUNNEL_STEPS.LIMIT_REACHED, {feature, tier})
     }
-    // The visitor funnel's "Hit a limit" (app/funnelStep.js): once per
-    // refusal, since it marks the visitor reaching the step, not each event.
-    reportFunnelStepVisit(FUNNEL_STEPS.LIMIT_REACHED, {feature, tier})
   }, [byRefusal, isOpen, refusalId, refusalCount, tier, feature])
 
   useEffect(() => {

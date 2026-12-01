@@ -137,7 +137,7 @@ and `begin_checkout`:
 |---|---|---|---|
 | Visited | `page_visit` | `app/pageVisit.js`, once per page load | model-open-counts.md §"Page visits" |
 | Opened a model | `model_open_count` | `app/modelOpenCount.js`, once per load | model-open-counts.md |
-| Hit a limit | `funnel_limit_reached` | `Open/QuotaLimitDialog`, once per showing (once per refusal for the assistant's) | `feature`, `tier` |
+| Hit a limit | `funnel_limit_reached` | `Open/QuotaLimitDialog`, once per showing (once per refusal for the assistant's, a batch counting each) | `feature`, `tier` |
 | Signed in | `funnel_signed_in` | `Auth0/useLoginTracking`, once per sign-in, where `login` is sent | `from` (`gate` or `none`) |
 | Upgrade click | `funnel_checkout_started` | `Profile/subscriptionNav`, checkout only (a billing-portal visit is an existing customer) | `from` (the entry point) |
 | Subscribed | `subscription_started` | stripe-webhook, under the visitor id read back from the Checkout Session | quotas.md §"Server-side subscription events" |

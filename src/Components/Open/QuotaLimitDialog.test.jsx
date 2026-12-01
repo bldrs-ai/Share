@@ -162,6 +162,8 @@ describe('QuotaLimitDialog', () => {
       // Two refusals that landed while nothing was shown: both.
       show({tier: 'anonymous', isOpen: true, feature: AI, refusal: {id: 4, count: 2}})
       expect(limitEvents()).toHaveLength(4)
+      // The visitor funnel's step, once per refusal as well (codex on #2418).
+      expect(reportFunnelStepVisit.mock.calls.filter(([step]) => step === 'limit_reached')).toHaveLength(4)
     })
 
     it('signed out: offers Sign in, which closes and opens the login dialog', () => {
