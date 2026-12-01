@@ -4,7 +4,7 @@ import {mockedUseAuth0, mockedUserLoggedIn, mockedUserLoggedOut} from '../../__m
 import {noteGateLogin, takeGateLoginReturn, takeGateLoginSource} from '../../Auth0/gateLogin'
 import {mockLogout} from '../../Auth0/mockLogout'
 import {clearOPFSCache} from '../../OPFS/utils'
-import {closeAllEngineSessions} from '../../engine/spawnEngine'
+import {getEngineHost} from '../../engine/EngineHost'
 import {RouteThemeCtx} from '../../Share.fixture'
 import {addRecentFileEntry, loadAllRecentFiles} from '../../connections/persistence'
 import {_resetSubscriptionTrackingForTests, trackSubscriptionFromToken} from '../../app/subscriptionTracking'
@@ -16,7 +16,10 @@ import {setUsageReportsPreference} from '../../app/accountUsage'
 
 
 jest.mock('../../OPFS/utils', () => ({clearOPFSCache: jest.fn()}))
-jest.mock('../../engine/spawnEngine', () => ({closeAllEngineSessions: jest.fn(() => Promise.resolve(0))}))
+jest.mock('../../engine/EngineHost', () => {
+  const closeAll = jest.fn(() => Promise.resolve(0))
+  return {getEngineHost: () => ({closeAll})}
+})
 // The upgrade door itself (and its begin_checkout event) is pinned in
 // subscriptionNav.test.js; here only that the menu goes through it.
 jest.mock('./subscriptionNav', () => ({goToSubscription: jest.fn()}))
@@ -84,8 +87,8 @@ describe('ProfileControl', () => {
   describe('Clear Local Cache', () => {
     beforeEach(() => {
       clearOPFSCache.mockReset()
-      closeAllEngineSessions.mockReset()
-      closeAllEngineSessions.mockImplementation(() => Promise.resolve(0))
+      getEngineHost().closeAll.mockReset()
+      getEngineHost().closeAll.mockImplementation(() => Promise.resolve(0))
       reloadAfterCacheClear.mockClear()
       localStorage.clear()
       addRecentFileEntry({id: 'up.ifc', source: 'local', name: 'up.ifc', lastModifiedUtc: null})
@@ -116,16 +119,16 @@ describe('ProfileControl', () => {
     // engine-worker.md §7 step 4: an engine worker's sync access handle locks
     // its model's OPFS entry, so the sessions are closed, and the close
     // AWAITED, before the clear.
-    it('does not clear OPFS until the engine sessions have closed', async () => {
+    it('does not clear OPFS until the engine host has closed its engines', async () => {
       let closed
-      closeAllEngineSessions.mockImplementation(() => new Promise((resolve) => {
+      getEngineHost().closeAll.mockImplementation(() => new Promise((resolve) => {
         closed = resolve
       }))
       clearOPFSCache.mockResolvedValue([])
       const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
       fireEvent.click(await findByTestId('control-button-profile'))
       fireEvent.click(await findByTestId('clear-local-cache'))
-      await waitFor(() => expect(closeAllEngineSessions).toHaveBeenCalled())
+      await waitFor(() => expect(getEngineHost().closeAll).toHaveBeenCalled())
       await act(() => Promise.resolve())
       expect(clearOPFSCache).not.toHaveBeenCalled()
       await act(() => {
@@ -466,6 +469,69 @@ describe('ProfileControl', () => {
       fireEvent.click(await findByTestId('control-button-profile'))
       await findByTestId('menu-open-login-dialog')
       expect(queryByTestId('menu-usage-reports')).toBeNull()
+    })
+  })
+
+
+  // design/new/analytics-consent.md §"The visitor id": the opt-out from the
+  // first-party visitor id, offered signed in or out.
+  describe('"Count my visits"', () => {
+    const savedGpc = Object.getOwnPropertyDescriptor(navigator, 'globalPrivacyControl')
+    beforeEach(() => {
+      localStorage.removeItem('bldrs.visitor')
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
+    })
+    afterEach(() => {
+      localStorage.removeItem('bldrs.visitor')
+      if (savedGpc) {
+        Object.defineProperty(navigator, 'globalPrivacyControl', savedGpc)
+      } else {
+        delete navigator.globalPrivacyControl
+      }
+    })
+
+    it('is offered signed out, on by default; off deletes the id and remembers the choice', async () => {
+      const msPerSecond = 1000
+      localStorage.setItem('bldrs.visitor', `12345.${Math.floor(Date.now() / msPerSecond)}`)
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      const item = await findByTestId('menu-visit-counting')
+      expect(item).toHaveTextContent('Count my visits')
+      expect(item).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(item)
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'false')
+      expect(localStorage.getItem('bldrs.visitor')).toBe('off')
+      fireEvent.click(await findByTestId('menu-visit-counting'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+      expect(localStorage.getItem('bldrs.visitor')).toBeNull()
+    })
+
+    it('follows a change made in another tab', async () => {
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+      // Another tab turns it off: localStorage changes, and this tab hears it.
+      localStorage.setItem('bldrs.visitor', 'off')
+      act(() => {
+        window.dispatchEvent(new StorageEvent('storage', {key: 'bldrs.visitor', newValue: 'off'}))
+      })
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'false')
+    })
+
+    it('is offered signed in too', async () => {
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      expect(await findByTestId('menu-visit-counting')).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('reads off, and can\'t be turned on, while the browser sends Global Privacy Control', async () => {
+      Object.defineProperty(navigator, 'globalPrivacyControl', {value: true, configurable: true})
+      const {findByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+      fireEvent.click(await findByTestId('control-button-profile'))
+      const item = await findByTestId('menu-visit-counting')
+      expect(item).toHaveAttribute('aria-checked', 'false')
+      expect(item).toHaveAttribute('aria-disabled', 'true')
     })
   })
 

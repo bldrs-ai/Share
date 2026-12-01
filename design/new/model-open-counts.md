@@ -41,7 +41,9 @@ where this report is sent, not whether GA loads.
 
 Exactly these, defined in `src/privacy/modelOpenCountReport.js`. The function
 refuses (400) a body with a key it doesn't know or a value outside its set.
-Each written-out list there is held equal to its source by a test.
+Each written-out list there is held equal to its source by a test. Beside
+them, an optional `visitor_id` (`src/privacy/visitorId.js`), which becomes
+GA's client id and never an event parameter (§"How it travels").
 
 **Required, closed enums:**
 
@@ -113,28 +115,36 @@ enum or a bounded number doesn't belong here, apart from `session_id`.
    its declared length before it is read), drops a report from an origin that
    isn't Share's (`_lib/shareOrigin.js`, shared with client-capabilities), and
    sends one GA4 event through the Measurement Protocol
-   (`_lib/measurementProtocol.js`) under one fixed client id,
-   `3587090903.711617492`: the first eight bytes of
+   (`_lib/measurementProtocol.js`). The client id is the report's
+   `visitor_id` when it carries one (analytics-consent.md §"The visitor id",
+   owner 2026-12-01), taken out of the parameters by
+   `_lib/firstPartyClientId.js#splitVisitorId`. A report without one goes
+   under the fixed id `3587090903.711617492`: the first eight bytes of
    SHA-256('bldrs-share:model-open-count') as two uint32s, GA's web
-   client-id shape.
+   client-id shape. A malformed `visitor_id` refuses the report; one past 13
+   months or ahead of the clock is left out and the count kept.
 
 ## Why it needs no consent
 
 ePrivacy's consent rule (art. 5(3)) is about storing or reading information on
 the visitor's device; GDPR applies to personal data.
 
-- **Nothing stored on the device.** No cookie and no storage of any kind.
-  The session id is drawn into page memory and dies with the page.
-- **No identifier of the browser or person.** Every report goes to GA under
-  the same fixed client id, so GA adds no "users". The session id groups one
-  page load's reports and nothing longer. The only model ever named is one of
-  our own public samples.
+- **The one thing stored is the visitor id**, under CNIL's
+  audience-measurement exemption (owner, 2026-12-01; analytics-consent.md
+  §"The visitor id" has the conditions and how each is met). No cookie. The
+  session id is drawn into page memory and dies with the page.
+- **Nothing else identifies the browser or person.** The fields are enums and
+  buckets. The session id groups one page load's reports and nothing longer.
+  The only model ever named is one of our own public samples. Without a
+  visitor id (counting turned off, Global Privacy Control, no usable
+  storage), a report goes under the fixed client id and GA links it to
+  nothing.
 - **The visitor's IP never reaches Google.** The request to GA comes from the
   function. Netlify sees the request, as it sees every page load.
 
-The privacy policy's description of these fields is #2354's (both copies,
-`src/pages/Privacy.jsx` and `marketing/src/app/privacy/page.tsx`). This PR
-leaves the policy alone.
+The privacy policy describes these fields in "How models load" and the visitor
+id in "Counting visits" (both copies, `src/pages/Privacy.jsx` and
+`marketing/src/app/privacy/page.tsx`).
 
 ## Reading it
 
@@ -153,8 +163,9 @@ leaves the policy alone.
   - Group by `session_id` for loads per visit.
   - Chart `load_ms` and the stage timings as distributions by `content_type`
     and `size_bucket`.
-- **Not a user count:** one fixed client id means GA's "users" for this event
-  is 1.
+- **Users:** GA's users count visitor ids. Reports from before 2026-12-01,
+  and from visitors without one, share the fixed client id and count as one
+  user between them.
 - **Realtime:** GA's Realtime report also wants `engagement_time_msec` on
   Measurement Protocol events. It isn't sent, so these reports show in the
   standard reports and explorations, not Realtime.
@@ -164,8 +175,9 @@ leaves the policy alone.
 With no GA tag in the browser (#2354), GA counts no visits: no users,
 sessions, page views, sources or countries. `page_visit` gives that count
 back, one report per page load, with the same rules as `model_open_count`:
-enums only, nothing stored on the device, one fixed client id, sent from our
-server. The owner approved it on 2026-11-25.
+enums only, the visitor id as GA's client id when there is one, sent from our
+server. The owner approved it on 2026-11-25, and the visitor id on
+2026-12-01.
 
 **When.** Once per page load, at startup (`index.jsx`, beside `setupGa`),
 under the same host rule (`index/ga.js#shouldInitGa`). An in-app model switch
@@ -194,8 +206,9 @@ the kind of page, the kind of referring site, a known campaign, the device
 type, the shared page ID, and the country the server adds and keeps nowhere.
 
 **The function** is `netlify/functions/page-visit.js`, model-open-count's
-twin. Both send under `_lib/firstPartyClientId.js#FIRST_PARTY_CLIENT_ID`,
-which is model-open-count's id, unchanged. Replays may give a v2 function's
+twin. Both send under the report's visitor id, or
+`_lib/firstPartyClientId.js#FIRST_PARTY_CLIENT_ID` without one, which is
+model-open-count's id, unchanged. Replays may give a v2 function's
 context (`"context": {"geo": …}`; `_tests/replay/README.md`), which the
 country scenarios use.
 
@@ -207,8 +220,8 @@ country scenarios use.
   `session_id`.
 - Split visits by `route_kind`, `referrer_class`, `utm_source` and
   `utm_medium`, `form_factor` and `country`.
-- Not a user count: users is 1. Returning visitors can't be told from new
-  ones, by design.
+- Users and returning visitors come from the visitor id, from 2026-12-01.
+  Before that, users is 1.
 - GA's own Country dimension comes from the request's IP, which for a
   Measurement Protocol event is our server's. Read `country`, the custom
   dimension, instead.

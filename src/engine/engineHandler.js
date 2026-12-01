@@ -25,6 +25,7 @@
 // `capture`, which runs the writer's engine captures here as one job, and
 // `spill`, which then releases a resident source to windows over its OPFS
 // File.
+import {readIfcSiteReference} from './ifcSiteReference'
 import {resolvePropertyTables, schemaTypeName} from './propertyTable'
 import {captureEngineExtensions, ifcManagerOver} from './glbEngineCapture'
 import {classifyOpenFailure, openDeferred} from './conwayOpen'
@@ -701,6 +702,10 @@ export function createEngineHandler({
     const result = {
       modelID, windowed, format, openMs: now() - t0, wasmBytes: wasmBytesOf(api),
       source: sourceSummary(), sourceMode: openSourceMode,
+      // The OPFS entry this open reads, for the page's engine host to know
+      // which entry this engine may hold locked (EngineHost#whenEntryFree,
+      // layering.md §4.7). Additive: an older page ignores it.
+      entryPath: opened?.entryPath ?? null,
     }
     emit(Ev.INDEXED, {modelID, windowed})
     if (stream) {
@@ -961,6 +966,9 @@ export function createEngineHandler({
         // unstamped, as it does for an engine without the call.
       }
     }
+    // Where the file says it is (Share#2412), read engine-side so the
+    // worker's load can stamp it too; plain numbers, so it clones.
+    summary.ifcSiteReference = await readIfcSiteReference(api, modelID)
     if (typeof api.GetLinearScalingFactor === 'function') {
       // eslint-disable-next-line new-cap
       summary.linearScalingFactor = api.GetLinearScalingFactor(modelID)

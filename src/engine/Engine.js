@@ -129,6 +129,20 @@ export const ENGINE_CLOSED = 'engine session closed'
 
 
 /**
+ * Where an engine runs, for a log line: `worker`, `inProcess` or
+ * `mainThread`. A caller outside `src/engine` reads it only through here, and
+ * only to print it; one that must behave differently asks
+ * `engine.capabilities` (EngineHost.guards.test.js, layering.md §4.1).
+ *
+ * @param {object|null} engine
+ * @return {string}
+ */
+export function engineName(engine) {
+  return engine?.kind ?? 'unknown'
+}
+
+
+/**
  * Conway's static type table: an IFC type code's name. The same table on
  * every engine, so `typeName` never needs one.
  *

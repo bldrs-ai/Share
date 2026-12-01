@@ -1,7 +1,7 @@
 /* eslint-disable require-await */
 import {ENGINE_PROTOCOL_VERSION} from './protocol'
 import {WorkerEngine} from './WorkerEngine'
-import {closeAllEngineSessions, resetEngineWorkerFailureForTests, spawnWorkerEngine} from './spawnEngine'
+import {resetEngineWorkerFailureForTests, spawnWorkerEngine} from './spawnEngine'
 
 
 // Review on #2058: a worker engine that cannot start must not fail the load.
@@ -174,34 +174,5 @@ describe('engine/spawnWorkerEngine fallback', () => {
         return {Init: () => Promise.resolve()}
       },
     })).rejects.toThrow('left no wasm module')
-  })
-})
-
-
-// engine-worker.md §7 step 4: clearing the OPFS cache closes every engine
-// first, since a sync access handle locks its model's entry.
-describe('engine/closeAllEngineSessions', () => {
-  it('closes every live session once, and forgets one that already closed', async () => {
-    // Sessions earlier tests left open.
-    await closeAllEngineSessions()
-    const a = await spawnWorkerEngine({inProcess: true, loadIfcAPI: async () => stubIfcAPI()})
-    const b = await spawnWorkerEngine({inProcess: true, loadIfcAPI: async () => stubIfcAPI()})
-    const c = await spawnWorkerEngine({inProcess: true, loadIfcAPI: async () => stubIfcAPI()})
-    await c.close()
-    expect(await closeAllEngineSessions()).toBe(2)
-    expect([a.closed, b.closed]).toEqual([true, true])
-    expect(await closeAllEngineSessions()).toBe(0)
-  })
-
-  it('closes a session still initialising too', async () => {
-    await closeAllEngineSessions()
-    const hung = function IfcAPI() {
-      return {wasmModule: undefined, Init: () => new Promise(() => null), properties: {}}
-    }
-    const spawning = spawnWorkerEngine({inProcess: true, loadIfcAPI: async () => hung})
-    // Let the session be created and its init request go out.
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(await closeAllEngineSessions()).toBe(1)
-    await expect(spawning).rejects.toThrow()
   })
 })

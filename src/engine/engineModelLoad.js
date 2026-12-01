@@ -2,9 +2,10 @@
 // behind it: a `WorkerEngine` (engine-worker.md §7 steps 3 and 6, the default)
 // or the page's `ConwayEngine` (the kill switch, engineRoute.js; and a load
 // with no scene to stream into). `ShareIfcLoader#parse` runs it on one path
-// (design/tracks/open-t200/layering.md §7 "1a"): which engine it gets is the
-// route's decision, passed in as `spawn`, and nothing here asks what kind it
-// got. Where the engines differ in what they can do, a caller asks
+// (design/tracks/open-t200/layering.md §7 "1a"): its engine comes from a
+// lease the caller's `acquire` hands it (the engine host's, through the
+// session's engine port, slice 1b), and which engine that is, is the route's
+// decision; nothing here asks what kind it got. Where the engines differ in what they can do, a caller asks
 // `engine.capabilities` (`recapture` is the page engine's alone).
 //
 // ONE load for both Conway formats, IFC and STEP/AP214 (AGENTS.md "IFC and
@@ -46,7 +47,6 @@ import {testPumpBatchSize, testStepPreviewFinishParse} from './pumpTestSeams'
 import {EngineEvent} from './Engine'
 import {POLICY_BUFFERED_REASONS, SourceModeReason} from './sourcePolicy'
 import {isOutOfMemoryError} from '../utils/oom'
-import {spawnWorkerEngine} from './spawnEngine'
 import {LoadAbortedError} from '../utils/loadAbort'
 
 
@@ -129,6 +129,14 @@ export function makeLoadReads() {
   Object.defineProperty(facade, 'getStatistics', {
     get: () => (facade.summary?.statistics ? () => statisticsView(facade.summary.statistics) : undefined),
   })
+  // Where the file says it is on Earth (Share#2412): the IfcSite's reference
+  // location, which both engines put on the summary (engineHandler.js,
+  // ConwayEngine.js). ShareIfcLoader#stampEarthFrame reads it; absent, as
+  // the other summary reads are, when the engine didn't report one.
+  Object.defineProperty(facade, 'GetIfcSiteReference', {
+    get: () => (facade.summary && 'ifcSiteReference' in facade.summary ?
+      () => facade.summary.ifcSiteReference : undefined),
+  })
   Object.defineProperty(facade, 'GetAppliedCoordinationMatrix', {
     get: () => (facade.summary?.appliedCoordination !== undefined ?
       () => facade.summary.appliedCoordination : undefined),
@@ -145,11 +153,14 @@ export function makeLoadReads() {
  * @param {'ifc'|'step'|null} [options.format] from {@link engineFormatOf}:
  *   what the file's SUFFIX names, so a label only (see the file header);
  *   null when the caller did not say
- * @param {function(): Promise<object>} [options.spawn] resolves to an
- *   initialised Engine: `spawnWorkerEngine` by default, or the route's
- *   ConwayEngine (ShareIfcLoader#parse). Called again only for the windowed
- *   retry after a buffered open ran out of memory, which only an engine that
- *   reports a source mode can ask for (retryableBufferedFailure)
+ * @param {function(object): Promise<object>} options.acquire `({purpose,
+ *   format, sourceBytes}) => Promise<EngineLease>` (engine/EngineHost.js): the
+ *   lease whose `engine` the load runs on, initialised. Called again only for
+ *   the windowed retry after a buffered open ran out of memory (`purpose:
+ *   'retry'`), which only an engine that reports a source mode can ask for
+ *   (retryableBufferedFailure). The load releases a lease itself only where it
+ *   knows the engine is finished (a failed open, the retry, an abort); the
+ *   rest are its holder's (layering.md §4.3, "Who holds the leases")
  * @param {object} [options.report] the load's report, as callbacks: the
  *   engine imports nothing from the loader (open-t200 slice R,
  *   design/tracks/open-t200/layering.md §4.4). `engineVersion(text)` for
@@ -158,12 +169,17 @@ export function makeLoadReads() {
  *   passes its `LoadReporter`
  * @return {{reads: object, parse: Function, abort: Function, aborted: boolean, engine: (object|null)}}
  */
-export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine, report = null} = {}) {
+export function createEngineModelLoad({format = null, acquire, report = null} = {}) {
+  if (typeof acquire !== 'function') {
+    throw new Error('createEngineModelLoad: acquire is required')
+  }
   const reads = makeLoadReads()
+  // The lease the load runs on now; a windowed retry replaces it.
+  let lease = null
   // open-205 #2011 step A: the load can be given up before its parse ends —
   // the user switched to another model in-app (CadView's load signal, through
-  // ShareIfcLoader#parse), or the viewer it streams into was disposed
-  // (ShareIfc#dispose). `abort()` closes the engine at once: a worker is
+  // ShareIfcLoader#parse). `abort()` releases the lease, which closes the
+  // engine at once: a worker is
   // terminated, and the open, the pump and every request still pending
   // reject (WorkerEngine#fail); the page's engine stops its pump at the next
   // batch, its open runs to its end (one call into the wasm on this thread).
@@ -185,7 +201,7 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
     }
     isAbortedLoad = true
     rejectAborted(new LoadAbortedError())
-    reads.engine?.close()
+    lease?.release()
   }
 
   /**
@@ -233,6 +249,7 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
     // In this order: the failure's header and size first, because opening
     // transfers (detaches) a bytes source.
     const failureSource = openFailureSource(buffer)
+    const sourceBytes = failureSource.size
     const source = sourceFor(buffer)
     const stream = {
       previews: Boolean(onPreviewMesh), startPaused, batchSize: testPumpBatchSize(),
@@ -295,20 +312,21 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
       return finishedLoad
     }
 
-    // A spawn is not cancellable: an engine that comes up after the abort is
-    // closed here, before it is wired or opened.
-    const spawnLive = async () => {
-      const spawning = spawn()
+    // A spawn is not cancellable: a lease whose engine comes up after the
+    // abort is released here, before it is wired or opened.
+    const acquireLive = async (purpose) => {
+      const acquiring = acquire({purpose, format, sourceBytes})
       try {
-        return await untilAborted(spawning)
+        lease = await untilAborted(acquiring)
       } catch (e) {
         if (isAbortedLoad) {
-          spawning.then((late) => late.close(), () => null)
+          acquiring.then((late) => late.release(), () => null)
         }
         throw e
       }
+      return lease.engine
     }
-    let engine = await spawnLive()
+    let engine = await acquireLive('load')
     report?.engineVersion?.(engine.info?.conwayVersion)
     let finished = wire(engine)
     let opened
@@ -318,7 +336,7 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
         opened = await engine.open(source, {format, stream, sourceOverride})
         break
       } catch (e) {
-        engine.close()
+        lease.release()
         if (isAbortedLoad) {
           // The open failed because the engine was closed under it.
           throw new LoadAbortedError()
@@ -332,8 +350,8 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
           // an Emscripten abort leaves that engine's wasm unusable, so the
           // retry is windowed on a NEW engine, once (`sourceOverride` is set
           // from here on, so the retry's own failure is final). The failed
-          // worker is terminated above, BEFORE the respawn, so the two heaps
-          // never coexist. Only an engine that runs the source policy reports
+          // lease is released above, BEFORE the re-acquire (`purpose:
+          // 'retry'`), so the two heaps never coexist. Only an engine that runs the source policy reports
           // the source mode this needs, so the page's engine never retries. If this open fails too, its failure is the load's,
           // reported once like any other.
           sourceOverride = {windowed: true, failure: retryFailure}
@@ -342,7 +360,7 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
           // that attempt's (the reporter's `engineLog` counts both).
           report?.line?.(`Engine retry: buffered open failed (${FAILURE_TEXT[retryFailure]}); ` +
             'retrying windowed on a fresh engine')
-          engine = await spawnLive()
+          engine = await acquireLive('retry')
           finished = wire(engine)
           continue
         }
@@ -389,7 +407,7 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
       // no alias of the load outlives the parse.
       engine.summary = reads.summary
     } catch (e) {
-      engine.close()
+      lease.release()
       // A closed engine ends the stream with `failed {kind: 'closed'}`,
       // which says nothing of why: say it was given up.
       throw isAbortedLoad ? new LoadAbortedError() : e
@@ -420,6 +438,13 @@ export function createEngineModelLoad({format = null, spawn = spawnWorkerEngine,
     reads,
     parse,
     abort,
+    /**
+     * The load is over and its engine has nothing left to serve (a failed
+     * build): release its lease now rather than when its holder goes.
+     *
+     * @return {Promise<void>|undefined}
+     */
+    release: () => lease?.release(),
     /** @return {boolean} whether {@link abort} has run */
     get aborted() {
       return isAbortedLoad

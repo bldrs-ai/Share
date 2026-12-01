@@ -8,6 +8,7 @@ import {
   MODEL_OPEN_COUNT_MEASURES,
   MODEL_OPEN_FORMATS,
 } from '../privacy/modelOpenCountReport'
+import {VISITOR_ID_FIELD, visitorId} from '../privacy/visitorId'
 
 
 /**
@@ -39,8 +40,10 @@ const SAMPLE_ID_BY_REPO_PATH = new Map(
  * this module variable ONLY: never a cookie, localStorage, sessionStorage,
  * IndexedDB or OPFS (modelOpenCount.test.js spies on each). So it lives
  * exactly as long as the page: an in-app model switch keeps it, a reload or a
- * new tab draws another, and nothing on the device ties one visit to the next.
- * That is what keeps the report free of an identifier of the browser.
+ * new tab draws another. What ties one visit to the next is the visitor id
+ * (privacy/visitorId.js, owner 2026-12-01), which has its own rules; the
+ * session id is never stored, so turning the visitor id off leaves nothing on
+ * the device that links visits.
  */
 let pageSessionId = null
 
@@ -311,6 +314,22 @@ export function modelOpenFailureReport(routeResult, {error, format, fileSize, ph
 
 
 /**
+ * The report with this browser's visitor id added, or as it is when there is
+ * none (counting turned off, Global Privacy Control, storage unavailable).
+ * Shared with app/pageVisit.js. Called only past the host check, so only our
+ * own hosts ever draw an id (privacy/visitorId.js).
+ *
+ * @param {object} report
+ * @param {object} env nav, storage, nowMs and hostname, for tests
+ * @return {object}
+ */
+export function withVisitorId(report, {nav, storage, nowMs, hostname} = {}) {
+  const id = visitorId({nav, storage, ...(nowMs !== undefined && {nowMs}), ...(hostname !== undefined && {hostname})})
+  return id ? {...report, [VISITOR_ID_FIELD]: id} : report
+}
+
+
+/**
  * Hand one report to the browser. Only where GA itself would have loaded
  * (index/ga.js#shouldInitGa's host rule: production, or a bldrs deploy
  * preview with `?feature=gaEnableInPreview`; never localhost or under
@@ -321,8 +340,8 @@ export function modelOpenFailureReport(routeResult, {error, format, fileSize, ph
  * `keepalive` is the fallback. Best-effort: never throws.
  *
  * @param {Function} build returns the report, or null to send nothing
- * @param {object} env hostname, isWebdriver, enableInPreview (shouldInitGa's)
- *   and nav, for tests
+ * @param {object} env hostname, isWebdriver, enableInPreview (shouldInitGa's),
+ *   nav, and storage and nowMs (visitorId's), for tests
  * @return {boolean} whether a report was handed to the browser
  */
 function send(build, env) {
@@ -340,8 +359,8 @@ function send(build, env) {
     if (!report) {
       return false
     }
-    const body = JSON.stringify(report)
     const nav = env.nav ?? globalThis.navigator
+    const body = JSON.stringify(withVisitorId(report, {...env, nav}))
     if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(MODEL_OPEN_COUNT_PATH, body)) {
       return true
     }
@@ -361,11 +380,12 @@ function send(build, env) {
  * (Containers/modelOpenEvents.js#reportModelOpened) calls it exactly where it
  * sends real_model_open: a real model (not the demo), once per open.
  *
- * It needs no consent because it carries nothing about the visitor (only what
- * privacy/modelOpenCountReport.js allows), stores nothing on the device (the
- * session id is in memory only), and the function sends it to GA under one
- * fixed client id from the server, so the visitor's IP never reaches Google
- * (design/new/model-open-counts.md).
+ * It needs no consent: it carries nothing about the visitor but the fields
+ * privacy/modelOpenCountReport.js allows, the session id is in memory only,
+ * and the function sends it to GA from the server, so the visitor's IP never
+ * reaches Google (design/new/model-open-counts.md). The first-party visitor
+ * id it may carry is kept to CNIL's audience-measurement exemption (owner,
+ * 2026-12-01; privacy/visitorId.js).
  *
  * @param {object} routeResult the route loaded
  * @param {object} loadedModel the loaded model

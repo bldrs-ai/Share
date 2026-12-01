@@ -76,6 +76,42 @@ describe('page-visit', () => {
     })
   })
 
+  // design/new/analytics-consent.md §"The visitor id" (owner, 2026-12-01)
+  describe('the visitor id', () => {
+    const nowS = Math.floor(Date.now() / 1000)
+    const VISITOR = `123456789.${nowS - 86400}`
+
+    it('is the GA client id, never a parameter', async () => {
+      const res = await handler(request({body: JSON.stringify({...REPORT, visitor_id: VISITOR})}), BR)
+      expect(res.status).toBe(204)
+      const sent = JSON.parse(fetchSpy.mock.calls[0][1].body)
+      expect(sent.client_id).toBe(VISITOR)
+      expect(sent.events[0].params).toEqual({...REPORT, country: 'BR'})
+      expect(JSON.stringify(sent.events[0].params)).not.toContain('123456789')
+    })
+
+    it('past 13 months or ahead of the clock, is left out and the visit still counted under the fixed id', async () => {
+      for (const stale of [`123456789.${nowS - (397 * 86400)}`, `123456789.${nowS + (3 * 86400)}`]) {
+        fetchSpy.mockClear()
+        expect((await handler(request({body: JSON.stringify({...REPORT, visitor_id: stale})}), BR)).status).toBe(204)
+        const sent = JSON.parse(fetchSpy.mock.calls[0][1].body)
+        expect(sent.client_id).toBe(FIRST_PARTY_CLIENT_ID)
+        expect(sent.events[0].params).toEqual({...REPORT, country: 'BR'})
+      }
+    })
+
+    it.each([
+      ['not GA\'s shape', 'abc.def'],
+      ['a number, not a string', 123456789],
+      ['a first word over uint32', `4294967296.${Math.floor(Date.now() / 1000)}`],
+      ['free text', 'someone@example.com'],
+    ])('malformed (%s) refuses the report', async (_, visitor) => {
+      const res = await handler(request({body: JSON.stringify({...REPORT, visitor_id: visitor})}), BR)
+      expect(res.status).toBe(400)
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+  })
+
   it.each([
     ['no context', undefined],
     ['an empty context', {}],
