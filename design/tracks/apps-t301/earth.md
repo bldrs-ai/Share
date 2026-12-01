@@ -36,6 +36,7 @@ inside it. One function produces it from what each format carries:
 | Source | What it carries | How it becomes the frame |
 |---|---|---|
 | IFC | `IfcProjectedCRS` (the EPSG code) and `IfcMapConversion` (eastings, northings, height, rotation). Today Share keeps neither: `appliedCoordination` ([`model/appliedCoordination.js`](https://github.com/bldrs-ai/Share/blob/234f44c/src/model/appliedCoordination.js)) is only `scale * NormalizeMat * translate(-anchor)` and `coordinationOffset` a render offset, and a GLB-cache load has no CRS at all | The frame contract, and the GLB artifact's stamp with it, is extended to carry the CRS code and the map conversion. Then the eastings and northings at the model origin are inverse-projected to lon/lat, and the conversion's rotation is the heading. |
+| IFC, before the map conversion | `IfcSite`'s `RefLatitude`, `RefLongitude` (compound degrees, minutes, seconds) and `RefElevation`, plus the context's `TrueNorth` | The site's reference point is taken as the world origin and its elevation as height above the ellipsoid (`src/model/earthFrame.js`). Coarser: a site placed away from the world origin lands that far off, and sea level is not the ellipsoid (up to ~100 m). Used until the map-conversion row lands, then only where a file has no map conversion. |
 | VoxCity `.h5` | `rectangle_vertices` (lon/lat) and `rotation_angle` | The south-west corner is the origin; the rotation is the heading. |
 | CityJSON, CityGML | An EPSG CRS on projected coordinates | Inverse projection of the model's centre; heading from grid convergence. |
 
@@ -110,15 +111,41 @@ Cesium's own defaults assume it owns the scene: its sky, sun, moon and
 inputs are turned off, its far plane is set from Share's, and its
 "wait for a still camera" tile optimisations are off.
 
-## 6. Loading and cost
+## 6. Loading, tiles and cost
 
 - Nothing loads until Earth is turned on: no iframe, no Cesium, no tiles.
 - On, the guest first renders unseen (no stencil) until its first tiles
   arrive, then fades in, as celestiary's layers do.
-- Tile sources have prices and terms: Cesium ion (terrain, OSM buildings,
-  imagery), Google Photorealistic 3D Tiles, open terrain and imagery. The
-  choice decides whether Earth is free or Pro, and is open on
-  [#2403](https://github.com/bldrs-ai/Share/issues/2403).
+
+**Tiles follow the user's tier** (owner, 2026-12-01, #2403):
+
+| Tier | Terrain and imagery | Why |
+|---|---|---|
+| Signed out | The ellipsoid (no terrain) and OSM raster imagery | No token and no per-session cost. tile.openstreetmap.org allows light use with a Referer and "© OpenStreetMap contributors" shown, not bulk or heavy production use, so a paid OSM raster host (Stadia, MapTiler) replaces it once traffic grows. |
+| Signed in | Cesium ion: World Terrain, OSM Buildings, imagery | One org token, restricted to Share's origins. On an over-quota or refused answer (401, 403 or 429 from the asset endpoint or the first tiles) the whole layer falls back to the signed-out stack, and doesn't retry. |
+| Pro | Google Photorealistic 3D Tiles, direct with Share's own Maps Platform key | Photoreal context. Falls back to the signed-in stack on a 429. |
+
+Terms that shape the design, read 2026-12-01 from search results quoting
+the official pages (check the live pages before budgeting):
+
+- **Google Photorealistic 3D Tiles** bill only the root tileset request,
+  which opens a session of about three hours; tiles within it are free. An
+  Enterprise SKU: 1,000 roots a month free, then $6.00 per 1,000 (falling
+  to $2.40 in higher volume tiers), and 10,000 roots a day by default.
+  Reusing one tileset per page keeps a session to one root: about $0.006
+  each, so about $54 for 10,000 sessions a month and $594 for 100,000. The
+  Google logo and per-view attributions must show (Cesium does both), and
+  **Google's 3D content may not be combined with a non-Google map**, so a
+  fallback swaps the whole layer rather than mixing sources under it.
+- **Cesium ion**'s free Community plan is for non-commercial use, so the
+  signed-in tier needs a paid plan (Commercial is about $149 a month for
+  150 GB of streaming, from third-party sources), and Cesium's own pricing
+  page asks to be contacted when ion serves users outside the
+  organization. Its usage statistics lag 10–24 hours, so Share counts
+  Earth sessions itself.
+- **OpenStreetMap** tiles carry the OSMF tile policy above. Free terrain
+  beyond the ellipsoid (AWS Terrain Tiles) needs a custom Cesium terrain
+  provider, so it waits until there's a reason.
 
 ## 7. Testing
 
