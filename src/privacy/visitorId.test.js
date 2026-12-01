@@ -94,6 +94,16 @@ describe('privacy/visitorId', () => {
       expect(storage.data.has(VISITOR_KEY)).toBe(false)
     })
 
+    // codex on #2414: localStorage is per origin, so an opt-out on the apex
+    // can't reach www. No id is kept on the alias, so the apex's covers all.
+    it('on www.bldrs.ai, keeps no id and deletes a held one; the apex draws as usual', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: 'www.bldrs.ai'})).toBeNull()
+      expect(storage.data.has(VISITOR_KEY)).toBe(false)
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: 'bldrs.ai'})).toBe(`1.${NOW_S}`)
+    })
+
     it('is null where storage throws (a private window, blocked site data)', () => {
       const throwing = {getItem: () => {
         throw new Error('SecurityError')

@@ -51,6 +51,17 @@ const MS_PER_SECOND = 1000
 const MAX_AGE_DAYS = 396
 export const VISITOR_ID_MAX_AGE_S = MAX_AGE_DAYS * SECONDS_PER_DAY
 
+/**
+ * Hosts that are another name for a canonical one, where no id is kept.
+ * `localStorage` is per origin, so an opt-out stored on bldrs.ai can't reach
+ * www.bldrs.ai. Keeping the id on the canonical host only means an opt-out
+ * there covers every place an id can exist. www normally redirects to the
+ * apex before anything runs (index/ga.js#PROD_HOSTNAMES keeps it only in case
+ * a page renders first); if it does render, its reports go under the fixed id
+ * (codex on #2414).
+ */
+export const ALIAS_HOSTNAMES = Object.freeze(['www.bldrs.ai'])
+
 // A draw time this far ahead of the clock is a skewed or forged id, not ours.
 const FUTURE_SLACK_S = SECONDS_PER_DAY
 
@@ -135,9 +146,13 @@ function usableStorage(storage) {
  * @param {object} [env.nav] navigator
  * @param {object} [env.cryptoApi] crypto
  * @param {number} [env.nowMs]
+ * @param {string} [env.hostname] this page's host; on an alias (ALIAS_HOSTNAMES)
+ *   no id is kept and any held one is deleted
  * @return {?string}
  */
-export function visitorId({storage, nav, cryptoApi = globalThis.crypto, nowMs = Date.now()} = {}) {
+export function visitorId({
+  storage, nav, cryptoApi = globalThis.crypto, nowMs = Date.now(), hostname = globalThis.location?.hostname,
+} = {}) {
   const s = usableStorage(storage)
   if (!s) {
     return null
@@ -145,6 +160,12 @@ export function visitorId({storage, nav, cryptoApi = globalThis.crypto, nowMs = 
   try {
     const held = s.getItem(VISITOR_KEY)
     if (held === VISITOR_OFF) {
+      return null
+    }
+    if (ALIAS_HOSTNAMES.includes(String(hostname ?? '').toLowerCase())) {
+      if (held !== null) {
+        s.removeItem(VISITOR_KEY)
+      }
       return null
     }
     if (hasGlobalPrivacyControl(nav)) {

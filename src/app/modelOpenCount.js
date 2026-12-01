@@ -320,11 +320,11 @@ export function modelOpenFailureReport(routeResult, {error, format, fileSize, ph
  * own hosts ever draw an id (privacy/visitorId.js).
  *
  * @param {object} report
- * @param {object} env nav, storage and nowMs, for tests
+ * @param {object} env nav, storage, nowMs and hostname, for tests
  * @return {object}
  */
-export function withVisitorId(report, {nav, storage, nowMs} = {}) {
-  const id = visitorId({nav, storage, ...(nowMs !== undefined && {nowMs})})
+export function withVisitorId(report, {nav, storage, nowMs, hostname} = {}) {
+  const id = visitorId({nav, storage, ...(nowMs !== undefined && {nowMs}), ...(hostname !== undefined && {hostname})})
   return id ? {...report, [VISITOR_ID_FIELD]: id} : report
 }
 

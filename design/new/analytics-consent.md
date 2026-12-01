@@ -93,6 +93,11 @@ those limits in every region:
   Profile menu, signed in or not (`ProfileControl.jsx`). Turning it off deletes the id and stores `off` in its place,
   which is strictly necessary to remember the choice. Reports then go
   under the fixed id again, still counted but linked to nothing.
+- **One origin.** `localStorage` is per origin, so an opt-out on bldrs.ai
+  couldn't reach www.bldrs.ai. No id is kept on www
+  (`visitorId.js#ALIAS_HOSTNAMES`: any held one is deleted and reports go
+  under the fixed id), so the opt-out on the apex covers every place an id
+  can exist. www normally redirects before anything runs.
 - **Global Privacy Control is an opt-out.** With
   `navigator.globalPrivacyControl === true`, no id is drawn and any held id
   is deleted.
