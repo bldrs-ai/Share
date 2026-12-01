@@ -45,6 +45,7 @@ import {exportAndCacheGlb} from '../loader/glbExport'
 import {localCacheKey} from '../loader/sourceCacheKey'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
 import {leaseOf} from './engineLease.fixture'
+import {gridFrameOf, gridLinePositions, validGridRecords} from '../viewer/display/gridMode'
 
 
 const mockWriteGlbBytesToOPFS = jest.fn()
@@ -415,4 +416,68 @@ describe('engine/contract: the batch count is not compared', () => {
     expect(collapseBatches([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH]))
       .toEqual([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH])
   })
+})
+
+
+// Share#2421: the Display menu's grid, read from the engine on demand. Both
+// engines answer conway's `GetGridAxes` for the parsed model, and the lines
+// they give land in the same place once the parse's frame stamp places them.
+describe('engine/contract on grid-axes.ifc: the model\'s grid axes', () => {
+  const GRID_FIXTURE = path.resolve(__dirname,
+    '../tests/fixtures/github/bldrs-ai/test-models/main/ifc/misc/grid-axes.ifc')
+  // Three segments of two xyz points.
+  const GRID_LINE_FLOATS = 18
+
+  /**
+   * Parse the grid fixture on `make`'s engine, as a load does.
+   *
+   * @param {function(): Promise<object>} make
+   * @return {Promise<object>} `{engine, model}`
+   */
+  async function parseGrid(make) {
+    const engine = await make()
+    const scene = new Scene()
+    const loader = new ShareIfcLoader({ifc: {
+      ifcLastError: null,
+      addIfcModel: (added) => scene.add(added),
+      context: {items: {ifcModels: []}, getScene: () => scene, ifcCamera: {}},
+    }})
+    loader.type = 'ifc'
+    const port = {acquire: () => Promise.resolve(leaseOf(engine))}
+    const model = await loader.parse(new Uint8Array(fs.readFileSync(GRID_FIXTURE)), () => null, (e) => {
+      throw e
+    }, {engine: port})
+    return {engine, model}
+  }
+
+  it('both engines serve the same grid, and it lands in the same place', async () => {
+    const logs = ['log', 'info', 'warn'].map((level) => jest.spyOn(console, level).mockImplementation(() => undefined))
+    try {
+      const answers = []
+      for (const make of [conwayEngine, workerEngine]) {
+        const {engine, model} = await parseGrid(make)
+        expect(engine.capabilities.gridAxes).toBe(true)
+        const records = await engine.gridAxes()
+        answers.push({
+          records,
+          positions: Array.from(gridLinePositions(validGridRecords(records), gridFrameOf(model))),
+        })
+        await engine.close()
+      }
+      // One grid of three two-point axes (A and B in U, 1 in V), in the
+      // file's own coordinates: the grid has no placement of its own.
+      const [onPage, onWorker] = answers
+      expect(onPage.records).toHaveLength(1)
+      expect(onPage.records[0].axes.map((axis) => [axis.tag, axis.family, axis.points])).toEqual([
+        ['A', 'U', [0, -1, 0, 0, 2, 0]],
+        ['B', 'U', [0, 2, 0, 2, 0, 0]],
+        ['1', 'V', [-1, 0, 0, 2, 0, 0]],
+      ])
+      // Placed: three segments, six points, in the rendered (Y-up) frame.
+      expect(onPage.positions).toHaveLength(GRID_LINE_FLOATS)
+      expect(onWorker).toEqual(onPage)
+    } finally {
+      logs.forEach((spy) => spy.mockRestore())
+    }
+  }, TIMEOUT_MS)
 })
