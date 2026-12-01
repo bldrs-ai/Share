@@ -50,6 +50,8 @@ export const NO_FRAME = Object.freeze({
 // at sea. A degree-sized box, because some write 0°0'0.1".
 const NULL_ISLAND_DEG = 1e-3
 const MAX_LAT_DEG = 90
+// Four decimals of a degree: ~10 m, enough to recognise the site.
+const LOCATION_DECIMALS = 4
 const MAX_LON_DEG = 180
 // A TrueNorth shorter than this has no direction to normalize.
 const MIN_DIRECTION_LENGTH = 1e-9
@@ -136,6 +138,72 @@ export function earthFrameFromIfcSite(site, {metresPerUnit = 1, trueNorth} = {})
     trueNorth: normalizeTrueNorth(unwrap(trueNorth)),
     source: 'ifcSite',
   })
+}
+
+
+/**
+ * Where a model's frame rides on `userData`, and across the GLB cache in the
+ * scene extras beside `appliedCoordination` (glbExport.js, Loader.js). Not
+ * `bldrs`-prefixed, for the reason that key isn't (appliedCoordination.js).
+ */
+export const EARTH_FRAME_KEY = 'earthFrame'
+
+const FRAME_SOURCES = new Set(['ifcSite', 'ifcMapConversion', 'voxcity', 'cityCrs'])
+
+
+/**
+ * The value as a usable frame, or null. For the GLB cache's write and read:
+ * a cached artifact is an untrusted boundary (appliedCoordination.js's
+ * `validAppliedCoordination` note), and a frame that reads back wrong puts a
+ * model in the wrong place on Earth, which a viewer can't see is wrong.
+ *
+ * @param {*} value candidate
+ * @return {?object} a fresh frozen frame
+ */
+export function validEarthFrame(value) {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const {lat, lon, height, trueNorth, source} = value
+  if (![lat, lon, height].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    return null
+  }
+  if (!Array.isArray(trueNorth) || trueNorth.length !== 2 ||
+    !trueNorth.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    return null
+  }
+  if (!FRAME_SOURCES.has(source)) {
+    return null
+  }
+  return checkedFrame({lat, lon, height, trueNorth: normalizeTrueNorth(trueNorth), source}).frame
+}
+
+
+/**
+ * The load report's line for a frame: shown to the user, and never sent
+ * anywhere (a private model's location is as private as its name).
+ *
+ * @param {?object} frame
+ * @param {?string} reason when there is no frame (NO_FRAME)
+ * @return {{line: string, sentryLine: string}}
+ */
+export function earthFrameReportLines(frame, reason) {
+  if (!frame) {
+    const why = {
+      [NO_FRAME.MISSING]: 'no IfcSite location',
+      [NO_FRAME.MALFORMED]: 'IfcSite location unreadable',
+      [NO_FRAME.OUT_OF_RANGE]: 'IfcSite location out of range',
+      [NO_FRAME.NULL_ISLAND]: 'IfcSite location left at 0°, 0°',
+    }[reason] ?? 'none'
+    const line = `Location: ${why}`
+    return {line, sentryLine: line}
+  }
+  const ns = frame.lat >= 0 ? 'N' : 'S'
+  const ew = frame.lon >= 0 ? 'E' : 'W'
+  const line = `Location: ${Math.abs(frame.lat).toFixed(LOCATION_DECIMALS)}° ${ns}, ` +
+    `${Math.abs(frame.lon).toFixed(LOCATION_DECIMALS)}° ${ew}, ` +
+    `${Math.round(frame.height)} m (${frame.source})`
+  return {line, sentryLine: `Location: from ${frame.source}`}
 }
 
 

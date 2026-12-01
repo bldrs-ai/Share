@@ -25,6 +25,8 @@
 
 import {Mesh} from 'three'
 import {APPLIED_COORDINATION_KEY, validAppliedCoordination} from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY, earthFrameFromIfcSite, earthFrameReportLines, metresPerUnitFromStamp} from '../model/earthFrame'
+import {readIfcSiteReference} from '../engine/ifcSiteReference'
 import {assembleBatchedModel, buildBatchedConwayModel} from '../model/buildBatchedConwayModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
 import {buildConwayIfcModel} from '../model/buildConwayIfcModel'
@@ -306,6 +308,47 @@ export function stampAppliedCoordination(ifcModel, ifcAPI, modelID) {
     return frame
   } catch (e) {
     conwayDirectWarn(`appliedCoordination stamp skipped: ${e}`)
+    return null
+  }
+}
+
+
+/**
+ * Stamp the model's place on Earth, from its IfcSite (Share#2412,
+ * model/earthFrame.js), and say in the load report where it is or why it has
+ * none. The worker facade answers from its load summary; the main-thread
+ * engine is read directly. Best-effort, like the coordination stamp: a model
+ * with no usable location opens exactly as before.
+ *
+ * The coordinates go to the report the user sees, never to Sentry or the
+ * console (LoadReporter#line's sentryLine and echo).
+ *
+ * @param {object} ifcModel the assembled model root
+ * @param {object} ifcAPI
+ * @param {number} modelID
+ * @param {object} [report] the load's LoadReporter
+ * @return {Promise<?object>} the stamped frame, or null
+ */
+export async function stampEarthFrame(ifcModel, ifcAPI, modelID, report) {
+  try {
+    const ref = typeof ifcAPI?.GetIfcSiteReference === 'function' ?
+      // eslint-disable-next-line new-cap
+      ifcAPI.GetIfcSiteReference(modelID) :
+      await readIfcSiteReference(ifcAPI, modelID)
+    const {frame, reason} = earthFrameFromIfcSite(ref, {
+      metresPerUnit: metresPerUnitFromStamp(ifcModel?.userData),
+      trueNorth: ref?.trueNorth,
+    })
+    const {line, sentryLine} = earthFrameReportLines(frame, reason)
+    report?.line?.(line, {sentryLine, echo: false})
+    if (!frame) {
+      return null
+    }
+    ifcModel.userData = ifcModel.userData ?? {}
+    ifcModel.userData[EARTH_FRAME_KEY] = {...frame}
+    return frame
+  } catch (e) {
+    conwayDirectWarn(`earthFrame stamp skipped: ${e}`)
     return null
   }
 }
@@ -727,6 +770,9 @@ export default class ShareIfcLoader {
       // has run — see stampAppliedCoordination for the timing contract, the
       // inverse, and how it composes with `userData.coordinationOffset`.
       stampAppliedCoordination(ifcModel, ifcAPI, modelID)
+      // Where the file says it is on Earth (Share#2412), after the frame
+      // above so its unit scale is final.
+      await stampEarthFrame(ifcModel, ifcAPI, modelID, report)
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)
