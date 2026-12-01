@@ -1987,7 +1987,7 @@ kill-switch numbers are in the PR.
 The import rule of 1a stops a file naming Conway's package. It does not
 rename what Share calls the thing.
 
-**Status: built in PR_NUMBER_HERE.** As planned, with these choices. The
+**Status: built in #2416.** As planned, with these choices. The
 builders take `geometry`, the `GeometrySource` typedef in `engine/Engine.js`
 (the three calls they make and no others). A load reads its engine through
 `engineLoad.reads` (`engineModelLoad.js#makeLoadReads`, the old alias
