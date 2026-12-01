@@ -37,16 +37,18 @@ export default function Privacy() {
            marketing/src/app/privacy/page.tsx, which serves /privacy/ (Privacy.test.jsx checks).
            What they describe: design/new/analytics-consent.md. */}
         <Typography variant='body1'>
-          <strong>Error and reliability reports.</strong> When something fails, the app reports what failed, the
-          app and browser versions and the address of the page you were on to our error-monitoring service
-          (Sentry). For a model opened from GitHub, Google Drive or a web address, that page address includes
-          where the model is. Reports from our servers also carry your account ID when you’re signed in.
-          Separately, the app counts browsers that can’t run part of it (for example, with no WebGL) by browser
-          family and device type only, sent to Google Analytics from our server under one shared ID rather than
-          yours. None of these reports set cookies, carry an identifier that follows your browser between
-          visits, or include your models’ contents. Sentry keeps them for at most 90 days. They are part of
-          operating the service and are always on, on the basis of our legitimate interest in keeping Bldrs
-          Share secure and working.
+          <strong>Error and reliability reports.</strong> When something fails, including a sign-in, the app
+          reports what failed, the app and browser versions and the address of the page you were on to our
+          error-monitoring service (Sentry). For a model opened from GitHub, Google Drive or a web address, that
+          page address includes where the model is. For a failed sign-in, the report also carries the step that
+          failed, the reason our sign-in provider (Auth0) gave and its tracking ID. Error reports carry your
+          account ID (an opaque ID, not your name or email) when you’re signed in. Separately, the app counts
+          browsers that can’t run part of it (for example, with no WebGL) by browser family and device type only,
+          and sign-ins that were cancelled or turned back by step and reason only, sent to Google Analytics from
+          our server under one shared ID rather than yours. None of these reports set cookies, carry an
+          identifier that follows your browser between visits, or include your models’ contents. Sentry keeps
+          them for at most 90 days. They are part of operating the service and are always on, on the basis of
+          our legitimate interest in keeping Bldrs Share secure and working.
         </Typography>
         <Typography variant='body1'>
           <strong>How models load.</strong> There is no Google Analytics or other tracking code in the app: no

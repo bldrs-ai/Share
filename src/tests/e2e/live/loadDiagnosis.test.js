@@ -5,7 +5,9 @@ import {
   describeArtifactFailure,
   describeModelNotReady,
   describeNavigationFailure,
+  describeOpenRequests,
   opfsSkipReason,
+  printableUrl,
   pushDiagnostic,
   redactDiagnostic,
   webglSkipReason,
@@ -223,6 +225,42 @@ describe('live/loadDiagnosis', () => {
       pushDiagnostic(buffer, 'console.warning: [.WebGL-0x1]GL Driver Message (OpenGL, Performance): GPU stall due to ReadPixels')
       pushDiagnostic(buffer, 'pageerror: Error: Error creating WebGL context.')
       expect(buffer).toEqual(['pageerror: Error: Error creating WebGL context.'])
+    })
+  })
+
+  describe('describeOpenRequests', () => {
+    const req = {method: 'GET', resourceType: 'fetch', startedMs: 1_000, respondedMs: null, status: null, endedMs: null, failure: null}
+
+    it('tells a request with no headers from one whose body stalled', () => {
+      const text = describeOpenRequests([
+        {...req, url: 'https://bldrs.ai/index.ifc'},
+        {...req, url: 'https://bldrs.ai/static/conway.wasm', respondedMs: 1_400, status: 200},
+      ], 91_000)
+      expect(text).toContain('open: GET https://bldrs.ai/index.ifc (fetch): no response headers after 90.0s')
+      expect(text).toContain(
+        'open: GET https://bldrs.ai/static/conway.wasm (fetch): HTTP 200 headers after 0.4s, body still open after 90.0s')
+    })
+
+    it('lists failures but not cancellations, and skips finished requests', () => {
+      const text = describeOpenRequests([
+        {...req, url: 'https://bldrs.ai/a', endedMs: 31_000, failure: 'net::ERR_TIMED_OUT'},
+        {...req, url: 'https://bldrs.ai/b', endedMs: 2_000, failure: 'net::ERR_ABORTED'},
+        {...req, url: 'https://bldrs.ai/c', endedMs: 2_000, respondedMs: 1_500, status: 200},
+      ], 91_000)
+      expect(text).toBe('  failed: GET https://bldrs.ai/a (fetch): net::ERR_TIMED_OUT after 30.0s, before any response')
+    })
+
+    it('says none when nothing was open or failed, and never counts a blob: as open', () => {
+      expect(describeOpenRequests([], 0)).toBe('  (none)')
+      expect(describeOpenRequests([{...req, url: 'blob:https://bldrs.ai/0f3c'}], 91_000)).toBe('  (none)')
+    })
+
+    // A must-fail check: an OAuth callback's code would otherwise reach a
+    // public CI annotation.
+    it('prints no query string', () => {
+      expect(printableUrl('https://bldrs.ai/share/v/p/index.ifc?code=secret&state=x')).toBe('https://bldrs.ai/share/v/p/index.ifc')
+      const text = describeOpenRequests([{...req, url: 'https://bldrs.ai/cb?code=secret'}], 2_000)
+      expect(text).not.toContain('secret')
     })
   })
 })

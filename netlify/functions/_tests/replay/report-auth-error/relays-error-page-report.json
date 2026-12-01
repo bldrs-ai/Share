@@ -1,0 +1,24 @@
+{
+  "description": "What public/auth/error/ sends for a cancelled sign-in is counted in GA through the Measurement Protocol under the relay's fixed client id, with the step, code and connection only (no tracking id, client id or description), and the page gets 204. A cancel is nothing to fix, so nothing goes to Sentry.",
+  "env": {"NODE_ENV": "test", "GA4_MEASUREMENT_ID": "G-REPLAY0001", "GA4_API_SECRET": "mp-secret-replay"},
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/report-auth-error",
+    "headers": {"origin": "https://bldrs.ai", "content-type": "text/plain;charset=UTF-8"},
+    "body": "{\"error\":\"access_denied\",\"tracking\":\"abc123\",\"connection\":\"github\",\"client_id\":\"xyz\",\"error_description\":\"User cancelled\"}"
+  },
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.google-analytics.com/mp/collect?measurement_id=G-REPLAY0001&api_secret=mp-secret-replay",
+        "body": {
+          "client_id": "1516335253.3352899896",
+          "events": [{"name": "login_interrupted", "params": {"auth_step": "error_page", "auth_error": "access_denied", "auth_connection": "github"}}]
+        }
+      },
+      "response": {"status": 204, "text": ""}
+    }
+  ],
+  "expect": {"statusCode": 204}
+}

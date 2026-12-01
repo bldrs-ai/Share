@@ -9,11 +9,13 @@ import {
 import {resetGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
 import {glbFramingProblems} from '../../tests/e2e/live/glbBytes'
 import {
+  CACHE_HIT_AFTER_READY_MS,
   LIVE_TEST_TIMEOUT_MS,
   clickExportAndDownload,
   loginWithPassword,
   openLiveModel,
   opfsContainers,
+  reloadLiveModel,
   requireLive,
   setReturningVisitor,
   waitForArtifactWritten,
@@ -53,8 +55,8 @@ test.describe('Live smoke: no CompressionStream (step 9)', () => {
     expect(containers.map((c) => c.version)).toEqual(containers.map(() => 2))
 
     resetGlbLogs(glbLogs)
-    await page.reload({waitUntil: 'domcontentloaded'})
-    await waitForGlbLog(glbLogs, 'cache HIT', LIVE_TEST_TIMEOUT_MS)
+    await reloadLiveModel(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_HIT_AFTER_READY_MS)
   })
 
   test('a Pro user still exports a plain .glb, with no Compress download row', async ({page, context}, testInfo) => {

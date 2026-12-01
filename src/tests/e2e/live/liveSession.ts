@@ -7,10 +7,12 @@ import {containerHeader} from './glbBytes'
 import {
   OpfsState,
   RenderState,
+  RequestObservation,
   artifactVerdict,
   describeArtifactFailure,
   describeModelNotReady,
   describeNavigationFailure,
+  describeOpenRequests,
   opfsSkipReason,
   pushDiagnostic,
   webglSkipReason,
@@ -61,6 +63,10 @@ export const HTTP_METHOD_NOT_ALLOWED = 405
 // mocked suite's budgets assume localhost.
 export const LIVE_TEST_TIMEOUT_MS = 240_000
 const MODEL_READY_TIMEOUT_MS = 90_000
+// After `reloadLiveModel`: the loader logs "cache HIT" before it parses, so
+// the line is already in the buffer once the model is ready. The slack is
+// only for the console event's trip from the browser.
+export const CACHE_HIT_AFTER_READY_MS = 5_000
 
 /**
  * `page.goto` of the model URL. Playwright's default is no limit at all
@@ -70,6 +76,7 @@ const MODEL_READY_TIMEOUT_MS = 90_000
  * seconds; this is generous for a cold Netlify preview over the internet.
  */
 const NAVIGATION_TIMEOUT_MS = 60_000
+const MS_PER_SECOND = 1000
 const ABORTED_BY_TEARDOWN = 'net::ERR_ABORTED'
 const WRITER_TIMEOUT_MS = 90_000
 const LOGIN_TIMEOUT_MS = 45_000
@@ -473,21 +480,53 @@ export async function sessionAccessToken(page: Page): Promise<string> {
 export async function openLiveModel(page: Page, {isSignedIn = false}: {isSignedIn?: boolean} = {}): Promise<string[]> {
   await skipUnlessWebGL(page)
   const glbLogs = captureGlbLogs(page)
-  const diagnostics = captureLoadDiagnostics(page)
+  captureLoadDiagnostics(page)
+  captureRequests(page)
   await gotoLiveModel(page)
   if (isSignedIn) {
     await expect(page.getByTestId('control-button-profile-icon-authenticated'))
       .toBeVisible({timeout: LOGIN_TIMEOUT_MS})
   }
+  await waitForLiveModelReady(page)
+  return glbLogs
+}
+
+
+/**
+ * Reload the model page and wait for the model again, with the same
+ * diagnosis on a timeout as {@link openLiveModel}: the cache-hit specs
+ * reload, and live run 46503462580's reload stalled with only "cache HIT
+ * never arrived … Captured: (none)" to show for it.
+ *
+ * @param page a page {@link openLiveModel} loaded
+ */
+export async function reloadLiveModel(page: Page) {
+  try {
+    await page.reload({waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS})
+  } catch (e) {
+    // A reload whose document never commits rejects here, before the
+    // model wait below could explain it (Codex on Share#2408).
+    throw new Error(`${(e as Error).message}\n\nThe reload did not reach DOMContentLoaded within ` +
+      `${NAVIGATION_TIMEOUT_MS / MS_PER_SECOND}s.\nRequests open or failed at the timeout:\n${openRequestsText(page)}`)
+  }
+  await waitForLiveModelReady(page)
+}
+
+
+/**
+ * @param page a page whose model load has started, after
+ *   {@link captureLoadDiagnostics} and {@link captureRequests}
+ */
+async function waitForLiveModelReady(page: Page) {
   try {
     await waitForModelReady(page, MODEL_READY_TIMEOUT_MS)
   } catch (e) {
     // The bare locator timeout is what #1942's first Firefox run reported,
     // three times, with no way to tell a crashed app from a slow load.
     const render = await readRenderState(page).catch(() => null)
-    throw new Error(`${(e as Error).message}\n\n${describeModelNotReady(render, diagnostics)}`)
+    const open = openRequestsText(page)
+    throw new Error(`${(e as Error).message}\n\n${describeModelNotReady(render, captureLoadDiagnostics(page), open)}`)
   }
-  return glbLogs
 }
 
 
@@ -559,6 +598,72 @@ async function gotoLiveModel(page: Page) {
     page.off('response', onResponse)
     page.off('requestfailed', onFailed)
   }
+}
+
+
+const REQUESTS = new WeakMap<Page, RequestObservation[]>()
+
+
+/**
+ * Record every request this page makes — when it started, when its headers
+ * came, when it ended and how — so a load that never finishes can say
+ * whether the browser was still waiting on the network
+ * (loadDiagnosis.ts#describeOpenRequests). One buffer per page.
+ *
+ * Page-level events include a dedicated worker's requests in Chromium, which
+ * is where the OPFS download runs (`OPFS.worker.js`).
+ *
+ * @param page the page, before it navigates
+ * @return the buffer, filled as requests are made
+ */
+export function captureRequests(page: Page): RequestObservation[] {
+  const existing = REQUESTS.get(page)
+  if (existing !== undefined) {
+    return existing
+  }
+  const seen: RequestObservation[] = []
+  const byRequest = new WeakMap<Request, RequestObservation>()
+  REQUESTS.set(page, seen)
+  page.on('request', (request) => {
+    const observation: RequestObservation = {
+      method: request.method(), url: request.url(), resourceType: request.resourceType(),
+      startedMs: Date.now(), respondedMs: null, status: null, endedMs: null, failure: null,
+    }
+    byRequest.set(request, observation)
+    seen.push(observation)
+  })
+  page.on('response', (response) => {
+    const observation = byRequest.get(response.request())
+    if (observation !== undefined) {
+      observation.respondedMs = Date.now()
+      observation.status = response.status()
+    }
+  })
+  page.on('requestfinished', (request) => {
+    const observation = byRequest.get(request)
+    if (observation !== undefined) {
+      observation.endedMs = Date.now()
+    }
+  })
+  page.on('requestfailed', (request) => {
+    const observation = byRequest.get(request)
+    if (observation !== undefined) {
+      observation.endedMs = Date.now()
+      observation.failure = request.failure()?.errorText ?? 'unknown'
+    }
+  })
+  return seen
+}
+
+
+/**
+ * @param page the page
+ * @return loadDiagnosis.ts#describeOpenRequests over what {@link captureRequests}
+ *   recorded, or a line saying nothing was recorded on this page
+ */
+function openRequestsText(page: Page): string {
+  const seen = REQUESTS.get(page)
+  return seen === undefined ? '  (not recorded on this page)' : describeOpenRequests(seen, Date.now())
 }
 
 
@@ -634,7 +739,12 @@ export async function waitForArtifactWritten(page: Page, glbLogs: string[]) {
     }
     if (verdict.state === 'failed') {
       const opfs = await readOpfsState(page).catch(() => null)
-      throw new Error(describeArtifactFailure(verdict.reason, {glbLines, opfs, diagnostics}))
+      // The writer loads its worker and codecs from the deploy; live run
+      // 46532649821's one writer timeout came in the same run as four loads
+      // stalled on requests with no response headers.
+      const open = openRequestsText(page)
+      throw new Error(`${describeArtifactFailure(verdict.reason, {glbLines, opfs, diagnostics})}\n` +
+        `Requests open or failed at the timeout:\n${open}`)
     }
     await new Promise((resolve) => setTimeout(resolve, ARTIFACT_POLL_MS))
   }
@@ -791,13 +901,80 @@ async function readRenderState(page: Page): Promise<RenderState> {
  * @param page the page
  * @return how many times the handler has dismissed it so far
  */
-export async function dismissReauthDialogWhenShown(page: Page): Promise<() => number> {
+export async function dismissReauthDialogWhenShown(page: Page): Promise<(() => number) & {describe: () => Promise<string>}> {
   let dismissed = 0
-  await page.addLocatorHandler(page.getByRole('dialog').filter({hasText: 'Reauthentication Required'}), async () => {
-    dismissed++
-    await page.keyboard.press('Escape')
+  const notes: string[] = []
+  // Page-side counters, from the first document on: how often the dialog
+  // appeared, and how often the app moved the URL. Two runs (46080387644,
+  // 46473994136) timed out with the dialog never hiding after an Escape, and
+  // nothing said whether Escape missed it or the app reopened it.
+  await page.addInitScript(() => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const w = window as any
+    w.__reauthOpens = 0
+    w.__historyChanges = 0
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const original = history[name].bind(history)
+      history[name] = (...args: Parameters<History['pushState']>) => {
+        w.__historyChanges++
+        return original(...args)
+      }
+    }
+    let wasOpen = false
+    new MutationObserver(() => {
+      const isOpen = Array.from(document.querySelectorAll('[role="dialog"]'))
+        .some((el) => (el.textContent ?? '').includes('Reauthentication Required'))
+      if (isOpen && !wasOpen) {
+        w.__reauthOpens++
+      }
+      wasOpen = isOpen
+    // `document`, not `documentElement`: an init script runs before the
+    // root element exists (live run 46491192967: "parameter 1 is not of
+    // type 'Node'").
+    }).observe(document, {childList: true, subtree: true})
+    /* eslint-enable @typescript-eslint/no-explicit-any */
   })
-  return () => dismissed
+  const dialog = page.getByRole('dialog').filter({hasText: 'Reauthentication Required'})
+  await page.addLocatorHandler(dialog, async () => {
+    dismissed++
+    const focus = await page.evaluate(() => {
+      const active = document.activeElement
+      const inDialog = active?.closest('[role="dialog"]') !== null && active?.closest('[role="dialog"]') !== undefined
+      return `${active?.tagName ?? 'none'}${active?.getAttribute('data-testid') ? `[${active.getAttribute('data-testid')}]` : ''}` +
+        ` (${inDialog ? 'inside' : 'outside'} the dialog)`
+    }).catch(() => 'unknown')
+    await page.keyboard.press('Escape')
+    const isHidden = await dialog.waitFor({state: 'hidden', timeout: 2000}).then(() => true, () => false)
+    if (!isHidden) {
+      notes.push(`Escape #${dismissed} did not close it within 2s; focus was on ${focus}`)
+      // MUI's Dialog hears Escape only while focus is inside it, and here it
+      // wasn't (live run 46491192967; export.ts#closeExportDialog met the
+      // same on the Save dialog, #1985). A click on the backdrop closes it
+      // wherever focus is: the top-left corner is backdrop on every
+      // project, since the dialog is centred with margins.
+      await page.mouse.click(2, 2)
+    }
+    // No wait after (`noWaitAfter` below): the app can open the dialog
+    // AGAIN seconds after a dismissal — BaseRoutes#processAccessToken opens
+    // it on every pass that reads a pending claim, the cached-token pass and
+    // then the fresh-claims pass (live run 46532649821: "dismissed 1 times;
+    // appeared 2 times"). Playwright's default wait-until-hidden then sat
+    // on the reopened dialog for the rest of the 90 s with the handler never
+    // run again. Without the wait, a reopened dialog fires the handler again
+    // at the next check. A dialog that neither dismissal closes still fails
+    // the test: it stays in the way of the step it blocks, and describe()'s
+    // notes say why.
+  }, {noWaitAfter: true})
+  const describe = async () => {
+    const counts = await page.evaluate(() => {
+      /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+      const w = window as any
+      return `appeared ${w.__reauthOpens} times; the URL moved ${w.__historyChanges} times in this document`
+    }).catch(() => 'page counters unavailable')
+    return `Reauthentication dialog: dismissed ${dismissed} times; ${counts}` +
+      `${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`
+  }
+  return Object.assign(() => dismissed, {describe})
 }
 
 
@@ -836,6 +1013,12 @@ export async function dismissReauthDialog(page: Page): Promise<boolean> {
     return false
   }
   await page.keyboard.press('Escape')
+  // Escape reaches a MUI Dialog only with focus inside it; the backdrop
+  // click below doesn't depend on focus (dismissReauthDialogWhenShown says
+  // why it is needed).
+  if (!await dialog.waitFor({state: 'hidden', timeout: 2000}).then(() => true, () => false)) {
+    await page.mouse.click(2, 2)
+  }
   await expect(dialog).toHaveCount(0)
   return true
 }
@@ -882,19 +1065,52 @@ export function watchResponses(page: Page, pattern: RegExp): SeenResponse[] {
  * @return the download, its bytes and its suggested name
  */
 export async function clickExportAndDownload(page: Page): Promise<{download: Download, bytes: Uint8Array, name: string}> {
-  const downloadPromise = page.waitForEvent('download', {timeout: ESTIMATE_TIMEOUT_MS})
-  await page.getByTestId('export-glb-button').click()
-  const download = await downloadPromise
-  const failure = await download.failure()
-  if (failure !== null) {
-    throw new Error(`the download failed: ${failure}`)
+  // What record-export did during this export, for the message when the
+  // button never settles (mobile-pixel, live run 46473994136: the file
+  // landed, and "Exporting…" outlasted 60s).
+  const posts: string[] = []
+  const onRequest = (request: Request) => {
+    if (RECORD_EXPORT_URL.test(request.url()) && request.method() === 'POST') {
+      posts.push('sent')
+    }
   }
-  const bytes = new Uint8Array(await readFile(await download.path()))
-  // The button reads "Exporting…" until the file is handed over. The
-  // record-export POST is fire-and-forget after that (useExport.js), so a
-  // spec that reads it waits for it on its own.
-  await expect(page.getByTestId('export-glb-button')).not.toHaveText('Exporting…', {timeout: ESTIMATE_TIMEOUT_MS})
-  return {download, bytes, name: download.suggestedFilename()}
+  const onResponse = (response: Response) => {
+    if (RECORD_EXPORT_URL.test(response.url()) && response.request().method() === 'POST') {
+      posts.push(`answered ${response.status()}`)
+    }
+  }
+  const onFailed = (request: Request) => {
+    if (RECORD_EXPORT_URL.test(request.url()) && request.method() === 'POST') {
+      posts.push(`failed (${request.failure()?.errorText ?? '?'})`)
+    }
+  }
+  page.on('request', onRequest)
+  page.on('response', onResponse)
+  page.on('requestfailed', onFailed)
+  try {
+    const downloadPromise = page.waitForEvent('download', {timeout: ESTIMATE_TIMEOUT_MS})
+    await page.getByTestId('export-glb-button').click()
+    const download = await downloadPromise
+    const failure = await download.failure()
+    if (failure !== null) {
+      throw new Error(`the download failed: ${failure}`)
+    }
+    const bytes = new Uint8Array(await readFile(await download.path()))
+    // The button reads "Exporting…" until the export's history record is
+    // written: useExport.js awaits recordExport (the OPFS mirror, a token,
+    // then the record-export POST) before the in-flight flag clears.
+    try {
+      await expect(page.getByTestId('export-glb-button')).not.toHaveText('Exporting…', {timeout: ESTIMATE_TIMEOUT_MS})
+    } catch (err) {
+      throw new Error(`${(err as Error).message}\n\nThe file had landed. record-export POST during this export: ` +
+        `${posts.length === 0 ? 'never sent' : posts.join(', ')}.`)
+    }
+    return {download, bytes, name: download.suggestedFilename()}
+  } finally {
+    page.off('request', onRequest)
+    page.off('response', onResponse)
+    page.off('requestfailed', onFailed)
+  }
 }
 
 
@@ -943,7 +1159,18 @@ export async function opfsContainers(page: Page): Promise<Array<{path: string, v
  * @return the behaviour, and the status it was read from
  */
 export async function probeFreeTier(request: APIRequestContext, target: LiveTarget) {
-  const response = await request.get(`${target.baseUrl}/.netlify/functions/record-export`)
+  let response
+  try {
+    response = await request.get(`${target.baseUrl}/.netlify/functions/record-export`)
+  } catch (e) {
+    // Live run 46503462580 failed two tests on `read ETIMEDOUT` here, one of
+    // them a test whose skip this probe decides — which read as "a
+    // not-applicable test ran on prod". No status came back, so there was
+    // nothing to decide the skip from: the runner's connection to the deploy
+    // died under the request.
+    throw new Error(`The free-tier probe got no HTTP answer from ${target.baseUrl}, so whether this test ` +
+      `applies could not be decided: ${(e as Error).message.split('\n')[0]}`)
+  }
   return {tier: freeTierFromProbe(response.status()), status: response.status()}
 }
 

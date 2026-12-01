@@ -1,11 +1,13 @@
 import {expect, test} from '@playwright/test'
-import {clickGate} from '../../tests/e2e/export'
+import {clickGate, dismissLoadSnackbar} from '../../tests/e2e/export'
 import {resetGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
 import {
   HTTP_UNAUTHORIZED,
+  CACHE_HIT_AFTER_READY_MS,
   LIVE_TEST_TIMEOUT_MS,
   openLiveModel,
   opfsContainers,
+  reloadLiveModel,
   requireLive,
   setReturningVisitor,
   waitForArtifactWritten,
@@ -20,6 +22,12 @@ import {
  * against a local build to prove the selectors (design/new/live-browser-smoke.md
  * §"What ran where").
  */
+// How long the anonymous gate check waits for the GLB artifact to land
+// before clicking. The writer's own budget in liveSession.ts is the same
+// order; past it the button would still read "Preparing GLB…".
+const ARTIFACT_SETTLE_MS = 120_000
+
+
 test.describe('Live smoke: anonymous', () => {
   skipAllWithoutTarget()
 
@@ -39,8 +47,47 @@ test.describe('Live smoke: anonymous', () => {
     } else {
       await page.getByTestId('control-button-save').click()
       await expect(page.getByTestId('export-section')).toBeVisible()
+      // Settle the tab before clicking the gate, as the other export specs
+      // do: the GLB artifact landing re-lays the tab out under the gate (its
+      // label and size line), and the "Loaded" snackbar paints above the
+      // dialog. Either one, arriving between clickGate's hit test and its
+      // click, took the click — live run 46487945291 saw the same gate node
+      // with no click on it. Read off the button, not
+      // waitForArtifactWritten, which skips without OPFS and would drop this
+      // gate check on WebKit and mobile-iphone (Codex on Share#2398). With no
+      // OPFS no artifact arrives, so there is nothing to wait for.
+      if (await page.evaluate(() => typeof navigator.storage?.getDirectory === 'function')) {
+        await expect(page.getByTestId('export-glb-button')).toHaveText('Export GLB', {timeout: ARTIFACT_SETTLE_MS})
+      }
+      await dismissLoadSnackbar(page)
+      // Counted on the node itself, so a failure below can say whether the
+      // click reached the gate, and whether the gate is still that node
+      // (mobile-pixel, live runs 46076192823 and 46473994136: no help, and
+      // nothing said why).
+      await page.getByTestId('gated-export-anonymous').evaluate((el) => {
+        el.setAttribute('data-smoke-gate', 'clicked-0')
+        let clicks = 0
+        el.addEventListener('click', () => el.setAttribute('data-smoke-gate', `clicked-${++clicks}`))
+      })
       await clickGate(page, 'gated-export-anonymous')
-      await expect(page.getByTestId('gated-help')).toContainText('Log in to export')
+      try {
+        await expect(page.getByTestId('gated-help')).toContainText('Log in to export')
+      } catch (err) {
+        const state = await page.evaluate(() => {
+          const gate = document.querySelector('[data-testid="gated-export-anonymous"]')
+          const button = document.querySelector('[data-testid="export-glb-button"]')
+          const box = gate?.getBoundingClientRect()
+          const atCentre = box ? document.elementFromPoint(box.x + (box.width / 2), box.y + (box.height / 2)) : null
+          const cover = atCentre === null || gate === null || gate.contains(atCentre) ? 'the gate' :
+            `${atCentre.tagName}${atCentre.getAttribute('data-testid') ? `[${atCentre.getAttribute('data-testid')}]` : ''}` +
+            `.${String(atCentre.className).split(' ')[0]}`
+          return `gate ${gate === null ? 'gone' : `present, ${gate.getAttribute('data-smoke-gate') ?? 'a NEW node (remounted)'}`}; ` +
+            `at its centre now: ${cover}; ` +
+            `button "${button?.textContent?.trim() ?? 'none'}"; popovers ${document.querySelectorAll('.MuiPopover-root').length}; ` +
+            `dialogs ${document.querySelectorAll('[role="dialog"]').length}; focus ${document.activeElement?.tagName ?? 'none'}`
+        })
+        throw new Error(`${(err as Error).message}\n\nAfter the click: ${state}`)
+      }
     }
     await page.getByTestId('gated-help-action').click()
     await expect(page.getByTestId('login-with-github')).toBeVisible()
@@ -72,7 +119,7 @@ test.describe('Live smoke: anonymous', () => {
     expect(containers.map((c) => [c.version, c.codec])).toEqual(containers.map(() => [3, 'gzip']))
 
     resetGlbLogs(glbLogs)
-    await page.reload({waitUntil: 'domcontentloaded'})
-    await waitForGlbLog(glbLogs, 'cache HIT', LIVE_TEST_TIMEOUT_MS)
+    await reloadLiveModel(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_HIT_AFTER_READY_MS)
   })
 })
