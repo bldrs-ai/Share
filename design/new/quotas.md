@@ -927,11 +927,15 @@ who never came back to it — was never counted. The Stripe webhook now sends
   - a PATCH that Auth0 applies but whose response is lost no longer matters
     here (the count doesn't depend on Auth0 writes), and the sweep's
     repairs are not reported, as before.
-- **Who: the paying browser's GA client.** `goToSubscription` adds
-  `gaRef=gacid_<id with _ for .>` to the `/subscribe/` URL
-  (`analytics#getGaClientReference`, consent-gated like the Sentry cid), and
-  the page sets it as the Stripe pricing table's `client-reference-id`. That
-  is the pricing table's only per-session field — it cannot set `metadata` —
+- **Who: the paying browser's visitor id.** `goToSubscription` adds
+  `gaRef=gacid_<id with _ for .>` to the `/subscribe/` URL. Since 2026-12-01
+  the id is the first-party visitor id (`app/funnelStep.js
+  #visitorCheckoutReference`; analytics-consent.md §"The funnel"), so the
+  subscription lands on the same GA client as that visitor's page visits,
+  model opens and funnel steps; before, it was the GA cookie id, gone since
+  #2354. Stripe keeps it with the payment, which the owner accepted. The
+  page then sets it as the Stripe pricing table's `client-reference-id`.
+  That is the pricing table's only per-session field — it cannot set `metadata` —
   and Stripe copies it to the Checkout Session's `client_reference_id`. It
   accepts only alphanumerics, `-` and `_`, silently dropping anything else,
   hence the encoding (`src/privacy/gaClientReference.js`, shared by both

@@ -2,6 +2,7 @@ import {StrictMode} from 'react'
 import {renderHook, waitFor} from '@testing-library/react'
 import {mockedUseAuth0, mockedUserLoggedIn, mockedUserLoggedOut} from '../__mocks__/authentication'
 import {reportFunnelStep} from '../app/accountUsage'
+import {reportFunnelStepVisit} from '../app/funnelStep'
 import {_resetGaClientIdForTests, setGaClientId} from '../privacy/analytics'
 import {installGatedFakeLocks, uninstallFakeLocks} from '../privacy/crossTabLock.fixture'
 import {GATE_LOGIN_KEY, GATE_LOGIN_TTL_MS, clearGateLogin, noteGateLogin} from './gateLogin'
@@ -13,6 +14,10 @@ import useLoginTracking, {
 
 
 jest.mock('../app/accountUsage', () => ({reportFunnelStep: jest.fn(() => Promise.resolve(true))}))
+jest.mock('../app/funnelStep', () => ({
+  ...jest.requireActual('../app/funnelStep'),
+  reportFunnelStepVisit: jest.fn(() => true),
+}))
 
 
 const LOADING = {...mockedUserLoggedOut, isLoading: true}
@@ -29,6 +34,7 @@ describe('useLoginTracking', () => {
     localStorage.clear()
     window.gtag = jest.fn()
     reportFunnelStep.mockClear()
+    reportFunnelStepVisit.mockClear()
   })
 
   afterEach(() => {
@@ -81,12 +87,16 @@ describe('useLoginTracking', () => {
     // The same login, for the server to count (design/new/account-usage.md):
     // the same method and attribution, never the GA client id.
     expect(reportFunnelStep).toHaveBeenCalledWith('login', {method: 'github'})
+    // And the visitor funnel's "Signed in": no method, no account, only where
+    // it started (app/funnelStep.js).
+    expect(reportFunnelStepVisit).toHaveBeenCalledWith('signed_in', {from: undefined})
 
     // Refreshes after the login are not new logins.
     step({...mockedUserLoggedIn, user: {...mockedUserLoggedIn.user}})
     await flush()
     expect(loginEvents()).toHaveLength(1)
     expect(reportFunnelStep).toHaveBeenCalledTimes(1)
+    expect(reportFunnelStepVisit).toHaveBeenCalledTimes(1)
   })
 
   // Share#1964: a sign-in started at a visible gate says so.

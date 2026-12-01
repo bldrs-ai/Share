@@ -5,11 +5,16 @@ import {_resetGaClientIdForTests, setGaClientId} from '../../privacy/analytics'
 import {TIERS} from '../../quota/quota'
 import useStore from '../../store/useStore'
 import {ThemeCtx} from '../../theme/Theme.fixture'
+import {reportFunnelStepVisit} from '../../app/funnelStep'
 import {goToSubscription} from '../Profile/subscriptionNav'
 import QuotaLimitDialog from './QuotaLimitDialog'
 
 
 jest.mock('../Profile/subscriptionNav', () => ({goToSubscription: jest.fn()}))
+jest.mock('../../app/funnelStep', () => ({
+  ...jest.requireActual('../../app/funnelStep'),
+  reportFunnelStepVisit: jest.fn(() => true),
+}))
 
 
 describe('QuotaLimitDialog', () => {
@@ -63,6 +68,11 @@ describe('QuotaLimitDialog', () => {
     show({tier: TIERS.FREE, isOpen: true})
     expect(limitEvents()).toHaveLength(2)
     expect(limitEvents()[1][2]).toEqual({tier: 'free', feature: 'private_load', open_cid: 'cid.111.222'})
+    // The visitor funnel's "Hit a limit", once per showing too (app/funnelStep.js).
+    expect(reportFunnelStepVisit.mock.calls).toEqual([
+      ['limit_reached', {feature: 'private_load', tier: 'free'}],
+      ['limit_reached', {feature: 'private_load', tier: 'free'}],
+    ])
   })
 
   // Its normalized twin: a private open (the tier model's "share") blocked,

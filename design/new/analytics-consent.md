@@ -73,11 +73,17 @@ those limits in every region:
 - **First party, our statistics only.** The id is written by our page on
   our origin and read by our functions. It never goes into a third-party
   cookie or script.
-- **Never combined with other processing.** It is never sent with an
-  account. The account-usage reports, record-load, metering and Sentry
-  don't carry it, and no store keeps it beside an account key. The reports
-  that carry it are anonymous: enums and buckets only
-  (model-open-counts.md).
+- **Never combined with other processing, with one accepted exception.** It
+  is never sent with an account to our servers. The account-usage reports,
+  record-load, metering and Sentry don't carry it, and none of our stores
+  keeps it beside an account key. The reports that carry it are anonymous:
+  enums and buckets only (model-open-counts.md, and the funnel steps below).
+  The exception is checkout: the id travels in Stripe Checkout's
+  `client-reference-id`, so Stripe keeps it with the payment and the
+  webhook sends `subscription_started` under it (§"The funnel"). The owner
+  accepted that link on 2026-12-01, knowing it is the one place the id
+  sits beside a customer. It stretches the exemption's "not combined"
+  condition, and is the part to revisit if counsel reads it strictly.
 - **Not shared for anyone else's purposes.** GA receives it only from our
   server. That request carries no cookie of Google's, no visitor IP and no
   user agent, so Google can't join it to anything of its own. The GA
@@ -118,9 +124,36 @@ purposes. None of those reach Google here. That is the owner's judgment, on
 design, not optional.
 
 **What it doesn't do yet.** The session id stays in page memory, so GA
-starts a new session at each reload. Sign-in, the limit dialog, checkout
-and a new subscription don't carry the visitor id yet, so GA's funnel
-reaches "opened a model". The anonymous funnel steps come next.
+starts a new session at each reload.
+
+## The funnel
+
+Under the visitor id, GA's funnel runs from first arrival to upgrade (owner,
+2026-12-01). Each step is its own event, so a funnel exploration needs no
+custom dimension, and none collides with account-usage's per-account `login`
+and `begin_checkout`:
+
+| Step | Event | Sent by | Fields |
+|---|---|---|---|
+| Visited | `page_visit` | `app/pageVisit.js`, once per page load | model-open-counts.md §"Page visits" |
+| Opened a model | `model_open_count` | `app/modelOpenCount.js`, once per load | model-open-counts.md |
+| Hit a limit | `funnel_limit_reached` | `Open/QuotaLimitDialog`, once per showing (once per refusal for the assistant's) | `feature`, `tier` |
+| Signed in | `funnel_signed_in` | `Auth0/useLoginTracking`, once per sign-in, where `login` is sent | `from` (`gate` or `none`) |
+| Upgrade click | `funnel_checkout_started` | `Profile/subscriptionNav`, checkout only (a billing-portal visit is an existing customer) | `from` (the entry point) |
+| Subscribed | `subscription_started` | stripe-webhook, under the visitor id read back from the Checkout Session | quotas.md §"Server-side subscription events" |
+
+The three middle steps go through the `funnel-step` function
+(`netlify/functions/funnel-step.js`, `src/privacy/funnelStepReport.js`):
+page-visit's rules exactly. They are enums only, `form_factor` and the page
+`session_id`, the visitor id as GA's client id, and never an account, a
+sign-in method or an email. The page maps a value off a list to its
+catch-all, so a new caller value is counted as `other` rather than lost.
+
+The checkout reference is `app/funnelStep.js#visitorCheckoutReference`: the
+visitor id in `gaClientReference.js`'s encoding, in place of the GA cookie
+id it carried before #2354. Where no id is kept (counting off, GPC, a host
+other than bldrs.ai), no reference is sent and the webhook falls back to its
+customer-derived id, flagged as such.
 
 ## What runs
 
