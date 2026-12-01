@@ -613,8 +613,33 @@ probes got no SYN-ACK within 20 s — on bldrs.ai's addresses and on the
 control alike, so it is the path from that runner to Netlify, not the
 production deploy or its apex domain. The next run, 46535544483, came from a
 runner whose control host resolved to another AWS region: 0 of 340 probes
-failed, and the smoke passed 28/0. Deploy previews resolve to the same
-Netlify edge as the control, so a preview run is exposed the same way.
+failed, and the smoke passed 28/0.
+
+**The runs after #2408 merged show the stalls are specific to production.**
+The SYN-ACK misses above are rare, about 1 in 160 fresh connections.
+Connections that were already open and then went silent are far more
+common.
+
+| Target | Runs | Result |
+|---|---|---|
+| Deploy previews of the same code | 5 (incl. 46538905920, 46540984677, 46543029064) | all 28/0 |
+| bldrs.ai | 46532649821 | 5 failed |
+| bldrs.ai | 46535544483 | green |
+| bldrs.ai | 46546565615 | 8 failed |
+| bldrs.ai | 46547826044 | 5 failed |
+
+Every production failure has the same signature: requests that were already
+open got no response headers for 80–98 s.
+
+The two targets are served differently. The apex `bldrs.ai` resolves to
+Netlify's apex load balancer (75.2.60.5, 99.83.231.61). A preview,
+`*.netlify.app`, is served from Netlify's CDN edge. So the earlier reading,
+that a preview run is exposed the same way, does not hold.
+
+The likely remedy is DNS, which is an owner decision. Either serve the apex
+from Netlify's edge through Netlify DNS, or make `www.bldrs.ai` the primary
+domain and redirect the apex to it. Whether real users see these stalls is
+unknown: all the evidence so far comes from GitHub-hosted runners.
 
 This is not retried away. A test that fails on it still fails, and the run
 is still red; what changed is that it says so. The summary step prints the
