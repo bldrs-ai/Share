@@ -104,10 +104,9 @@ function colorKey(color) {
  *
  * @param {object|Array} flatMeshes FlatMesh source
  *   (size()/get(i) or Array of FlatMesh-shaped objects)
- * @param {object} api Conway-compatible IfcAPI. Needs:
- *     GetGeometry(modelID, geomExpressID) → IfcGeometry
- *     GetVertexArray(ptr, size) → Float32Array (interleaved p+n)
- *     GetIndexArray(ptr, size) → Uint32Array
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where each placement's shape is read
+ *   (engine/Engine.js): `GetGeometry`, `GetVertexArray` (interleaved p+n)
+ *   and `GetIndexArray`
  * @param {number} modelID
  * @param {{coordination: ({recenterLogged: (boolean|undefined)}|undefined)}} [opts]
  *   `coordination` is the loader's per-LOAD object, shared with every other
@@ -115,7 +114,7 @@ function colorKey(color) {
  *   decideCoordinationOffset.
  * @return {AssembledModel}
  */
-export function flatMeshToBufferGeometry(flatMeshes, api, modelID, opts = {}) {
+export function flatMeshToBufferGeometry(flatMeshes, geometry, modelID, opts = {}) {
   // Pass 1: collect entries with sizes + colour. No reading of vertex/
   // index data yet (that's pass 2). We need the totals to size typed
   // arrays exactly, and the colour to bin entries before emission.
@@ -139,7 +138,7 @@ export function flatMeshToBufferGeometry(flatMeshes, api, modelID, opts = {}) {
       const placed = typeof placedVec.get === 'function' ?
         placedVec.get(j) : placedVec[j]
       // eslint-disable-next-line new-cap
-      const geom = api.GetGeometry(modelID, placed.geometryExpressID)
+      const geom = geometry.GetGeometry(modelID, placed.geometryExpressID)
       if (!geom) {
         skippedPlacedGeometries++
         continue
@@ -245,9 +244,9 @@ export function flatMeshToBufferGeometry(flatMeshes, api, modelID, opts = {}) {
     for (const entry of bin.entries) {
       const {parentExpressId, placed, geom, vertCount, indexCount, vertOffset, triangleCount} = entry
       // eslint-disable-next-line new-cap
-      const rawVerts = api.GetVertexArray(geom.GetVertexData(), vertCount * 6)
+      const rawVerts = geometry.GetVertexArray(geom.GetVertexData(), vertCount * 6)
       // eslint-disable-next-line new-cap
-      const rawIndices = api.GetIndexArray(geom.GetIndexData(), indexCount)
+      const rawIndices = geometry.GetIndexArray(geom.GetIndexData(), indexCount)
       mat4.fromArray(placed.flatTransformation)
       // Normal matrix: inverse transpose of the upper-left 3×3.
       // Three.js' Matrix3.getNormalMatrix does exactly this.
@@ -324,17 +323,18 @@ export function flatMeshToBufferGeometry(flatMeshes, api, modelID, opts = {}) {
     }
     materialIndex++
   }
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new BufferAttribute(positions, 3))
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3))
-  geometry.setAttribute('expressID', new BufferAttribute(expressIDs, 1))
-  geometry.setAttribute('instanceID', new BufferAttribute(instanceIDs, 1))
-  geometry.setIndex(new BufferAttribute(indices, 1))
+  // Not `geometry`: that is the GeometrySource parameter, read above.
+  const merged = new BufferGeometry()
+  merged.setAttribute('position', new BufferAttribute(positions, 3))
+  merged.setAttribute('normal', new BufferAttribute(normals, 3))
+  merged.setAttribute('expressID', new BufferAttribute(expressIDs, 1))
+  merged.setAttribute('instanceID', new BufferAttribute(instanceIDs, 1))
+  merged.setIndex(new BufferAttribute(indices, 1))
   for (const g of groups) {
-    geometry.addGroup(g.start, g.count, g.materialIndex)
+    merged.addGroup(g.start, g.count, g.materialIndex)
   }
   return {
-    geometry,
+    geometry: merged,
     ranges,
     materials,
     placedGeometryCount,

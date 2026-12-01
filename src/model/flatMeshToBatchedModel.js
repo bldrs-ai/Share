@@ -524,13 +524,13 @@ export function localGeometry(rawVerts, rawIndices, vertCount) {
  * global emission-order occurrence id.
  *
  * @param {object|Array} flatMeshes FlatMesh source
- * @param {object} api Conway-compatible IfcAPI
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where shapes are read
  * @param {number} modelID
  * @param {{recenterLogged: (boolean|undefined)}} [loadState] per-LOAD state
  *   threaded from ShareIfcLoader; see decideCoordinationOffset.
  * @return {{groups: Map, totals: object}}
  */
-function collectGroups(flatMeshes, api, modelID, loadState = undefined) {
+function collectGroups(flatMeshes, geometry, modelID, loadState = undefined) {
   const groups = new Map()
   const bad = new Set() // geomExpressIDs that resolved to no usable geometry
   // Placement identities already emitted — drops exact overlaps (see CoincidenceSet).
@@ -569,7 +569,7 @@ function collectGroups(flatMeshes, api, modelID, loadState = undefined) {
           return
         }
         // eslint-disable-next-line new-cap
-        const geom = api.GetGeometry(modelID, geomExpressID)
+        const geom = geometry.GetGeometry(modelID, geomExpressID)
         if (!geom) {
           bad.add(geomExpressID)
           totals.skippedPlacedGeometries++
@@ -589,9 +589,9 @@ function collectGroups(flatMeshes, api, modelID, loadState = undefined) {
         }
         const vertCount = (vertSize / VERT_STRIDE) | 0
         // eslint-disable-next-line new-cap
-        const rawVerts = api.GetVertexArray(geom.GetVertexData(), vertCount * VERT_STRIDE)
+        const rawVerts = geometry.GetVertexArray(geom.GetVertexData(), vertCount * VERT_STRIDE)
         // eslint-disable-next-line new-cap
-        const rawIndices = api.GetIndexArray(geom.GetIndexData(), indexSize)
+        const rawIndices = geometry.GetIndexArray(geom.GetIndexData(), indexSize)
         group = {
           geometry: localGeometry(rawVerts, rawIndices, vertCount),
           vertCount,
@@ -727,7 +727,7 @@ function buildBatch(groups, transparent, coordOffset) {
  * Build `THREE.BatchedMesh` batches from a captured Conway FlatMesh stream.
  *
  * @param {object|Array} flatMeshes FlatMesh source
- * @param {object} api Conway-compatible IfcAPI. Needs `GetGeometry`,
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where shapes are read. Needs `GetGeometry`,
  *   `GetVertexArray`, `GetIndexArray`.
  * @param {number} modelID
  * @param {{coordination: ({recenterLogged: (boolean|undefined)}|undefined)}} [opts]
@@ -736,8 +736,8 @@ function buildBatch(groups, transparent, coordOffset) {
  *   decideCoordinationOffset.
  * @return {BatchedModel}
  */
-export function flatMeshToBatchedModel(flatMeshes, api, modelID, opts = {}) {
-  const {groups, totals} = collectGroups(flatMeshes, api, modelID, opts.coordination)
+export function flatMeshToBatchedModel(flatMeshes, geometry, modelID, opts = {}) {
+  const {groups, totals} = collectGroups(flatMeshes, geometry, modelID, opts.coordination)
   const coordOffset = totals.coordOffset ?? null
 
   const batches = [

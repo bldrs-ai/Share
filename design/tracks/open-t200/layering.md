@@ -472,7 +472,7 @@ engine.capabilities                 // {openStream, openFromIndex, asyncPump, pr
   - `geometry`: the batch builder reads each new geometry synchronously
     (`GetGeometry`, `GetVertexArray`, `GetIndexArray`,
     `incrementalBatchedBuilder.js`). On a `WorkerEngine` those reads are
-    served from the transferred payloads (`engineModelLoad.js#makeEngineIfcApi`,
+    served from the transferred payloads (`engineModelLoad.js#makeLoadReads`,
     today); on a `ConwayEngine`, from the wasm heap. The builder does not
     know which;
   - `capabilities`: how a caller varies what it does. A caller asks what
@@ -1986,6 +1986,22 @@ kill-switch numbers are in the PR.
 
 The import rule of 1a stops a file naming Conway's package. It does not
 rename what Share calls the thing.
+
+**Status: built in PR_NUMBER_HERE.** As planned, with these choices. The
+builders take `geometry`, the `GeometrySource` typedef in `engine/Engine.js`
+(the three calls they make and no others). A load reads its engine through
+`engineLoad.reads` (`engineModelLoad.js#makeLoadReads`, the old alias
+renamed), which is itself a `GeometrySource`; no model keeps it.
+`ifcManager.ifcAPI` is gone from a live model: `assembleBatchedModel`,
+`decorateConwayDirectIfcModel` and `makeIndexedModelHandle` lost their alias
+parameter, and what a reader took from the alias it now takes from
+`model.engine` (`propertiesApi`, `release`, `summary`, which
+`engineModelLoad` sets from the `done` packet). The viewer's shared
+`ShareIfcManager` (a cache hit's and a mesh model's) is made by
+`ConwayEngine#makeManager`, so `ShareIfc` no longer holds Conway's object.
+The static test is in `engine/conwayImportBoundary.test.js`, over production
+code (tests and fixtures, which still build `ConwayEngine({ifcAPI})` stubs,
+are outside it).
 
 - **Builds:** the model's builders take `geometry` (a `GeometrySource`)
   where they took `ifcAPI` (`incrementalBatchedBuilder.js`, the three

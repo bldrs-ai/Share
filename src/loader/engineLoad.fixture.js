@@ -40,18 +40,18 @@ export function makeFakeEngine({kind = 'mainThread', canRecapture = kind === 'ma
  * `recapture` to an empty stream.
  *
  * @param {object} options
- * @param {object} options.ifcAPI the load's alias (`load.ifcAPI`), the stub
+ * @param {object} options.reads the load's reads (`load.reads`), the stub
  *   the tail of `parse` reads (coordination, statistics)
  * @param {function(object): Promise<object>|object} options.play given
  *   `{onProgress, onMeshBatch, onPreviewMesh, onIndexed}`; resolves to
  *   `{modelID, recapture}`, or throws as a failed load
  * @param {object} [options.engine] from {@link makeFakeEngine}
- * @return {object} `{ifcAPI, engine, parse, abort, aborted}`
+ * @return {object} `{reads, engine, parse, abort, aborted}`
  */
-export function makeFakeEngineLoad({ifcAPI, play, engine = makeFakeEngine()}) {
-  ifcAPI.engine = engine
+export function makeFakeEngineLoad({reads, play, engine = makeFakeEngine()}) {
+  reads.engine = engine
   const load = {
-    ifcAPI,
+    reads,
     engine,
     aborted: false,
     abort: jest.fn(() => {

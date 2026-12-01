@@ -111,8 +111,8 @@ function makeIfcNamespace() {
 }
 
 
-/** @return {object} Conway IfcAPI stub for the post-build tail of `parse` */
-function makeIfcAPI() {
+/** @return {object} Conway engine-reads stub for the post-build tail of `parse` */
+function makeReads() {
   return {
     GetCoordinationMatrix: jest.fn().mockResolvedValue(
       [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -125,7 +125,7 @@ function makeIfcAPI() {
 
 describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () => {
   let recapture
-  let ifcAPI
+  let reads
   let ifc
   let loader
   // `?feature=batchedMesh` forces the instancing analysis to info level, so
@@ -158,7 +158,7 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
     // eslint-disable-next-line require-await
     recapture = jest.fn(async () => PUMPED)
     createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({
-      ifcAPI,
+      reads,
       play: ({onMeshBatch}) => {
         if (onMeshBatch) {
           onMeshBatch(PUMPED, 4, {done: PUMPED.length, total: PUMPED.length})
@@ -173,7 +173,7 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
     // forces on in two cases below. Given a real shape so the diagnostic
     // completes instead of throwing into its own catch and narrating the
     // suite (PLAYBOOK.md §"Keep the test console clean").
-    ifcAPI = makeIfcAPI()
+    reads = makeReads()
     flatMeshToInstancedModel.mockReturnValue({
       stats: {
         instanceCount: 3,

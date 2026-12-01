@@ -289,7 +289,7 @@ function reportLoadDiagnostics(model, {format, kind, bufferedReason, sourceBytes
   // Only for an engine that runs the source policy (engine/sourcePolicy.js):
   // the page's engine has none, so it has nothing to report a fallback from,
   // and its loads report as they always did (nothing).
-  const summary = model?.ifcManager?.ifcAPI?.summary
+  const summary = model?.engine?.summary
   if (model?.engine?.capabilities?.sourcePolicy === true && summary) {
     const {source, sourceMode} = summary
     if (sourceMode?.reason === SourceModeReason.BUFFERED_FAILED) {
@@ -1106,8 +1106,9 @@ export async function load(
     // would sit in the engine's heap through the idle wait before the writer
     // runs. Burn-in gated with the demand path, as it always was.
     if (isFeatureEnabled('demandGeometry')) {
-      // eslint-disable-next-line new-cap
-      model.ifcManager.ifcAPI.ReleaseModelGeometry?.(model.modelID)
+      // Fire and forget, as the load's reads did before slice N: a failed
+      // release only leaves the heap as it was.
+      engine.release?.({geometry: true})?.catch?.(() => null)
     }
   }
 

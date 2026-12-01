@@ -1201,17 +1201,15 @@ export default function CadView({
     // next property access (Properties panel, GLB cache writer), so this
     // only bounds memory. Conway extension — optional-chained so older
     // conway versions no-op. The IsModelOpen gate keeps cache-hit GLB
-    // loads silent: they share the live conway ifcAPI via
-    // `viewer.IFC.loader.ifcManager` without ever opening model 0, and
-    // an ungated release would log a spurious model-undefined error.
+    // loads silent: they carry no `model.engine` (they share the viewer's
+    // `viewer.IFC.loader.ifcManager`, which never opens model 0), and an
+    // ungated release would log a spurious model-undefined error.
     // Released here at the load's end even when the tree came up at the
     // index: the walk's entities are what the tree's first property reads
     // hit while the geometry streamed.
-    const conwayApi = m.ifcManager?.ifcAPI
-    // eslint-disable-next-line new-cap
-    if (conwayApi?.ReleaseEntityCache && conwayApi.IsModelOpen?.(0)) {
-      // eslint-disable-next-line new-cap
-      conwayApi.ReleaseEntityCache(0)
+    const engine = m.engine
+    if (engine && !engine.closed) {
+      engine.release?.({entityCache: true})?.catch?.(() => null)
     }
   }
 
@@ -1247,7 +1245,7 @@ export default function CadView({
       // Three sources, in preference order:
       //   1. Model's own `getSpatialStructure` (instance method) — attached
       //      by `decorateConwayDirectIfcModel` on cache-miss Conway-direct
-      //      parses (routes to `ifcAPI.properties.getSpatialStructure`),
+      //      parses (routes to `engine.tree`),
       //      by `makeIndexedModelHandle` on the same parses at their index,
       //      or by `convertToShareModel` on cache-hit GLBs that carry the
       //      `BLDRS_spatial_tree` extension (closure returning the cached

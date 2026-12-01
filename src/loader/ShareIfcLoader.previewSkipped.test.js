@@ -86,7 +86,7 @@ describe('loader/ShareIfcLoader skipped preview units', () => {
       // eslint-disable-next-line require-await
       return {modelID: 7, recapture: async () => PUMPED}
     }
-    const ifcAPI = {
+    const reads = {
       GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
       OpenModel: jest.fn(),
       StreamAllMeshes: jest.fn(),
@@ -101,7 +101,7 @@ describe('loader/ShareIfcLoader skipped preview units', () => {
         ifcCamera: {cameraControls: null, perspectiveCamera: null},
       },
     }
-    createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({ifcAPI, play}))
+    createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({reads, play}))
     return await new ShareIfcLoader({engine: makeFakeEngine(), ifc}).parse(new ArrayBuffer(4), jest.fn(), jest.fn())
   }
 

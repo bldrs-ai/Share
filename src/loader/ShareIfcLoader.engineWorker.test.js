@@ -2,7 +2,7 @@
 // layering.md §7 "1a"): an IFC or STEP load gets a WorkerEngine of its own,
 // and a load the route keeps on the main thread gets the viewer's
 // ConwayEngine, through the SAME model load, and everything after the parse
-// assembles against the alias it returns. The load is mocked here; its own
+// builds against the reads it returns. The load is mocked here; its own
 // behaviour is engine/engineModelLoad.test.js's, and the two engines'
 // engine/engineContract.test.js's.
 import ShareIfcLoader, {isEngineWorkerLoad} from './ShareIfcLoader'
@@ -56,8 +56,8 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 const OPENED_MODEL_ID = 7
 
 
-/** @return {object} IfcAPI stub for `parse` and the handle's reads */
-function makeIfcAPI() {
+/** @return {object} engine-reads stub for `parse` and the handle's reads */
+function makeReads() {
   return {
     GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
     OpenModel: jest.fn(),
@@ -114,7 +114,7 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
     facade = {
       engine: workerEngine,
       GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
-      properties: makeIfcAPI().properties,
+      properties: makeReads().properties,
     }
     engineParse = jest.fn(async (buffer, {onMeshBatch, onIndexed}) => {
       await onIndexed?.(OPENED_MODEL_ID)
@@ -124,7 +124,7 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
     })
     // The load's engine is whichever its spawn makes: the route's choice.
     createEngineModelLoad.mockImplementation(({spawn}) => {
-      const load = {ifcAPI: facade, parse: jest.fn(async (...args) => {
+      const load = {reads: facade, parse: jest.fn(async (...args) => {
         load.engine = await spawn()
         facade.engine = load.engine
         return engineParse(...args)
@@ -143,18 +143,17 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
 
   afterEach(() => infoSpy.mockRestore())
 
-  it('an IFC load goes through the worker engine, and assembles against its alias', async () => {
+  it('an IFC load goes through the worker engine, and builds against its reads', async () => {
     const loader = makeLoader()
     loader.type = 'ifc'
     const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())
     expect(model).toBeTruthy()
     expect(engineParse).toHaveBeenCalledTimes(1)
     expect(spawnOfLoad()).toBe(spawnWorker)
-    // The builder and the assembler were handed the load's alias, and the
+    // The builder was handed the load's reads as its GeometrySource, and the
     // model its engine.
     expect(IncrementalBatchedBuilder.mock.calls[0][0]).toBe(facade)
-    expect(assembleBatchedModel.mock.calls[0][1]).toBe(facade)
-    expect(assembleBatchedModel.mock.calls[0][3].engine).toBe(workerEngine)
+    expect(assembleBatchedModel.mock.calls[0][2].engine).toBe(workerEngine)
   })
 
   it('the at-index handle reads through the load\'s engine', async () => {
@@ -332,7 +331,7 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
       expect(createEngineModelLoad).toHaveBeenCalledTimes(1)
       expect(facade.engine).toBe(viewerEngine.forLoad.mock.results[0].value)
       expect(spawnWorker).not.toHaveBeenCalled()
-      expect(assembleBatchedModel.mock.calls[0][3].engine).toBe(viewerEngine.forLoad.mock.results[0].value)
+      expect(assembleBatchedModel.mock.calls[0][2].engine).toBe(viewerEngine.forLoad.mock.results[0].value)
       expect(getConwayDirectLogs().map((l) => l.text)).toContain(note)
     })
 

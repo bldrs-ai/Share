@@ -28,10 +28,6 @@ function engineOver(ifcAPI, modelID) {
 }
 
 
-/** The load's alias of its engine; only its identity matters here. */
-const ALIAS = {alias: true}
-
-
 /* eslint-disable no-magic-numbers */
 describe('model/engineModelReads', () => {
   // open-205 #2029: what the tree, properties and search read while the
@@ -46,7 +42,7 @@ describe('model/engineModelReads', () => {
           getSpatialStructure: jest.fn().mockResolvedValue(tree),
         },
       }
-      const handle = makeIndexedModelHandle(engineOver(ifcAPI, 3), ALIAS)
+      const handle = makeIndexedModelHandle(engineOver(ifcAPI, 3))
       expect(handle.isIndexedModel).toBe(true)
       expect(handle.modelID).toBe(3)
       expect(handle.geometry).toBeUndefined()
@@ -58,7 +54,7 @@ describe('model/engineModelReads', () => {
       expect(ifcAPI.properties.getItemProperties).toHaveBeenCalledWith(3, 42, false)
       expect(handle.getIfcType('IFCWALL')).toBe('IFCWALL')
       // `onModel` and search discriminate an IFC model on its manager.
-      expect(handle.ifcManager.ifcAPI).toBe(ALIAS)
+      expect(handle.ifcManager).not.toHaveProperty('ifcAPI')
       expect(handle.engine).toBeInstanceOf(ConwayEngine)
     })
   })
@@ -82,7 +78,7 @@ describe('model/engineModelReads', () => {
       const ifcAPI = makeIfcAPI()
       ifcAPI.properties.getItemProperties.mockResolvedValue({expressID: 42, Name: {value: 'Wall'}})
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 7), ALIAS, 7)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 7), 7)
       const props = await ifcModel.getItemProperties(42)
       expect(props.Name.value).toBe('Wall')
       // The model's bound modelID (7) flows through — consumers don't
@@ -93,7 +89,7 @@ describe('model/engineModelReads', () => {
     it('forwards recursive arg to getItemProperties', async () => {
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       await ifcModel.getItemProperties(42, true)
       expect(ifcAPI.properties.getItemProperties).toHaveBeenCalledWith(0, 42, true)
     })
@@ -102,7 +98,7 @@ describe('model/engineModelReads', () => {
       const ifcAPI = makeIfcAPI()
       ifcAPI.properties.getPropertySets.mockResolvedValue([{Name: 'Pset_WallCommon'}])
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 3), ALIAS, 3)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 3), 3)
       const psets = await ifcModel.getPropertySets(42)
       expect(psets).toHaveLength(1)
       expect(ifcAPI.properties.getPropertySets).toHaveBeenCalledWith(3, 42, false)
@@ -112,7 +108,7 @@ describe('model/engineModelReads', () => {
       const ifcAPI = makeIfcAPI()
       ifcAPI.properties.getSpatialStructure.mockResolvedValue({expressID: 100, children: []})
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       // Two-arg call (CadView.jsx / IfcIsolator.js shape). The
       // leading arg is ignored — the bound modelID is used instead.
       await ifcModel.getSpatialStructure(0, true)
@@ -123,7 +119,7 @@ describe('model/engineModelReads', () => {
     it('getSpatialStructure accepts a single boolean arg — the cache-hit closure shape', async () => {
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       await ifcModel.getSpatialStructure(true)
       expect(ifcAPI.properties.getSpatialStructure)
         .toHaveBeenCalledWith(0, true, {includeSolids: true})
@@ -136,7 +132,7 @@ describe('model/engineModelReads', () => {
       // that 'names' mode exists to avoid (CadView.jsx load path).
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 7), ALIAS, 7)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 7), 7)
       // Two-arg manager shape (CadView.jsx): (modelID, 'names').
       await ifcModel.getSpatialStructure(0, 'names')
       expect(ifcAPI.properties.getSpatialStructure)
@@ -158,7 +154,7 @@ describe('model/engineModelReads', () => {
       // crash SearchIndex's `key.toLowerCase()`.
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       expect(ifcModel.getIfcType('IFCWALL')).toBe('IFCWALL')
       expect(ifcModel.getIfcType('IFCBUILDINGSTOREY')).toBe('IFCBUILDINGSTOREY')
     })
@@ -166,7 +162,7 @@ describe('model/engineModelReads', () => {
     it('sets capabilities flips: ifcSubsets false, instancePicking + expressIdPicking true', () => {
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       expect(ifcModel.capabilities.ifcSubsets).toBe(false)
       expect(ifcModel.capabilities.instancePicking).toBe(true)
       expect(ifcModel.capabilities.expressIdPicking).toBe(true)
@@ -175,7 +171,7 @@ describe('model/engineModelReads', () => {
     it('binds modelID on the model', () => {
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 17), ALIAS, 17)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 17), 17)
       expect(ifcModel.modelID).toBe(17)
     })
 
@@ -187,9 +183,9 @@ describe('model/engineModelReads', () => {
       // skip.
       const ifcAPI = makeIfcAPI()
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), ALIAS, 0)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 0), 0)
       expect(ifcModel.ifcManager).toBeTruthy()
-      expect(ifcModel.ifcManager.ifcAPI).toBe(ALIAS)
+      expect(ifcModel.ifcManager).not.toHaveProperty('ifcAPI')
       expect(ifcModel.engine).toBeInstanceOf(ConwayEngine)
     })
 
@@ -197,7 +193,7 @@ describe('model/engineModelReads', () => {
       const ifcAPI = makeIfcAPI()
       ifcAPI.properties.getSpatialStructure.mockResolvedValue({expressID: 100})
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 5), ALIAS, 5)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 5), 5)
       // IfcIsolator.js shape: `model.ifcManager.getSpatialStructure(0, false)`.
       // The leading arg is ignored; the bound modelID (5) flows through.
       await ifcModel.ifcManager.getSpatialStructure(0, false)
@@ -209,7 +205,7 @@ describe('model/engineModelReads', () => {
       ifcAPI.properties.getItemProperties.mockResolvedValue({Name: {value: 'X'}})
       ifcAPI.properties.getPropertySets.mockResolvedValue([])
       const ifcModel = new Mesh()
-      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 3), ALIAS, 3)
+      decorateConwayDirectIfcModel(ifcModel, engineOver(ifcAPI, 3), 3)
       await ifcModel.ifcManager.getItemProperties(0, 42, false)
       expect(ifcAPI.properties.getItemProperties).toHaveBeenCalledWith(3, 42, false)
       await ifcModel.ifcManager.getPropertySets(0, 42, false)

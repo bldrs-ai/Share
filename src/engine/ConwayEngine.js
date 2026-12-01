@@ -49,6 +49,7 @@ import {captureEngineExtensions, ifcManagerOver} from './glbEngineCapture'
 import {beginOpenAttempt, conwayRefusedSchema} from './openAttempt'
 import {makeBlobByteStore} from './opfsSourceByteStore'
 import {resolvePropertyTables, schemaTypeName} from './propertyTable'
+import ShareIfcManager from './ShareIfcManager'
 import {enableStepPreviewFinishParse} from './pumpTestSeams'
 
 
@@ -91,11 +92,10 @@ export class ConwayEngine {
     this.makeIfcAPI = makeIfcAPI ?? (ifcAPI ? () => ifcAPI : () => new IfcAPI())
     ifcAPI = ifcAPI ?? this.makeIfcAPI()
     this.kind = 'mainThread'
-    // Conway's object, exposed for the two holders slice 1b and slice N
-    // remove: the viewer's `ShareIfcManager` (a GLB cache hit's and a mesh
-    // model's manager) and a spec's WeakRef proving it is collected
-    // (modelSwitchMemory.spec.ts). Null once closed. No reader outside
-    // `src/engine` calls it: they use this engine.
+    // Conway's object. Outside `src/engine` nothing names it (slice N): the
+    // viewer's `ShareIfcManager` is made by {@link makeManager}, and a spec's
+    // WeakRef proving it is collected (modelSwitchMemory.spec.ts) reaches it
+    // by the same name inside the page. Null once closed.
     this.ifcAPI = ifcAPI
     this.now = now
     this.wasmPath = null
@@ -163,6 +163,19 @@ export class ConwayEngine {
     this.wasmPath = path
     // eslint-disable-next-line new-cap
     this.ifcAPI?.SetWasmPath?.(path)
+  }
+
+
+  /**
+   * The `ShareIfcManager` over this engine's Conway object: the shared
+   * manager a GLB cache hit's model and a mesh model read through
+   * (`viewer.IFC.loader.ifcManager`), so no code outside `src/engine` has to
+   * hold Conway's object to build it.
+   *
+   * @return {ShareIfcManager}
+   */
+  makeManager() {
+    return new ShareIfcManager(this.ifcAPI)
   }
 
 

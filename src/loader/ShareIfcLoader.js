@@ -64,7 +64,7 @@ import debug, {DEBUG, WARN, isLogEnabled} from '../utils/debug'
  * level. Never throws into the load path: a probe failure must not
  * discard a successful parse.
  *
- * @param {object} ifcAPI the load's web-ifc-shaped alias of its engine
+ * @param {object} geometry a GeometrySource (engine/Engine.js): the load's reads of its engine
  * @param {number} modelID
  * @param {Function} getCaptured async thunk returning the parse's whole
  *   FlatMesh stream. A thunk rather than the array because on the streaming
@@ -77,12 +77,12 @@ import debug, {DEBUG, WARN, isLogEnabled} from '../utils/debug'
  *   away — awaited by the caller only to keep the load log's line order
  *   deterministic, not because anything depends on the result
  */
-async function logInstancedModelStats(ifcAPI, modelID, getCaptured, force = false) {
+async function logInstancedModelStats(geometry, modelID, getCaptured, force = false) {
   if (!force && !isLogEnabled(DEBUG)) {
     return
   }
   try {
-    const {stats} = flatMeshToInstancedModel(await getCaptured(), ifcAPI, modelID)
+    const {stats} = flatMeshToInstancedModel(await getCaptured(), geometry, modelID)
     const reduction = stats.vertexReductionRatio.toFixed(2)
     const line =
       `[instancedMeshes] modelID=${modelID} — ` +
@@ -276,18 +276,18 @@ export function clearAabbImposters(ring, session) {
  * @param {object} ifcModel the assembled model root (`ifcModel.userData` is
  *   created if the object does not already have one — mocked three.js Mesh
  *   stand-ins in unit tests do not)
- * @param {object} ifcAPI the load's alias of its engine
+ * @param {object} reads the load's reads of its engine (`engineLoad.reads`)
  * @param {number} modelID
  * @return {?Array<number>} the stamped column-major mat4, or null when the
  *   engine could not answer
  */
-export function stampAppliedCoordination(ifcModel, ifcAPI, modelID) {
-  if (typeof ifcAPI?.GetAppliedCoordinationMatrix !== 'function') {
+export function stampAppliedCoordination(ifcModel, reads, modelID) {
+  if (typeof reads?.GetAppliedCoordinationMatrix !== 'function') {
     return null
   }
   try {
     // eslint-disable-next-line new-cap
-    const applied = ifcAPI.GetAppliedCoordinationMatrix(modelID)
+    const applied = reads.GetAppliedCoordinationMatrix(modelID)
     const frame = validAppliedCoordination(applied)
     if (frame === null) {
       // On the `[conwayDirect]` channel, not `debug()`: this is a designed
@@ -478,8 +478,8 @@ export default class ShareIfcLoader {
     // because a failed or given-up load closes its engine, and the viewer's
     // must survive that for the next parse into it (an auth retry, CadView's
     // re-run after a failure; ConwayEngine.js says why close is terminal).
-    // Everything below is the same code for both: `ifcAPI` is the load's
-    // web-ifc-shaped alias of the engine (engine/engineModelLoad.js), and IFC
+    // Everything below is the same code for both: `reads` is the load's
+    // web-ifc-shaped reads of the engine (engine/engineModelLoad.js), and IFC
     // and STEP alike, STEP's occurrence paths arriving on the same placements
     // the builder reads.
     const onWorker = isEngineWorkerLoad(this.type, scene)
@@ -521,7 +521,8 @@ export default class ShareIfcLoader {
     beginLoadSelection(scene)
     try {
       session.report('Opening model...')
-      const ifcAPI = engineLoad.ifcAPI
+      // The builders take it as their GeometrySource (engine/Engine.js).
+      const reads = engineLoad.reads
       // onProgress is threaded into conway's ON_PROGRESS extension so the
       // opaque gap between 'Parsing model geometry...' and 'Building
       // model...' carries real per-phase counts (headerParse / dataParse /
@@ -597,7 +598,7 @@ export default class ShareIfcLoader {
         }
         try {
           if (builder === null) {
-            builder = new IncrementalBatchedBuilder(ifcAPI, batchModelID, {
+            builder = new IncrementalBatchedBuilder(reads, batchModelID, {
               onBounds: (box) => session.notifyBounds(box),
               coordination,
             })
@@ -618,7 +619,7 @@ export default class ShareIfcLoader {
           debug(WARN).warn('incremental batch append failed; preview fallback:', e)
           try {
             const assembled =
-              flatMeshToBufferGeometry(batch, ifcAPI, batchModelID, {coordination})
+              flatMeshToBufferGeometry(batch, reads, batchModelID, {coordination})
             session.addPreviewMesh(new Mesh(assembled.geometry, assembled.materials))
           } catch (previewError) {
             previewUnitsSkipped++
@@ -641,7 +642,7 @@ export default class ShareIfcLoader {
       // so it cannot be synchronous, and a missed `await` would feed a Promise
       // to a builder that iterates placements — an empty model, silently.
       const onModelIndexed = onIndexed ?
-        () => onIndexed(makeIndexedModelHandle(engineLoad.engine, ifcAPI)) :
+        () => onIndexed(makeIndexedModelHandle(engineLoad.engine)) :
         undefined
       const {modelID, recapture} =
         await engineLoad.parse(buffer, {onProgress, onMeshBatch, onPreviewMesh, onIndexed: onModelIndexed})
@@ -664,7 +665,7 @@ export default class ShareIfcLoader {
         try {
           const incremental = builder.finalize()
           ifcModel = assembleBatchedModel(
-            incremental.batches, ifcAPI, modelID, {scene, root: builder.root, engine, onDepthCap: report?.onLateDepthCap})
+            incremental.batches, modelID, {scene, root: builder.root, engine, onDepthCap: report?.onLateDepthCap})
           buildStats = incremental.stats
         } catch (e) {
           debug(WARN).warn('incremental assembly failed; end-of-load fallback:', e)
@@ -699,7 +700,7 @@ export default class ShareIfcLoader {
       if (ifcModel === undefined && isFeatureEnabled('batchedMesh')) {
         try {
           const batched =
-            buildBatchedConwayModel(await recapture(), ifcAPI, modelID,
+            buildBatchedConwayModel(await recapture(), reads, modelID,
               {scene, coordination, engine, onDepthCap: report?.onLateDepthCap})
           ifcModel = batched.model
           buildStats = batched.stats
@@ -709,10 +710,10 @@ export default class ShareIfcLoader {
       }
       if (ifcModel === undefined) {
         const merged =
-          buildConwayIfcModel(await recapture(), ifcAPI, modelID, {coordination})
+          buildConwayIfcModel(await recapture(), reads, modelID, {coordination})
         ifcModel = merged.mesh
         buildStats = merged.stats
-        decorateConwayDirectIfcModel(ifcModel, engine, ifcAPI, modelID, {scene, onDepthCap: report?.onDepthCap})
+        decorateConwayDirectIfcModel(ifcModel, engine, modelID, {scene, onDepthCap: report?.onDepthCap})
       }
 
       // Drop parse-time imposters before the durable model installs.
@@ -726,14 +727,14 @@ export default class ShareIfcLoader {
       // here and not earlier: the value is only final once the durable walk
       // has run — see stampAppliedCoordination for the timing contract, the
       // inverse, and how it composes with `userData.coordinationOffset`.
-      stampAppliedCoordination(ifcModel, ifcAPI, modelID)
+      stampAppliedCoordination(ifcModel, reads, modelID)
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)
       ifc.addIfcModel(ifcModel)
 
       // eslint-disable-next-line new-cap
-      const matrixArr = await ifcAPI.GetCoordinationMatrix(modelID)
+      const matrixArr = await reads.GetCoordinationMatrix(modelID)
       // NOT the engine's applied frame — conway keeps this CLASSIC web-ifc
       // surface at identity precisely because consumers stamp it onto the
       // model transform, and a non-identity value would apply the recentre a
@@ -779,8 +780,8 @@ export default class ShareIfcLoader {
       // the statistics object is already in hand, and stay empty when there
       // is none.
       let emptinessCounts = {}
-      if (typeof ifcAPI.getStatistics === 'function') {
-        const statsApi = ifcAPI.getStatistics(modelID)
+      if (typeof reads.getStatistics === 'function') {
+        const statsApi = reads.getStatistics(modelID)
         const geometryMemory = statsApi.getGeometryMemory()
         const totalTime = statsApi.getTotalTime()
         // On conway's Statistics from 1.1626.740 (conway#740); they flow to GA
@@ -813,7 +814,7 @@ export default class ShareIfcLoader {
         }).filter(([, count]) => count !== undefined))
         ifcModel.name = statsApi.projectName ?? undefined
         ifcModel.loadStats = {
-          loaderVersion: ifcAPI.getConwayVersion?.(),
+          loaderVersion: reads.getConwayVersion?.(),
           geometryMemory,
           geometryTime: statsApi.getGeometryTime(),
           ifcVersion: statsApi.getVersion(),
@@ -862,20 +863,20 @@ export default class ShareIfcLoader {
             ...emptinessCounts,
           })
         }
-        if (typeof ifcAPI.GetLinearScalingFactor === 'function') {
+        if (typeof reads.GetLinearScalingFactor === 'function') {
           // eslint-disable-next-line new-cap
-          const metresPerUnit = ifcAPI.GetLinearScalingFactor(modelID)
+          const metresPerUnit = reads.GetLinearScalingFactor(modelID)
           const MM = 0.001
           const unitLabel = metresPerUnit === 1 ? 'm' :
             metresPerUnit === MM ? 'mm' : `${metresPerUnit} m`
           parts.push(`units=${unitLabel}`)
         }
-        if (typeof ifcAPI.summary?.wasmBytes === 'number') {
+        if (typeof reads.summary?.wasmBytes === 'number') {
           // The report's heap column is this page's JS heap
           // (performance.memory), which does not count the engine's wasm
           // heap, in a worker (engine-worker.md §2.4 G3) or on this page, so
           // say it on the Total line.
-          parts.push(`engineWasmMb=${Math.round(ifcAPI.summary.wasmBytes / BYTES_PER_MIB)}`)
+          parts.push(`engineWasmMb=${Math.round(reads.summary.wasmBytes / BYTES_PER_MIB)}`)
         }
         session.setSummary(parts)
       } catch (e) {
@@ -902,7 +903,7 @@ export default class ShareIfcLoader {
       // sends each geometry once and the builder keeps the only copy), and
       // both are opt-in or verbose-only (engine-worker.md §2.1 rows 11, 12).
       if (isFeatureEnabled('ifcItemsMapParity') && canRecapture) {
-        runIfcItemsMapParityCheck(ifcAPI, ifcModel, await recapture())
+        runIfcItemsMapParityCheck(reads, ifcModel, await recapture())
       }
       // Instanced-rendering analysis: groups the captured stream by shared
       // `geometryExpressID` and reports the GPU-instancing draw-call +
@@ -912,7 +913,7 @@ export default class ShareIfcLoader {
       // thunk so the recapture happens only if the gate inside actually
       // opens.
       if (canRecapture) {
-        await logInstancedModelStats(ifcAPI, modelID, recapture, isFeatureEnabled('batchedMesh'))
+        await logInstancedModelStats(reads, modelID, recapture, isFeatureEnabled('batchedMesh'))
       }
       // Always-on integration-boundary log. `conwayDirect.spec.ts`
       // (and the deploy-preview smoke checks) gate on `[conwayDirect]

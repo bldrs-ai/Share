@@ -19,7 +19,7 @@
 //   - `IfcUnits` — no consumer reads `viewer.IFC.units` (confirmed by
 //     the §5d.4 consumption sweep); dropped.
 //   - `IfcProperties` — property reads route through Conway
-//     (`ifcAPI.properties.*`) via `ShareIfcManager` / the per-model
+//     (the engine's `properties.*`) via `ShareIfcManager` / the per-model
 //     closures `decorateConwayDirectIfcModel` attaches.
 //
 // So this class is a thin Conway-backed surface exposing exactly what
@@ -44,7 +44,6 @@
 // `forLoad` passes on.
 
 import {ConwayEngine} from '../../engine/ConwayEngine'
-import ShareIfcManager from '../../engine/ShareIfcManager'
 import {isSpaModelNavOn} from '../../utils/spaModelNavMode'
 import {installBvhPatches} from '../../model/bvhPatch'
 
@@ -109,12 +108,12 @@ export default class ShareIfc {
     // See the file header. Lazy-initialised by its first open.
     this.engine = new ConwayEngine()
     // `loader.ifcManager` is the shape consumers read:
-    //   viewer.IFC.loader.ifcManager.{ifcAPI, state.models,
+    //   viewer.IFC.loader.ifcManager.{state.models,
     //     getSpatialStructure, getIfcType, getItemProperties, ...}
     // `ShareIfcManager` (slice 5d.1) provides exactly this surface over
     // the engine's Conway object. A live IFC/STEP model reads through its own
     // `model.engine`; a GLB cache hit and a mesh model read through this.
-    this.loader = {ifcManager: new ShareIfcManager(this.engine.ifcAPI)}
+    this.loader = {ifcManager: this.engine.makeManager()}
     this.selector = makeMaterialSlotSelector()
     // Canonical parse-error slot — `Loader.js` reads `viewer.IFC.ifcLastError`
     // and `ShareIfcLoader.parse` mirrors its writes here.
