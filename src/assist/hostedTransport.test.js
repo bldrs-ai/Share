@@ -253,6 +253,10 @@ describe('assist/hostedTransport', () => {
     expect(say('credits_exhausted', 'anonymous')).toMatch(/Sign in for more/)
     expect(say('credits_exhausted', 'free')).toMatch(/Upgrade to Pro/)
     expect(say('credits_exhausted', 'pro')).not.toMatch(/Upgrade|Sign in/)
+    // No tier names a window: any of the day, 7-day and period caps can refuse.
+    for (const tier of ['anonymous', 'free', 'pro']) {
+      expect(say('credits_exhausted', tier)).not.toMatch(/today|30 days|for the last/)
+    }
     expect(say('assistant_busy', 'anonymous')).toMatch(/Sign in/)
     expect(say('free_requests_exhausted', 'free')).not.toMatch(/Sign in/)
     expect(say('service_unavailable')).toMatch(/^Bldrs AI isn't available/)
