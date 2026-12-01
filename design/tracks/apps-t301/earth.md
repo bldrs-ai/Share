@@ -35,7 +35,7 @@ inside it. One function produces it from what each format carries:
 
 | Source | What it carries | How it becomes the frame |
 |---|---|---|
-| IFC | `IfcMapConversion` / `IfcProjectedCRS`, which Conway composes into `appliedCoordination` ([`model/appliedCoordination.js`](https://github.com/bldrs-ai/Share/blob/234f44c/src/model/appliedCoordination.js)) plus Share's `coordinationOffset` | The CRS's eastings and northings at the model origin, inverse-projected to lon/lat; the conversion's rotation is the heading. |
+| IFC | `IfcProjectedCRS` (the EPSG code) and `IfcMapConversion` (eastings, northings, height, rotation). Today Share keeps neither: `appliedCoordination` ([`model/appliedCoordination.js`](https://github.com/bldrs-ai/Share/blob/234f44c/src/model/appliedCoordination.js)) is only `scale * NormalizeMat * translate(-anchor)` and `coordinationOffset` a render offset, and a GLB-cache load has no CRS at all | The frame contract, and the GLB artifact's stamp with it, is extended to carry the CRS code and the map conversion. Then the eastings and northings at the model origin are inverse-projected to lon/lat, and the conversion's rotation is the heading. |
 | VoxCity `.h5` | `rectangle_vertices` (lon/lat) and `rotation_angle` | The south-west corner is the origin; the rotation is the heading. |
 | CityJSON, CityGML | An EPSG CRS on projected coordinates | Inverse projection of the model's centre; heading from grid convergence. |
 
@@ -96,10 +96,15 @@ that assumption twice:
   view it renders, so there is nothing to prefetch. While its tiles are
   loading the guest must keep asking for paints; once its tile load
   settles, it stops. The guest reports that state to the host each frame.
-- **The guest's frame is part of the paint.** The replay runs inside
-  Share's paint, after the model and before post-passes that read depth
-  (N8AO in the §6e look), and `renderer.resetState()` follows it, since
-  the guest unbinds Share's target.
+- **The guest's frame is part of the paint.** With the §6e look on, the
+  model is drawn into the `EffectComposer`'s off-screen buffer before N8AO
+  and tone mapping. The guest's replay is a composer pass after the
+  model's: its default framebuffer is remapped onto the composer's active
+  buffer (portal-netgl's `screenFramebuffer`, as celestiary maps it onto
+  its `_sceneRT`), which needs a depth-stencil attachment so the model's
+  stencil clips it. A replay into the default framebuffer would be painted
+  over by the next pass. Share's target is rebound after the replay,
+  since the guest unbinds it.
 
 Cesium's own defaults assume it owns the scene: its sky, sun, moon and
 inputs are turned off, its far plane is set from Share's, and its
