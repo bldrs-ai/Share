@@ -120,6 +120,10 @@ any per-account id in GA, the function also writes a step marker,
   (`steps` in `rollup/<period>`);
 - a marker that can't be stored is a log line: the forwarded event is
   already counted, so the page still gets 204.
+- a marker means GA has the first, so a first-reached send that doesn't go
+  (GA unset, a timeout, a non-2xx) deletes its marker and the account's next
+  sign-in or click that month retries. A timeout GA did receive then counts
+  twice, which is rarer and smaller than an account never counted.
 
 The anonymous steps (`anon_limit_stage`, `anon_limit_signin`, Share#2368)
 follow the same rule on the metering token: one event per token per stage.

@@ -313,7 +313,7 @@ export async function recordLoadReport(store, account, report, {tier = null, now
  * @param {?string} [args.from] where the step started (gate, quota, export, profile), for the event
  * @param {object} [args.env]
  * @param {number} args.nowMs
- * @return {Promise<boolean>} whether this call was the first
+ * @return {Promise<boolean>} whether this call sent the first (a failed send keeps no marker, so a later call retries)
  */
 export async function recordFunnelStep(store, account, step, {from = null, env = process.env, nowMs}) {
   const period = usagePeriod(nowMs)
@@ -342,7 +342,16 @@ export async function recordFunnelStep(store, account, step, {from = null, env =
   if (!stillAllowed) {
     return false
   }
-  await sendAccountUsageEvent(env, FIRST_EVENT_OF_STEP[step], {period, ...(from && {from}), source: 'server'})
+  // The marker means "GA has this account's first", so a send that didn't go
+  // (GA unset, a timeout, a non-2xx) takes the marker back: the account's next
+  // sign-in or click this month retries, instead of GA undercounting for good
+  // while `steps` says it was counted (codex on #2407). A timeout GA did in
+  // fact receive then counts twice; rarer and smaller than losing it.
+  const sent = await sendAccountUsageEvent(env, FIRST_EVENT_OF_STEP[step], {period, ...(from && {from}), source: 'server'})
+  if (!sent) {
+    await store.delete(key)
+    return false
+  }
   return true
 }
 

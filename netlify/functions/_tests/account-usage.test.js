@@ -392,6 +392,27 @@ describe('account-usage', () => {
     }
   })
 
+  // codex on #2407: a first-reached send that fails must not keep its marker,
+  // or every later step that month skips the send and GA undercounts for good.
+  it('a first-reached send that fails keeps no marker, so the next sign-in retries it', async () => {
+    Object.assign(process.env, {GA4_MEASUREMENT_ID: 'G-TEST', GA4_API_SECRET: 'secret'})
+    jest.spyOn(console, 'warn').mockImplementation(() => null)
+    sendMeasurementProtocolEvent.mockImplementation(({name}) =>
+      (name === 'signin_first_reached' ? Promise.reject(new Error('GA answered 500')) : Promise.resolve()))
+    try {
+      expect((await accountUsage(post({kind: 'funnel', event: 'login', params: {method: 'github'}}))).status).toBe(204)
+      expect([...store.data.keys()].filter((k) => k.startsWith('step/'))).toEqual([])
+      sendMeasurementProtocolEvent.mockClear()
+      sendMeasurementProtocolEvent.mockImplementation(() => Promise.resolve())
+      await accountUsage(post({kind: 'funnel', event: 'login', params: {method: 'github'}}))
+      expect(sendMeasurementProtocolEvent.mock.calls.map(([a]) => a.name)).toEqual(['login', 'signin_first_reached'])
+      expect([...store.data.keys()].filter((k) => k.startsWith('step/')).map((k) => k.split('/')[3])).toEqual(['signin'])
+    } finally {
+      delete process.env.GA4_MEASUREMENT_ID
+      delete process.env.GA4_API_SECRET
+    }
+  })
+
   it('a step marker that can\'t be stored still forwards the event and answers 204', async () => {
     Object.assign(process.env, {GA4_MEASUREMENT_ID: 'G-TEST', GA4_API_SECRET: 'secret'})
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => null)
