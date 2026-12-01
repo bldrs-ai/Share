@@ -94,12 +94,13 @@ jobs:
       # test accounts live in the Auth0 tenant its deploys use. Share has one
       # project, so this is fixed rather than a repository variable.
       NETLIFY_PROJECT: bldrs-share-prod
-    # For the `remind` job: how the run went, and which tests failed, by name
-    # (liveReporter.js). Never a secret or an error message.
+    # For the `remind` job: how the run went, the network watch's tally, and
+    # the target. Never a secret or an error message. The failed tests'
+    # names travel as an artifact instead (see "Hand the results to the
+    # reminder" below for why).
     outputs:
       setup: ${{ steps.setup.outputs.outcome }}
       smoke: ${{ steps.smoke.outcome }}
-      results: ${{ steps.results.outputs.b64 }}
       network: ${{ steps.netwatch.outputs.target }}
       target: ${{ steps.allowed.outputs.url }}
     steps:
@@ -283,19 +284,21 @@ jobs:
             if [[ "$step" == failure || "$step" == cancelled ]]; then outcome=failure; fi
           done
           echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
-      - name: Read the results
-        id: results
-        if: always()
-        env:
-          RESULTS_FILE: ${{ runner.temp }}/live-smoke-results.json
-        run: |
-          # Base64, not the JSON itself: GitHub drops an output containing
-          # any masked value, and LIVE_SMOKE_ACCOUNTS is multi-line JSON,
-          # masked line by line, so its bare `{` and `}` lines are masks and
-          # every raw JSON output was dropped (remindBroken.mjs#readRun).
-          b64=''
-          if [[ -f "$RESULTS_FILE" ]]; then b64="$(jq -c . "$RESULTS_FILE" | base64 -w0 || echo '')"; fi
-          echo "b64=$b64" >> "$GITHUB_OUTPUT"
+      # The results reach the reminder jobs as an ARTIFACT, never a job
+      # output. GitHub drops an output that contains any masked value, and
+      # LIVE_SMOKE_ACCOUNTS is multi-line JSON, masked line by line, so its
+      # bare `{` and `}` lines are masks: every raw JSON output was dropped
+      # (on every run up to 46503462580), and a base64 one is no fix, since
+      # the masker also masks base64 forms (a trailing `}` encodes as `fQ==`;
+      # Codex on Share#2408). Counts and test names only (liveReporter.js).
+      - name: Hand the results to the reminder
+        if: always() && steps.target.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-smoke-results
+          path: ${{ runner.temp }}/live-smoke-results.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Upload the report
         if: always() && steps.target.outputs.run == 'true'
@@ -327,13 +330,21 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # Absent when the smoke never got to write it (a setup failure);
+      # remindBroken.mjs then reports the run as the runner's.
+      - name: Fetch the smoke's results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: live-smoke-results
+          path: ${{ runner.temp }}/results
       - name: Open, update or close the reminder issue
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SETUP_OUTCOME: ${{ needs.smoke.outputs.setup || 'failure' }}
           SMOKE_OUTCOME: ${{ needs.smoke.outputs.smoke }}
-          RESULTS_B64: ${{ needs.smoke.outputs.results }}
+          RESULTS_FILE: ${{ runner.temp }}/results/live-smoke-results.json
           NETWORK_WATCH: ${{ needs.smoke.outputs.network }}
           TARGET_URL: ${{ needs.smoke.outputs.target }}
         run: node tools/live-smoke/remindBroken.mjs
@@ -357,13 +368,21 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # Absent when the smoke never got to write it (a setup failure);
+      # remindBroken.mjs then reports the run as the runner's.
+      - name: Fetch the smoke's results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: live-smoke-results
+          path: ${{ runner.temp }}/results
       - name: Print what the reminder would write
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SETUP_OUTCOME: ${{ needs.smoke.outputs.setup || 'failure' }}
           SMOKE_OUTCOME: ${{ needs.smoke.outputs.smoke }}
-          RESULTS_B64: ${{ needs.smoke.outputs.results }}
+          RESULTS_FILE: ${{ runner.temp }}/results/live-smoke-results.json
           NETWORK_WATCH: ${{ needs.smoke.outputs.network }}
           TARGET_URL: ${{ needs.smoke.outputs.target }}
         run: node tools/live-smoke/remindBroken.mjs --dry-run

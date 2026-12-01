@@ -31,10 +31,11 @@
  * Env: GITHUB_REPOSITORY, RUN_URL, SMOKE_OUTCOME (the smoke step's outcome:
  * success | failure | cancelled | skipped | ''), SETUP_OUTCOME (the worst
  * outcome of the steps before it), RESULTS_JSON (liveReporter.js's file
- * contents, or ''; RESULTS_B64, the same base64-encoded, wins when set), TARGET_URL,
+ * contents, or ''; RESULTS_FILE, a path to that file, wins when it exists), TARGET_URL,
  * NETWORK_WATCH (netWatch.sh's "<failed> <total>" for the target, or '').
  */
 import {execFile} from 'node:child_process'
+import {existsSync, readFileSync} from 'node:fs'
 
 
 export const LABEL = 'live-smoke-broken'
@@ -72,13 +73,15 @@ const DATE_LENGTH = 'YYYY-MM-DD'.length
 export function readRun(env) {
   let results = null
   try {
-    // Base64 from the workflow: GitHub drops a job output that contains any
-    // masked value, and LIVE_SMOKE_ACCOUNTS is a multi-line JSON secret, which
-    // GitHub masks LINE BY LINE — so its lone `{` and `}` lines are masks, and
-    // every results JSON was dropped ("Skip output 'results' since it may
-    // contain secret", every run through 46503462580). The reminder then saw
-    // no failures and called each failing day runner infrastructure.
-    const text = env.RESULTS_B64 ? Buffer.from(env.RESULTS_B64, 'base64').toString('utf8') : env.RESULTS_JSON
+    // A file from the workflow, handed over as an artifact: a job output
+    // carrying the JSON was dropped by GitHub's secret masker on every run
+    // (live-smoke.yml, "Hand the results to the reminder"), and the
+    // reminder then saw no failures and called each failing day runner
+    // infrastructure.
+    let text = env.RESULTS_JSON
+    if (env.RESULTS_FILE && existsSync(env.RESULTS_FILE)) {
+      text = readFileSync(env.RESULTS_FILE, 'utf8')
+    }
     results = text ? JSON.parse(text) : null
   } catch {
     results = null

@@ -580,14 +580,20 @@ schedule: Actions → live-smoke → "Disable workflow", which also turns off
 dispatch and label runs, or delete the `schedule:` block. A schedule only
 fires from the default branch.
 
-**The results reach the reminder base64-encoded.** GitHub drops a job
+**The results reach the reminder as an artifact.** GitHub drops a job
 output that contains any masked value, and it masks a multi-line secret
 line by line. `LIVE_SMOKE_ACCOUNTS` is pretty-printed JSON, so its lone `{`
-and `}` lines are masks, and every raw JSON results output was dropped
+and `}` lines are masks, and every JSON results output was dropped
 ("Skip output 'results' since it may contain secret", on every run up to
 46503462580). The reminder then saw a failed smoke with no failed tests and
-would have called each failing day runner infrastructure. The workflow now
-passes the results as base64 (`RESULTS_B64`), which has no braces.
+would have called each failing day runner infrastructure. Base64 is no way
+around it, since the masker masks the base64 forms of each value too (a
+trailing `}` encodes as `fQ==`, Codex on Share#2408), so the smoke job
+uploads the results file as the `live-smoke-results` artifact (one day's
+retention) and the reminder jobs download it (`RESULTS_FILE`). Storing the
+secret as single-line JSON would stop the per-line masks too, including
+the `{` and `}` they scatter through ordinary log lines. That is an owner
+change to the repository secret, and the artifact path doesn't depend on it.
 
 ### The runner's network
 
