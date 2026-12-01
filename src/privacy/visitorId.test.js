@@ -1,0 +1,165 @@
+import {
+  VISITOR_ID_MAX_AGE_S,
+  VISITOR_ID_PATTERN,
+  VISITOR_KEY,
+  VISITOR_OFF,
+  hasGlobalPrivacyControl,
+  isValidVisitorId,
+  isVisitorCountingOn,
+  isVisitorIdShape,
+  setVisitorCounting,
+  visitorId,
+} from './visitorId'
+
+
+/* eslint-disable no-magic-numbers */
+const NOW_MS = Date.UTC(2026, 11, 1, 12)
+const NOW_S = NOW_MS / 1000
+const DAY_S = 86400
+
+
+/** @return {object} a Storage-like map, so each test starts empty */
+function memoryStorage() {
+  const data = new Map()
+  return {
+    getItem: jest.fn((k) => (data.has(k) ? data.get(k) : null)),
+    setItem: jest.fn((k, v) => data.set(k, String(v))),
+    removeItem: jest.fn((k) => data.delete(k)),
+    data,
+  }
+}
+
+
+/**
+ * @param {number} word the random word the draw returns
+ * @return {object} a crypto stand-in
+ */
+function fixedCrypto(word) {
+  return {getRandomValues: (arr) => {
+    arr[0] = word
+    return arr
+  }}
+}
+
+
+describe('privacy/visitorId', () => {
+  describe('visitorId', () => {
+    it('draws one id in GA\'s web client-id shape, stamped with the draw time, and stores it', () => {
+      const storage = memoryStorage()
+      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(42), nowMs: NOW_MS})
+      expect(id).toBe(`42.${NOW_S}`)
+      expect(id).toMatch(VISITOR_ID_PATTERN)
+      expect(storage.data.get(VISITOR_KEY)).toBe(id)
+    })
+
+    it('reuses a held id without re-stamping it, so a visit never extends its life', () => {
+      const storage = memoryStorage()
+      const first = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(7), nowMs: NOW_MS})
+      storage.setItem.mockClear()
+      const later = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(8), nowMs: NOW_MS + (300 * DAY_S * 1000)})
+      expect(later).toBe(first)
+      expect(storage.setItem).not.toHaveBeenCalled()
+    })
+
+    it('replaces an id past 13 months with an unrelated one', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `7.${NOW_S - VISITOR_ID_MAX_AGE_S - 1}`)
+      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(99), nowMs: NOW_MS})
+      expect(id).toBe(`99.${NOW_S}`)
+      expect(storage.data.get(VISITOR_KEY)).toBe(id)
+    })
+
+    it('replaces anything that isn\'t an id', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, 'garbage')
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(3), nowMs: NOW_MS})).toBe(`3.${NOW_S}`)
+    })
+
+    it('is null and draws nothing after the visitor turned counting off', () => {
+      const storage = memoryStorage()
+      setVisitorCounting(false, {storage})
+      storage.setItem.mockClear()
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(storage.setItem).not.toHaveBeenCalled()
+      expect(storage.data.get(VISITOR_KEY)).toBe(VISITOR_OFF)
+    })
+
+    it('under Global Privacy Control, is null, draws nothing, and deletes a held id', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
+      storage.setItem.mockClear()
+      expect(visitorId({storage, nav: {globalPrivacyControl: true}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(storage.setItem).not.toHaveBeenCalled()
+      expect(storage.data.has(VISITOR_KEY)).toBe(false)
+    })
+
+    it('is null where storage throws (a private window, blocked site data)', () => {
+      const throwing = {getItem: () => {
+        throw new Error('SecurityError')
+      }, setItem: jest.fn(), removeItem: jest.fn()}
+      expect(visitorId({storage: throwing, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(throwing.setItem).not.toHaveBeenCalled()
+    })
+
+    it('is null, not a throw, when the write fails (quota)', () => {
+      const storage = memoryStorage()
+      storage.setItem.mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+    })
+  })
+
+  describe('the switch', () => {
+    it('reads on by default, off once turned off, and on again after', () => {
+      const storage = memoryStorage()
+      expect(isVisitorCountingOn({storage, nav: {}})).toBe(true)
+      expect(setVisitorCounting(false, {storage})).toBe(true)
+      expect(isVisitorCountingOn({storage, nav: {}})).toBe(false)
+      expect(setVisitorCounting(true, {storage})).toBe(true)
+      expect(isVisitorCountingOn({storage, nav: {}})).toBe(true)
+      expect(storage.data.has(VISITOR_KEY)).toBe(false)
+    })
+
+    it('turning off deletes the held id; turning back on draws an unrelated one', () => {
+      const storage = memoryStorage()
+      const before = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(11), nowMs: NOW_MS})
+      setVisitorCounting(false, {storage})
+      expect(storage.data.get(VISITOR_KEY)).toBe(VISITOR_OFF)
+      setVisitorCounting(true, {storage})
+      const after = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(12), nowMs: NOW_MS + 1000})
+      expect(after).not.toBe(before)
+    })
+
+    it('reads off under Global Privacy Control, whatever is stored', () => {
+      expect(isVisitorCountingOn({storage: memoryStorage(), nav: {globalPrivacyControl: true}})).toBe(false)
+      expect(hasGlobalPrivacyControl({globalPrivacyControl: false})).toBe(false)
+      expect(hasGlobalPrivacyControl(undefined)).toBe(false)
+    })
+
+    it('can\'t store a choice where storage throws', () => {
+      const throwing = {getItem: () => {
+        throw new Error('SecurityError')
+      }}
+      expect(setVisitorCounting(false, {storage: throwing})).toBe(false)
+      expect(isVisitorCountingOn({storage: throwing, nav: {}})).toBe(true)
+    })
+  })
+
+  describe('checks the functions use', () => {
+    it.each([
+      ['a fresh id', `1.${NOW_S}`, true, true],
+      ['13 months less a second', `1.${NOW_S - VISITOR_ID_MAX_AGE_S}`, true, true],
+      ['past 13 months', `1.${NOW_S - VISITOR_ID_MAX_AGE_S - 1}`, true, false],
+      ['a day ahead of the clock', `1.${NOW_S + DAY_S}`, true, true],
+      ['days ahead of the clock', `1.${NOW_S + (2 * DAY_S)}`, true, false],
+      ['a first word over uint32', `4294967296.${NOW_S}`, false, false],
+      ['a third part', `1.2.${NOW_S}`, false, false],
+      ['a number', 1.5, false, false],
+      ['the off marker', VISITOR_OFF, false, false],
+    ])('%s: shape %s, in force %s', (_, id, shape, valid) => {
+      expect(isVisitorIdShape(id)).toBe(shape)
+      expect(isValidVisitorId(id, NOW_MS)).toBe(valid)
+    })
+  })
+})

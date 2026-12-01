@@ -12,6 +12,7 @@ import {
   reportModelOpenFailure,
   triangleBucket,
 } from './modelOpenCount'
+import {VISITOR_ID_PATTERN, VISITOR_KEY} from '../privacy/visitorId'
 import {SESSION_ID_PATTERN, parseModelOpenCountReport} from '../privacy/modelOpenCountReport'
 
 
@@ -206,11 +207,13 @@ describe('app/modelOpenCount', () => {
       expect(pageSession()).not.toBe(first)
     })
 
-    // The guarantee the privacy policy rests on: the id is never put on the
-    // device, so nothing ties one visit to the next.
-    it('is never written to any storage', () => {
+    // The guarantee the privacy policy rests on: the session id is never put
+    // on the device. The one thing a report stores is the visitor id (owner,
+    // 2026-12-01; privacy/visitorId.js), under its own key, and nothing else.
+    it('is never written to any storage; the visitor id is the only write', () => {
+      localStorage.removeItem(VISITOR_KEY)
+      const setItem = jest.spyOn(Storage.prototype, 'setItem')
       const writes = [
-        jest.spyOn(Storage.prototype, 'setItem'),
         jest.spyOn(Object.getPrototypeOf(document), 'cookie', 'set'),
       ]
       const idbOpen = jest.fn()
@@ -228,6 +231,12 @@ describe('app/modelOpenCount', () => {
         for (const spy of writes) {
           expect(spy).not.toHaveBeenCalled()
         }
+        // One draw, under the visitor key, reused by the later reports.
+        expect(setItem.mock.calls).toEqual([[VISITOR_KEY, expect.stringMatching(VISITOR_ID_PATTERN)]])
+        const visitor = localStorage.getItem(VISITOR_KEY)
+        for (const [, body] of nav.sendBeacon.mock.calls) {
+          expect(JSON.parse(body).visitor_id).toBe(visitor)
+        }
         expect(idbOpen).not.toHaveBeenCalled()
         expect(getDirectory).not.toHaveBeenCalled()
         const sessionId = JSON.parse(nav.sendBeacon.mock.calls[0][1]).session_id
@@ -238,6 +247,8 @@ describe('app/modelOpenCount', () => {
           }
         }
       } finally {
+        setItem.mockRestore()
+        localStorage.removeItem(VISITOR_KEY)
         writes.forEach((spy) => spy.mockRestore())
         globalThis.indexedDB = savedIdb
         Object.defineProperty(navigator, 'storage', {value: savedStorage, configurable: true})

@@ -8,6 +8,7 @@ import {
   visitRouteKind,
 } from './pageVisit'
 import {parsePageVisitReport} from '../privacy/pageVisitReport'
+import {VISITOR_ID_PATTERN, VISITOR_KEY, VISITOR_OFF} from '../privacy/visitorId'
 
 
 const PROD = {hostname: 'bldrs.ai', isWebdriver: false, enableInPreview: false}
@@ -164,10 +165,11 @@ describe('app/pageVisit', () => {
   })
 
   // The guarantee the privacy policy rests on: nothing of the visit is put
-  // on the device.
-  it('writes nothing to any storage', () => {
+  // on the device but the visitor id (owner, 2026-12-01; privacy/visitorId.js).
+  it('writes nothing to any storage but the visitor id, which the report carries', () => {
+    localStorage.removeItem(VISITOR_KEY)
+    const setItem = jest.spyOn(Storage.prototype, 'setItem')
     const writes = [
-      jest.spyOn(Storage.prototype, 'setItem'),
       jest.spyOn(Object.getPrototypeOf(document), 'cookie', 'set'),
     ]
     const idbOpen = jest.fn()
@@ -185,10 +187,30 @@ describe('app/pageVisit', () => {
       }
       expect(idbOpen).not.toHaveBeenCalled()
       expect(getDirectory).not.toHaveBeenCalled()
+      expect(setItem.mock.calls).toEqual([[VISITOR_KEY, expect.stringMatching(VISITOR_ID_PATTERN)]])
+      expect(JSON.parse(nav.sendBeacon.mock.calls[0][1]).visitor_id).toBe(localStorage.getItem(VISITOR_KEY))
     } finally {
+      setItem.mockRestore()
+      localStorage.removeItem(VISITOR_KEY)
       writes.forEach((spy) => spy.mockRestore())
       globalThis.indexedDB = savedIdb
       Object.defineProperty(navigator, 'storage', {value: savedStorage, configurable: true})
+    }
+  })
+
+  it.each([
+    ['the visitor turned counting off', () => localStorage.setItem(VISITOR_KEY, VISITOR_OFF), {}],
+    ['the browser sends Global Privacy Control', () => localStorage.removeItem(VISITOR_KEY), {globalPrivacyControl: true}],
+  ])('carries no visitor id, and draws none, when %s', (_, arrange, navExtra) => {
+    _resetPageVisitForTests()
+    arrange()
+    const nav = {...beaconNav(), ...navExtra}
+    try {
+      expect(reportPageVisit({...PROD, nav, pathname: '/'})).toBe(true)
+      expect(JSON.parse(nav.sendBeacon.mock.calls[0][1])).not.toHaveProperty('visitor_id')
+      expect([null, VISITOR_OFF]).toContain(localStorage.getItem(VISITOR_KEY))
+    } finally {
+      localStorage.removeItem(VISITOR_KEY)
     }
   })
 

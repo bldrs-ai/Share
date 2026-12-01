@@ -8,13 +8,16 @@
  *
  * Why: with no GA tag in the browser (#2354), GA counts no visits: no users,
  * sessions, page views, sources or countries. This restores the visit count
- * and its coarse splits without an identifier (design/new/model-open-counts.md
- * §"Page visits").
+ * and its coarse splits (design/new/model-open-counts.md §"Page visits"),
+ * and, through the first-party visitor id, users and returning visitors
+ * (design/new/analytics-consent.md §"The visitor id").
  *
  * What reaches GA: the `page_visit` event with exactly the fields
  * src/privacy/pageVisitReport.js allows (closed enums and GA's own
- * `session_id`), plus `country`. A body with any other key or value, a
- * `country` of its own included, is refused (400).
+ * `session_id`), plus `country`, under the report's visitor id as the client
+ * id, or FIRST_PARTY_CLIENT_ID for a report without one. The visitor id is
+ * never a parameter. A body with any other key or value, a `country` of its
+ * own included, is refused (400).
  *
  * `country` is the only thing this function adds: Netlify's geolocation of
  * the request (`context.geo.country.code`, Functions v2), kept only if it is
@@ -31,7 +34,7 @@
  */
 
 import {MAX_VISIT_BYTES, PAGE_VISIT_EVENT, countryParam, parsePageVisitReport} from '../../src/privacy/pageVisitReport.js'
-import {FIRST_PARTY_CLIENT_ID} from './_lib/firstPartyClientId.js'
+import {FIRST_PARTY_CLIENT_ID, splitVisitorId} from './_lib/firstPartyClientId.js'
 import {gaMeasurementConfig, sendMeasurementProtocolEvent} from './_lib/measurementProtocol.js'
 import {isShareOrigin} from './_lib/shareOrigin.js'
 
@@ -76,11 +79,12 @@ export default async (req, context) => {
     logInfo(`page-visit: ${report.route_kind} not sent to GA: GA4_MEASUREMENT_ID and GA4_API_SECRET are not both set`)
     return new Response(null, {status: HTTP_NO_CONTENT})
   }
-  const params = {...report, country: countryParam(context?.geo?.country?.code)}
+  const {clientId, rest} = splitVisitorId(report, FIRST_PARTY_CLIENT_ID)
+  const params = {...rest, country: countryParam(context?.geo?.country?.code)}
   try {
     // Awaited, not fired and forgotten: Lambda freezes the process when the
     // handler returns, which would cut the POST off.
-    await sendMeasurementProtocolEvent({config, clientId: FIRST_PARTY_CLIENT_ID, name: PAGE_VISIT_EVENT, params})
+    await sendMeasurementProtocolEvent({config, clientId, name: PAGE_VISIT_EVENT, params})
   } catch (err) {
     console.warn(`page-visit: ${report.route_kind} not sent to GA: ${err.message}`)
   }

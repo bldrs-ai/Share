@@ -53,6 +53,15 @@ describe('Privacy', () => {
     expect(loads).toMatch(/never includes a model’s name, path, web address or contents/)
     expect(loads).toMatch(/the only model it names is one of our own sample models/)
     expect(loads).toMatch(/lives only while the page is open/)
+    // design/new/analytics-consent.md §"The visitor id" (owner, 2026-12-01):
+    // what it is, what it's never used for, its lifetime, the opt-out and GPC.
+    const visits = paragraph(getByText, 'Counting visits.')
+    expect(visits).toMatch(/a random number this site keeps in your browser/)
+    expect(visits).toMatch(/never sent with your account, never combined with other information about you, and never used for advertising/)
+    expect(visits).toMatch(/not allowed to use them for its own purposes/)
+    expect(visits).toMatch(/replaced with a new, unrelated one after 13 months/)
+    expect(visits).toMatch(/“Count my visits” in the Profile menu, which deletes the ID/)
+    expect(visits).toMatch(/Global Privacy Control, no ID is kept/)
     // design/new/account-usage.md: per-account records, what they hold, how
     // long, the opt-out, and that limit records stay.
     const account = paragraph(getByText, 'Your account’s usage.')
@@ -79,7 +88,8 @@ describe('Privacy', () => {
   it('says the same about telemetry as the marketing copy', () => {
     const {getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
     const marketing = marketingPolicyText()
-    for (const heading of ['Error and reliability reports.', 'How models load.', 'Your account’s usage.', 'Free-use limits.']) {
+    for (const heading of ['Error and reliability reports.', 'How models load.', 'Counting visits.', 'Your account’s usage.',
+      'Free-use limits.']) {
       expect(marketing).toContain(paragraph(getByText, heading))
     }
   })

@@ -17,6 +17,7 @@ import {reportAuthFailure} from '../../Auth0/reportAuthFailure'
 import {getRenderMode, setRenderMode as saveRenderMode} from '../../privacy/preferences'
 import {trackSubscriptionFromToken} from '../../app/subscriptionTracking'
 import {setUsageReportsPreference, usageReportsEnabled} from '../../app/accountUsage'
+import {hasGlobalPrivacyControl, isVisitorCountingOn, setVisitorCounting} from '../../privacy/visitorId'
 import useStore from '../../store/useStore'
 import {Themes} from '../../theme/Theme'
 import {assertDefinedBoolean} from '../../utils/assert'
@@ -42,6 +43,7 @@ import {
   PaymentOutlined,
   CleaningServicesOutlined as CleaningServicesOutlinedIcon,
   InsightsOutlined as InsightsOutlinedIcon,
+  QueryStatsOutlined as QueryStatsOutlinedIcon,
 } from '@mui/icons-material'
 import {cacheClearSkippedAlert} from '../../OPFS/messages'
 import {clearOPFSCache} from '../../OPFS/utils'
@@ -106,6 +108,20 @@ export default function ProfileControl() {
     if (!saved) {
       setAlert('Couldn\'t save your usage setting. Please try again.')
     }
+  }
+
+
+  // "Count my visits" (design/new/analytics-consent.md §"The visitor id"):
+  // the opt-out from the first-party visitor id, for everyone, signed in or
+  // not. Off deletes the id; Global Privacy Control reads as off and can't be
+  // turned on here, since the browser is asking for it.
+  const [isVisitCountingOn, setIsVisitCountingOn] = useState(() => isVisitorCountingOn())
+  const isGpc = hasGlobalPrivacyControl()
+  const onVisitCountingClick = () => {
+    if (!setVisitorCounting(!isVisitCountingOn)) {
+      setAlert('Couldn\'t save this setting: this browser isn\'t keeping site data.')
+    }
+    setIsVisitCountingOn(isVisitorCountingOn())
   }
 
 
@@ -283,6 +299,18 @@ export default function ProfileControl() {
             {isUsageReportsOn && <CheckOutlinedIcon sx={{marginLeft: 'auto'}}/>}
           </MenuItem>
         )}
+
+        <MenuItem
+          onClick={onVisitCountingClick}
+          disabled={isGpc}
+          role='menuitemcheckbox'
+          aria-checked={isVisitCountingOn}
+          data-testid='menu-visit-counting'
+        >
+          <QueryStatsOutlinedIcon/>
+          <Typography>Count my visits</Typography>
+          {isVisitCountingOn && <CheckOutlinedIcon sx={{marginLeft: 'auto'}}/>}
+        </MenuItem>
 
         <ManageProfile
           isDialogDisplayed={isManageProfileOpen}
