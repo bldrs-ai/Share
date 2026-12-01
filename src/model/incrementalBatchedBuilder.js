@@ -209,6 +209,9 @@ export class IncrementalBatchedBuilder {
     this.geometry = geometry
     this.modelID = modelID
     this.onBounds = opts.onBounds ?? null
+    // The load whose waiting selection this builder adopts and ends
+    // (streamingBatchPick.js#LOAD_SELECTION_OWNER_KEY).
+    this.loadSelectionOwner = opts.loadSelectionOwner ?? null
     this.initialInstances = opts.initialInstances ?? INITIAL_INSTANCES
     this.initialVertices = opts.initialVertices ?? INITIAL_VERTICES
     this.initialIndices = opts.initialIndices ?? INITIAL_INDICES
@@ -579,7 +582,7 @@ export class IncrementalBatchedBuilder {
     this.paintSelection(null, null)
     delete this.root.userData[STREAMING_BATCHES_KEY]
     // The finished model's highlight owns the selection from here.
-    endLoadSelection(this.root.parent)
+    endLoadSelection(this.root.parent, this.loadSelectionOwner)
     const batches = []
     for (const state of [this.opaque, this.transparent]) {
       if (state === null || state.cursor === 0) {

@@ -543,7 +543,7 @@ export default class ShareIfcLoader {
     // Selections made while this load streams are kept for its builder
     // (streamingBatchPick.js#LOAD_SELECTION_KEY), and dropped in the
     // `finally` below however the load ends.
-    beginLoadSelection(root)
+    beginLoadSelection(root, session)
     try {
       session.report('Opening model...')
       // The builders take it as their GeometrySource (engine/Engine.js).
@@ -626,6 +626,7 @@ export default class ShareIfcLoader {
             builder = new IncrementalBatchedBuilder(reads, batchModelID, {
               onBounds: (box) => session.notifyBounds(box),
               coordination,
+              loadSelectionOwner: session,
             })
             root.add(builder.root)
           }
@@ -1014,7 +1015,7 @@ export default class ShareIfcLoader {
       }
       return null
     } finally {
-      endLoadSelection(root)
+      endLoadSelection(root, session)
       if (abortEngineLoad !== null) {
         signal.removeEventListener('abort', abortEngineLoad)
       }

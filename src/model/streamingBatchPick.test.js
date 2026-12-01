@@ -1,6 +1,9 @@
 import {BatchedMesh, Group, Scene} from 'three'
-import {STREAMING_BATCHES_KEY, paintStreamingSelection, streamingBatchRoots, streamingPickOf}
-  from './streamingBatchPick'
+import {
+  LOAD_SELECTION_KEY, STREAMING_BATCHES_KEY, beginLoadSelection, endLoadSelection, paintStreamingSelection,
+  streamingBatchRoots, streamingPickOf,
+} from './streamingBatchPick'
+import {createModelRoot} from './loadEvents'
 
 
 describe('streamingBatchPick', () => {
@@ -21,6 +24,23 @@ describe('streamingBatchPick', () => {
     scene.add(new Group())
     return {scene, root, mesh, builder}
   }
+
+  // The session's root outlives its runs (layering.md §7 "2a"): a run given
+  // up can still be unwinding after the next one began, and its end must not
+  // take the next run's waiting selection away (review round 2 on #2423).
+  it('a load ends only the waiting selection it began', () => {
+    const root = createModelRoot()
+    const superseded = {}
+    const next = {}
+    beginLoadSelection(root, superseded)
+    beginLoadSelection(root, next)
+    endLoadSelection(root, superseded)
+    expect(LOAD_SELECTION_KEY in root.userData).toBe(true)
+    paintStreamingSelection(root, {parents: [7]}, {r: 1, g: 0, b: 0})
+    expect(root.userData[LOAD_SELECTION_KEY].selection.parents).toEqual([7])
+    endLoadSelection(root, next)
+    expect(LOAD_SELECTION_KEY in root.userData).toBe(false)
+  })
 
   it('finds only the roots that offer streaming batches', () => {
     const {scene, root} = streamingScene()

@@ -47,7 +47,8 @@ export const STREAMING_BATCHES_KEY = 'streamingBatches'
  * a streaming builder that installs after it was made to adopt at its first
  * batch (IncrementalBatchedBuilder#appendBatch, which reads it off its own
  * root's parent). On the session's root, not the viewer's scene
- * (layering.md §7 "2a"), so it is per load and per model. Present only while a load
+ * (layering.md §7 "2a"), so it is per model; the load that began it owns it
+ * (LOAD_SELECTION_OWNER_KEY), which makes it per load. Present only while a load
  * is in flight (`beginLoadSelection` / `endLoadSelection`, ShareIfcLoader
  * #parse), so nothing a finished or failed load selected reaches the next
  * load's builder; `{selection, color}`, or null while there is nothing to
@@ -57,26 +58,41 @@ export const LOAD_SELECTION_KEY = 'loadSelection'
 
 
 /**
+ * The load root's `userData` key of the load that began the selection above.
+ * The root outlives its runs (a theme change, the authed retry), and a run
+ * given up can still be unwinding after the next one began: its end must not
+ * take the next run's selection away (review round 2 on #2423).
+ */
+export const LOAD_SELECTION_OWNER_KEY = 'loadSelectionOwner'
+
+
+/**
  * A load has begun streaming under `root`: selections made from now on are
  * kept for its builder.
  *
  * @param {object|null} root the load's root (model/loadEvents.js)
+ * @param {object|null} [owner] the load (ShareIfcLoader passes its
+ *   ProgressiveLoadSession), which alone may end it
  */
-export function beginLoadSelection(root) {
+export function beginLoadSelection(root, owner = null) {
   if (root?.userData) {
     root.userData[LOAD_SELECTION_KEY] = null
+    root.userData[LOAD_SELECTION_OWNER_KEY] = owner
   }
 }
 
 
 /**
- * The load is over, however it ended: keep nothing for a builder.
+ * The load is over, however it ended: keep nothing for a builder. A no-op
+ * when another load has begun one since.
  *
  * @param {object|null} root the load's root
+ * @param {object|null} [owner] the load that began it
  */
-export function endLoadSelection(root) {
-  if (root?.userData) {
+export function endLoadSelection(root, owner = null) {
+  if (root?.userData && root.userData[LOAD_SELECTION_OWNER_KEY] === owner) {
     delete root.userData[LOAD_SELECTION_KEY]
+    delete root.userData[LOAD_SELECTION_OWNER_KEY]
   }
 }
 

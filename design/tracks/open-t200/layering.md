@@ -1307,9 +1307,17 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
 
   | Event on the root | From | The viewer does |
   |---|---|---|
-  | `loadbounds` `{box, elements, reframe}` | `ProgressiveLoadSession`, as previews and batches arrive, and when the preview's frame is stamped (`reframe`) | the camera follow, unless a `#c:` pose pins the camera or the user took it (`cameraLimits.js`, `USER_CAMERA_EVENT`); a background paint after the first mesh |
-  | `firstmesh` | the same, after the first geometry's `loadbounds` | paints at once |
-  | `loadstart` / `loadend` | the same, at its start and once at its finish or abort | `RenderDemand#begin` and its `end`: the load's frame budget |
+  | `loadbounds` `{load, box, elements, reframe}` | `ProgressiveLoadSession`, as previews and batches arrive, and when the preview's frame is stamped (`reframe`) | the camera follow, unless a `#c:` pose pins the camera or the user took it (`cameraLimits.js`, `USER_CAMERA_EVENT`); a background paint after the first mesh |
+  | `firstmesh` `{load}` | the same, after the first geometry's `loadbounds` | paints at once |
+  | `loadstart` / `loadend` `{load}` | the same, at its start and once at its finish or abort | `RenderDemand#begin` and its `end`: the load's frame budget |
+
+  `load` names the load that sent the event. A root outlives its runs (a
+  theme change, the authed retry), and a run given up can still be
+  unwinding after the next one started, so a viewer takes `loadbounds`,
+  `firstmesh` and `loadend` only from the load whose `loadstart` it is
+  following. 2b's attach and detach keep that rule. The streaming
+  selection on the root is owned the same way: a load ends only the
+  selection it began (`streamingBatchPick.js#LOAD_SELECTION_OWNER_KEY`).
 
   `elements` are the load's per-element box stores (`robustBounds.js`
   `ElementBoxes`), which the follow frames by the same robust criterion
