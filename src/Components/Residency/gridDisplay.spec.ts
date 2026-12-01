@@ -1,5 +1,5 @@
 import {Page, expect, test} from '@playwright/test'
-import {SAME_FRAME_TOLERANCE, frameDifference} from '../../tests/e2e/canvasFrame'
+import {CanvasFrame} from '../../tests/e2e/canvasFrame'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {setupVirtualPathIntercept, waitForModelReady} from '../../tests/e2e/models'
 import {captureGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
@@ -44,6 +44,44 @@ function gridPointsInScene(page: Page): Promise<number | null> {
 
 
 /**
+ * Cells whose colour moved at all between two frames. Not
+ * `canvasFrame.ts#frameDifference`: its 16-level cell threshold is sized for
+ * a model shown or hidden, and a one-pixel grid line moves a cell's mean by
+ * less than that. Re-rendering one scene from one camera is exact, so any
+ * change here is a real one.
+ *
+ * @param a a captured frame
+ * @param b another, of the same canvas
+ * @return how many cells differ in some channel by more than 1
+ */
+function changedCells(a: CanvasFrame, b: CanvasFrame): number {
+  let changed = 0
+  for (let cell = 0; cell < a.cols * a.rows; cell++) {
+    for (let channel = 0; channel < 3; channel++) {
+      if (Math.abs(a.rgb[(cell * 3) + channel] - b.rgb[(cell * 3) + channel]) > 1) {
+        changed++
+        break
+      }
+    }
+  }
+  return changed
+}
+
+
+/**
+ * Open the Display menu, and close it again with Escape.
+ *
+ * @param page Playwright page
+ * @param inside what to do with it open
+ */
+async function withDisplayMenu(page: Page, inside: () => Promise<void> = () => Promise.resolve()) {
+  await page.getByTestId('control-button-residency').click()
+  await inside()
+  await page.keyboard.press('Escape')
+}
+
+
+/**
  * @param page Playwright page
  * @return the page's `#d:` token, or null
  */
@@ -68,25 +106,29 @@ describeMobileAndDesktop('Display menu: grid', () => {
   test('turns the model\'s grid on and off, on screen and in the link', async ({page}) => {
     await page.goto(MODEL)
     await waitForModelReady(page)
+    const toggle = page.getByTestId('grid-toggle').locator('input')
+    // The baseline after one open and close of the menu, which by itself
+    // repaints the frame differently from the as-loaded one (measured: 0.14
+    // of the cells, with no grid involved). It also makes the menu read the
+    // engine, and shows the switch off.
+    await withDisplayMenu(page, () => expect(toggle).not.toBeChecked())
     expect(await gridPointsInScene(page)).toBeNull()
     const before = await captureRenderedFrame(page)
 
-    await page.getByTestId('control-button-residency').click()
-    const toggle = page.getByTestId('grid-toggle').locator('input')
-    await expect(toggle).not.toBeChecked()
-    await toggle.check()
-    await page.keyboard.press('Escape')
+    await withDisplayMenu(page, () => toggle.check())
     await expect.poll(() => gridPointsInScene(page)).toBe(GRID_POINTS)
     await expect.poll(() => displayToken(page)).toBe('d:grid=1')
-    expect(frameDifference(before, await captureRenderedFrame(page))).toBeGreaterThan(SAME_FRAME_TOLERANCE)
+    // The lines are on screen.
+    expect(changedCells(before, await captureRenderedFrame(page))).toBeGreaterThan(0)
 
-    await page.getByTestId('control-button-residency').click()
-    await expect(toggle).toBeChecked()
-    await toggle.uncheck()
-    await page.keyboard.press('Escape')
+    await withDisplayMenu(page, async () => {
+      await expect(toggle).toBeChecked()
+      await toggle.uncheck()
+    })
     await expect.poll(() => gridPointsInScene(page)).toBeNull()
     await expect.poll(() => displayToken(page)).toBeNull()
-    expect(frameDifference(before, await captureRenderedFrame(page))).toBeLessThanOrEqual(SAME_FRAME_TOLERANCE)
+    // And gone again: the frame is the one before, exactly.
+    expect(changedCells(before, await captureRenderedFrame(page))).toBe(0)
   })
 
   test('a #d:grid=1 link opens with the grid drawn and the switch on', async ({page}) => {
@@ -109,6 +151,9 @@ describeMobileAndDesktop('Display menu: grid', () => {
     await waitForModelReady(page)
     await waitForGlbLog(glbLogs, 'writer: wrote', CACHE_TIMEOUT_MS)
 
+    // Through a blank page: the same URL with only a new hash would be a
+    // same-document navigation, not a load (as volumeDisplay.spec.ts notes).
+    await page.goto('about:blank')
     await page.goto(`${MODEL}?feature=glbVerbose#d:grid=1`)
     await waitForModelReady(page)
     await waitForGlbLog(glbLogs, 'cache HIT', CACHE_TIMEOUT_MS)
