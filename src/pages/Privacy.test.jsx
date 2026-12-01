@@ -49,7 +49,9 @@ describe('Privacy', () => {
   it('says there is no in-app tracking, and what each always-on report carries', () => {
     const {getByText} = render(<Privacy/>, {wrapper: HelmetThemeCtx})
     const loads = paragraph(getByText, 'How models load.')
-    expect(loads).toMatch(/There is no Google Analytics or other tracking code in the app/)
+    // codex on #2414: no third-party analytics code; our own reporting code is
+    // described, and keeps the visitor id ("Counting visits").
+    expect(loads).toMatch(/There is no Google Analytics tag or other third-party analytics code in the app/)
     expect(loads).toMatch(/never includes a model’s name, path, web address or contents/)
     expect(loads).toMatch(/the only model it names is one of our own sample models/)
     expect(loads).toMatch(/lives only while the page is open/)

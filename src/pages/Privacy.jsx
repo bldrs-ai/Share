@@ -51,8 +51,8 @@ export default function Privacy() {
           our legitimate interest in keeping Bldrs Share secure and working.
         </Typography>
         <Typography variant='body1'>
-          <strong>How models load.</strong> There is no Google Analytics or other tracking code in the app, and
-          no analytics cookies. To learn how Bldrs Share is used and how it performs, the app reports each model
+          <strong>How models load.</strong> There is no Google Analytics tag or other third-party analytics code
+          in the app, and no analytics cookies. To learn how Bldrs Share is used and how it performs, the app reports each model
           you open to our server: the kind of file, its size range, where it came from (your computer, GitHub,
           Google Drive or a web address), whether it was the first model on the page, how long it took to load,
           how complex it was, roughly how many errors and warnings it raised, whether it loaded or failed and at

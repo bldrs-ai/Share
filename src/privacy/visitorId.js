@@ -148,9 +148,7 @@ export function visitorId({storage, nav, cryptoApi = globalThis.crypto, nowMs = 
       return null
     }
     if (hasGlobalPrivacyControl(nav)) {
-      if (held !== null) {
-        s.removeItem(VISITOR_KEY)
-      }
+      forgetVisitorIdUnderGpc({storage: s, nav})
       return null
     }
     if (isValidVisitorId(held, nowMs)) {
@@ -171,6 +169,36 @@ export function visitorId({storage, nav, cryptoApi = globalThis.crypto, nowMs = 
 
 
 /**
+ * Delete a held visitor id when the browser sends Global Privacy Control.
+ * Called on every page load (index.jsx), whatever the host, so a held id never
+ * outlives GPC on a load that sends no report (a deploy preview without its
+ * flag, say); visitorId() and isVisitorCountingOn() call it too. Leaves an
+ * `off` in place, since that is the visitor's own choice. Never throws.
+ *
+ * @param {object} [env]
+ * @param {object} [env.storage]
+ * @param {object} [env.nav]
+ * @return {boolean} whether an id was deleted
+ */
+export function forgetVisitorIdUnderGpc({storage, nav} = {}) {
+  if (!hasGlobalPrivacyControl(nav)) {
+    return false
+  }
+  const s = usableStorage(storage)
+  try {
+    const held = s?.getItem(VISITOR_KEY) ?? null
+    if (held === null || held === VISITOR_OFF) {
+      return false
+    }
+    s.removeItem(VISITOR_KEY)
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+
+/**
  * Whether visits are counted in this browser: what About's "Count my visits"
  * shows. Off after the visitor turned it off, and while the browser sends
  * Global Privacy Control. Where storage can't be used it reads as on: nothing
@@ -183,6 +211,7 @@ export function visitorId({storage, nav, cryptoApi = globalThis.crypto, nowMs = 
  */
 export function isVisitorCountingOn({storage, nav} = {}) {
   if (hasGlobalPrivacyControl(nav)) {
+    forgetVisitorIdUnderGpc({storage, nav})
     return false
   }
   const s = usableStorage(storage)

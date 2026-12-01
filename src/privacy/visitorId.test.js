@@ -3,6 +3,7 @@ import {
   VISITOR_ID_PATTERN,
   VISITOR_KEY,
   VISITOR_OFF,
+  forgetVisitorIdUnderGpc,
   hasGlobalPrivacyControl,
   isValidVisitorId,
   isVisitorCountingOn,
@@ -143,6 +144,33 @@ describe('privacy/visitorId', () => {
       }}
       expect(setVisitorCounting(false, {storage: throwing})).toBe(false)
       expect(isVisitorCountingOn({storage: throwing, nav: {}})).toBe(true)
+    })
+  })
+
+  // codex on #2414: a load that sends no report must still clear a held id.
+  describe('forgetVisitorIdUnderGpc', () => {
+    it('deletes a held id under GPC, with no report involved', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
+      expect(forgetVisitorIdUnderGpc({storage, nav: {globalPrivacyControl: true}})).toBe(true)
+      expect(storage.data.has(VISITOR_KEY)).toBe(false)
+    })
+
+    it('leaves the id without GPC, and leaves the visitor\'s own off in place', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
+      expect(forgetVisitorIdUnderGpc({storage, nav: {}})).toBe(false)
+      expect(storage.data.has(VISITOR_KEY)).toBe(true)
+      storage.setItem(VISITOR_KEY, VISITOR_OFF)
+      expect(forgetVisitorIdUnderGpc({storage, nav: {globalPrivacyControl: true}})).toBe(false)
+      expect(storage.data.get(VISITOR_KEY)).toBe(VISITOR_OFF)
+    })
+
+    it('reading the switch under GPC clears a held id too', () => {
+      const storage = memoryStorage()
+      storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
+      expect(isVisitorCountingOn({storage, nav: {globalPrivacyControl: true}})).toBe(false)
+      expect(storage.data.has(VISITOR_KEY)).toBe(false)
     })
   })
 
