@@ -6,7 +6,9 @@
 // answer must be the same, or `ShareIfcLoader#parse`'s one path would build
 // two different models:
 //   - the events: `indexed` before the first `batch`, `done` last, and the
-//     same sequence of everything but progress on both;
+//     same sequence of everything but progress on both, a run of batches
+//     counted once (a batch ends on a wall-clock budget, so their count is
+//     the machine's);
 //   - every batch's placements, field for field, STEP's occurrence paths
 //     included (a field one engine dropped is a difference here);
 //   - the reads: `tree`, `properties` of a known element, `propertySets`,
@@ -269,6 +271,14 @@ function firstLeaf(node) {
 }
 
 
+/**
+ * @param {Array<string>} events engine event types, in order
+ * @return {Array<string>} the same, with each run of consecutive batches as one
+ */
+function collapseBatchRuns(events) {
+  return events.filter((ev, i) => ev !== EngineEvent.BATCH || events[i - 1] !== EngineEvent.BATCH)
+}
+
 describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
   let consoleLog
   let consoleInfo
@@ -303,7 +313,13 @@ describe.each(['ifc', 'step'])('engine/contract on index.%s', (format) => {
       expect(events.indexOf(EngineEvent.INDEXED)).toBeLessThan(events.indexOf(EngineEvent.BATCH))
       expect(events[events.length - 1]).toBe(EngineEvent.DONE)
     }
-    expect(onWorker.events).toEqual(onPage.events)
+    // The pumps end a batch on a wall-clock budget as well as a unit count
+    // (conway's AP214_PUMP_BATCH_BUDGET_MS is 50 ms), so how many batches a
+    // load splits into depends on the machine, and a slow CI runner can split
+    // one engine's stream where the other's didn't (Share#2420). The contract
+    // is the order of the events; the meshes themselves are compared field
+    // for field below. So a run of batches is compared as one.
+    expect(collapseBatchRuns(onWorker.events)).toEqual(collapseBatchRuns(onPage.events))
   })
 
   it('streams the same placements, field for field', () => {
