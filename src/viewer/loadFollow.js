@@ -77,14 +77,21 @@ export class LoadFollower {
     this.root = root
     /** @type {LoadFollow|null} the follow of the load in flight, if any */
     this.follow = null
+    // The load the follow is for (its `loadstart`'s `load`). The root
+    // outlives its runs, and a run given up can still be unwinding after the
+    // next one started (model/loadEvents.js): its events must not end or
+    // move the follow of the load that replaced it.
+    this.load = null
+    const isFollowed = (event) => this.follow !== null && event.load === this.load
     this.listeners = {
-      [LoadEvent.START]: () => {
+      [LoadEvent.START]: (event) => {
         this.end_()
         this.follow = new LoadFollow(view)
+        this.load = event.load
       },
-      [LoadEvent.BOUNDS]: (event) => this.follow?.onBounds(event),
-      [LoadEvent.FIRST_MESH]: () => this.follow?.onFirstMesh(),
-      [LoadEvent.END]: () => this.end_(),
+      [LoadEvent.BOUNDS]: (event) => isFollowed(event) && this.follow.onBounds(event),
+      [LoadEvent.FIRST_MESH]: (event) => isFollowed(event) && this.follow.onFirstMesh(),
+      [LoadEvent.END]: (event) => isFollowed(event) && this.end_(),
     }
     for (const [type, listener] of Object.entries(this.listeners)) {
       root.addEventListener(type, listener)
@@ -105,6 +112,7 @@ export class LoadFollower {
   end_() {
     this.follow?.end()
     this.follow = null
+    this.load = null
   }
 }
 

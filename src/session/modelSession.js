@@ -470,6 +470,13 @@ export class ModelSession {
     // drops its Conway object, which lets its heap be collected once nothing
     // else holds the model.
     this.releaseLeases()
+    // The root is left alone. At a switch this runs before the viewer it is
+    // shown in is disposed (CadView's [modelPath] effect closes, then
+    // rebuilds), and that dispose is what frees its content: disposeViewer
+    // walks the scene the root is in, and the context's dispose takes the
+    // registered model out of it. Taking the root out of the scene here
+    // would hide it from that walk and leak its GPU memory. Slice 2b frees
+    // it here, with disposeModelRoot after the detach (layering.md §4.9).
   }
 }
 

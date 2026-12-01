@@ -30,10 +30,11 @@ jest.mock('three', () => jest.requireActual('three'))
 // before `./ShareViewer` resolves those deps. The hoisted
 // `jest.mock('three', requireActual)` above still wins for three.
 import '../../__mocks__/shareViewerTestHarness'
-import {BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, Scene} from 'three'
+import {Box3, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, Scene, Vector3} from 'three'
 import {ShareViewer} from './ShareViewer'
 import {flatMeshToBatchedModel} from '../model/flatMeshToBatchedModel'
 import {createModelRoot} from '../model/loadEvents'
+import ProgressiveLoadSession from '../loader/ProgressiveLoadSession'
 import {instanceMapFromGeometry, instanceMapFromOrderedPlacedRanges} from '../model/IfcInstanceMap'
 import Selector from './three/Selector'
 import ThreeContext from './three/ThreeContext'
@@ -1003,6 +1004,73 @@ describe('viewer/ShareViewer per-instance queries while a load streams (no model
     viewer.context = {getModelRoot: () => createModelRoot()}
     expect(ShareViewer.prototype.getRootLevelInstances.call(viewer, 0))
       .toEqual({instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: []})
+  })
+})
+
+
+describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
+  // layering.md §7 "2a": a session's root outlives the viewer it was shown in
+  // (a theme change rebuilds the viewer around the same session), so a
+  // disposed viewer's follower must let go of the root, or the next load
+  // would drive the disposed viewer's camera and RenderDemand.
+  /**
+   * @param {object} scene
+   * @return {object} a viewer over its own camera, controls and demand fakes
+   */
+  function viewerWithView(scene) {
+    const controls = {
+      minDistance: 1, maxDistance: 300,
+      fitToSphere: jest.fn(), update: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    }
+    const camera = {fov: 45, aspect: 1.5, near: 1, far: 100, updateProjectionMatrix: () => undefined}
+    const demand = {
+      begin: jest.fn(() => () => undefined), invalidate: jest.fn(), invalidateBackground: jest.fn(),
+      runFollowMove: jest.fn((move) => move()), isUserDriving: false,
+    }
+    const legacy = {getScene: () => scene, ifcCamera: {cameraControls: controls, perspectiveCamera: camera},
+      renderDemand: demand, dispose: () => undefined}
+    const viewer = Object.create(ShareViewer.prototype)
+    viewer.context = new ThreeContext(legacy)
+    viewer.IFC = {context: legacy}
+    return {viewer, controls, demand}
+  }
+
+  it('a disposed viewer\'s camera and demand hear nothing of the next load into the same root', async () => {
+    const scene = new Scene()
+    const root = createModelRoot()
+    const first = viewerWithView(scene)
+    first.viewer.addModelRoot(root)
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await first.viewer.dispose()
+    } finally {
+      console.warn.mockRestore()
+    }
+    const next = viewerWithView(scene)
+    next.viewer.addModelRoot(root)
+
+    const load = new ProgressiveLoadSession({root})
+    load.notifyBounds(new Box3().setFromCenterAndSize(new Vector3(0, 0, 0), new Vector3(1, 1, 1)))
+    load.finish()
+
+    expect(first.demand.begin).not.toHaveBeenCalled()
+    expect(first.demand.invalidate).not.toHaveBeenCalled()
+    expect(first.controls.fitToSphere).not.toHaveBeenCalled()
+    expect(next.demand.begin).toHaveBeenCalledTimes(1)
+    expect(next.controls.fitToSphere).toHaveBeenCalledTimes(1)
+    // One follower on the root, the shown viewer's: one listener per event.
+    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1])
+  })
+
+  it('showing the root again replaces the follower rather than adding one', () => {
+    const scene = new Scene()
+    const root = createModelRoot()
+    const {viewer} = viewerWithView(scene)
+    viewer.addModelRoot(root)
+    viewer.addModelRoot(root)
+    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1])
+    expect(scene.children.filter((child) => child === root)).toHaveLength(1)
+    expect(viewer.context.getModelRoot() === root).toBe(true)
   })
 })
 

@@ -101,7 +101,7 @@ export default class ProgressiveLoadSession {
     // no load for a viewer to follow.
     this.hasEnded = this.root === null
     if (!this.hasEnded) {
-      emitLoadEvent(this.root, LoadEvent.START)
+      emitLoadEvent(this.root, LoadEvent.START, {load: this})
     }
   }
 
@@ -175,7 +175,7 @@ export default class ProgressiveLoadSession {
         this.state = SessionState.PREVIEWING
       }
       this.growUnion_(box)
-      emitLoadEvent(this.root, LoadEvent.BOUNDS, {box, elements: this.elements})
+      emitLoadEvent(this.root, LoadEvent.BOUNDS, {load: this, box, elements: this.elements})
       this.noteFirstMesh_()
     } catch (e) {
       debug(WARN).warn('preview mesh skipped:', e)
@@ -206,7 +206,7 @@ export default class ProgressiveLoadSession {
       if (this.state === SessionState.IDLE) {
         this.state = SessionState.PREVIEWING
       }
-      emitLoadEvent(this.root, LoadEvent.BOUNDS, {box, elements: this.elements})
+      emitLoadEvent(this.root, LoadEvent.BOUNDS, {load: this, box, elements: this.elements})
       this.noteFirstMesh_()
     } catch (e) {
       debug(WARN).warn('bounds notify skipped:', e)
@@ -232,7 +232,7 @@ export default class ProgressiveLoadSession {
       group.matrix.fromArray(matrixArr)
       group.matrixAutoUpdate = false
       this.rebuildUnion_()
-      emitLoadEvent(this.root, LoadEvent.BOUNDS, {box: null, elements: this.elements, reframe: true})
+      emitLoadEvent(this.root, LoadEvent.BOUNDS, {load: this, box: null, elements: this.elements, reframe: true})
     } catch (e) {
       debug(WARN).warn('preview coordination stamp failed:', e)
     }
@@ -274,7 +274,7 @@ export default class ProgressiveLoadSession {
       return
     }
     this.hasEnded = true
-    emitLoadEvent(this.root, LoadEvent.END)
+    emitLoadEvent(this.root, LoadEvent.END, {load: this})
   }
 
 
@@ -288,7 +288,7 @@ export default class ProgressiveLoadSession {
       return
     }
     this.hasAskedForFirstPaint = true
-    emitLoadEvent(this.root, LoadEvent.FIRST_MESH)
+    emitLoadEvent(this.root, LoadEvent.FIRST_MESH, {load: this})
     try {
       this.onFirstMesh?.()
     } catch (e) {

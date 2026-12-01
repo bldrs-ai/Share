@@ -207,9 +207,12 @@ function scheduleIdleWork(fn) {
  * @param {object} viewer
  * @param {string} loaderType resolved format tag, i.e. `loader.type`
  * @param {Blob} file the source handle, sniffed for its part-21 header
+ * @param {object|null} root the load's root (`ctx.root`): what decides,
+ *   with the route, whether the parse streams in a worker
+ *   (ShareIfcLoader.js#isEngineWorkerLoad), so the two answers can't drift
  * @return {Promise<boolean>}
  */
-export async function canOpenFromStore(viewer, loaderType, file) {
+export async function canOpenFromStore(viewer, loaderType, file, root) {
   if (!PART21_LOADER_TYPES.has(loaderType) || isFeatureEnabled('disableStreamOpen')) {
     return false
   }
@@ -232,9 +235,7 @@ export async function canOpenFromStore(viewer, loaderType, file) {
     if (requirement === 'any') {
       return true
     }
-    const scene = typeof viewer?.IFC?.context?.getScene === 'function' ?
-      viewer.IFC.context.getScene() : null
-    return requirement === 'synchronous' && isEngineWorkerLoad(loaderType, scene)
+    return requirement === 'synchronous' && isEngineWorkerLoad(loaderType, root ?? null)
   } catch (e) {
     debug().warn('Loader#canOpenFromStore: header sniff failed; buffering:', e)
     return false
@@ -766,7 +767,7 @@ export async function load(
       // from the SOURCE handle, before any GLB cache hit can swap `file`
       // for the artifact; the second call site additionally guards on
       // `cameFromGlbCache` so a hit never takes the store path.
-      const canStreamOpen = await canOpenFromStore(viewer, loader.type, opfsSourceFile)
+      const canStreamOpen = await canOpenFromStore(viewer, loader.type, opfsSourceFile, ctx.root)
       bufferedReason = canStreamOpen ? 'store-open-refused' : 'not-store-openable'
 
       // Non-GitHub sources have no upstream sha. Hash the parse buffer

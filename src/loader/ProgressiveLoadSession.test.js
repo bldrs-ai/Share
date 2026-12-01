@@ -36,7 +36,7 @@ function cubeAt(x, size = 1) {
 function recordEvents(root) {
   const events = []
   for (const type of Object.values(LoadEvent)) {
-    root.addEventListener(type, (event) => events.push({type, box: event.box, reframe: event.reframe}))
+    root.addEventListener(type, (event) => events.push({type, load: event.load, box: event.box, reframe: event.reframe}))
   }
   return events
 }
@@ -273,7 +273,10 @@ describe('ProgressiveLoadSession', () => {
       expect(events.map((e) => e.type)).toEqual([
         LoadEvent.START, LoadEvent.BOUNDS, LoadEvent.FIRST_MESH, LoadEvent.BOUNDS, LoadEvent.BOUNDS, LoadEvent.END])
       expect(events[1].box.isBox3).toBe(true)
-      expect(events[4]).toEqual({type: LoadEvent.BOUNDS, box: null, reframe: true})
+      expect(events[4].box === null && events[4].reframe === true).toBe(true)
+      // Each names its load, which is how a follower tells a superseded
+      // run's events from the next run's (viewer/loadFollow.js).
+      expect(events.every((e) => e.load === session)).toBe(true)
     })
 
     // A root nobody follows (a background or headless load, layering.md

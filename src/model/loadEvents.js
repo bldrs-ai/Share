@@ -20,12 +20,17 @@ import debug, {WARN} from '../utils/debug'
  *
  * | Event | When | Fields |
  * |---|---|---|
- * | `loadstart` | the load starts streaming under the root | — |
- * | `loadbounds` | a preview mesh or durable batch lands; the preview's frame moves | `box`, `elements`, `reframe` |
- * | `firstmesh` | after the load's first geometry's `loadbounds` | — |
- * | `loadend` | at its finish or abort, once | — |
+ * | `loadstart` | the load starts streaming under the root | `load` |
+ * | `loadbounds` | a preview mesh or durable batch lands; the preview's frame moves | `load`, `box`, `elements`, `reframe` |
+ * | `firstmesh` | after the load's first geometry's `loadbounds` | `load` |
+ * | `loadend` | at its finish or abort, once | `load` |
  *
- * `box` is the new geometry's world bounds (null for a mesh with none),
+ * `load` names the load that sent it (its ProgressiveLoadSession). A root
+ * outlives its runs (a theme change or the authed retry runs again into the
+ * same session), and a run given up can still be unwinding, its `loadend`
+ * among them, after the next one started: a follower takes events only from
+ * the load whose `loadstart` it is following. `box` is the new geometry's
+ * world bounds (null for a mesh with none),
  * `elements` the load's per-element box stores (model/robustBounds.js
  * #ElementBoxes) that the follow frames, and `reframe` says every preview
  * box moved (a coordination stamp).

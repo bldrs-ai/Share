@@ -560,6 +560,40 @@ describe('viewer/loadFollow', () => {
   })
 
 
+  // The root outlives its runs (a theme change, the authed retry), and a run
+  // given up can still be unwinding after the next one started: its
+  // `loadend` must not stop the next load's follow, nor its bounds move it.
+  it('follows only the load whose start it saw, not a superseded one still unwinding', () => {
+    session.finish()
+    const demand = new RenderDemand()
+    try {
+      const root = createModelRoot()
+      scene.add(root)
+      follower?.dispose()
+      follower = new LoadFollower(root, {
+        getControls: () => controls, getCamera: () => camera, getRenderDemand: () => demand,
+      })
+      const superseded = new ProgressiveLoadSession({root})
+      superseded.addPreviewMesh(cubeAt(0))
+      expect(controls.fits).toHaveLength(1)
+      session = new ProgressiveLoadSession({root})
+      const nextFollow = follower.follow
+      superseded.notifyBounds(new Box3().setFromCenterAndSize(new Vector3(5000, 0, 0), new Vector3(1, 1, 1)))
+      superseded.abort()
+      expect(follower.follow === nextFollow).toBe(true)
+      expect(demand.isOnDemand).toBe(true)
+      expect(controls.fits).toHaveLength(1)
+      session.addPreviewMesh(cubeAt(100))
+      expect(controls.fits).toHaveLength(2)
+      expect(controls.fits[1].center.x).toBeCloseTo(100, 0)
+      session.finish()
+      expect(follower.follow).toBeNull()
+      expect(demand.isOnDemand).toBe(false)
+    } finally {
+      demand.dispose()
+    }
+  })
+
   it('stampCoordination re-frames the union under the group transform', () => {
     session.addPreviewMesh(cubeAt(0))
     follow().lastFitMs = Date.now() - 10000
