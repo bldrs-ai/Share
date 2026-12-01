@@ -113,10 +113,12 @@ export async function sweep(store, nowMs) {
     }
   }
 
-  const yesterday = utcDay(nowMs - MILLIS_PER_DAY)
+  // Only today's bucket is still in use: any earlier day is over, and the
+  // policy is deletion the day after it (codex review on Share#2368).
+  const today = utcDay(nowMs)
   for (const key of await listKeys(store, IP_PREFIX)) {
     const day = dayOf(key, IP_PREFIX)
-    if (day === null || day >= yesterday) {
+    if (day === null || day >= today) {
       continue
     }
     try {

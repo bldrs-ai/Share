@@ -84,8 +84,9 @@ describe('meter-sweep', () => {
       await fake.store.set(ipBucketKey(day, 'h'), JSON.stringify({v: 1, count: 3}))
     }
     const result = await sweep(fake.store, NOW)
-    expect(result.deleted.ipBuckets).toBe(1)
-    expect(keys().sort()).toEqual(['meter/ip/2026-11-24/h', 'meter/ip/2026-11-25/h'])
+    // NOW is on 2026-11-25: yesterday's bucket goes too, only today's stays.
+    expect(result.deleted.ipBuckets).toBe(2)
+    expect(keys().sort()).toEqual(['meter/ip/2026-11-25/h'])
   })
 
   it('adds to a month\'s aggregate across runs', () => {
