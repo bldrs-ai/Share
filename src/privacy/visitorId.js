@@ -52,15 +52,14 @@ const MAX_AGE_DAYS = 396
 export const VISITOR_ID_MAX_AGE_S = MAX_AGE_DAYS * SECONDS_PER_DAY
 
 /**
- * Hosts that are another name for a canonical one, where no id is kept.
- * `localStorage` is per origin, so an opt-out stored on bldrs.ai can't reach
- * www.bldrs.ai. Keeping the id on the canonical host only means an opt-out
- * there covers every place an id can exist. www normally redirects to the
- * apex before anything runs (index/ga.js#PROD_HOSTNAMES keeps it only in case
- * a page renders first); if it does render, its reports go under the fixed id
- * (codex on #2414).
+ * The one host where an id is kept. `localStorage` is per origin, so an
+ * opt-out stored on bldrs.ai can't reach www.bldrs.ai or a deploy preview,
+ * which the report senders also accept (index/ga.js#shouldInitGa). Keeping the
+ * id here only means the opt-out here covers every place an id can exist.
+ * Anywhere else no id is kept, a held one is deleted, and reports go under the
+ * fixed id (codex on #2414, twice).
  */
-export const ALIAS_HOSTNAMES = Object.freeze(['www.bldrs.ai'])
+export const VISITOR_ID_HOSTNAMES = Object.freeze(['bldrs.ai'])
 
 // A draw time this far ahead of the clock is a skewed or forged id, not ours.
 const FUTURE_SLACK_S = SECONDS_PER_DAY
@@ -138,7 +137,8 @@ function usableStorage(storage) {
  * functions' fixed id, as they did before 2026-12-01.
  *
  * Callers are the report senders, which run only on our own hosts
- * (index/ga.js#shouldInitGa), so dev, unit tests and E2E draw nothing.
+ * (index/ga.js#shouldInitGa), and of those an id is kept on bldrs.ai only
+ * (VISITOR_ID_HOSTNAMES), so dev, previews, unit tests and E2E draw nothing.
  * Never throws.
  *
  * @param {object} [env] overrides, for tests
@@ -146,8 +146,8 @@ function usableStorage(storage) {
  * @param {object} [env.nav] navigator
  * @param {object} [env.cryptoApi] crypto
  * @param {number} [env.nowMs]
- * @param {string} [env.hostname] this page's host; on an alias (ALIAS_HOSTNAMES)
- *   no id is kept and any held one is deleted
+ * @param {string} [env.hostname] this page's host; anywhere but
+ *   VISITOR_ID_HOSTNAMES no id is kept and any held one is deleted
  * @return {?string}
  */
 export function visitorId({
@@ -162,7 +162,7 @@ export function visitorId({
     if (held === VISITOR_OFF) {
       return null
     }
-    if (ALIAS_HOSTNAMES.includes(String(hostname ?? '').toLowerCase())) {
+    if (!VISITOR_ID_HOSTNAMES.includes(String(hostname ?? '').toLowerCase())) {
       if (held !== null) {
         s.removeItem(VISITOR_KEY)
       }

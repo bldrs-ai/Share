@@ -17,6 +17,7 @@ import {
 const NOW_MS = Date.UTC(2026, 11, 1, 12)
 const NOW_S = NOW_MS / 1000
 const DAY_S = 86400
+const HOST = 'bldrs.ai'
 
 
 /** @return {object} a Storage-like map, so each test starts empty */
@@ -47,7 +48,7 @@ describe('privacy/visitorId', () => {
   describe('visitorId', () => {
     it('draws one id in GA\'s web client-id shape, stamped with the draw time, and stores it', () => {
       const storage = memoryStorage()
-      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(42), nowMs: NOW_MS})
+      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(42), nowMs: NOW_MS, hostname: HOST})
       expect(id).toBe(`42.${NOW_S}`)
       expect(id).toMatch(VISITOR_ID_PATTERN)
       expect(storage.data.get(VISITOR_KEY)).toBe(id)
@@ -55,9 +56,9 @@ describe('privacy/visitorId', () => {
 
     it('reuses a held id without re-stamping it, so a visit never extends its life', () => {
       const storage = memoryStorage()
-      const first = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(7), nowMs: NOW_MS})
+      const first = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(7), nowMs: NOW_MS, hostname: HOST})
       storage.setItem.mockClear()
-      const later = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(8), nowMs: NOW_MS + (300 * DAY_S * 1000)})
+      const later = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(8), nowMs: NOW_MS + (300 * DAY_S * 1000), hostname: HOST})
       expect(later).toBe(first)
       expect(storage.setItem).not.toHaveBeenCalled()
     })
@@ -65,7 +66,7 @@ describe('privacy/visitorId', () => {
     it('replaces an id past 13 months with an unrelated one', () => {
       const storage = memoryStorage()
       storage.setItem(VISITOR_KEY, `7.${NOW_S - VISITOR_ID_MAX_AGE_S - 1}`)
-      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(99), nowMs: NOW_MS})
+      const id = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(99), nowMs: NOW_MS, hostname: HOST})
       expect(id).toBe(`99.${NOW_S}`)
       expect(storage.data.get(VISITOR_KEY)).toBe(id)
     })
@@ -73,14 +74,14 @@ describe('privacy/visitorId', () => {
     it('replaces anything that isn\'t an id', () => {
       const storage = memoryStorage()
       storage.setItem(VISITOR_KEY, 'garbage')
-      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(3), nowMs: NOW_MS})).toBe(`3.${NOW_S}`)
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(3), nowMs: NOW_MS, hostname: HOST})).toBe(`3.${NOW_S}`)
     })
 
     it('is null and draws nothing after the visitor turned counting off', () => {
       const storage = memoryStorage()
       setVisitorCounting(false, {storage})
       storage.setItem.mockClear()
-      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: HOST})).toBeNull()
       expect(storage.setItem).not.toHaveBeenCalled()
       expect(storage.data.get(VISITOR_KEY)).toBe(VISITOR_OFF)
     })
@@ -89,26 +90,30 @@ describe('privacy/visitorId', () => {
       const storage = memoryStorage()
       storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
       storage.setItem.mockClear()
-      expect(visitorId({storage, nav: {globalPrivacyControl: true}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(visitorId({storage, nav: {globalPrivacyControl: true}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: HOST})).toBeNull()
       expect(storage.setItem).not.toHaveBeenCalled()
       expect(storage.data.has(VISITOR_KEY)).toBe(false)
     })
 
     // codex on #2414: localStorage is per origin, so an opt-out on the apex
     // can't reach www. No id is kept on the alias, so the apex's covers all.
-    it('on www.bldrs.ai, keeps no id and deletes a held one; the apex draws as usual', () => {
+    it.each([
+      ['www.bldrs.ai'],
+      ['deploy-preview-2414--bldrs-share-prod.netlify.app'],
+      ['localhost'],
+    ])('on %s, keeps no id and deletes a held one; bldrs.ai draws as usual', (hostname) => {
       const storage = memoryStorage()
       storage.setItem(VISITOR_KEY, `5.${NOW_S - DAY_S}`)
-      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: 'www.bldrs.ai'})).toBeNull()
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname})).toBeNull()
       expect(storage.data.has(VISITOR_KEY)).toBe(false)
-      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: 'bldrs.ai'})).toBe(`1.${NOW_S}`)
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: HOST})).toBe(`1.${NOW_S}`)
     })
 
     it('is null where storage throws (a private window, blocked site data)', () => {
       const throwing = {getItem: () => {
         throw new Error('SecurityError')
       }, setItem: jest.fn(), removeItem: jest.fn()}
-      expect(visitorId({storage: throwing, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(visitorId({storage: throwing, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: HOST})).toBeNull()
       expect(throwing.setItem).not.toHaveBeenCalled()
     })
 
@@ -117,7 +122,7 @@ describe('privacy/visitorId', () => {
       storage.setItem.mockImplementation(() => {
         throw new Error('QuotaExceededError')
       })
-      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS})).toBeNull()
+      expect(visitorId({storage, nav: {}, cryptoApi: fixedCrypto(1), nowMs: NOW_MS, hostname: HOST})).toBeNull()
     })
   })
 
@@ -134,11 +139,11 @@ describe('privacy/visitorId', () => {
 
     it('turning off deletes the held id; turning back on draws an unrelated one', () => {
       const storage = memoryStorage()
-      const before = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(11), nowMs: NOW_MS})
+      const before = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(11), nowMs: NOW_MS, hostname: HOST})
       setVisitorCounting(false, {storage})
       expect(storage.data.get(VISITOR_KEY)).toBe(VISITOR_OFF)
       setVisitorCounting(true, {storage})
-      const after = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(12), nowMs: NOW_MS + 1000})
+      const after = visitorId({storage, nav: {}, cryptoApi: fixedCrypto(12), nowMs: NOW_MS + 1000, hostname: HOST})
       expect(after).not.toBe(before)
     })
 

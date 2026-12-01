@@ -57,8 +57,8 @@ under one fixed client id for a report without one.
 **What it is.** A random id, `<uint32>.<unix seconds>` (GA's web client-id
 shape: a random word and the second it was drawn), kept in `localStorage`
 under `bldrs.visitor` by `src/privacy/visitorId.js`. It is drawn the first
-time a report is sent, on our own hosts only (`index/ga.js#shouldInitGa`),
-so dev, unit tests and E2E store nothing.
+time a report is sent, and only on bldrs.ai ("One origin" below), so dev,
+deploy previews, unit tests and E2E store nothing.
 
 **What it's for, and nothing else.** The page puts it in the body of the
 cookieless reports (`page_visit`, `model_open_count`). The function takes it
@@ -94,10 +94,11 @@ those limits in every region:
   which is strictly necessary to remember the choice. Reports then go
   under the fixed id again, still counted but linked to nothing.
 - **One origin.** `localStorage` is per origin, so an opt-out on bldrs.ai
-  couldn't reach www.bldrs.ai. No id is kept on www
-  (`visitorId.js#ALIAS_HOSTNAMES`: any held one is deleted and reports go
-  under the fixed id), so the opt-out on the apex covers every place an id
-  can exist. www normally redirects before anything runs.
+  couldn't reach www.bldrs.ai or a deploy preview, both of which the report
+  senders accept. The id is kept on bldrs.ai only
+  (`visitorId.js#VISITOR_ID_HOSTNAMES`). Anywhere else any held one is
+  deleted and reports go under the fixed id, so the opt-out there covers
+  every place an id can exist.
 - **Global Privacy Control is an opt-out.** With
   `navigator.globalPrivacyControl === true`, no id is drawn and any held id
   is deleted.
