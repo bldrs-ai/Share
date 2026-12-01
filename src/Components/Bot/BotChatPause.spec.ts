@@ -31,7 +31,9 @@ const AI_RELAY_PATH = '/.netlify/functions/ai-chat'
  * jitter (at most 4 s).
  */
 const IFC_PATH = '/share/v/p/index.ifc?feature=assist'
-const PAUSED = /^Paused: today's AI credits are used up\. Resumes at \d{1,2}:\d{2}\s(AM|PM)\.$/
+// Names no window since the nested day, 7-day and period caps (Share#2368):
+// which one refused is the relay's business, the resume time is the user's.
+const PAUSED = /^Paused: your free AI credits are used up for now\. Resumes at \d{1,2}:\d{2}\s(AM|PM)\.$/
 const SLOW_TEST_MS = 90000
 const JITTER_MAX_MS = 4000
 // How far ahead each test's resumeAt is: long enough to see the pause (and,
