@@ -5,7 +5,6 @@ import {TooltipIconButton} from './Buttons'
 import CutPlaneMenu from './CutPlane/CutPlaneMenu'
 import ResidencyControl from './Residency/ResidencyControl'
 import {noteUserDisplayChange} from './Share/viewLink'
-import {remountKeyOf} from './remountKey'
 import {
   Close as CloseIcon,
   FilterCenterFocus as FilterCenterFocusIcon,
@@ -39,7 +38,6 @@ import {
  */
 export default function ElementsControl({deselectItems}) {
   const viewer = useStore((state) => state.viewer)
-  const model = useStore((state) => state.model)
   const selectedElement = useStore((state) => state.selectedElement)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const hiddenElements = useStore((state) => state.hiddenElements)
@@ -67,9 +65,7 @@ export default function ElementsControl({deselectItems}) {
          * planes would interact poorly with the isolation subset
          * (which replaces the model's geometry slot).
          */}
-        {/* One per model (remountKey.js): its MUI Menu keeps its first
-            render's closures, and with them the model. */}
-        {!isTempIsolationModeOn && <CutPlaneMenu key={remountKeyOf(model)}/>}
+        {!isTempIsolationModeOn && <CutPlaneMenu/>}
 
         {/*
          * View cube toggle. A viewport navigation aid grouped with the

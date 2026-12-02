@@ -1359,7 +1359,7 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     transition that never rests on an idle on-demand viewer, keeping its
     argument, the model (now returns the promise and holds only the
     sphere); the cut-plane menu's MUI `Menu` kept its first render's
-    closures, and with them the model (remounted per model,
+    closures, and with them the model (its `Menu` remounted per model,
     `Components/remountKey.js`, shared with `ResidencyControl`). The
     renderer's counts (`renderer.info.memory`) showed one more: a deleted
     plane's arrow left its geometries and material on the GPU
