@@ -21,7 +21,7 @@ import {captureRenderedFrame, homepageSetup, setIsReturningUser} from '../tests/
 
 
 /**
- * A theme change sets the background and the look in place (open-t200 slice
+ * A theme change sets the background in place and keeps the look (open-t200 slice
  * 2c, #2325; design/tracks/open-t200/layering.md §7 "2c–2e", engine-worker.md
  * §5.2a "Its slices"), under `?feature=singleViewer`: CadView's theme
  * listener sets the theme's colours on the live viewer
@@ -131,7 +131,7 @@ async function expectBackground(page: Page, rgb: number[]) {
 }
 
 
-describeMobileAndDesktop('open-t200 2c: a theme change sets the background and the look in place', () => {
+describeMobileAndDesktop('open-t200 2c: a theme change sets the background in place and keeps the look', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(LOADS_TIMEOUT_MS)
     await withLook(page)

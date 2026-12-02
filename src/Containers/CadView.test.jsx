@@ -2247,6 +2247,7 @@ describe('CadView', () => {
             const initViewer = jest.spyOn(viewerModule, 'initViewer')
             const setBackground = jest.spyOn(shownViewer, 'setBackground')
             const setHighlightColor = jest.spyOn(shownViewer, 'setHighlightColor')
+            const applyLook = jest.spyOn(shownViewer, 'applyLook')
             const detach = jest.spyOn(ShareViewer.prototype, 'detach')
             try {
               await flipTheme(getTheme())
@@ -2255,6 +2256,7 @@ describe('CadView', () => {
               expect(setBackground).toHaveBeenCalledWith(after)
               expect(setHighlightColor).toHaveBeenCalledWith(getTheme().palette.primary.sceneHighlight)
               expect(initViewer, 'no viewer is built').not.toHaveBeenCalled()
+              expect(applyLook, 'the look is kept, not re-applied').not.toHaveBeenCalled()
               expect(result.current.viewer).toBe(shownViewer)
               expect(detach, 'the root stays shown').not.toHaveBeenCalled()
               expect(calls[0].signal?.aborted ?? false, 'the load goes on').toBe(false)

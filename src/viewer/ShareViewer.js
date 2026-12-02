@@ -745,7 +745,16 @@ export class ShareViewer {
    * `IFC.selector` at each load's start (Containers/viewerTheme.js
    * #applySelectionMaterials). A theme change under one viewer (slice 2c)
    * starts no load, so it sets the colour on the materials already there,
-   * which the shown selection's subsets and the hover pool also draw with.
+   * which the subset paths (the Conway instance-map subsets, `createSubset`,
+   * the hover pool) draw with.
+   *
+   * It does not repaint a selection or hover already painted on a batched
+   * model: `applyBatchedSelection`, `applyBatchedInstanceSelection` and
+   * `paintStreamingSelection` copy the material's colour into per-instance
+   * colours at paint time, and a recoloured hover is deduped by
+   * `_lastBatchedPreselectKey`. Both palettes share one highlight today
+   * (theme/Palette.js), so nothing can show it; when they differ, re-apply
+   * the shown selection here (review of #2434).
    *
    * @param {string|object} color a CSS colour string, or a three Color
    */

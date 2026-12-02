@@ -1323,7 +1323,12 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     for `primary.sceneBackground`, and `setHighlightColor(color)` for
     `primary.sceneHighlight`, which the selection and hover materials
     carry (CadView puts new ones on `IFC.selector` at each load's start;
-    a theme change sets the colour on the ones already given out).
+    a theme change sets the colour on the ones already given out, which
+    the subset paths draw with). A selection or hover already painted on a
+    batched model keeps its colour until it is painted again: the batched
+    paints copy the colour into per-instance colours. Both palettes share
+    one highlight today, so nothing shows it; when they differ, the setter
+    re-applies the shown selection.
   - `setBackground` sets the scene's own `Color` rather than replacing
     it, drops the hover overlay's cached frame (it holds the old colour),
     syncs the Render panel's background swatch (`LightingGui#syncBackground`;
