@@ -181,7 +181,9 @@ export class IfcContext {
   /**
    * Show the canvas in another container: a CadView remounted across route
    * families renders a new one, and the page's one viewer moves into it
-   * (Containers/viewer.js#keptViewer, open-t200 slice 2d).
+   * (Containers/viewer.js#keptViewer, open-t200 slice 2d). Postproduction's
+   * `htmlOverlay` is left where it is, on purpose: that postproduction is
+   * never activated in Share (offscreen-rendering.md inventory #10).
    *
    * @param {HTMLElement} container
    */

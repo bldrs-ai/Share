@@ -2709,7 +2709,6 @@ async function findLoader(pathname, viewer) {
     }
     case 'glb':
     case 'gltf': {
-      viewer.IFC.type = 'glb'
       loader = newGltfLoader()
       fixupCb = glbToThree
       break
@@ -2987,8 +2986,9 @@ function swapToGlbLoader(viewer) {
   // `expressID` from the IFC→GLB cache round-trip), and
   // `attachElementSubsets` gives the model a `createSubset` method
   // that synthesises the selection / preselection meshes directly
-  // from the per-vertex attribute. No need to fake `viewer.IFC.type`.
-  viewer.IFC.type = 'glb'
+  // from the per-vertex attribute. No need to fake `viewer.IFC.type`, which
+  // nothing reads, and which a load must not write: the viewer outlives its
+  // models under one viewer for the page (loadersWriteNoViewer.test.js).
   return [loader, false /* isLoaderAsync */, false /* isFormatText */, false /* isIfc */, glbToThree]
 }
 

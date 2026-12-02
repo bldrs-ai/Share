@@ -214,13 +214,14 @@ describe('PDB Loader', () => {
       expect(MeshPhongMaterial).toHaveBeenCalled()
     })
 
-    test('should set up viewer.getProperties function', () => {
-      pdbToThree(mockPdbData, mockViewer)
+    // On the molecule, never the viewer, which outlives it under one viewer
+    // for the page (open-t200 slice 2d).
+    test('reads an atom\'s properties from the molecule, and leaves the viewer alone', () => {
+      const viewerGetProperties = mockViewer.getProperties
+      const root = pdbToThree(mockPdbData, mockViewer)
 
-      expect(typeof mockViewer.getProperties).toBe('function')
-
-      // Test the getProperties function
-      const props = mockViewer.getProperties(0, 0)
+      expect(mockViewer.getProperties).toBe(viewerGetProperties)
+      const props = root.getItemProperties(0)
       expect(props).toHaveProperty('id', 0)
       expect(props).toHaveProperty('element')
     })
@@ -262,9 +263,9 @@ describe('PDB Loader', () => {
           },
         }
 
-        pdbToThree(pdb, mockViewer)
+        const root = pdbToThree(pdb, mockViewer)
         // The lookupName function is called internally, so we test it indirectly
-        expect(mockViewer.getProperties).toBeDefined()
+        expect(typeof root.getItemProperties(0).element).toBe('string')
       })
     })
 

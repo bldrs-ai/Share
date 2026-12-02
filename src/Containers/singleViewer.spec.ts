@@ -13,12 +13,14 @@ import {
   WALL_LINK,
   WALL_PATH,
   dropGlbArtifacts,
+  holdLoadAtIndex,
   isSameDocument,
   markDocument,
   modelsStillReachableAfterGc,
   openFromSearchBar,
   rememberModelWeakly,
   rememberShownModel,
+  waitForHeldLoad,
   waitForModelOtherThan,
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
@@ -243,6 +245,71 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
       await expectOneViewerAndAFreshC(page, workers)
     })
 
+  // At C, the next model's bind has replaced most of what a detach step
+  // clears (the isolator's model, the clipper's MeshClipper), so a step left
+  // out is masked there. While B is still loading nothing has replaced them:
+  // A must already be collectable.
+  for (const made of ['a cut plane', 'an isolation']) {
+    test(`A is collected while B is still loading, after ${made} in A`, async ({page}) => {
+      await holdLoadAtIndex(page, 2)
+      await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      if (made === 'a cut plane') {
+        await page.getByTestId('control-button-cut-plane').click()
+        await page.getByTestId('menu-item-plan').click()
+        await expect.poll(async () => (await shown(page)).planes, {message: 'A has a cut plane'}).toBe(1)
+      } else {
+        await page.locator('#viewer-container canvas').first().focus()
+        await page.keyboard.press('KeyI')
+        await expect.poll(async () => (await shown(page)).isIsolating, {message: 'A is isolated'}).toBe(true)
+      }
+      await hoverModel(page)
+      await rememberModelWeakly(page, 'A')
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await waitForHeldLoad(page)
+      expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected while B loads').toEqual([])
+      await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
+      await waitForModelSettled(page)
+    })
+  }
+
+  // The formats that do not take the IFC path: a STEP model, and mesh models
+  // (convertToShareModel: under the flag each has a manager of its own,
+  // ShareIfcManager.js#makeMeshModelManager). Leaving one must leave nothing
+  // of it in the viewer: no retainer, and nothing it wrote on the viewer
+  // answering for the next model (a PDB's properties reader did, review of
+  // #2437; loader/loadersWriteNoViewer.test.js is the static half).
+  for (const {format, path} of [
+    {format: 'STEP', path: '/share/v/p/index.step'},
+    {format: 'PDB', path: '/share/v/gh/bldrs-ai/test-models/main/pdb/caffeine.pdb'},
+    {format: 'OBJ', path: '/share/v/gh/bldrs-ai/test-models/main/obj/cut-plane-pick.obj'},
+    {format: 'GLB', path: '/share/v/gh/bldrs-ai/test-models/main/glb/NamedScene.glb'},
+  ]) {
+    test(`a ${format} model left for B is collected, and leaves nothing on the viewer`, async ({page}) => {
+      if (path.startsWith('/share/v/gh/')) {
+        await setupVirtualPathIntercept(page, path, '')
+      }
+      await page.goto(`${path}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await rememberViewer(page)
+      await hoverModel(page)
+      await rememberShownModel(page, 'A')
+      await rememberModelWeakly(page, 'A')
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await waitForModelOtherThan(page, 'A')
+      await waitForModelSettled(page)
+      expect(await page.evaluate(async () => {
+        const w = window as any
+        const viewer = w.store.getState().viewer
+        return {
+          isSame: viewer === w.__firstViewer.viewer,
+          props: (await viewer.getProperties(0, 0)) ?? null,
+        }
+      }), 'the same viewer, which answers no properties of its own').toEqual({isSame: true, props: null})
+      expect(await modelsStillReachableAfterGc(page), `the ${format} model must be garbage-collected`).toEqual([])
+    })
+  }
+
   test('a lost and restored WebGL context still draws C and picks in it', async ({page}) => {
     await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
@@ -279,5 +346,49 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
       }
     }
     expect(picked.length, 'the pick selects an element of C').toBeGreaterThan(0)
+
+    // And the restored viewer is kept for the next open, which draws in it.
+    await rememberShownModel(page, 'C')
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await waitForModelOtherThan(page, 'C')
+    await waitForModelSettled(page)
+    expect(await page.evaluate(() => (window as any).__bldrsViewerCounts().builds), 'still one viewer').toBe(1)
+    await expect.poll(async () => edgeFraction(await captureRenderedFrame(page)), {
+      message: 'the next model draws in the restored viewer',
+    }).toBeGreaterThan(MIN_MODEL_EDGE_FRACTION)
+  })
+
+  // A context that has not come back by the next open is given up there
+  // (Containers/viewer.js#keptViewer), and that open builds a viewer, as a
+  // viewer per open always did: a new canvas in the container, the store's
+  // viewer the live one, the model drawn.
+  test('a WebGL context still lost at the next open is given up, and that open builds a viewer', async ({page}) => {
+    await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await rememberViewer(page)
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      const canvas = (window as any).store.getState().viewer.context.getDomElement()
+      canvas.addEventListener('webglcontextlost', () => resolve(), {once: true})
+      canvas.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()
+    }))
+    await rememberShownModel(page, 'A')
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await waitForModelOtherThan(page, 'A')
+    await waitForModelSettled(page)
+    expect(await page.evaluate(() => {
+      const w = window as any
+      const viewer = w.store.getState().viewer
+      const canvas = viewer.context.getDomElement()
+      return {
+        builds: w.__bldrsViewerCounts().builds,
+        isNewViewer: viewer !== w.__firstViewer.viewer,
+        isLive: viewer.isDisposed === false,
+        isCanvasShown: document.getElementById('viewer-container')?.contains(canvas) === true,
+        isOldCanvasGone: w.__firstViewer.canvas.isConnected === false,
+      }
+    })).toEqual({builds: 2, isNewViewer: true, isLive: true, isCanvasShown: true, isOldCanvasGone: true})
+    await expect.poll(async () => edgeFraction(await captureRenderedFrame(page)), {
+      message: 'B draws in the new viewer',
+    }).toBeGreaterThan(MIN_MODEL_EDGE_FRACTION)
   })
 })
