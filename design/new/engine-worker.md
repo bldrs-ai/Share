@@ -1087,6 +1087,13 @@ and exactly one root.
   the live viewer). No viewer is built, no load is aborted, no model is
   reloaded. in-app-model-switch.md §5.2's "a theme rebuild is not an open"
   becomes true by construction.
+  *As built in slice 2c* (#2325, under `singleViewer`): the look is not
+  re-applied, because it is not the theme's (`model/looks.js`); it is kept
+  as it was. The theme owns two colours, the background and the selection
+  highlight, set by `ShareViewer#setBackground` and `#setHighlightColor`
+  from `Containers/viewerTheme.js#applyThemeInPlace`. layering.md §4.6
+  "As built in 2c" has what `setBackground` also tells (the hover
+  overlay's cache, the Render panel).
 - **A view-settings change** (Widget API `customViewSettings`) reloaded
   the route, to apply settings that colour nothing. Slice V (#2318)
   deleted the `?view=` stack: there is no `viewer.setCustomViewSettings`
@@ -1182,6 +1189,14 @@ read by one predicate, `utils/singleViewerMode.js`, shaped like
     line, the clear colour is the new theme's and the look is kept. With the
     flag off, the toggle rebuilds the viewer as today.
   - *Rollback:* `disableSingleViewer`.
+  - *As built* (#2325): `Containers/themeInPlace.spec.ts`, desktop and
+    mobile. The look is checked as kept by identity (its environment map,
+    post processor and named look) under `withLook`; the clear colour off
+    the drawing buffer. Its flag-off leg drops the GLB artifact first so a
+    reload parses, which is what makes its "Opening model" and worker
+    checks able to fail. A mid-load leg, with and without
+    `disableSpaModelNav`, shows the load finishing into the same viewer
+    on its one worker.
 - **2d. One viewer across switches** (under `singleViewer`, cap 1). A
   switch detaches and closes A and attaches B into the same viewer, on
   every engine route. The main-thread lease moves from the viewer build to

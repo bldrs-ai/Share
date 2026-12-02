@@ -13,6 +13,7 @@
 // widening the cap: the host holds one live model whatever this says, until
 // slice 3b builds cap N (EngineHost.js, `IS_CAP_N_BUILT`).
 import {flags, isFeatureEnabled} from '../FeatureFlags'
+import {viewerPerOpenReason} from './singleViewerMode'
 import {modelPageLoadReason} from './spaModelNavMode'
 
 
@@ -23,6 +24,10 @@ export const SingleModelReason = Object.freeze({
   // Every open is a page load (utils/spaModelNavMode.js), so nothing survives
   // a switch to keep.
   PAGE_LOADS: 'pageLoads',
+  // A viewer per open (utils/singleViewerMode.js, slices 2c–2e): the left
+  // model's scene is disposed with its viewer, so there is nothing to keep.
+  // `disableSingleViewer` (either form) forces cap 1 through this.
+  NO_SINGLE_VIEWER: 'noSingleViewer',
   // `workspace` is off: there is no surface to return to a left model from
   // (#2011 decision 6).
   NO_WORKSPACE: 'noWorkspace',
@@ -36,9 +41,6 @@ export const SingleModelReason = Object.freeze({
  * it in the background. Read at each call, like every `?feature=`: the query
  * rides from one open to the next (`withCurrentSearch`).
  *
- * `NO_SINGLE_VIEWER` (engine-worker.md §5.2) joins after `PAGE_LOADS` when
- * slice 2c adds `utils/singleViewerMode.js`.
- *
  * @return {string|null} a `SingleModelReason`, or null
  */
 export function singleModelReason() {
@@ -47,6 +49,9 @@ export function singleModelReason() {
   }
   if (modelPageLoadReason() !== null) {
     return SingleModelReason.PAGE_LOADS
+  }
+  if (viewerPerOpenReason() !== null) {
+    return SingleModelReason.NO_SINGLE_VIEWER
   }
   if (!isFeatureEnabled('workspace')) {
     return SingleModelReason.NO_WORKSPACE

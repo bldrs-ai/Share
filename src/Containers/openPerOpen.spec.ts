@@ -10,6 +10,7 @@ import {
   markDocument,
   openFromSearchBar,
   rememberShownModel,
+  toggleTheme,
   waitForModelOtherThan,
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
@@ -106,17 +107,3 @@ async function openCounts(page: Page) {
   return {realModelOpen, modelView: realModelOpen}
 }
 
-
-/**
- * Switch day ↔ night from the profile menu, which re-creates the viewer and
- * reloads the model into it (CadView#onModelPath's theme listener).
- *
- * @param page
- */
-async function toggleTheme(page: Page) {
-  await page.getByTestId('control-button-profile').click()
-  const night = page.getByTestId('control-button-profile-menu-item-theme-night')
-  const isNight = (await night.getAttribute('aria-checked')) === 'true'
-  await (isNight ? page.getByTestId('control-button-profile-menu-item-theme-day') : night).click()
-  await page.keyboard.press('Escape')
-}

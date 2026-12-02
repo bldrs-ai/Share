@@ -2185,6 +2185,111 @@ describe('CadView', () => {
       }
     })
 
+    // open-t200 slice 2c (layering.md §7 "2c–2e", engine-worker.md §5.2a):
+    // with one viewer for the page a theme change sets the theme's colours on
+    // the live viewer (Containers/viewerTheme.js#applyThemeInPlace). No viewer
+    // is built, and the load in flight goes on into it with its root shown:
+    // under the in-app switch it is not aborted and reloaded, and with the
+    // switch's kill switch it is not left streaming into a disposed viewer
+    // (the `placeModelInScene` failure that path has with a viewer per open).
+    describe('a theme change with ?feature=singleViewer (slice 2c)', () => {
+      /**
+       * Mount CadView on /index.ifc with `features`, a load that finishes
+       * when told to, and a handle on the theme.
+       *
+       * @param {string} features
+       * @return {Promise<object>} `{result, calls, finish, getTheme}`
+       */
+      async function mountMidLoad(features) {
+        window.history.replaceState(null, '', `/?feature=disableEngineWorker,${features}`)
+        const {result} = renderHook(() => useStore((state) => state))
+        const calls = []
+        let finish = null
+        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
+          const signal = rest[5]?.signal
+          calls.push({path: String(path), signal})
+          return new Promise((resolve, reject) => {
+            finish = () => resolve(getHarness()._loadedModel)
+            signal?.addEventListener('abort', () => reject(new LoadAbortedError()))
+          })
+        })
+        await act(() => result.current.setIsOpfsAvailable(false))
+        await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+        let theme = null
+        const ThemeHandle = () => {
+          theme = useTheme()
+          return null
+        }
+        render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/><ThemeHandle/></ShareMock>)
+        await actAsyncFlush()
+        await waitFor(() => expect(calls.length).toBe(1))
+        return {result, calls, finish: () => finish(), getTheme: () => theme}
+      }
+
+      /**
+       * Flip day ↔ night, and forget the persisted choice so later tests
+       * mount under the default theme.
+       *
+       * @param {object} theme
+       */
+      async function flipTheme(theme) {
+        await act(() => theme.setTheme(theme.palette.mode === 'dark' ? Themes.Day : Themes.Night))
+        await actAsyncFlush()
+        Cookies.remove('preferences.theme')
+      }
+
+      for (const features of ['singleViewer', 'singleViewer,disableSpaModelNav']) {
+        it(`sets the new theme's colours on the same viewer mid-load, and the load finishes into it (${features})`,
+          async () => {
+            const {result, calls, finish, getTheme} = await mountMidLoad(features)
+            const shownViewer = result.current.viewer
+            const before = getTheme().palette.primary.sceneBackground
+            const initViewer = jest.spyOn(viewerModule, 'initViewer')
+            const setBackground = jest.spyOn(shownViewer, 'setBackground')
+            const setHighlightColor = jest.spyOn(shownViewer, 'setHighlightColor')
+            const detach = jest.spyOn(ShareViewer.prototype, 'detach')
+            try {
+              await flipTheme(getTheme())
+              const after = getTheme().palette.primary.sceneBackground
+              expect(after, 'the theme changed').not.toBe(before)
+              expect(setBackground).toHaveBeenCalledWith(after)
+              expect(setHighlightColor).toHaveBeenCalledWith(getTheme().palette.primary.sceneHighlight)
+              expect(initViewer, 'no viewer is built').not.toHaveBeenCalled()
+              expect(result.current.viewer).toBe(shownViewer)
+              expect(detach, 'the root stays shown').not.toHaveBeenCalled()
+              expect(calls[0].signal?.aborted ?? false, 'the load goes on').toBe(false)
+
+              await act(() => finish())
+              await actAsyncFlush()
+              await waitFor(() => expect(result.current.isModelReady).toBe(true))
+              expect(calls.length, 'and the model is not loaded again').toBe(1)
+              expect(result.current.alert).toBeNull()
+            } finally {
+              initViewer.mockRestore()
+              detach.mockRestore()
+            }
+          })
+      }
+
+      it('rebuilds the viewer and reloads the model, as without the flag, under ?feature=disableSingleViewer',
+        async () => {
+          const {result, calls, getTheme} = await mountMidLoad('singleViewer,disableSingleViewer')
+          const shownViewer = result.current.viewer
+          const setBackground = jest.spyOn(shownViewer, 'setBackground')
+          const initViewer = jest.spyOn(viewerModule, 'initViewer')
+          try {
+            await flipTheme(getTheme())
+            expect(initViewer).toHaveBeenCalledTimes(1)
+            expect(setBackground).not.toHaveBeenCalled()
+            expect(calls[0].signal.aborted).toBe(true)
+            await waitFor(() => expect(calls.length).toBe(2))
+            expect(result.current.viewer).not.toBe(shownViewer)
+          } finally {
+            initViewer.mockRestore()
+          }
+        })
+    })
+
     // open-205 #2019: the left load's writes are dropped because its session
     // is closed, not only because its work stopped. Here A's load finishes as
     // the user leaves (its parse resolved before the abort could reject it),

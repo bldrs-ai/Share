@@ -8,6 +8,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  Color,
   ColorManagement,
   EquirectangularReflectionMapping,
   LinearSRGBColorSpace,
@@ -699,6 +700,59 @@ export class ShareViewer {
       m.roughness = config.roughness
       m.metalness = config.metalness
     })
+    requestPaint()
+  }
+
+
+  /**
+   * Set the scene's background colour in place: the day/night theme's
+   * `sceneBackground` (theme/Palette.js). Under one viewer for the page
+   * (utils/singleViewerMode.js, slice 2c) a theme change calls this
+   * (Containers/viewerTheme.js#applyThemeInPlace) where it used to build a
+   * viewer around the new colour, so what read the colour at the build has to
+   * be told here:
+   *   - the Color is set, not replaced: the Render panel's Scene > background
+   *     control (LightingGui) sets the same object, and its swatch is synced
+   *     to it here, as a newly built panel would have read it;
+   *   - the hover overlay's cached frame holds the old colour, so it is
+   *     dropped and the next frame is a full paint (three/hoverOverlay.js);
+   *   - a paint is asked for, rather than left to the scene probe
+   *     (renderDemandHooks.js), so the new colour shows at once.
+   * The look (tone map, IBL, AO, the contact shadow) is not the theme's
+   * (model/looks.js) and is kept.
+   *
+   * @param {string|object} color a CSS colour string, or a three Color
+   */
+  setBackground(color) {
+    const scene = this.context?.getScene?.()
+    if (!scene) {
+      return
+    }
+    if (scene.background?.isColor) {
+      scene.background.set(color)
+    } else {
+      scene.background = new Color(color)
+    }
+    this.highlighter?.hoverOverlay?.invalidate()
+    this._lookGui?.syncBackground()
+    requestPaint()
+  }
+
+
+  /**
+   * Set the selection and hover highlight's colour in place: the theme's
+   * `sceneHighlight`, which CadView puts on the two materials of
+   * `IFC.selector` at each load's start (Containers/viewerTheme.js
+   * #applySelectionMaterials). A theme change under one viewer (slice 2c)
+   * starts no load, so it sets the colour on the materials already there,
+   * which the shown selection's subsets and the hover pool also draw with.
+   *
+   * @param {string|object} color a CSS colour string, or a three Color
+   */
+  setHighlightColor(color) {
+    for (const material of [this.selector?.getSelectionMaterial(), this.selector?.getPreselectionMaterial()]) {
+      material?.color?.set?.(color)
+    }
     requestPaint()
   }
 

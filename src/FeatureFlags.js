@@ -233,6 +233,23 @@ export const flags = [
   // before any URL flag, so a `?feature=workspace` link cannot widen the cap.
   // Declared in slice 1b, before anything widens the cap.
   {name: 'disableBackgroundSessions', isActive: false},
+  // One viewer for the page (open-205 #2011 decisions 7 and 9; slices 2c–2e
+  // of design/tracks/open-t200/layering.md, engine-worker.md §5.2a). 2c: a
+  // theme change sets the background and the highlight in place instead of
+  // rebuilding the viewer and reloading the model into it (CadView's theme
+  // listener, Containers/viewerTheme.js). Off until 2e's burn-in;
+  // utils/singleViewerMode.js is the one predicate. When 2e turns it on, do
+  // NOT roll back by setting it to false: `?feature=singleViewer` in a URL
+  // would still turn it on for that link. Roll back with
+  // `disableSingleViewer` below.
+  {name: 'singleViewer', isActive: false},
+  // OFF-switch for the single viewer above, the same inverted shape as
+  // `disableSpaModelNav`: `?feature=disableSingleViewer` is the per-session
+  // way back to a viewer per open and per theme change, and `isActive: true`
+  // here is the PROD ROLLBACK, which singleViewerMode.js reads before any URL
+  // flag. Either also forces cap 1 (utils/backgroundSessionsMode.js): with a
+  // viewer per open no scene outlives a switch.
+  {name: 'disableSingleViewer', isActive: false},
   // Render on demand for the whole session (open-205 story #2055,
   // design/new/offscreen-rendering.md §7.1): between loads as well as during
   // them (#2043), the viewer paints only when something changed, so an idle

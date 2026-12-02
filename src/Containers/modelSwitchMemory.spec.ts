@@ -1,11 +1,15 @@
-import {expect, Page, test, Worker} from '@playwright/test'
+import {expect, Page, test} from '@playwright/test'
+import {watchEngineWorkers} from '../tests/e2e/engineWorker'
 import {describeMobileAndDesktop} from '../tests/e2e/formFactor'
 import {setupVirtualPathIntercept, waitForModelReady} from '../tests/e2e/models'
 import {
   BOX_PATH,
   HOME_PATH,
+  holdLoadAtIndex,
   openBoxFromSearchBar,
   rememberShownModel,
+  toggleTheme,
+  waitForHeldLoad,
   waitForModelOtherThan,
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
@@ -47,7 +51,6 @@ import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
  * loaded. IFC and STEP in the worker, and IFC on the main-thread engine
  * (the kill switch), whose open cannot be interrupted but whose pump stops.
  */
-const ENGINE_WORKER_SUFFIX = '/Engine.worker.js'
 // Two model loads, plus the GLB writer after each.
 const TWO_LOADS_TIMEOUT_MS = 90_000
 // `terminate()` runs when the next viewer is built; give the target's
@@ -60,32 +63,6 @@ const WORKER_CLOSE_TIMEOUT_MS = 10_000
 // the task that last dereferenced it).
 const GC_ROUNDS = 5
 const GC_PAUSE_MS = 100
-
-
-type EngineWorker = {closed: boolean}
-
-
-/**
- * Record every engine worker the page starts, in order, and whether it has
- * closed. Call before `page.goto`.
- *
- * @param page
- * @return the list, kept current
- */
-function watchEngineWorkers(page: Page): EngineWorker[] {
-  const workers: EngineWorker[] = []
-  page.on('worker', (worker: Worker) => {
-    if (!worker.url().endsWith(ENGINE_WORKER_SUFFIX)) {
-      return
-    }
-    const entry = {closed: false}
-    workers.push(entry)
-    worker.on('close', () => {
-      entry.closed = true
-    })
-  })
-  return workers
-}
 
 
 /**
@@ -260,47 +237,6 @@ describeMobileAndDesktop('open-205: an in-app model switch frees the engine it l
 })
 
 
-/**
- * Hold the `nth` load's geometry pump (1 = the page's first) at its index
- * until the test lets it go (`window.__bldrsTestReleaseHeldPump`); every
- * other load passes straight through. The conway loaders await
- * `__bldrsTestHoldGeometryPump` between the deferred open and the first
- * batch, in the worker load too, whose engine then starts paused
- * (engine/engineModelLoad.js). Call before `page.goto`.
- *
- * @param page
- * @param nth
- */
-async function holdLoadAtIndex(page: Page, nth: number) {
-  await page.addInitScript((heldLoad) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any
-    let loads = 0
-    w.__bldrsTestHoldGeometryPump = () => {
-      loads++
-      if (loads !== heldLoad) {
-        return Promise.resolve()
-      }
-      return new Promise<void>((resolve) => {
-        w.__bldrsTestReleaseHeldPump = resolve
-      })
-    }
-  }, nth)
-}
-
-
-/**
- * Wait until the held load is parked at its index.
- *
- * @param page
- */
-async function waitForHeldLoad(page: Page) {
-  await page.waitForFunction(() =>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    typeof (window as any).__bldrsTestReleaseHeldPump === 'function')
-}
-
-
 /** What of the shown model the store and the page say, for the A/B checks. */
 type ShownState = {
   isModelReady: boolean,
@@ -448,22 +384,6 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
 })
 
 
-/**
- * Flip the theme from the profile menu, which re-creates the viewer
- * (CadView registers `initViewer` as a theme listener) and reloads the
- * model into the new one.
- *
- * @param page
- */
-async function changeTheme(page: Page) {
-  await page.getByTestId('control-button-profile').click()
-  const night = page.getByTestId('control-button-profile-menu-item-theme-night')
-  const isNight = (await night.getAttribute('aria-checked')) === 'true'
-  await (isNight ? page.getByTestId('control-button-profile-menu-item-theme-day') : night).click()
-  await page.keyboard.press('Escape')
-}
-
-
 describeMobileAndDesktop('open-205: a theme change while the model is still loading reloads it', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(TWO_LOADS_TIMEOUT_MS)
@@ -493,7 +413,7 @@ describeMobileAndDesktop('open-205: a theme change while the model is still load
       w.__viewerBefore = new w.WeakRef(w.store.getState().viewer)
     })
 
-    await changeTheme(page)
+    await toggleTheme(page)
     await waitForModelReady(page, TWO_LOADS_TIMEOUT_MS)
 
     expect(await page.evaluate(() => {

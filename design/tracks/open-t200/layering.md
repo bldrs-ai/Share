@@ -1311,6 +1311,26 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     placement frame; 2d decides what a first attach of a filled root does.
   - Attach does not yet start the residency motion driver or reapply the
     look: both still run at the load's end as before, and 2d moves them.
+- **As built in 2c** (#2325, slice 2c of three): under `singleViewer`
+  (`utils/singleViewerMode.js`) CadView's theme listener calls
+  `Containers/viewerTheme.js#applyThemeInPlace` on the live viewer, and
+  nothing is built, bound, aborted or reloaded. Three things differ from
+  the sketch above:
+  - A theme change does not call `applyLook`: the look is the profile
+    menu's (`model/looks.js`), not the theme's, so it is kept as it is,
+    environment map, post processor and AO included. What the theme does
+    own is two colours, and each has its setter: `setBackground(color)`
+    for `primary.sceneBackground`, and `setHighlightColor(color)` for
+    `primary.sceneHighlight`, which the selection and hover materials
+    carry (CadView puts new ones on `IFC.selector` at each load's start;
+    a theme change sets the colour on the ones already given out).
+  - `setBackground` sets the scene's own `Color` rather than replacing
+    it, drops the hover overlay's cached frame (it holds the old colour),
+    syncs the Render panel's background swatch (`LightingGui#syncBackground`;
+    a rebuilt viewer built a new panel that read it afresh), and asks for
+    a paint.
+  - With no live viewer to set them on (WebGL was unavailable), a theme
+    change still runs the rebuild path, which is what retries the build.
 - **Attach** adds the root to the scene, registers its models for
   picking (`context.items.ifcModels`, which the loader fills today),
   binds the isolator, highlighter and clipper to it, restores `viewState`
@@ -2221,6 +2241,22 @@ As engine-worker.md §5.2a's 2b–2d, renumbered, with two changes:
 E2Es are §5.2a's, plus: StrictMode's double mount builds one viewer and
 attaches once (a counter in the dev hook); `renderer.info.memory` after
 A → B equals a fresh page's B.
+
+- **As built in 2c** (#2325): `utils/singleViewerMode.js#viewerPerOpenReason`
+  (rollback, flag off, kill switch, in that order) with `singleViewer` and
+  `disableSingleViewer` in `FeatureFlags.js`; `backgroundSessionsMode.js`
+  returns `NO_SINGLE_VIEWER` after `PAGE_LOADS`, so either form of
+  `disableSingleViewer`, and the flag being off, forces cap 1. Until 2d
+  the flag changes only what a theme change does: a switch still builds a
+  viewer, and with the flag on and `workspace` the cap predicate says
+  `on`, which nothing reads as more than one model until 3b's
+  `IS_CAP_N_BUILT`. §4.6 "As built in 2c" has the viewer side. The E2E is
+  `Containers/themeInPlace.spec.ts`; it adds a mid-load leg, with and
+  without `disableSpaModelNav`: with a viewer per theme change and that
+  kill switch, a theme change mid-load left the load streaming into the
+  disposed viewer, where `placeModelInScene` threw and the model never
+  came up (recorded on #2315). One viewer removes that path; the flag-off
+  path is unchanged.
 
 ### 3a. Session state, the projection, `load(source, ctx)`
 
