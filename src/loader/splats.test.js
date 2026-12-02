@@ -1,5 +1,6 @@
 import {Box3, Group, Scene, Vector3} from 'three'
-import splatsToThree, {newSplatLoader, splatTypes} from './splats'
+import splatsToThree, {SPARK_RENDERER_NAME, newSplatLoader, splatTypes} from './splats'
+import {createModelRoot} from '../model/loadEvents'
 
 
 // Spark is mocked: its real module boots a wasm sorter + workers that
@@ -31,6 +32,11 @@ jest.mock('@sparkjsdev/spark', () => {
     constructor(options) {
       super()
       this.options = options
+    }
+
+    /** Records that it was freed. */
+    dispose() {
+      this.disposed = true
     }
   }
   return {SplatMesh, SparkRenderer}
@@ -84,23 +90,54 @@ describe('splats', () => {
     expect(root.geometry).toBeDefined()
   })
 
-  it('adds exactly one SparkRenderer per scene across loads', async () => {
+  it('hangs the SparkRenderer on the load\'s root, not in any scene (layering.md §7 "2b")', async () => {
     const viewer = newMockViewer()
+    const root = createModelRoot()
+    const mesh = await newSplatLoader('ply').parse(new ArrayBuffer(1))
+    const model = splatsToThree(mesh, viewer, {root})
+    expect(viewer.scene.children).toEqual([])
+    expect(model.children).toEqual([mesh])
+    expect(typeof root.userData.view?.attach).toBe('function')
+    expect(splatsToThree(mesh, viewer).isGroup).toBe(true)
+  })
+
+  it('the root\'s view adds one SparkRenderer at attach and keeps painting until detach', async () => {
+    const viewer = newMockViewer()
+    let holds = 0
+    viewer.context.getRenderDemand = () => ({
+      keepPainting: () => {
+        holds++
+        return () => holds--
+      },
+    })
     const spark = require('@sparkjsdev/spark')
     const isSparkRenderer = (obj) => obj instanceof spark.SparkRenderer
-    const meshA = await newSplatLoader('ply').parse(new ArrayBuffer(1))
-    splatsToThree(meshA, viewer)
+    const root = createModelRoot()
+    splatsToThree(await newSplatLoader('ply').parse(new ArrayBuffer(1)), viewer, {root})
+    const view = root.userData.view
+    view.attach(viewer)
+    view.attach(viewer)
+    const [added] = viewer.scene.children.filter(isSparkRenderer)
     expect(viewer.scene.children.filter(isSparkRenderer)).toHaveLength(1)
-    const meshB = await newSplatLoader('ply').parse(new ArrayBuffer(1))
-    splatsToThree(meshB, viewer)
+    expect(added.name).toBe(SPARK_RENDERER_NAME)
+    expect(holds).toBe(1)
+    view.detach(viewer)
+    expect(viewer.scene.children).toEqual([])
+    expect(added.disposed).toBe(true)
+    expect(holds).toBe(0)
+    view.attach(viewer)
     expect(viewer.scene.children.filter(isSparkRenderer)).toHaveLength(1)
+    view.dispose()
+    expect(viewer.scene.children).toEqual([])
   })
 
   it('skips SparkRenderer setup in renderer-less contexts', async () => {
     const scene = new Scene()
     const viewer = {context: {getRenderer: () => undefined, getScene: () => scene}}
+    const root = createModelRoot()
     const mesh = await newSplatLoader('ply').parse(new ArrayBuffer(1))
-    expect(() => splatsToThree(mesh, viewer)).not.toThrow()
+    expect(() => splatsToThree(mesh, viewer, {root})).not.toThrow()
+    root.userData.view.attach(viewer)
     expect(scene.children).toHaveLength(0)
   })
 })

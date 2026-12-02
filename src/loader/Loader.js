@@ -38,6 +38,7 @@ import {yieldForPaint} from '../utils/scheduling'
 import {updateRecentFileLastModified} from '../connections/persistence'
 import {testUuid} from '../utils/strings'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
+import {addModelToRoot} from '../model/loadEvents'
 import {attachElementSubsets, attachInstanceMapSubsets, summariseElementIdAttribute} from '../model/elementSubsets'
 import {
   attachGeometryExpressIds,
@@ -1264,12 +1265,10 @@ export async function load(
       }
     }
     convertToShareModel(model, viewer, {fileName: sourceFileName})
-    // Under the load's root, then registered for picking: addIfcModel puts
-    // nothing in a scene (layering.md §7 "2a"). ShareIfcLoader#parse does the
-    // same for IFC and STEP.
-    ctx.root?.add(model)
-    viewer.IFC.addIfcModel(model)
-    viewer.IFC.loader.ifcManager.state.models.push(model)
+    // Under the load's root, which tells the viewer showing it to register
+    // the model for picking (model/loadEvents.js#addModelToRoot; layering.md
+    // §7 "2b"). ShareIfcLoader#parse does the same for IFC and STEP.
+    addModelToRoot(ctx.root, model)
   }
 
   // Used for GA stats
@@ -2469,7 +2468,9 @@ export async function readModel(
       // showing the previous stage until they are done (Share#2101).
       await yieldForPaint()
     }
-    model = fixupCb(model, viewer)
+    // The load's root, for a fixup that hangs view resources on it (a
+    // splat's SparkRenderer, loader/splats.js).
+    model = fixupCb(model, viewer, {root: parseOptions.root ?? null})
   }
 
   // TODO(pablo): generalize our handling to multi-mesh

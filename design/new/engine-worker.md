@@ -1071,6 +1071,14 @@ and exactly one root.
   the camera and planes; drop its `MeshClipper`, stop its motion driver, clear the
   highlighter's and the hover overlay's references to it, `isolator.setModel(null)`;
   remove `session.root` from the scene. **Nothing is disposed.**
+- **As built in slice 2b** (#2324; layering.md §4.6 "As built in 2b"):
+  `viewer/rootAttachment.js` does attach and detach, the binder is
+  `Containers/rootBinding.js`, `model/disposeRoot.js#disposeModelRoot`
+  frees a root's content from `ModelSession#close` and a new run's start,
+  the isolator reads the state port (allowlist entry 10 gone), and a
+  splat's SparkRenderer is the root's `userData.view`. The viewer is
+  still built per open; detach's `viewState` adds `visibility` to the
+  camera and planes.
 - **A switch.** Cap 1: detach A, `A.close()` (which now also disposes
   A's root, below), attach B. Cap N: detach A, attach B; A keeps its root.
   Either way the viewer, the renderer and the context stay.

@@ -377,6 +377,9 @@ holds 12 pairs, from 18 on `main` after V: entries 1–6 below are gone.
 **Measured after 2a** (#2423), on its branch: 9 pairs, from 11 on `main`
 after 1b and N (entry 7 went with 1a): entries 8 and 9 are gone.
 
+**Measured after 2b** (#2324), on its branch: 8 pairs, from 9 on `main`
+after 2a: entry 10 is gone.
+
 **After the mechanical move** (§7): **55 in 31 files** after M1, **19 in
 15 files** after M2. The 19 are the allowlist the plan works off.
 `src/workspace/` and #2346's `session/edit/` add nothing to either
@@ -396,7 +399,7 @@ makes its store imports upward.
 | 7 | model → loader | `buildBatchedConwayModel.js` → `conwayDirectIfcLoader.js` | 1a |
 | 8 | loader → viewer | `ProgressiveLoadSession.js` → `three/cameraLimits.js` | 2a (removed, #2423) |
 | 9 | loader → ui | `ShareIfcLoader.js` → `Components/Camera/hashState.js` | 2a (removed, #2423) |
-| 10 | viewer → ui | `three/IfcIsolator.js` → `store/useStore.js` | 2b |
+| 10 | viewer → ui | `three/IfcIsolator.js` → `store/useStore.js` | 2b (removed, #2324) |
 | 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a |
 | 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a |
 | 13 | loader → ui | `bldrsElementProperties.js` → `store/useStore.js` | 3a |
@@ -1291,6 +1294,23 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
                                          //   materials, textures, then root.userData.view?.dispose()
 ```
 
+- **As built in 2b** (#2324): `viewer/rootAttachment.js#RootAttachment`
+  does both sides; `ShareViewer#attach` / `#detach` / `attached` hold one.
+  The binder is `Containers/rootBinding.js#RootBinding`, made by CadView
+  at each run's start (`bindRoot`), unbound by the session's `closing` and
+  before a viewer rebuild. Three things differ from the sketch above:
+  - `viewState` also carries `visibility`, the isolator's hides and
+    isolation as plain data (`viewer/three/visibilityState.js`, the
+    assistant's undo snapshot, moved down from `tools/`). The state port's
+    `hiddenElements` and `hiddenOccurrenceKeys` name a STEP occurrence by
+    its key, which does not resolve back to its instances without the
+    tree, so restoring from the port alone is not exact; the snapshot is.
+    The selection is restored from the port.
+  - There is no `isFirstAttach`. In 2b every production attach is of an
+    empty root at a load's start, which the load's follow and CadView's
+    placement frame; 2d decides what a first attach of a filled root does.
+  - Attach does not yet start the residency motion driver or reapply the
+    look: both still run at the load's end as before, and 2d moves them.
 - **Attach** adds the root to the scene, registers its models for
   picking (`context.items.ifcModels`, which the loader fills today),
   binds the isolator, highlighter and clipper to it, restores `viewState`
@@ -1323,8 +1343,17 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
   `ElementBoxes`), which the follow frames by the same robust criterion
   as the end-of-load fit; the load owns them and the follow only reads
   them. As built in 2a (#2423): `viewer/loadFollow.js#LoadFollower`, one
-  per shown root, bound by `ShareViewer#addModelRoot` and disposed with
-  the viewer; the `#c:` test is the UI's, handed in as `isCameraPinned`.
+  per shown root, bound at attach and disposed at detach since 2b; the
+  `#c:` test is the UI's, handed in as `isCameraPinned`.
+
+  A fifth event, added in 2b, hands the finished model over: `modeladd`
+  `{model}`, sent by `model/loadEvents.js#addModelToRoot`, which every
+  loader calls instead of registering the model with the viewer (IFC and
+  STEP in `ShareIfcLoader#parse`, every mesh format and a GLB cache hit in
+  `Loader.js#load`). The root records its models (`modelsOfRoot`), so an
+  attach registers what is already there and the shown root's `modeladd`
+  registers what arrives: `ShareIfc`'s registry is the attached root's
+  models by construction.
 
   A detached root has no listener, so a background or headless load
   follows no camera and paints nothing. That is why the load context
@@ -2160,6 +2189,17 @@ are outside it).
   - *E2E, unchanged:* the memory, marker, cut-plane, isolation and
     splat specs.
 - **Rollback:** revert.
+- **As built** (#2324): §4.6 "As built in 2b" has what differs from the
+  sketch. The root's content is freed by its session
+  (`ModelSession#close`, and `ModelSession#dropScene()` at each run's
+  start, which slice 4 grows into the dormant drop above by releasing the
+  leases too), after `closing` lets the binder detach it; a
+  viewer's dispose detaches what it shows and frees only its own things
+  (`IfcContext#dispose` no longer disposes the registered models). The
+  window handlers moved from `ModelSession` to the binder, so the session
+  layer writes nothing to `window`. There is no splat Playwright spec; the
+  splat view's lifecycle is pinned by `loader/splats.test.js` and
+  `viewer/rootAttachment.test.js`.
 
 ### 2c–2e. One viewer for the page
 

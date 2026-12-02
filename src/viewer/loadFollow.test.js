@@ -23,7 +23,7 @@ let follower = null
 
 /**
  * Start a load into a fresh root shown in `scene`, followed as the viewer
- * follows it (ShareViewer#addModelRoot).
+ * follows it (ShareViewer#attach).
  *
  * @param {object} options
  * @param {Scene|null} options.scene the viewer's scene; null for a load that

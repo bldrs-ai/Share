@@ -3,8 +3,8 @@
 // streaming batches and its model, and the viewer's scene ends the load
 // holding its own objects and exactly one root. Over the REAL Conway engine
 // on the demo fixtures, through the one parse both formats share
-// (ShareIfcLoader#parse), registering through the viewer's real
-// `ShareIfc#addIfcModel`. The GLB and splat halves are in Loader.test.js,
+// (ShareIfcLoader#parse), which hands the model over on the root and
+// registers nothing itself (slice 2b). The GLB and splat halves are in Loader.test.js,
 // where the mesh loaders' scaffolding lives.
 import fs from 'fs'
 import path from 'path'
@@ -13,7 +13,7 @@ import {ConwayEngine} from '../engine/ConwayEngine'
 import {EngineEvent} from '../engine/Engine'
 import {leaseOf} from '../engine/engineLease.fixture'
 import {LOAD_PREVIEW_GROUP_KEY} from '../model/previewSelection'
-import {MODEL_ROOT_KEY} from '../model/loadEvents'
+import {MODEL_ROOT_KEY, modelsOfRoot} from '../model/loadEvents'
 import {STREAMING_BATCHES_KEY} from '../model/streamingBatchPick'
 import ShareIfcLoader from './ShareIfcLoader'
 import {loadAddedToScene, makeViewerScene, nameOf} from './sessionRoot.fixture'
@@ -91,7 +91,10 @@ describe.each(['ifc', 'step'])('loader/session root, on index.%s', (format) => {
       expect(atFirstMesh).toEqual([MODEL_ROOT_KEY])
       expect(loadAddedToScene(scene, own)).toEqual([MODEL_ROOT_KEY])
       expect(model.parent === root).toBe(true)
-      expect(ifc.context.items.ifcModels.length === 1 && ifc.context.items.ifcModels[0] === model).toBe(true)
+      // Handed over on the root, registered by nothing in the loader: the
+      // viewer showing the root registers it (layering.md §7 "2b").
+      expect(modelsOfRoot(root).length === 1 && modelsOfRoot(root)[0] === model).toBe(true)
+      expect(ifc.context.items.ifcModels).toHaveLength(0)
       // Not vacuous: the load did put a preview group and streaming batches
       // somewhere, under the root, and took the preview group down again.
       const previewGroups = rootAdds.filter((add) => add.isPreview).map((add) => add.obj)

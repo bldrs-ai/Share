@@ -99,16 +99,20 @@ export function newSplatLoader(extension) {
  *   Object3D, and a Group is never rendered or raycast, so the proxy
  *   contributes bounds and nothing else. It also satisfies
  *   readModel's `model.geometry` hoist.
- * - rendering: splats draw through a scene-level SparkRenderer, added
- *   here once per scene (it must not live inside the model group —
- *   it's a Mesh, and its internal quad would pollute the model's
- *   bounds).
+ * - rendering: splats draw through a scene-level SparkRenderer, which the
+ *   load's root brings with it as its view resources (`root.userData.view`,
+ *   layering.md §4.6): the viewer that shows the root adds it at attach and
+ *   takes it away at detach. It is kept out of the model group because it's a
+ *   Mesh, and its internal quad would pollute the model's bounds.
  *
  * @param {object} mesh spark SplatMesh from newSplatLoader#parse
- * @param {object} viewer used to reach the scene + renderer
+ * @param {object} viewer unused (the fixup signature, Loader.js#readModel)
+ * @param {object} [options]
+ * @param {object|null} [options.root] the load's root, which carries the
+ *   SparkRenderer's view resources; none in a bare parse
  * @return {Group}
  */
-export default function splatsToThree(mesh, viewer) {
+export default function splatsToThree(mesh, viewer, {root: sessionRoot = null} = {}) {
   const root = new Group()
   mesh.name = 'Gaussian splats'
   mesh.modelID = 0
@@ -136,47 +140,64 @@ export default function splatsToThree(mesh, viewer) {
     // Framing degrades to defaults; the model still renders.
     debug().warn('splatsToThree: could not compute splat bounds:', e)
   }
-  ensureSparkRenderer(viewer)
+  if (sessionRoot) {
+    sessionRoot.userData.view = sparkRendererView()
+  }
   return root
 }
 
 
 /**
- * The SparkRenderer's name. It is the one thing a load adds to the viewer's
- * scene outside its session's root: a renderer helper, not model content,
- * and it stays where it is until slice 2b moves it onto the root's
- * `userData.view` (layering.md §7 "2a"). The test that pins the rule allows
- * it by this name (sessionRoot.fixture.js).
+ * The SparkRenderer's name. It is the one thing a viewer adds to its scene
+ * for a root outside the root: a renderer helper, not model content. The test
+ * that pins the rule allows it by this name (sessionRoot.fixture.js).
  */
 export const SPARK_RENDERER_NAME = 'bldrsSparkRenderer'
 
 
 /**
- * Add a SparkRenderer to the viewer's scene if it doesn't already have
- * one. SparkRenderer is the scene object that actually accumulates and
- * draws every SplatMesh each frame (SplatMesh alone renders nothing);
- * one per scene serves all splat models, and it hooks the existing rAF
- * loop via onBeforeRender — no render-loop changes needed. No-op in
- * renderer-less contexts (jsdom tests).
+ * A splat root's view resources (`root.userData.view`, layering.md §4.6):
+ * the SparkRenderer that accumulates and draws every SplatMesh each frame
+ * (SplatMesh alone renders nothing). It hooks the viewer's rAF loop via
+ * onBeforeRender, so the render loop needs no change. Built per attach,
+ * because it is bound to the viewer's renderer, and disposed at detach; a
+ * viewer shows one root, so one per scene. No-op in renderer-less contexts
+ * (jsdom tests), or before spark has loaded.
  *
- * @param {object} viewer
+ * Under render on demand, Spark sorts splats in its own worker and shows each
+ * sort on a later frame, a change no call of ours can ask for: while the root
+ * is attached the viewer keeps painting every frame
+ * (three/renderDemand.js#keepPainting), and lets go at detach.
+ *
+ * @return {object} `{attach(viewer), detach(viewer), dispose()}`
  */
-function ensureSparkRenderer(viewer) {
-  const renderer = viewer?.context?.getRenderer?.()
-  const scene = viewer?.context?.getScene?.()
-  if (!renderer || !scene || spark === null) {
-    return
+export function sparkRendererView() {
+  let sparkRenderer = null
+  let releasePainting = null
+  return {
+    attach(viewer) {
+      const renderer = viewer?.context?.getRenderer?.()
+      const scene = viewer?.context?.getScene?.()
+      if (!renderer || !scene || spark === null || sparkRenderer !== null) {
+        return
+      }
+      sparkRenderer = new spark.SparkRenderer({renderer, onDirty: requestPaint})
+      sparkRenderer.name = SPARK_RENDERER_NAME
+      scene.add(sparkRenderer)
+      releasePainting = viewer.context.getRenderDemand?.()?.keepPainting?.() ?? null
+    },
+    detach() {
+      releasePainting?.()
+      releasePainting = null
+      if (sparkRenderer !== null) {
+        sparkRenderer.removeFromParent()
+        sparkRenderer.dispose?.()
+        sparkRenderer = null
+      }
+    },
+    dispose() {
+      // Everything it holds is the renderer's, freed at detach.
+      this.detach()
+    },
   }
-  if (scene.children.some((child) => child instanceof spark.SparkRenderer)) {
-    return
-  }
-  const sparkRenderer = new spark.SparkRenderer({renderer, onDirty: requestPaint})
-  sparkRenderer.name = SPARK_RENDERER_NAME
-  scene.add(sparkRenderer)
-  // Under `?feature=renderOnDemand`, Spark sorts splats in its own worker
-  // and shows each sort on a later frame, a change no call of ours can ask
-  // for: a viewer with splats keeps painting every frame, as before
-  // (three/renderDemand.js#keepPainting). The hold lasts the viewer's life;
-  // the scene keeps its SparkRenderer as long.
-  viewer.context.getRenderDemand?.()?.keepPainting?.()
 }

@@ -13,8 +13,7 @@ import {load, readModel} from './Loader'
 import {LoadReporter} from './loadProgress'
 import {ZipArchiveError} from './zipArchive'
 import {loadAddedToScene, makeViewerScene} from './sessionRoot.fixture'
-import {SPARK_RENDERER_NAME} from './splats'
-import {MODEL_ROOT_KEY} from '../model/loadEvents'
+import {LoadEvent, MODEL_ROOT_KEY} from '../model/loadEvents'
 
 
 // Spark's real module boots a wasm sorter + workers that don't exist in
@@ -329,15 +328,18 @@ describe('Loader', () => {
   })
 
   // layering.md §7 "2a": a mesh format's model goes under the load's root
-  // like an IFC or STEP one (sessionRoot.test.js), registered through the
-  // viewer's real addIfcModel, and the scene ends the load holding the
-  // viewer's own objects and that root. A splat's SparkRenderer is the one
-  // thing still added to the scene itself, by name, until slice 2b.
+  // like an IFC or STEP one (sessionRoot.test.js), and the scene ends the
+  // load holding the viewer's own objects and that root. Since 2b the load
+  // registers nothing (the viewer showing the root does, on `modeladd`), and
+  // a splat's SparkRenderer rides on the root (`userData.view`) for the viewer
+  // to add at attach: the load adds nothing to the scene itself.
   it.each([['glb', 'glb/cube.glb'], ['splat', 'splat/cube.splat']])(
     'puts a %s model under the load\'s root, and nothing else in the scene', async (type, testPath) => {
       const {scene, own, root, ifc} = makeViewerScene()
       mockViewer.IFC.type = type
       mockViewer.IFC.addIfcModel = (model) => ifc.addIfcModel(model)
+      const handedOver = []
+      root.addEventListener(LoadEvent.MODEL, ({model}) => handedOver.push(model))
       mockViewer.context = {getScene: () => scene, getRenderer: () => ({}), getRenderDemand: () => null}
       const sceneAdds = []
       const sceneAdd = scene.add.bind(scene)
@@ -346,10 +348,11 @@ describe('Loader', () => {
       try {
         const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '', {root})
         expect(model.parent === root).toBe(true)
-        expect(ifc.context.items.ifcModels.length === 1 && ifc.context.items.ifcModels[0] === model).toBe(true)
+        expect(handedOver.length === 1 && handedOver[0] === model).toBe(true)
+        expect(ifc.context.items.ifcModels).toHaveLength(0)
         expect(loadAddedToScene(scene, own)).toEqual([MODEL_ROOT_KEY])
-        // Only the SparkRenderer went in the scene itself; the model did not.
-        expect(sceneAdds.map((obj) => obj.name)).toEqual(type === 'splat' ? [SPARK_RENDERER_NAME] : [])
+        expect(sceneAdds.map((obj) => obj.name)).toEqual([])
+        expect(typeof root.userData.view?.attach).toBe(type === 'splat' ? 'function' : 'undefined')
       } finally {
         restoreArrayBuffer()
       }
@@ -850,7 +853,7 @@ describe('Loader', () => {
 
       const result = await readModel(mockLoader, 'test-data', './', false, false, mockViewer, fixupCb)
 
-      expect(fixupCb).toHaveBeenCalledWith(mockModel, mockViewer)
+      expect(fixupCb).toHaveBeenCalledWith(mockModel, mockViewer, {root: null})
       expect(result.fixed).toBe(true)
     })
 

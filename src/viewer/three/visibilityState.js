@@ -1,6 +1,9 @@
 /**
  * Snapshot and restore of the isolator's hide / isolate state: the undo for
- * `view.hide`, `view.isolate` and `view.showAll`.
+ * the assistant's `view.hide`, `view.isolate` and `view.showAll`
+ * (tools/viewTools.js), and what a root's detach and attach carry in its view
+ * state (`viewState.visibility`, viewer/rootAttachment.js). In the viewer
+ * layer since slice 2b of layering.md §7, so the viewer's attach can use it.
  *
  * Undo restores the whole visibility state as it was before the call, rather
  * than reversing just the call's own delta. Hide and isolate don't compose
@@ -90,3 +93,7 @@ export function restoreVisibility(isolator, snapshot) {
   // its path doesn't: a product's own geometry, or an `inexact` entry.
   isolator.isolateOccurrences(isolation.occurrences)
 }
+
+
+/** Nothing hidden, nothing isolated: what {@link restoreVisibility} clears to. */
+export const NO_VISIBILITY = Object.freeze({hiddenIds: [], hiddenOccurrences: [], productHideParts: [], isolation: null})

@@ -66,6 +66,13 @@ export function disposeViewer() {
       currentViewer._resizeObserver = null
     }
 
+    // A viewer frees only its own things, never a session's root
+    // (layering.md §4.6): take a root still shown out of the scene before the
+    // walk below. The binder has normally done it already (CadView's
+    // initViewerCb, a session's `closing`); its content is the session's to
+    // free (model/disposeRoot.js).
+    currentViewer.detach?.(currentViewer.attached)
+
     // A degenerate scene (a partial test mock, or a viewer torn down before its
     // scene was built) has no `traverse` — skip the per-object GPU cleanup
     // rather than throwing into the outer catch, which logged "Error disposing

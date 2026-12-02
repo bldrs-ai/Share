@@ -9,9 +9,9 @@ import {SPARK_RENDERER_NAME} from './splats'
 
 /**
  * A scene holding a few objects of the viewer's own (a light, a ground) and
- * a session root, added as ShareViewer#addModelRoot adds it at a load's
- * start; and the viewer's real IFC namespace over it, so a load registers
- * its model through the real `addIfcModel`.
+ * a session root, added as ShareViewer#attach adds it at a load's
+ * start; and the viewer's real IFC namespace over it, whose registry a load
+ * must leave alone (the viewer registers the root's models, slice 2b).
  *
  * @return {{scene: Scene, own: Array<object>, root: object, ifc: ShareIfc}}
  */
@@ -28,7 +28,7 @@ export function makeViewerScene() {
 
 /**
  * What a load put in the viewer's scene: its children but the viewer's own
- * and a splat's SparkRenderer, which stays in the scene until slice 2b
+ * and a splat's SparkRenderer, which the root's view resources add at attach
  * (loader/splats.js#SPARK_RENDERER_NAME), each by name (or type). The rule
  * holds when this is exactly `[MODEL_ROOT_KEY]`, the root's name.
  *

@@ -55,7 +55,7 @@ export class OrbitControl extends IfcComponent {
    * a GLB cache hit (which has no progressive session) showed it.
    *
    * @param {object} [object] framing target; defaults to the session root
-   *   the viewer shows (ShareViewer#addModelRoot), matching fitModelToFrame's
+   *   the viewer shows (ShareViewer#attach), matching fitModelToFrame's
    * @return {Sphere|null} the inflated framing sphere, or null when the
    *   bounds are unusable (no target, empty or degenerate box)
    */

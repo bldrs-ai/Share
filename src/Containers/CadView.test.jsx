@@ -2138,6 +2138,53 @@ describe('CadView', () => {
       expect(result.current.alert).toBeNull()
     })
 
+    // layering.md §7 "2b": a viewer frees only its own things, so the binder
+    // takes the session's root out of the viewer before it is rebuilt
+    // (initViewerCb), and shows the same root in the new one at the reload's
+    // start. Unbound after the rebuild, the old viewer would detach the root
+    // itself on its dispose, and the test below would see the second
+    // initViewer come first.
+    it('a theme change takes the session\'s root out of the old viewer first, then shows it in the new one', async () => {
+      const {result} = renderHook(() => useStore((state) => state))
+      const {impl, calls} = hangingLoad()
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation(impl)
+      const initViewer = jest.spyOn(viewerModule, 'initViewer')
+      const attach = jest.spyOn(ShareViewer.prototype, 'attach')
+      const detach = jest.spyOn(ShareViewer.prototype, 'detach')
+      try {
+        await act(() => result.current.setIsOpfsAvailable(false))
+        await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+        let theme = null
+        const ThemeHandle = () => {
+          theme = useTheme()
+          return null
+        }
+        render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/><ThemeHandle/></ShareMock>)
+        await actAsyncFlush()
+        await waitFor(() => expect(calls.length).toBe(1))
+        const root = attach.mock.calls[0][0]
+        const firstViewer = attach.mock.instances[0]
+
+        await act(() => theme.setTheme(theme.palette.mode === 'dark' ? Themes.Day : Themes.Night))
+        await actAsyncFlush()
+        Cookies.remove('preferences.theme')
+        await waitFor(() => expect(calls.length).toBe(2))
+
+        const rebuiltAt = initViewer.mock.invocationCallOrder[1]
+        const detachedAt = detach.mock.calls.findIndex(([r], i) =>
+          r === root && detach.mock.instances[i] === firstViewer && detach.mock.results[i].value !== null)
+        expect(detachedAt).toBeGreaterThanOrEqual(0)
+        expect(detach.mock.invocationCallOrder[detachedAt]).toBeLessThan(rebuiltAt)
+        const reattachedAt = attach.mock.calls.findIndex(([r], i) => r === root && attach.mock.instances[i] !== firstViewer)
+        expect(reattachedAt).toBeGreaterThan(0)
+        expect(attach.mock.invocationCallOrder[reattachedAt]).toBeGreaterThan(rebuiltAt)
+      } finally {
+        initViewer.mockRestore()
+        attach.mockRestore()
+        detach.mockRestore()
+      }
+    })
+
     // open-205 #2019: the left load's writes are dropped because its session
     // is closed, not only because its work stopped. Here A's load finishes as
     // the user leaves (its parse resolved before the abort could reject it),

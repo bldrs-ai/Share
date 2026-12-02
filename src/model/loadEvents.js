@@ -16,7 +16,9 @@ import debug, {WARN} from '../utils/debug'
  * camera and asks for no paint, which is why the load context needs no view
  * port (§4.3).
  *
- * All four are dispatched by `ProgressiveLoadSession`:
+ * The first four are dispatched by `ProgressiveLoadSession`; `modeladd` by
+ * whichever loader finished the model (`addModelToRoot`, below), for every
+ * format:
  *
  * | Event | When | Fields |
  * |---|---|---|
@@ -24,6 +26,7 @@ import debug, {WARN} from '../utils/debug'
  * | `loadbounds` | a preview mesh or durable batch lands; the preview's frame moves | `load`, `box`, `elements`, `reframe` |
  * | `firstmesh` | after the load's first geometry's `loadbounds` | `load` |
  * | `loadend` | at its finish or abort, once | `load` |
+ * | `modeladd` | the finished model is put under the root | `model` |
  *
  * `load` names the load that sent it (its ProgressiveLoadSession). A root
  * outlives its runs (a theme change or the authed retry runs again into the
@@ -43,6 +46,7 @@ export const LoadEvent = Object.freeze({
   BOUNDS: 'loadbounds',
   FIRST_MESH: 'firstmesh',
   END: 'loadend',
+  MODEL: 'modeladd',
 })
 
 
@@ -50,9 +54,16 @@ export const LoadEvent = Object.freeze({
 export const MODEL_ROOT_KEY = 'bldrsModelRoot'
 
 
+// `userData` key of the models a load finished under the root
+// (addModelToRoot): what a viewer registers for picking at attach.
+const ROOT_MODELS_KEY = 'bldrsRootModels'
+
+
 /**
  * A session's root: an empty `Group` the session owns for its life, which a
- * viewer adds to its scene (2a: at the start of each load; 2b: at attach).
+ * viewer adds to its scene at attach (ShareViewer#attach). Its per-format view
+ * resources, if any, are `userData.view` (`{attach(viewer), detach(viewer),
+ * dispose()}`, layering.md §4.6): a splat's SparkRenderer is one.
  *
  * @return {Group}
  */
@@ -92,5 +103,62 @@ export function emitLoadEvent(root, type, fields = undefined) {
     root.dispatchEvent(fields === undefined ? {type} : {type, ...fields})
   } catch (e) {
     debug(WARN).warn(`load event ${type}: a listener failed:`, e)
+  }
+}
+
+
+/**
+ * Put a load's finished model under its root and tell the root's listeners.
+ * The one way a loader hands a model over, for IFC, STEP and every mesh
+ * format: the viewer that shows the root registers the model for picking on
+ * `modeladd`, and registers the root's models again at each attach
+ * (`modelsOfRoot`), so the registry is the shown root's (layering.md §7 "2b").
+ * A root nobody shows registers nothing.
+ *
+ * Adding a model that is already under the root (the incremental IFC path's
+ * group) only moves it to the end of the root's children, and it is
+ * recorded once.
+ *
+ * @param {object|null} root the load's root; without one (a bare parse) the
+ *   model goes nowhere
+ * @param {object} model the finished model (an `Object3D`)
+ */
+export function addModelToRoot(root, model) {
+  if (!root) {
+    return
+  }
+  root.add(model)
+  const models = root.userData[ROOT_MODELS_KEY] ?? (root.userData[ROOT_MODELS_KEY] = [])
+  if (!models.includes(model)) {
+    models.push(model)
+  }
+  emitLoadEvent(root, LoadEvent.MODEL, {model})
+}
+
+
+/**
+ * The models a load finished under `root` (addModelToRoot). Recorded rather
+ * than read off the root's children: those hold previews and subsets too, and
+ * a hide on the subset path takes the model out of the root for a while
+ * (IfcIsolator#initHideOperationsSubset), when it must still be registered at
+ * attach and disposed with the root.
+ *
+ * @param {object|null|undefined} root
+ * @return {Array<object>} a copy
+ */
+export function modelsOfRoot(root) {
+  return [...(root?.userData?.[ROOT_MODELS_KEY] ?? [])]
+}
+
+
+/**
+ * Forget the models recorded under `root`: for `disposeModelRoot`, once
+ * they are disposed.
+ *
+ * @param {object} root
+ */
+export function forgetRootModels(root) {
+  if (root?.userData) {
+    delete root.userData[ROOT_MODELS_KEY]
   }
 }

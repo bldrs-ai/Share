@@ -37,3 +37,42 @@ describe('viewer/three/context/IfcContext#updateAllComponents', () => {
     expect(runFrame(true)).toEqual(['scene', 'camera', 'placemarks', 'renderer'])
   })
 })
+
+
+describe('viewer/three/context/IfcContext#dispose', () => {
+  // layering.md §7 "2b": a viewer frees only its own things. The registered
+  // models are the shown root's, which ShareViewer#dispose detaches first;
+  // their content is the session's to free (model/disposeRoot.js), so a
+  // model still registered here is left alone.
+  it('empties the registries and disposes none of the registered models', () => {
+    const geometry = {dispose: jest.fn()}
+    const material = {dispose: jest.fn()}
+    const model = {
+      removeFromParent: jest.fn(), disposeSubsets: jest.fn(), geometry, material,
+      traverse(fn) {
+        fn(this)
+      },
+    }
+    const ifcModels = [model]
+    const pickableIfcModels = [model]
+    const self = {
+      options: {},
+      items: {components: [], ifcModels, pickableIfcModels},
+      ifcCamera: {dispose: jest.fn()},
+      scene: {dispose: jest.fn()},
+      renderer: {dispose: jest.fn()},
+      events: {dispose: jest.fn()},
+      ifcCaster: {dispose: jest.fn()},
+      ifcAnimator: {dispose: jest.fn()},
+      clippingPlanes: [],
+      unsetWindowRescale: jest.fn(),
+    }
+    IfcContext.prototype.dispose.call(self)
+    expect(ifcModels).toEqual([])
+    expect(pickableIfcModels).toEqual([])
+    expect(geometry.dispose).not.toHaveBeenCalled()
+    expect(material.dispose).not.toHaveBeenCalled()
+    expect(model.disposeSubsets).not.toHaveBeenCalled()
+    expect(model.removeFromParent).not.toHaveBeenCalled()
+  })
+})

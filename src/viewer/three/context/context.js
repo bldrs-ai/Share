@@ -82,7 +82,7 @@ export class IfcContext {
     this.events.publish(IfcEvent.onCameraReady)
     this.clippingPlanes = []
     // The session root this viewer shows (model/loadEvents.js), set by
-    // ShareViewer#addModelRoot: what the camera fits frame when they are not
+    // ShareViewer#attach: what the camera fits frame when they are not
     // handed a target (orbit-control.js). Null before the first load.
     this.modelRoot = null
     this.ifcCaster = new IfcRaycaster(this)
@@ -129,37 +129,10 @@ export class IfcContext {
     (_c = this.options.selectMaterial) === null || _c === void 0 ? void 0 : _c.dispose()
     this.options = null
     this.items.components.length = 0
-    this.items.ifcModels.forEach((model) => {
-      model.removeFromParent()
-      // Free any attached subset controller (batched isolation subsets + their
-      // baked geometries; no-op on models without one).
-      model.disposeSubsets?.()
-      // Dispose by traversal so every model shape frees its GPU resources: a
-      // plain Mesh (merged / wit-three), a BatchedMesh (Conway-direct
-      // `?feature=batchedMesh`), or a Group of either (batched opaque+
-      // transparent, or a GLB cache-hit). The old single-Mesh assumption threw
-      // on a Group (no `.geometry` / `.material`), aborting disposal mid-loop
-      // and leaking the remaining models.
-      model.traverse((obj) => {
-        if (obj.isBatchedMesh) {
-          // Per-geometry BVH (patched onto the prototype in ShareIfc) + the
-          // batch's internal matrix/color textures + packed geometry.
-          obj.disposeBoundsTree?.()
-          obj.dispose?.()
-        } else if (obj.isMesh) {
-          if (obj.geometry?.boundsTree) {
-            obj.geometry.disposeBoundsTree()
-          }
-          obj.geometry?.dispose?.()
-        }
-        const material = obj.material
-        if (Array.isArray(material)) {
-          material.forEach((mat) => mat?.dispose?.())
-        } else {
-          material?.dispose?.()
-        }
-      })
-    })
+    // The registered models are the shown root's, which ShareViewer#dispose
+    // detached before this (unregistering them): a viewer never frees a
+    // root's content, its session does (model/disposeRoot.js, layering.md
+    // §4.6). Before slice 2b this loop disposed them.
     this.items.ifcModels.length = 0
     this.items.pickableIfcModels.length = 0
     this.items = null

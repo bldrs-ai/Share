@@ -31,12 +31,12 @@ import {robustBoundsFor} from '../model/robustBounds'
 import ShareIfc from './ifc/ShareIfc'
 import {IfcContext} from './three/context'
 import ThreeContext from './three/ThreeContext'
-import debug from '../utils/debug'
+import debug, {WARN} from '../utils/debug'
 import {occurrencePathKey} from '../utils/occurrencePaths'
 import {modelHasCapability} from '../model/ShareModel'
 import {paintPreviewSelection} from '../model/previewSelection'
 import {paintStreamingSelection, streamingTablesModel} from '../model/streamingBatchPick'
-import {LoadFollower} from './loadFollow'
+import {RootAttachment} from './rootAttachment'
 import {isLookOn} from '../model/lookMode'
 import {isSoftwareRenderer} from './three/softwareRenderer'
 import {gtagEvent} from '../privacy/analytics'
@@ -226,8 +226,9 @@ export class ShareViewer {
   // Set by dispose(), so a dock mount that lands later doesn't build on a
   // viewer whose context is gone.
   _isDisposed = false
-  // Follows the loads into the root this viewer shows (addModelRoot).
-  _loadFollower = null
+  // The session root this viewer shows, from attach to detach
+  // (viewer/rootAttachment.js), or null.
+  _attachment = null
   // Current IBL environment selection + PMREM blur, tracked so the
   // `?feature=look` GUI can rebuild the env on a type swap or blur change
   // without losing the other setting.
@@ -703,31 +704,62 @@ export class ShareViewer {
 
 
   /**
-   * Show a session's root: add it to the scene at the start of its load,
-   * make it what a fit with no target frames, and follow its loads (the
-   * camera follow and the paints, viewer/loadFollow.js) until this viewer is
-   * disposed or shows another root. Slice 2a of layering.md §7: the viewer
-   * is still built per open, so this runs once per load; 2b's
-   * `attach`/`detach` replace it.
+   * Show a session's root (layering.md §4.6, slice 2b; viewer/rootAttachment.js
+   * has what attach does). The binder in the UI makes the call
+   * (Containers/rootBinding.js). Showing the root already shown changes
+   * nothing; showing another detaches that one first, its view state dropped.
    *
    * @param {object} root the session's root (model/loadEvents.js)
    * @param {object} [options]
+   * @param {object} [options.viewState] what this root's last detach returned:
+   *   its camera, cut planes and visibility are put back
+   * @param {object} [options.statePort] the root's per-model state
+   *   (session/statePort.js), which the isolator reads and writes
    * @param {Function} [options.isCameraPinned] `() => boolean`, whether a
    *   `#c:` permalink pins the camera, so the follow leaves it; read at each
    *   load's start. The UI's to answer: the viewer does not read the URL
+   * @return {Promise<void>} settles once a filled root's model is bound
    */
-  addModelRoot(root, {isCameraPinned = () => false} = {}) {
-    this.context.getScene().add(root)
-    this.context.setModelRoot(root)
-    this._loadFollower?.dispose()
-    this._loadFollower = new LoadFollower(root, {
-      // The legacy IfcContext's, as the follow read them when the load held
-      // it, resolved per call because a load can start before they exist.
-      getControls: () => this.IFC?.context?.ifcCamera?.cameraControls,
-      getCamera: () => this.IFC?.context?.ifcCamera?.perspectiveCamera,
-      getRenderDemand: () => this.IFC?.context?.renderDemand ?? null,
-      isCameraPinned,
-    })
+  attach(root, {viewState = null, statePort = null, isCameraPinned = undefined} = {}) {
+    if (this._isDisposed) {
+      throw new Error('ShareViewer#attach: the viewer is disposed')
+    }
+    if (this._attachment?.root === root) {
+      return Promise.resolve()
+    }
+    this.detach(this.attached)
+    this._attachment = new RootAttachment(this, root, {statePort, isCameraPinned})
+    return this._attachment.attach({viewState})
+  }
+
+
+  /**
+   * Stop showing `root`. Disposes nothing: the root and its content are the
+   * session's (model/disposeRoot.js).
+   *
+   * @param {object|null} root
+   * @return {object|null} its view state (`{camera, planes, visibility}`),
+   *   or null when `root` is not the one shown
+   */
+  detach(root) {
+    if (!root || this._attachment?.root !== root) {
+      return null
+    }
+    const attachment = this._attachment
+    this._attachment = null
+    return attachment.detach()
+  }
+
+
+  /** @return {object|null} the session root this viewer shows */
+  get attached() {
+    return this._attachment?.root ?? null
+  }
+
+
+  /** @return {boolean} whether dispose() has run: nothing attaches to it then */
+  get isDisposed() {
+    return this._isDisposed
   }
 
 
@@ -800,13 +832,14 @@ export class ShareViewer {
   async dispose() {
     this._isDisposed = true
     // First: a root outlives its viewer (a theme change rebuilds the viewer
-    // around the same session), and its loads must stop reaching this one.
+    // around the same session), so its loads must stop reaching this one, and
+    // a viewer frees only its own things, never a root (layering.md §4.6).
     try {
-      this._loadFollower?.dispose()
+      this.detach(this.attached)
     } catch (e) {
-      console.warn('load follow dispose failed:', e)
+      console.warn('root detach failed:', e)
     }
-    this._loadFollower = null
+    this._attachment = null
     // Local plugins. Each is null-safe individually so partial-init
     // teardown (e.g. constructor throw mid-build) still works.
     try {
@@ -2017,6 +2050,66 @@ export class ShareViewer {
         m.removeSubset('preselection')
       }
     }
+  }
+
+
+  /**
+   * Take this viewer's selection and hover paint off `models` and let go of
+   * every reference it took to them: a root's detach (viewer/rootAttachment.js,
+   * layering.md §4.6). The selection subsets and the hover pool hang under the
+   * model's own meshes with this viewer's highlight materials, so they leave
+   * the root here, before its content is disposed with it
+   * (model/disposeRoot.js). The pool itself is kept, with its index buffer,
+   * for the next model; only the vertex attributes it borrowed are dropped.
+   * The logical selection is the model's state and is not touched; an attach
+   * paints it again (IfcIsolator#paintSelectionFromState).
+   *
+   * @param {Array<object>} models the root's registered models
+   */
+  forgetModelPaint(models) {
+    // Each on its own, the two that hang this viewer's materials under the
+    // model first: one that throws must not leave them in the root, whose
+    // dispose follows (model/disposeRoot.js; review of #2427, round 2).
+    const steps = [
+      () => this._takePreselectionPoolOffModel_(),
+      () => this._clearConwaySelectionSubsets(),
+      () => this._clearPreselectionForAllModels(),
+      () => this.highlighter?.setHighlighted(null),
+      () => models.forEach((model) => {
+        if (modelHasCapability(model, 'batchedPicking')) {
+          clearBatchedSelection(model)
+        }
+      }),
+    ]
+    for (const step of steps) {
+      try {
+        step()
+      } catch (e) {
+        debug(WARN).warn('ShareViewer#forgetModelPaint: a step failed:', e)
+      }
+    }
+    this._selectedExpressIds = []
+  }
+
+
+  /**
+   * Take the hover pool out of the model it last hovered, and drop the
+   * vertex attributes it borrowed from it; the pool and its index buffer
+   * are kept for the next model (forgetModelPaint).
+   *
+   * @private
+   */
+  _takePreselectionPoolOffModel_() {
+    const pool = this._conwayPreselectionPool
+    if (!pool) {
+      return
+    }
+    pool.mesh.removeFromParent()
+    pool.mesh.userData.sourceMesh = null
+    for (const name of Object.keys(pool.geometry.attributes)) {
+      pool.geometry.deleteAttribute(name)
+    }
+    pool.attributeSource = null
   }
 
 

@@ -18,6 +18,8 @@ import {
 } from '../OPFS/utils'
 import {UploadNotInBrowserError} from '../OPFS/messages'
 import ShareIfcLoader from './ShareIfcLoader'
+import {addModelToRoot, createModelRoot} from '../model/loadEvents'
+import {Group} from 'three'
 import {ConwayEngine} from '../engine/ConwayEngine'
 import {installTestEngineHost} from '../engine/engineHost.fixture'
 import useStore from '../store/useStore'
@@ -56,8 +58,7 @@ jest.mock('./urls', () => ({
 
 /**
  * Build a minimal viewer stub that satisfies the non-IFC path through
- * load(): `viewer.IFC.addIfcModel`, `viewer.IFC.loader.ifcManager.state.models`,
- * a `.type` slot for the loader to tag, and a `viewer.ifcLoader`
+ * load(): `viewer.IFC.loader.ifcManager`, a `.type` slot for the loader to tag, and a `viewer.ifcLoader`
  * placeholder so `findLoader`'s `case 'ifc'` arm can set `.type` on it
  * before any IFC-specific test wires a real ShareIfcLoader.
  *
@@ -1215,7 +1216,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
   })
 
 
-  it('rejects a second IFC load attempt when the viewer already has a model', async () => {
+  it('rejects a second IFC load into a root that already holds a model', async () => {
     // Prime the viewer as if a model were already loaded, then kick off a
     // load for an .ifc file. findLoader will call newIfcLoader(viewer) to
     // hot-patch `viewer.IFC.parse`; that patched parse function is what
@@ -1247,16 +1248,18 @@ describe('load() error/edge paths with OPFS enabled', () => {
         parse: jest.fn(),
       },
       context: {
-        // Already-loaded model → the `if (length !== 0)` guard fires.
-        items: {ifcModels: [{modelID: 0}]},
+        items: {ifcModels: []},
         fitToFrame: jest.fn(),
       },
     }
+    // Already-loaded model under the load's root → the guard fires.
+    const root = createModelRoot()
+    addModelToRoot(root, new Group())
     const primedViewer = {IFC: ifcLoaderBase}
     // Slice 5d.1: install ShareIfcLoader at the viewer-level slot.
     // The "model already present" guard lives inside
-    // ShareIfcLoader.parse — it inspects
-    // `context.items.ifcModels.length`, which we've pre-populated
+    // ShareIfcLoader.parse — it inspects the root's models
+    // (model/loadEvents.js#modelsOfRoot), which we've pre-populated
     // above so the guard fires immediately.
     primedViewer.ifcLoader = new ShareIfcLoader(withViewerEngine(primedViewer.IFC, primedViewer.IFC.loader.ifcManager.ifcAPI))
 
@@ -1272,7 +1275,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // then the outer null-check throws again. We only need one of those
     // rejections to reach us.
     await expect(
-      load('https://example.com/model.ifc', primedViewer, onProgress, true, setOpfsFile, ''),
+      load('https://example.com/model.ifc', primedViewer, onProgress, true, setOpfsFile, '', {root}),
     ).rejects.toThrow(/Model cannot be loaded|already present/)
   })
 

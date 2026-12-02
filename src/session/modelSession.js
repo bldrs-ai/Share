@@ -4,7 +4,9 @@
 // A model session is the unit that owns one open model: its load job (the
 // run's abort controller and the store writes it may make), the engine
 // LEASES its loads acquired (engine/EngineHost.js, design/tracks/open-t200/
-// layering.md §4.2), and the window handlers bound for it. The view binds to
+// layering.md §4.2), and its scene root, whose content it frees (slice 2b;
+// the window handlers bound while the root is shown are the binder's,
+// Containers/rootBinding.js, since the same slice). The view binds to
 // the ACTIVE session, a pointer on the host; only a load job of the active
 // session, and only the session's current job, writes the model's state.
 // That is what makes a load the user has left harmless whatever it does
@@ -29,6 +31,7 @@ import {LoadAbortedError, isAborted} from '../utils/loadAbort'
 import {modelLoadingState} from '../store/IFCSlice'
 import useStore from '../store/useStore'
 import {createModelRoot} from '../model/loadEvents'
+import {disposeModelRoot} from '../model/disposeRoot'
 
 
 /**
@@ -319,18 +322,26 @@ export class ModelSession {
     // run's beginLoad and by close. The viewer holds none (layering.md §4.2).
     /** @type {Set<object>} EngineLeases */
     this.leases = new Set()
-    // The window handlers bound for this session, so closing it unbinds them
-    // rather than leaving them on the next model's page until it binds its own.
-    this.windowHandlers = {}
+    // Told, synchronously and first, when this session's scene goes: at close
+    // and when a new run starts over its root (`dropScene`). The binder
+    // listens while the root is shown, and detaches it there (layering.md §4.6:
+    // a root is never disposed while attached, and the session never calls
+    // the viewer to make that so).
+    /** @type {Set<Function>} */
+    this.closingListeners = new Set()
     // Other listeners bound for this session (the camera's `rest` count),
     // each a function that removes its own.
     this.closers = []
     // Everything this session's loads add to a scene goes under it
-    // (layering.md §4.3 `ctx.root`, slice 2a); the viewer adds it to its
-    // scene at the start of each load (ShareViewer#addModelRoot). The
-    // viewer's dispose frees what is in it: disposeViewer walks the scene it
-    // is in, and the context's dispose takes the registered model out of it.
+    // (layering.md §4.3 `ctx.root`, slice 2a); the binder shows it in the
+    // viewer (ShareViewer#attach, Containers/rootBinding.js). Its content is
+    // this session's to free, at close and at each new run (`dropScene`,
+    // model/disposeRoot.js; slice 2b): a viewer frees only its own things.
     this.root = createModelRoot()
+    // What the root's last detach returned (`{camera, planes, visibility}`,
+    // ShareViewer#detach), kept by the binder for a next attach of the same
+    // root: `reload` and the single viewer's switch back (slices 4, 2d).
+    this.viewState = null
   }
 
   /** @return {boolean} whether the view is bound to this session */
@@ -359,11 +370,11 @@ export class ModelSession {
     // used to free the old run's engine at its dispose holds none any more
     // (layering.md §4.2, "A new run supersedes the last one's engine").
     this.releaseLeases()
-    // Likewise its scene content, which was disposed with the viewer it
-    // loaded into (a theme change rebuilds the viewer, then runs again here):
-    // the new run starts from an empty root rather than drawing it again
-    // beside its own model.
-    this.root.clear()
+    // Likewise its scene content: the new run starts from an empty root
+    // rather than drawing the last one's model again beside its own (a theme
+    // change rebuilds the viewer, then runs again here; the authed retry runs
+    // again into the same viewer).
+    this.dropScene()
     if (previous !== null) {
       const wasGivenUp = isAborted(previous.signal) && !previous.isComplete
       previous.leave()
@@ -417,15 +428,39 @@ export class ModelSession {
   }
 
   /**
-   * Bind a window handler for this session (`window.ondblclick`,
-   * `window.onkeydown`), recorded so that close can unbind it.
+   * Be told, synchronously and before anything else, when this session's
+   * scene goes: at close, and when a new run starts over its root. For the
+   * binder, which detaches the root there, before the session frees it.
    *
-   * @param {string} name a `window` property
-   * @param {Function} handler
+   * @param {Function} listener `() => void`
+   * @return {Function} stops telling it
    */
-  bindWindowHandler(name, handler) {
-    window[name] = handler
-    this.windowHandlers[name] = handler
+  onClosing(listener) {
+    this.closingListeners.add(listener)
+    return () => this.closingListeners.delete(listener)
+  }
+
+  /**
+   * Tell the closing listeners, then free the root's content
+   * (model/disposeRoot.js), leaving it empty for a next run: at each run's
+   * start, and when the view gives up its viewer with no run to follow (no
+   * WebGL). Slice 4 grows this into layering.md §4.6's `dropScene()` (the
+   * leases released too), for `reload` and the scene tier.
+   */
+  dropScene() {
+    this.emitClosing_()
+    disposeModelRoot(this.root)
+  }
+
+  /** @private */
+  emitClosing_() {
+    for (const listener of [...this.closingListeners]) {
+      try {
+        listener()
+      } catch (e) {
+        console.warn('ModelSession: a closing listener failed:', e)
+      }
+    }
   }
 
   /**
@@ -441,9 +476,10 @@ export class ModelSession {
   }
 
   /**
-   * Close the session: give its run up, unbind what it bound, release its
-   * engine leases and drop every reference it holds, so nothing reachable from
-   * the session keeps the model. Idempotent.
+   * Close the session: tell its closing listeners (the binder detaches the
+   * root), give its run up, run what was bound to it, release its engine
+   * leases and free its root's content, so nothing reachable from the session
+   * keeps the model. Idempotent.
    */
   close() {
     if (this.isClosed) {
@@ -451,13 +487,11 @@ export class ModelSession {
     }
     this.isClosed = true
     this.loadState = LoadState.CLOSED
+    // First, so the root is detached before anything of the model goes
+    // (layering.md §4.6).
+    this.emitClosing_()
+    this.closingListeners.clear()
     this.job?.leave()
-    for (const [name, handler] of Object.entries(this.windowHandlers)) {
-      if (window[name] === handler) {
-        window[name] = null
-      }
-    }
-    this.windowHandlers = {}
     for (const closer of this.closers) {
       try {
         closer()
@@ -470,13 +504,10 @@ export class ModelSession {
     // drops its Conway object, which lets its heap be collected once nothing
     // else holds the model.
     this.releaseLeases()
-    // The root is left alone. At a switch this runs before the viewer it is
-    // shown in is disposed (CadView's [modelPath] effect closes, then
-    // rebuilds), and that dispose is what frees its content: disposeViewer
-    // walks the scene the root is in, and the context's dispose takes the
-    // registered model out of it. Taking the root out of the scene here
-    // would hide it from that walk and leak its GPU memory. Slice 2b frees
-    // it here, with disposeModelRoot after the detach (layering.md §4.9).
+    // The root's content, last: at a switch this runs before the viewer it
+    // was shown in is disposed (CadView's [modelPath] effect closes, then
+    // rebuilds), and that viewer frees only its own things (layering.md §4.9).
+    disposeModelRoot(this.root)
   }
 }
 
