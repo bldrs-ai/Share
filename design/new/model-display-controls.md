@@ -298,6 +298,7 @@ New prefix `d` (free — see §1 table), following the `cp:` convention
 
 term      := global | scoped
 global    := color=auto|src | wire=0|1|edges | res=<pct>[.<metric>]
+           | grid=0|1             (on is the default: grid=0 is written)
            | hide=<refs> | show=<refs> | iso=<refs>
 refs      := scopeRef[+scopeRef]*
 scoped    := <scopeRef>=<flags>
@@ -400,6 +401,87 @@ negative or fractional). Details:
 [adding-model-formats.md](adding-model-formats.md) §"A DICOM series becomes
 one NRRD".
 
+### 6.3b The model's grid — the `grid` axis (Share#2421)
+
+An IFC model's `IfcGrid` axes, drawn as lines, behind the Display menu's
+**Grid** switch. **On by default.** The owner chose it on #2424's preview:
+the grid is how a reader orients themself in a structural model, and it
+never moves the camera, since grids don't feed framing. It is a model-scope
+boolean axis, `grid` (`viewer/display/gridMode.js`), in `APPEARANCE_AXES`.
+Only the non-default is written, `#d:grid=0` once the user turns it off.
+`grid=1` still reads, from links written in the few hours it was off by
+default.
+
+- **Where the lines come from.** Conway's `IfcAPI.GetGridAxes` (conway#828),
+  through the model's engine (`engine.gridAxes()`, an `Op.GRID_AXES` request
+  on a worker; `capabilities.gridAxes`, no protocol bump). It is not part
+  of the load's stream, so no mesh output (FlatMesh, picking BVH, GLB
+  export, regression digests) ever carries a grid axis.
+- **When it is read.** The grid is on by default, so every IFC load reads
+  its axes once. The read waits until the model is ready (`isModelReady`)
+  and the page is idle (`requestIdleCallback`, at most 2 s; a timeout
+  without it). It can never hold up the model, and a slow or failed read
+  only means the grid comes later or not at all. Opening the Display menu
+  reads at once. Measured cost: about 20 ms on the D3D224 shard (17 grids,
+  272 axes) and 2 ms on `bldrs-ai/test-models`
+  `ifc/thatopen/ifcfiles/ISSUE_098_R8_F1_MAB_AR_M3_XX_XXX_MO_7000.IFC` at
+  218d697 (10 grids, 30 axes, all drawn). That public model is the
+  real-model grid check. At 73 MB it is too large for a Share fixture, so
+  the E2E uses `grid-axes.ifc`. Conway answers each axis as a polyline in the
+  model's *authored* world space. `gridMode.js` places it the way every
+  authored point is placed (`model/appliedCoordination.js`):
+  `rendered = (A * world) - coordinationOffset`. It composes in float64,
+  then stores float32.
+- **Where they go.** They are one `LineSegments` at the scene root, beside
+  the model, never under it. Under the model they would be in everything
+  that walks it: framing (`robustBoundsFor`), the GLB export, residency,
+  the look, shading, and hide/isolate. At the root they are in none of
+  those. Two more facts keep them out:
+  - `raycast` is a no-op, because CadView's double-click casts at every
+    scene child.
+  - The camera frames the viewer's session root (`context.modelRoot`,
+    #1561), which the grid is not in.
+
+  The overlay stays outside the load's session root (#2423) on purpose.
+  Under it, the grid would be in the root's framing (`robustBoundsFor(root)`)
+  and in every walker of the root. The overlay doesn't need the root's
+  teardown either: the Display menu remounts per model and removes and frees
+  it in an effect cleanup. The same happens on a viewer change, so an in-app
+  switch takes it out too (tested).
+- **When the switch shows.** The switch shows only for a model whose engine
+  has at least one axis to draw. While the read is out, the section holds
+  its place with the switch disabled, so the open menu doesn't grow under
+  the pointer.
+- **A model with no grid** (a gridless IFC, any STEP) gets no switch once
+  its read has answered. Nothing is drawn, and the axis resolves to its
+  default whatever the stack says (`gridMode.js#modelOffersGrid`). It
+  neither lights the Display button nor writes a term: a `#d:grid=0` link
+  there is dropped at the next write.
+- **GLB cache hit: no switch.** A cache hit has no engine (the
+  artifact carries the tree and properties, not a grid), so there is
+  nothing to read the axes from. The menu shows no switch rather than a
+  disabled one: without the engine it can't tell whether the model has a
+  grid at all, and a disabled switch on every cached IFC and STEP model
+  would be noise. Nothing is drawn, and `resolvedAppearance` keeps `grid` at
+  its default, so no term is written. **With the grid on by default this
+  gap is visible: a model shows its grid on first open and loses it on a
+  re-open, which is usually a cache hit.** Carrying the axes in the
+  artifact is #2426.
+- **Appearance.** The lines use the theme's mid-grey (`palette.grey[500]`)
+  at 0.8 opacity. They are kept out of tone mapping, so that grey is stable
+  under every look. It reads on the Day and Night canvas alike and leaves
+  cyan to selection.
+- **Cut planes and isolation (v1).** Cut planes clip the grid like any
+  geometry, through the renderer's global clipping planes. Isolation leaves
+  the grid visible: a grid is a reference, not an element.
+- **v1 scope.**
+  - The lines are drawn without `AxisTag` labels. The tags come back with
+    the lines and are a follow-up.
+  - A grid axis can't be selected, and has no Properties.
+  - Conway draws polylines, lines, point-trimmed lines and indexed
+    polycurves without arcs. A radial grid's arcs are counted and skipped.
+  - IFC2x3 and IFC4 are covered; IFC4X3 is a conway follow-up.
+
 ### 6.4 The live view link — one rule for camera, cut planes and display
 
 Every piece of view state the link carries follows one rule, set for the
@@ -416,7 +498,7 @@ to what the user is looking at.
 |---|---|---|
 | Camera `#c:` | camera-controls input that moved the camera, a ViewCube move (`Camera/liveCameraLink.js`) | every camera `update` |
 | Cut planes `#cp:` | a plane's drag (`CutPlaneMenu`'s `onPlaneMoved`) | each drag; turning a plane on or off stays its own history step |
-| Display `#d:` | a Display menu choice, a hide or unhide, isolation (`viewLink.js#noteUserDisplayChange`, from `ResidencyControl`, `ElementsControl`, `HideToggleButton`, the H / U / I keys) | every change of the override stack and of hide / isolate (`LiveDisplayLink.jsx`) |
+| Display `#d:` (incl. `grid=`, §6.3b) | a Display menu choice, a hide or unhide, isolation (`viewLink.js#noteUserDisplayChange`, from `ResidencyControl`, `ElementsControl`, `HideToggleButton`, the H / U / I keys) | every change of the override stack and of hide / isolate (`LiveDisplayLink.jsx`) |
 
 Why it waits for the user: until then every change is the page's (the load's
 framing, a link's own terms applied on load, the Display menu seeding itself

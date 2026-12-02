@@ -1,4 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import {useTheme} from '@mui/material/styles'
 import {
   Box,
   Button,
@@ -35,6 +36,8 @@ import {isLookOn} from '../../model/lookMode'
 import {setRenderPanelShown} from '../../viewer/debugPanels'
 import {noteUserDisplayChange} from '../Share/viewLink'
 import {readModelDisplayHash} from './displayHash'
+import {useGridAxes, useGridOverlay} from './useGridOverlay'
+import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
 
 
 /**
@@ -53,6 +56,11 @@ import {readModelDisplayHash} from './displayHash'
  *   - **Residency** (B2 / #1613) — a slider (100% = whole model … 0% = fully
  *     evicted) plus the priority metric that orders what survives in between.
  *     Doubles as the instrumentation surface for picking a default policy.
+ *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
+ *     on by default. Shown only for a model whose engine has at least one
+ *     grid axis to draw, read from the engine once the model is ready and the
+ *     page idle (or at once when the menu opens); a GLB cache hit has no
+ *     engine and offers none (viewer/display/gridMode.js).
  *   - **While moving** (B3; on by default, `?feature=disableMotionResidency`
  *     hides it and builds no driver) — the same slider and metric for while
  *     the camera moves, plus Auto (on by default), which picks the percent
@@ -135,6 +143,21 @@ function ResidencyMenu() {
   // Shading section (S4) — gated on `displayControls` (default-on since the
   // S7 landing; the gate is kept for S5's scoped controls). Whole-model scope.
   const showShading = isFeatureEnabled('displayControls') && modelHasShadingChoice(model)
+
+  // Grid section (Share#2421): on by default, so read from the engine after
+  // every IFC load, once the model is ready and the page idle (useGridAxes),
+  // never on the load's path; at once if the menu opens first. Both hooks run
+  // before the early return below, so the grid draws with the menu closed.
+  const theme = useTheme()
+  const isModelReady = useStore((state) => state.isModelReady)
+  const gridOn = appearance.grid
+  const gridRecords = useGridAxes(model, {now: anchorEl !== null, wanted: gridOn, ready: isModelReady})
+  const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
+  // While the read is out, the section is there, disabled, so the open menu
+  // doesn't grow under the pointer when it answers. It goes again only for a
+  // model whose read found no grid (fast: a type-index scan).
+  const gridPending = gridRecords === null && modelCanFetchGrid(model)
+  useGridOverlay(model, viewer, gridRecords, gridOn, theme.palette.grey?.[500])
 
   // Controller lifecycle belongs to an EFFECT, not useMemo: React
   // StrictMode's simulated unmount runs effect cleanups once on mount,
@@ -262,7 +285,7 @@ function ResidencyMenu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  if (!controller && !showColor && !showShading && !volumeFound) {
+  if (!controller && !showColor && !showShading && !volumeFound && !showGrid && !gridPending) {
     return null
   }
 
@@ -323,6 +346,9 @@ function ResidencyMenu() {
   const onShadingMode = (event) => {
     setModelAppearance({shading: event.target.value})
   }
+  const onGrid = (event) => {
+    setModelAppearance({grid: event.target.checked})
+  }
   // The volume sliders, like the residency one: the store and the scene on
   // every tick (a uniform; nothing to rebuild), the user's change noted on
   // release. The axis carries both halves, since `setDisplayOverride` merges
@@ -347,7 +373,7 @@ function ResidencyMenu() {
         variant='solid'
         selected={anchorEl !== null || percent < RESIDENCY_FULL ||
           colorMode === ColorMode.SOURCE || shadingMode === ShadingMode.WIREFRAME ||
-          !isDefaultVolume(volume)}
+          !isDefaultVolume(volume) || (showGrid && !gridOn)}
         dataTestId='control-button-residency'
       />
       <Popover
@@ -424,7 +450,26 @@ function ResidencyMenu() {
               </RadioGroup>
             </>}
 
-          {(showShading || showColor) && controller && <Divider/>}
+          {(showShading || showColor) && (showGrid || gridPending) && <Divider/>}
+
+          {(showGrid || gridPending) &&
+            <>
+              <Typography variant='subtitle2'>Grid</Typography>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size='small'
+                    checked={gridOn}
+                    onChange={onGrid}
+                    disabled={!showGrid}
+                    data-testid='grid-toggle'
+                  />
+                }
+                label='Show grid'
+              />
+            </>}
+
+          {(showShading || showColor || showGrid || gridPending) && controller && <Divider/>}
 
           {controller &&
             <>

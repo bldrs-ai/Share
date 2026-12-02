@@ -136,6 +136,7 @@ export class ConwayEngine {
       // buffered otherwise, as the main-thread path always has.
       sourcePolicy: false,
       recapture: true,
+      gridAxes: typeof ifcAPI.GetGridAxes === 'function',
     }
     /* eslint-disable new-cap */
     this.geometry = {
@@ -782,6 +783,19 @@ export class ConwayEngine {
   async itemsOfType(type, {verbose = false} = {}) {
     this.requireModel_()
     return await this.ifcAPI.properties.getAllItemsOfType(this.modelID, type, verbose)
+  }
+
+
+  /**
+   * The model's IfcGrid axes, as the worker's GRID_AXES op answers them.
+   * Only when `capabilities.gridAxes`.
+   *
+   * @return {Promise<Array<object>>} conway `GridAxes` records
+   */
+  async gridAxes() {
+    this.requireModel_()
+    // eslint-disable-next-line new-cap
+    return await this.ifcAPI.GetGridAxes(this.modelID)
   }
 
 

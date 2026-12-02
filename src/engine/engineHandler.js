@@ -257,6 +257,9 @@ export function createEngineHandler({
           // PROPERTY_TABLES. A stale worker bundle (a deploy mid-session)
           // does not say it, and the page resolves its tables itself.
           propertyTables: true,
+          // Conway's, so a worker on a conway without `GetGridAxes` says no
+          // and the page hides its Grid switch (Share#2421).
+          gridAxes: typeof api.GetGridAxes === 'function',
         },
         wasmBytes: wasmBytesOf(api),
         initMs: now() - t0,
@@ -336,6 +339,14 @@ export function createEngineHandler({
     async [Op.ITEMS_OF_TYPE]({type, verbose = false} = {}) {
       requireModel()
       return await api.properties.getAllItemsOfType(modelID, type, verbose)
+    },
+
+    async [Op.GRID_AXES]() {
+      requireModel()
+      // Plain arrays of numbers and strings: they clone as they are. Small
+      // (a few dozen axes), so nothing is transferred.
+      // eslint-disable-next-line new-cap
+      return await api.GetGridAxes(modelID)
     },
 
     [Op.RELEASE]({entityCache = false, geometry = false} = {}) {
