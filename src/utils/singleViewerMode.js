@@ -11,20 +11,21 @@
 //   - slice 2d: one viewer across switches;
 //   - slice 2e: on by default, after a burn-in of the whole suite.
 //
-// Off by default until 2e. The switches mirror spaModelNavMode.js and
+// On by default since 2e. The switches mirror spaModelNavMode.js and
 // viewer/three/renderOnDemandMode.js:
 //   - the ROLLBACK: `disableSingleViewer` set `isActive: true` in
 //     FeatureFlags.js. That, not `singleViewer: false`, is the prod-wide kill
-//     switch once 2e turns the flag on, because a static `true` here wins
-//     over every URL, while `isFeatureEnabled` ORs a static `false` with the
-//     URL: a link carrying `?feature=singleViewer` would otherwise keep one
-//     viewer, and `withCurrentSearch` carries the query from one open to the
-//     next;
+//     switch, because a static `true` here wins over every URL, while
+//     `isFeatureEnabled` ORs a static `false` with the URL: a link carrying
+//     `?feature=singleViewer` (a burn-in link, a spec, a shared preview URL)
+//     would otherwise keep one viewer, and `withCurrentSearch` carries the
+//     query from one open to the next;
 //   - `?feature=disableSingleViewer`, the per-session kill switch, for a bug
 //     that looks like a viewer kept too long: reload with it and every theme
 //     change and open builds a viewer again.
 // Either one also forces cap 1 (backgroundSessionsMode.js#NO_SINGLE_VIEWER).
-// Read from the URL at each call, like every other `?feature=`.
+// Read from the URL at each call, like every other `?feature=`. Sentry's
+// `model_viewer` tag carries the reason (utils/reportModelOpen.js).
 import {flags, isFeatureEnabled} from '../FeatureFlags'
 
 
@@ -33,7 +34,9 @@ export const ViewerPerOpenReason = Object.freeze({
   // `disableSingleViewer` is on in FeatureFlags.js: the prod-wide rollback,
   // which no `?feature=` in a URL can override.
   ROLLBACK: 'rollback',
-  // `singleViewer` is off and the URL does not opt in (the default until 2e).
+  // `singleViewer` is off and the URL does not opt in (the default until 2e;
+  // reachable now only by a static `singleViewer: false`, which is not the
+  // rollback: see above).
   FLAG_OFF: 'flagOff',
   // `?feature=disableSingleViewer`, this session's kill switch.
   KILL_SWITCH: 'disableSingleViewer',
@@ -68,3 +71,14 @@ export function isSingleViewerOn() {
   return viewerPerOpenReason() === null
 }
 
+
+/**
+ * The mode as one closed string, for a Sentry tag: `single`, or
+ * `per-open:<reason>`. Never anything about the model.
+ *
+ * @return {string}
+ */
+export function viewerMode() {
+  const reason = viewerPerOpenReason()
+  return reason === null ? 'single' : `per-open:${reason}`
+}

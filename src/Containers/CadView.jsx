@@ -737,8 +737,10 @@ export default function CadView({
     // the page's nav mode, as Sentry scope tags from here on, so this load's
     // failure capture and any later exception on the model say which it was
     // (utils/reportModelOpen.js, open-205 step F). The GA events below take
-    // the same `open_kind`.
-    tagModelOpen(modelPath)
+    // the same `open_kind`. And whether this viewer is one kept from an
+    // earlier open (open-t200 slice 2e), read before bindRoot below shows
+    // this run's root in it.
+    tagModelOpen(modelPath, {isViewerKept: viewer.isKeptFor?.(job.session.root) === true})
     job.set({isModelReady: false})
     // open-205 #2043: the canvas is live from the load's first preview mesh,
     // during the parse, so scene picks are too: the handler takes picks on

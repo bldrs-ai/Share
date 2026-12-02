@@ -4,13 +4,13 @@
 //   - a viewer build (Containers/viewer.js#initViewer), which takes the
 //     background, and each load's start, which puts the highlight on the
 //     selector's materials (applySelectionMaterials). With a viewer per open
-//     and per theme change (utils/singleViewerMode.js off, the default until
-//     slice 2e) that is every way: a theme change rebuilds the viewer and
-//     reloads the model into it;
+//     and per theme change (utils/singleViewerMode.js's kill switch or
+//     rollback, `disableSingleViewer`) that is every way: a theme change
+//     rebuilds the viewer and reloads the model into it;
 //   - a theme change under one viewer for the page (slice 2c of
-//     design/tracks/open-t200/layering.md, engine-worker.md §5.2a), which
-//     builds nothing and starts no load, and sets both in place
-//     (applyThemeInPlace).
+//     design/tracks/open-t200/layering.md, engine-worker.md §5.2a; the
+//     default since slice 2e), which builds nothing and starts no load, and
+//     sets both in place (applyThemeInPlace).
 // Nothing else the viewer draws is the theme's. The render look (model/looks.js:
 // tone map, IBL, AO, the contact shadow) is the profile menu's and is kept
 // across a theme change; the grid overlay's colour is a React prop of the

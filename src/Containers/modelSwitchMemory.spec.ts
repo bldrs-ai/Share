@@ -183,11 +183,12 @@ describeMobileAndDesktop('open-205: an in-app model switch frees the engine it l
     expect(workers[1].closed, 'B\'s engine worker must still run').toBe(false)
   })
 
-  // Each with a viewer per open (the default until open-t200 slice 2e) and
-  // with one viewer for the page (`singleViewer`, slice 2d), where nothing
-  // the viewer keeps may hold A: the same assertion, unchanged (layering.md
-  // §8, "The kill-switch path").
-  for (const viewerFeature of ['', 'singleViewer']) {
+  // Each with one viewer for the page (slice 2d, the default since open-t200
+  // slice 2e), where nothing the viewer keeps may hold A, and with a viewer
+  // per open (`disableSingleViewer`, its kill switch, so the rollback stays
+  // covered): the same assertion, unchanged (layering.md §8, "The
+  // kill-switch path").
+  for (const viewerFeature of ['', 'disableSingleViewer']) {
     const named = viewerFeature ? ` (${viewerFeature})` : ''
     const withViewer = (feature: string) => [viewerFeature, feature].filter(Boolean).join(',')
 
@@ -298,13 +299,15 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
     {label: 'STEP in the engine worker', path: '/share/v/p/index.step', fileName: 'index.step', isWorker: true},
     {label: 'IFC on the main-thread engine', path: HOME_PATH, fileName: 'index.ifc', isWorker: false,
       feature: 'disableEngineWorker'},
-    // One viewer for the page (open-t200 slice 2d): A's root goes with its
-    // session and B's is attached into the same viewer, which a remount
-    // across route families moves into the next CadView's container.
-    {label: 'IFC in the engine worker, from a generic URL, with one viewer', path: HOME_PATH,
-      fileName: 'index.ifc', isWorker: true, isFromUrl: true, feature: 'singleViewer'},
-    {label: 'IFC on the main-thread engine, with one viewer', path: HOME_PATH, fileName: 'index.ifc',
-      isWorker: false, feature: 'singleViewer,disableEngineWorker'},
+    // The legs above have one viewer for the page (open-t200 slice 2d, the
+    // default since 2e): A's root goes with its session and B's is attached
+    // into the same viewer, which a remount across route families moves into
+    // the next CadView's container. These two keep a viewer per open, the
+    // kill switch's path, covered.
+    {label: 'IFC in the engine worker, from a generic URL, with a viewer per open', path: HOME_PATH,
+      fileName: 'index.ifc', isWorker: true, isFromUrl: true, feature: 'disableSingleViewer'},
+    {label: 'IFC on the main-thread engine, with a viewer per open', path: HOME_PATH, fileName: 'index.ifc',
+      isWorker: false, feature: 'disableSingleViewer,disableEngineWorker'},
   ].map((leg) => ({...leg, path: `${leg.path}${leg.feature ? `?feature=${leg.feature}` : ''}`}))) {
     test(`${label}: A's load stops, B loads, and nothing of A is left`, async ({page, baseURL}) => {
       const workers = watchEngineWorkers(page)
@@ -398,7 +401,7 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
       }
       // One viewer for the page: the switch, and the remount from `/v/u`,
       // kept it, its canvas in the CadView now mounted.
-      if (feature?.includes('singleViewer')) {
+      if (!feature?.includes('disableSingleViewer')) {
         expect(await page.evaluate(() => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const w = window as any
@@ -411,7 +414,10 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
 })
 
 
-describeMobileAndDesktop('open-205: a theme change while the model is still loading reloads it', () => {
+// With a viewer per theme change, the kill switch's path since open-t200 slice
+// 2e: by default a theme change sets its colours in place and the load goes on
+// (themeInPlace.spec.ts).
+describeMobileAndDesktop('open-205: under disableSingleViewer, a theme change while the model is still loading reloads it', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(TWO_LOADS_TIMEOUT_MS)
     await homepageSetup(page)
@@ -430,7 +436,7 @@ describeMobileAndDesktop('open-205: a theme change while the model is still load
         failureLines.push(msg.text())
       }
     })
-    await page.goto(HOME_PATH, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${HOME_PATH}?feature=disableSingleViewer`, {waitUntil: 'domcontentloaded'})
     await waitForHeldLoad(page)
     expect((await shownState(page)).isModelReady).toBe(false)
     expect(workers.length).toBe(1)

@@ -39,13 +39,25 @@ import {
  */
 export default function ElementsControl({deselectItems}) {
   const viewer = useStore((state) => state.viewer)
-  const selectedElement = useStore((state) => state.selectedElement)
+  const selectedElements = useStore((state) => state.selectedElements)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const hiddenElements = useStore((state) => state.hiddenElements)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
-  const isSelected = selectedElement !== null
+  const isModelReady = useStore((state) => state.isModelReady)
+  // The selection, not the selected element's properties: Isolate, Hide and
+  // Clear act on the ids. A mesh model's element has no properties to read
+  // (`selectedElement` stays null), and used to show these buttons only
+  // because the viewer's idle engine answered `undefined` for it; with one
+  // viewer for the page (open-t200 slice 2e) there is no idle engine, the
+  // answer is null, and a selected tooth of an ADF model had no Isolate
+  // (loader/adf.spec.ts).
+  const isSelected = (selectedElements?.length ?? 0) > 0
+  // Isolate and Hide also need the model: a selection made on a load's preview
+  // (#2043) comes before it, and the isolator has nothing to act on then
+  // (IfcIsolator#isolateElementsById). Clear needs only the selection.
+  const canIsolateOrHide = isSelected && isModelReady
   // `hiddenElements` is a sparse map keyed by expressID with `true`
   // for currently-hidden, `false` for explicitly-unhidden, missing
   // for never-touched. `unHideAllElements` resets to `{}`. Show the
@@ -110,7 +122,7 @@ export default function ElementsControl({deselectItems}) {
          * deselecting mid-isolation strands the user with no UI
          * affordance to leave isolation mode.
          */}
-        {(isSelected || isTempIsolationModeOn) &&
+        {(canIsolateOrHide || isTempIsolationModeOn) &&
          <TooltipIconButton
            title='Isolate'
            onClick={() => {
@@ -148,7 +160,7 @@ export default function ElementsControl({deselectItems}) {
          * (`if (this.tempIsolationModeOn) return`) — don't surface
          * a button that no-ops.
          */}
-        {isSelected && !isTempIsolationModeOn &&
+        {canIsolateOrHide && !isTempIsolationModeOn &&
          <TooltipIconButton
            title='Hide'
            onClick={() => {

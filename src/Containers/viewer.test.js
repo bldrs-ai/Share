@@ -123,31 +123,35 @@ describe('Containers/viewer', () => {
       expect(viewer.clipper.active).toBe(true)
     })
 
-    // open-t200 slice 1b: the viewer build's idle ConwayEngine is a
-    // `mainThread` lease of the engine host, held for the build's lifetime.
-    it('acquires the build\'s main-thread engine lease, with the wasm path, and its dispose releases it', () => {
+    // open-t200 slice 1b: with a viewer per open (the kill switch since
+    // slice 2e), the viewer build's idle ConwayEngine is a `mainThread` lease
+    // of the engine host, held for the build's lifetime.
+    it('with a viewer per open, acquires the build\'s main-thread engine lease, with the wasm path, ' +
+      'and its dispose releases it', () => {
       const host = getEngineHost()
-      initViewer('/share/v/p')
-      expect(host.wasmPath).toBe('./static/js/')
-      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([
-        expect.objectContaining({kind: 'mainThread', state: 'live'}),
-      ])
-      // A rebuild releases the last build's lease before taking its own.
-      initViewer('/share/v/p')
-      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toHaveLength(1)
-      disposeViewer()
-      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
+      withSearch('?feature=disableSingleViewer', () => {
+        initViewer('/share/v/p')
+        expect(host.wasmPath).toBe('./static/js/')
+        expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([
+          expect.objectContaining({kind: 'mainThread', state: 'live'}),
+        ])
+        // A rebuild releases the last build's lease before taking its own.
+        initViewer('/share/v/p')
+        expect(host.snapshot().filter((row) => row.owner === 'viewer')).toHaveLength(1)
+        disposeViewer()
+        expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
+      })
     })
 
-    // open-t200 slice 2d: with one viewer for the page only a main-thread
-    // load acquires a ConwayEngine, so a worker-route page has none at all.
+    // open-t200 slice 2d, the default since 2e: with one viewer for the page
+    // only a main-thread load acquires a ConwayEngine, so a worker-route page
+    // has none at all.
     it('with one viewer for the page, acquires no main-thread engine', () => {
       const host = getEngineHost()
-      withSearch('?feature=singleViewer', () => {
-        const viewer = initViewer('/share/v/p')
-        expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
-        expect(viewer).toBeDefined()
-      })
+      const viewer = initViewer('/share/v/p')
+      expect(host.wasmPath).toBe('./static/js/')
+      expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
+      expect(viewer).toBeDefined()
     })
 
     it('registers window mousedown / mouseup / mousemove handlers', () => {

@@ -984,7 +984,10 @@ an indexed tree), as §4.5a decided.
   open (and per theme rebuild) and its dispose frees the model's scene, so
   a session can't yet detach its scene root and re-attach it to a view.
   engine-worker.md §5.2 assumes it can; that is a viewer change (one viewer
-  for the page, models attached to it) for step 2 to scope.
+  for the page, models attached to it) for step 2 to scope. *Since built:*
+  slices 2a–2e of [layering.md](../tracks/open-t200/layering.md) §7, on by
+  default since 2e, with `?feature=disableSingleViewer` the kill switch and
+  the static `disableSingleViewer` the prod rollback (engine-worker.md §5.2a).
 - **Against engine-worker.md §5.2's table:** `id`, `engine` (the
   `EngineSession` or null), `loadState` (`loading` | `ready` | `failed` |
   `closed`, `LoadState`) and `close()` (abort, then drop) match. `close()`

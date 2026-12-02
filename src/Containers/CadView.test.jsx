@@ -259,6 +259,10 @@ describe('CadView', () => {
     // duplicate and the model went into the stale viewer. Either way the
     // test would count a load the page never makes.
     useStore.setState({viewer: null})
+    // Nor a viewer for the page to keep (Containers/viewer.js#keptViewer):
+    // with one viewer for the page, on by default since open-t200 slice 2e,
+    // the previous test's would be kept, and this mount would build none.
+    viewerModule.disposeViewer()
     // And at the location a test hasn't set: `mockReturnValue` outlives
     // `clearAllMocks`, so a test's `#c:`/`#cp:` link would otherwise be the
     // next test's too, whose load then applies its cut plane.
@@ -289,28 +293,37 @@ describe('CadView', () => {
 
   // StrictMode (src/index.jsx) runs each mount effect twice in dev and
   // Playwright builds. The [modelPath] effect built a ShareViewer on each run,
-  // so every page load made two viewers and two WebGL contexts.
-  it('builds one viewer per model under StrictMode', async () => {
-    const initViewer = jest.spyOn(viewerModule, 'initViewer')
-    try {
-      const {result} = renderHook(() => useStore((state) => state))
-      await act(() => result.current.setModelPath({filepath: `/index.ifc`}))
-      render(
-        <React.StrictMode>
-          <ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>
-        </React.StrictMode>)
-      await actAsyncFlush()
-      await waitFor(() => screen.getByTestId(aboutControlTestId))
-      expect(initViewer).toHaveBeenCalledTimes(1)
+  // so every page load made two viewers and two WebGL contexts. A new model
+  // keeps the one viewer (open-t200 slice 2d, on by default since 2e), or
+  // builds its own under the kill switch.
+  for (const {features, buildsAfterSwitch} of [
+    {features: '', buildsAfterSwitch: 1},
+    {features: 'disableSingleViewer', buildsAfterSwitch: 2},
+  ]) {
+    it(`builds one viewer for the page load under StrictMode, and ${buildsAfterSwitch - 1} more for a new model` +
+      `${features ? ` (${features})` : ''}`, async () => {
+      window.history.replaceState(null, '', `/?feature=${['disableEngineWorker', features].filter(Boolean).join(',')}`)
+      const initViewer = jest.spyOn(viewerModule, 'initViewer')
+      try {
+        const {result} = renderHook(() => useStore((state) => state))
+        await act(() => result.current.setModelPath({filepath: `/index.ifc`}))
+        render(
+          <React.StrictMode>
+            <ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>
+          </React.StrictMode>)
+        await actAsyncFlush()
+        await waitFor(() => screen.getByTestId(aboutControlTestId))
+        expect(initViewer).toHaveBeenCalledTimes(1)
 
-      // A new model still builds a new one.
-      await act(() => result.current.setModelPath({filepath: `/other.ifc`}))
-      await actAsyncFlush()
-      expect(initViewer).toHaveBeenCalledTimes(2)
-    } finally {
-      initViewer.mockRestore()
-    }
-  })
+        await act(() => result.current.setModelPath({filepath: `/other.ifc`}))
+        await actAsyncFlush()
+        expect(initViewer).toHaveBeenCalledTimes(buildsAfterSwitch)
+      } finally {
+        initViewer.mockRestore()
+        window.history.replaceState(null, '', '/?feature=disableEngineWorker')
+      }
+    })
+  }
 
 
   // SHARE-1DZ: a browser with no WebGL context made three's WebGLRenderer
@@ -348,7 +361,13 @@ describe('CadView', () => {
   // 1b that dispose closed the model's engine; now the engine is the
   // session's lease. When the recreation's WebGL init fails, no next load runs
   // (no beginLoad), so CadView itself must release the session's leases.
-  it('releases the model\'s engine lease when recreating its viewer fails for want of WebGL', async () => {
+  // Under the kill switch, where the same model's open recreates the viewer;
+  // with one viewer for the page (the default since open-t200 slice 2e) only
+  // a context lost by the next open does (Containers/viewer.js#keptViewer),
+  // and that rebuild fails into the same catch.
+  it('releases the model\'s engine lease when recreating its viewer fails for want of WebGL ' +
+    '(disableSingleViewer)', async () => {
+    window.history.replaceState(null, '', '/?feature=disableEngineWorker,disableSingleViewer')
     const engine = {kind: 'worker', closed: false, init: () => Promise.resolve({}), close: jest.fn(() => {
       engine.closed = true
       return Promise.resolve()
@@ -396,6 +415,7 @@ describe('CadView', () => {
       loadSpy.mockRestore()
       report.mockRestore()
       setEngineHostForTests(previousHost)
+      window.history.replaceState(null, '', '/?feature=disableEngineWorker')
     }
   })
 
@@ -2109,7 +2129,10 @@ describe('CadView', () => {
       expect(result.current.expandedTypes).toEqual([])
     })
 
-    it('reloads the same model into a viewer re-created mid-load (a theme change)', async () => {
+    // With a viewer per theme change, the kill switch's path since open-t200
+    // slice 2e; by default the theme is set in place (slice 2c, below).
+    it('reloads the same model into a viewer re-created mid-load (a theme change, disableSingleViewer)', async () => {
+      window.history.replaceState(null, '', '/?feature=disableEngineWorker,disableSingleViewer')
       const {result} = renderHook(() => useStore((state) => state))
       const {impl, calls} = hangingLoad()
       loadSpy = jest.spyOn(Loader, 'load').mockImplementation(impl)
@@ -2144,7 +2167,9 @@ describe('CadView', () => {
     // start. Unbound after the rebuild, the old viewer would detach the root
     // itself on its dispose, and the test below would see the second
     // initViewer come first.
-    it('a theme change takes the session\'s root out of the old viewer first, then shows it in the new one', async () => {
+    it('a theme change takes the session\'s root out of the old viewer first, then shows it in the new one ' +
+      '(disableSingleViewer)', async () => {
+      window.history.replaceState(null, '', '/?feature=disableEngineWorker,disableSingleViewer')
       const {result} = renderHook(() => useStore((state) => state))
       const {impl, calls} = hangingLoad()
       loadSpy = jest.spyOn(Loader, 'load').mockImplementation(impl)
@@ -2192,7 +2217,7 @@ describe('CadView', () => {
     // under the in-app switch it is not aborted and reloaded, and with the
     // switch's kill switch it is not left streaming into a disposed viewer
     // (the `placeModelInScene` failure that path has with a viewer per open).
-    describe('a theme change with ?feature=singleViewer (slice 2c)', () => {
+    describe('a theme change with one viewer for the page (slice 2c, on by default since 2e)', () => {
       /**
        * Mount CadView on /index.ifc with `features`, a load that finishes
        * when told to, and a handle on the theme.
@@ -2201,7 +2226,7 @@ describe('CadView', () => {
        * @return {Promise<object>} `{result, calls, finish, getTheme}`
        */
       async function mountMidLoad(features) {
-        window.history.replaceState(null, '', `/?feature=disableEngineWorker,${features}`)
+        window.history.replaceState(null, '', `/?feature=${['disableEngineWorker', features].filter(Boolean).join(',')}`)
         const {result} = renderHook(() => useStore((state) => state))
         const calls = []
         let finish = null
@@ -2238,8 +2263,8 @@ describe('CadView', () => {
         Cookies.remove('preferences.theme')
       }
 
-      for (const features of ['singleViewer', 'singleViewer,disableSpaModelNav']) {
-        it(`sets the new theme's colours on the same viewer mid-load, and the load finishes into it (${features})`,
+      for (const features of ['', 'disableSpaModelNav']) {
+        it(`sets the new theme's colours on the same viewer mid-load, and the load finishes into it (${features || 'default'})`,
           async () => {
             const {result, calls, finish, getTheme} = await mountMidLoad(features)
             const shownViewer = result.current.viewer
@@ -2273,9 +2298,9 @@ describe('CadView', () => {
           })
       }
 
-      it('rebuilds the viewer and reloads the model, as without the flag, under ?feature=disableSingleViewer',
+      it('rebuilds the viewer and reloads the model, as before 2c, under ?feature=disableSingleViewer',
         async () => {
-          const {result, calls, getTheme} = await mountMidLoad('singleViewer,disableSingleViewer')
+          const {result, calls, getTheme} = await mountMidLoad('disableSingleViewer')
           const shownViewer = result.current.viewer
           const setBackground = jest.spyOn(shownViewer, 'setBackground')
           const initViewer = jest.spyOn(viewerModule, 'initViewer')
@@ -2295,7 +2320,13 @@ describe('CadView', () => {
     // open-t200 slice 2d (layering.md §7 "2c–2e", engine-worker.md §5.2a):
     // with one viewer for the page a switch detaches and closes the model
     // left and loads the next one into the same viewer.
-    describe('a switch with ?feature=singleViewer (slice 2d)', () => {
+    describe('a switch with one viewer for the page (slice 2d, on by default since 2e)', () => {
+      let setTag
+      beforeEach(() => {
+        setTag = jest.spyOn(require('@sentry/react'), 'setTag')
+      })
+      afterEach(() => setTag.mockRestore())
+
       /**
        * Show /index.ifc, then switch to /other.ifc, with `features`.
        *
@@ -2324,8 +2355,11 @@ describe('CadView', () => {
         return {result, calls, firstViewer, initViewer, detach}
       }
 
+      /** @return {string[]} the `model_viewer` tags the loads set, in order */
+      const viewerTags = () => setTag.mock.calls.filter(([name]) => name === 'model_viewer').map(([, value]) => value)
+
       it('keeps the viewer, takes the model left out of it, and loads the next one into it', async () => {
-        const {result, calls, firstViewer, initViewer, detach} = await switchModels(',singleViewer')
+        const {result, calls, firstViewer, initViewer, detach} = await switchModels('')
         try {
           expect(calls[1]).toContain('other.ifc')
           expect(initViewer, 'no viewer is built').not.toHaveBeenCalled()
@@ -2333,17 +2367,22 @@ describe('CadView', () => {
           expect(detach.mock.calls.some(([root], i) => root && detach.mock.instances[i] === firstViewer &&
             detach.mock.results[i].value !== null), 'the left model\'s root is detached').toBe(true)
           await waitFor(() => expect(result.current.isModelReady).toBe(true))
+          // Sentry's tag on each load (utils/reportModelOpen.js, slice 2e):
+          // the first open's viewer was built for it, the next is kept.
+          expect(viewerTags(), 'model_viewer per load').toEqual(['built', 'kept'])
         } finally {
           initViewer.mockRestore()
           detach.mockRestore()
         }
       })
 
-      it('builds a viewer per open, as without the flag, under ?feature=disableSingleViewer', async () => {
-        const {result, firstViewer, initViewer, detach} = await switchModels(',singleViewer,disableSingleViewer')
+      it('builds a viewer per open, as before 2d, under ?feature=disableSingleViewer', async () => {
+        const {result, firstViewer, initViewer, detach} = await switchModels(',disableSingleViewer')
         try {
           expect(initViewer).toHaveBeenCalledTimes(1)
           expect(result.current.viewer).not.toBe(firstViewer)
+          expect(viewerTags(), 'model_viewer per load').toEqual(
+            ['per-open:disableSingleViewer', 'per-open:disableSingleViewer'])
         } finally {
           initViewer.mockRestore()
           detach.mockRestore()

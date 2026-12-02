@@ -69,3 +69,61 @@ export const DEFAULT_ARMS = ['policyDefault', 'windowedHandle', 'windowedHeld', 
 
 /** Arms that also run the two reopen phases by default. */
 export const DEFAULT_REOPEN_ARMS = ['policyDefault', 'windowedHandle', 'heldBuffer']
+
+
+/**
+ * Define an arm from the command line (`--arm name=base+flag+flag`, README.md
+ * §"Arms"): the base arm's `expect` with more `?feature=` flags, for an A/B
+ * of a flag that is not a source mode (`--arm perOpen=policyDefault+disableSingleViewer`
+ * against `policyDefault`) without editing this file. It gets its own name, so
+ * its records, the resume check and the summary keep it apart from its base.
+ * Registered in ARMS, here in the orchestrator and again in each round's
+ * child from the round's spec.
+ *
+ * @param {string} definition `name=base+flag+…`
+ * @return {string} the new arm's name
+ */
+export function defineArm(definition) {
+  const match = /^([A-Za-z0-9_-]+)=([A-Za-z0-9_]+)((?:\+[A-Za-z0-9_]+)+)$/.exec(definition ?? '')
+  if (!match) {
+    throw new Error(`--arm ${definition}: expected name=base+flag[+flag…]`)
+  }
+  const [, name, baseName, extras] = match
+  const base = ARMS[baseName]
+  if (!base) {
+    throw new Error(`--arm ${definition}: unknown base arm ${baseName}; known: ${Object.keys(ARMS).join(', ')}`)
+  }
+  if (ARMS[name] && ARMS[name].definition !== definition) {
+    throw new Error(`--arm ${definition}: ${name} is already an arm`)
+  }
+  const added = extras.slice(1).split('+')
+  ARMS[name] = {...base, label: `${base.label} + ${added.join(', ')}`, features: [...base.features, ...added], definition}
+  return name
+}
+
+
+/**
+ * A command-line arm (`defineArm`) whose name the output already holds with
+ * other flags: resuming into it would skip the rounds recorded under the old
+ * flags and summarize both as one arm. Built-in arms are not checked; their
+ * older records carry the flags they had then (README.md §"Arms").
+ *
+ * @param {object[]} records the output's records (lib.mjs#readRecords)
+ * @param {string[]} armNames the run's arms
+ * @return {string|null} why the run is refused, or null
+ */
+export function definedArmConflict(records, armNames) {
+  for (const name of armNames) {
+    const arm = ARMS[name]
+    if (!arm?.definition) {
+      continue
+    }
+    const want = arm.features.join(',')
+    const other = records.find((r) => r.arm === name && (r.features ?? []).join(',') !== want)
+    if (other) {
+      return `--arm ${arm.definition}: the output already holds ${name} with ?feature=${(other.features ?? []).join(',')}; ` +
+        'use another name or another --out'
+    }
+  }
+  return null
+}

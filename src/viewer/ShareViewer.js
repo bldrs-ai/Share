@@ -232,6 +232,12 @@ export class ShareViewer {
   // The session root this viewer shows, from attach to detach
   // (viewer/rootAttachment.js), or null.
   _attachment = null
+  // The first session root this viewer showed, for identity only: a later
+  // open's root shows in a kept viewer (isKeptFor). Weak, because the kept
+  // viewer outlives that open, and a strong reference here would keep its
+  // root and whatever its `userData` still holds past the session's close
+  // (modelSwitchMemory.spec.ts collects the model and checks).
+  _firstRootRef = null
   // Current IBL environment selection + PMREM blur, tracked so the
   // `?feature=look` GUI can rebuild the env on a type swap or blur change
   // without losing the other setting.
@@ -808,6 +814,7 @@ export class ShareViewer {
     }
     this.detach(this.attached)
     this._attachment = new RootAttachment(this, root, {statePort, isCameraPinned})
+    this._firstRootRef ??= new WeakRef(root)
     viewerCounts.attaches++
     return this._attachment.attach({viewState})
   }
@@ -828,6 +835,24 @@ export class ShareViewer {
     const attachment = this._attachment
     this._attachment = null
     return attachment.detach()
+  }
+
+
+  /**
+   * Whether this viewer showed another open's root before `root`: under one
+   * viewer for the page (utils/singleViewerMode.js), whether it was kept
+   * from an earlier open rather than built for this one. Sentry's
+   * `model_viewer` tag (utils/reportModelOpen.js).
+   *
+   * @param {object} root the session root about to be shown
+   * @return {boolean}
+   */
+  isKeptFor(root) {
+    if (!this._firstRootRef) {
+      return false
+    }
+    // A first root since collected is not `root`, which the caller holds.
+    return this._firstRootRef.deref() !== root
   }
 
 
