@@ -46,7 +46,7 @@ describe('Components/Walk/walkLink', () => {
     try {
       window.history.replaceState(null, '', '/#c:1,2,3')
       let pose = {x: 1, y: 0, z: 2, yaw: 0, pitch: 0}
-      const term = createWalkTerm(() => pose, () => true, 10)
+      const term = createWalkTerm(() => pose, () => true, {waitMs: 10})
       term.start()
       expect(window.location.hash).toContain('w:1,0,2,0,0')
       pose = {x: 3, y: 0, z: 2, yaw: 0, pitch: 0}
@@ -63,9 +63,36 @@ describe('Components/Walk/walkLink', () => {
 
   it('writes nothing while the camera switch is off', () => {
     window.history.replaceState(null, '', '/')
-    const term = createWalkTerm(() => ({x: 1, y: 0, z: 2, yaw: 0, pitch: 0}), () => false, 10)
+    const term = createWalkTerm(() => ({x: 1, y: 0, z: 2, yaw: 0, pitch: 0}), () => false, {waitMs: 10})
     term.start()
     expect(window.location.hash).not.toContain('w:')
+    term.dispose()
+  })
+
+  it('leaves another entry\'s walk alone on stop', () => {
+    window.history.replaceState(null, '', '/#w:1,0,2,0,0')
+    let isOwn = true
+    const term = createWalkTerm(() => ({x: 1, y: 0, z: 2, yaw: 0, pitch: 0}), () => true, {isOwnEntry: () => isOwn})
+    term.start()
+    // Another model's link, with its own walk, is the page's now.
+    window.history.replaceState(null, '', '/other#w:9,0,9,0,0')
+    isOwn = false
+    term.stop()
+    expect(window.location.hash).toContain('w:9,0,9,0,0')
+  })
+
+  it('syncs with the camera switch at once', () => {
+    window.history.replaceState(null, '', '/#c:1,2,3')
+    let isOn = true
+    const term = createWalkTerm(() => ({x: 1, y: 0, z: 2, yaw: 0, pitch: 0}), () => isOn, {waitMs: 10})
+    term.start()
+    expect(window.location.hash).toContain('w:1,0,2,0,0')
+    isOn = false
+    term.sync()
+    expect(window.location.hash).not.toContain('w:')
+    isOn = true
+    term.sync()
+    expect(window.location.hash).toContain('w:1,0,2,0,0')
     term.dispose()
   })
 })

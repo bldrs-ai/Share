@@ -311,6 +311,8 @@ describeMobileAndDesktop('Walk: drop a person into the model and return to my vi
     expect(walking.isControlsEnabled).toBe(false)
     expect(maxDiff([walking.camera.x, walking.camera.y, walking.camera.z], [2, EYE_HEIGHT, 2])).toBeLessThan(POSE_TOLERANCE)
     await expect(button).toHaveAttribute('aria-pressed', 'true')
+    // The ViewCube moves camera-controls, which are off while walking.
+    await expect(page.getByTestId('control-button-view-cube')).toHaveCount(0)
 
     // The link: open it in a new tab and stand in the same place.
     await expect.poll(() => new URL(page.url()).hash, {timeout: SETTLE_TIMEOUT_MS}).toMatch(/w:2,0,2,/)

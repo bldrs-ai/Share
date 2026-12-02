@@ -44,6 +44,7 @@ export default function ElementsControl({deselectItems}) {
   const hiddenElements = useStore((state) => state.hiddenElements)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
+  const walkMode = useStore((state) => state.walkMode)
   const isSelected = selectedElement !== null
   // `hiddenElements` is a sparse map keyed by expressID with `true`
   // for currently-hidden, `false` for explicitly-unhidden, missing
@@ -75,7 +76,7 @@ export default function ElementsControl({deselectItems}) {
          * Enables/disables the ViewCube widget; state persists via the
          * store's ViewCubeSlice.
          */}
-        {!isTempIsolationModeOn &&
+        {!isTempIsolationModeOn && walkMode === 'off' &&
          <TooltipIconButton
            title='View cube'
            onClick={toggleIsViewCubeVisible}

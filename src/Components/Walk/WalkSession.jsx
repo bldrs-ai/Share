@@ -88,6 +88,13 @@ export default function WalkSession() {
     }
   }, [model])
 
+  // The Share dialog's camera switch: the walk goes into the link, or comes
+  // out of it, at once, not at the walker's next step (codex on #2435).
+  const isCameraInUrl = useStore((state) => state.isCameraInUrl)
+  useEffect(() => {
+    termRef.current?.sync()
+  }, [isCameraInUrl])
+
   // A link's walk (`#w:`), once the model is ready to stand on.
   useEffect(() => {
     if (!controller || !isModelReady || !model || appliedForRef.current === model) {
@@ -152,7 +159,11 @@ export function doorIdsOf(elementTypesMap) {
  */
 function onModeChange(mode, walk, termRef) {
   if (mode === 'walking' && !termRef.current) {
-    termRef.current = createWalkTerm(() => walk.getPose(), () => useStore.getState().isCameraInUrl)
+    // The model this walk is in, as CameraControl keys its live link.
+    const builtFor = useStore.getState().modelPath
+    termRef.current = createWalkTerm(() => walk.getPose(), () => useStore.getState().isCameraInUrl, {
+      isOwnEntry: () => useStore.getState().modelPath === builtFor,
+    })
     termRef.current.start()
   } else if (mode !== 'walking' && termRef.current) {
     termRef.current.stop()

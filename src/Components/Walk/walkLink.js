@@ -73,30 +73,50 @@ export function getWalkPoseFromLocation(location = window.location) {
 
 /**
  * The live walk term: `start` it on entering walk mode, `changed` on each
- * move, `stop` on leaving.
+ * move, `sync` when the camera switch flips, `stop` on leaving.
  *
  * @param {function(): object|null} getPose the walker's pose
  * @param {function(): boolean} isEnabled the camera switch
- * @param {number} [waitMs]
- * @return {{start: function(): void, changed: function(): void, stop: function(): void, dispose: function(): void}}
+ * @param {object} [options]
+ * @param {function(): boolean} [options.isOwnEntry] whether the page's link
+ *   is still the one this walk belongs to. A Back, a Forward or an in-app
+ *   open can make another model's link the page's before walking stops; its
+ *   own `#w:` (a link to a walk in that model) must be left alone, and no
+ *   write of this walk's may land in it (codex on #2435).
+ * @param {number} [options.waitMs]
+ * @return {object} `{start, changed, sync, stop, dispose}`
  */
-export function createWalkTerm(getPose, isEnabled, waitMs) {
+export function createWalkTerm(getPose, isEnabled, {isOwnEntry = () => true, waitMs} = {}) {
+  const write = () => {
+    const pose = getPose()
+    if (pose) {
+      replaceHashParams(window.location, HASH_PREFIX_WALK, encodeWalkPose(pose))
+    }
+  }
   const term = createLiveTerm({
-    write: () => {
-      const pose = getPose()
-      if (pose) {
-        replaceHashParams(window.location, HASH_PREFIX_WALK, encodeWalkPose(pose))
-      }
-    },
-    isEnabled,
+    write,
+    isEnabled: () => isOwnEntry() && isEnabled(),
     waitMs,
   })
   return {
     start: () => term.commit(),
     changed: () => term.changed(),
+    // The camera switch flipped: put the walk in the link now, or take it out.
+    sync: () => {
+      if (!isOwnEntry()) {
+        return
+      }
+      if (isEnabled()) {
+        term.commit()
+      } else {
+        removeHashParamsInPlace(window.location, HASH_PREFIX_WALK)
+      }
+    },
     stop: () => {
       term.dispose()
-      removeHashParamsInPlace(window.location, HASH_PREFIX_WALK)
+      if (isOwnEntry()) {
+        removeHashParamsInPlace(window.location, HASH_PREFIX_WALK)
+      }
     },
     dispose: () => term.dispose(),
   }

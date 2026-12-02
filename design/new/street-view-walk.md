@@ -62,6 +62,9 @@ walker moved, and a cut wall drops out of collision as well as view
 walk is slow and close, so a cut also shows as walls popping out beside you.
 Walking paints with AO on and every resident instance drawn.
 
+**The ViewCube is hidden while walking**, widget and toggle: its snaps and
+drags move camera-controls, which are off then.
+
 **Hover is off while walking** (`ShareViewer#setHoverSuspended`): the pointer
 is locked or drives the look, so nothing is being pointed at.
 
@@ -89,7 +92,9 @@ as the other shortcuts do, or while the mouse is locked to it.
 feet in scene units, angles in degrees. It follows the live view link's rule
 (`Share/viewLink.js`): written when walking starts, after each settle while
 walking, removed on leaving, and only while the Share dialog's camera switch
-is on. `#c:` stays the orbit pose. A link with `#w:` opens walking once the
+is on; flipping the switch adds or removes it at once. Leaving touches the
+link only while it's still this model's: a Back or an in-app open to another
+model's link, with its own `#w:`, keeps that term. `#c:` stays the orbit pose. A link with `#w:` opens walking once the
 model is ready. A hash change alone doesn't start a walk; a link opens in a new
 page load.
 
