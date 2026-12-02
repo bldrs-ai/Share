@@ -326,6 +326,16 @@ describeMobileAndDesktop('Walk: drop a person into the model and return to my vi
     expect(maxDiff([opened.camera.x, opened.camera.y, opened.camera.z], [2, EYE_HEIGHT, 2])).toBeLessThan(POSE_TOLERANCE)
     await other.close()
 
+    // Esc releases the mouse, if the drop captured it (the headless shell
+    // grants pointer lock; full Chromium headless doesn't), and walking goes
+    // on: with the mouse captured the button can't be clicked, by a user or
+    // by Playwright.
+    if (!ff.isMobile) {
+      await page.keyboard.press('Escape')
+      await expect.poll(() => page.evaluate(() => document.pointerLockElement === null)).toBe(true)
+      expect((await walkState(page)).mode).toBe('walking')
+    }
+
     // The button again: back to the orbit camera from before the drop.
     await button.click()
     await expect.poll(async () => (await walkState(page)).mode).toBe('off')

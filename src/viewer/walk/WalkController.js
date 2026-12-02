@@ -456,9 +456,12 @@ export default class WalkController {
     if (event.code === 'Escape') {
       if (this.mode === 'placing') {
         this.cancelPlacing()
+      } else if (this.mode === 'walking') {
+        // Release the mouse and walk on (owner, 2026-12-02). A browser
+        // releases pointer lock on Esc itself (and may not deliver the key);
+        // releasing here too covers one that hands the key to the page.
+        this.releasePointer()
       }
-      // While walking the browser releases pointer lock on Esc by itself;
-      // walking goes on (owner, 2026-12-02).
       return
     }
     if (event.key === 'Meta') {
