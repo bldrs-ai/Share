@@ -4,6 +4,7 @@ import {withCrossTabLock} from '../privacy/crossTabLock'
 import {useAuth0} from './Auth0Proxy'
 import {takeGateLoginSource} from './gateLogin'
 import {reportFunnelStep} from '../app/accountUsage'
+import {FUNNEL_STEPS, reportFunnelStepVisit} from '../app/funnelStep'
 import {FUNNEL_REPORT_EVENTS} from '../privacy/accountUsageReport'
 
 
@@ -196,6 +197,9 @@ async function readAuthTime(getIdTokenClaims) {
 function sendLogin(method, gateSource) {
   gtagFunnelEvent(FUNNEL_EVENTS.LOGIN, {method, ...gateSource})
   reportFunnelStep(FUNNEL_REPORT_EVENTS.LOGIN, {method, ...gateSource})
+  // The visitor funnel's "Signed in" (app/funnelStep.js): no account, no
+  // method, only where it started, under the visitor id.
+  reportFunnelStepVisit(FUNNEL_STEPS.SIGNED_IN, {from: gateSource?.from})
 }
 
 

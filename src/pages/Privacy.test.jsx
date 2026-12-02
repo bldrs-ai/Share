@@ -59,7 +59,12 @@ describe('Privacy', () => {
     // what it is, what it's never used for, its lifetime, the opt-out and GPC.
     const visits = paragraph(getByText, 'Counting visits.')
     expect(visits).toMatch(/a random number this site keeps in your browser/)
-    expect(visits).toMatch(/never sent with your account, never combined with other information about you, and never used for advertising/)
+    expect(visits).toMatch(/never for advertising/)
+    expect(visits).toMatch(/Our servers never keep it with your account/)
+    // The funnel steps and the Stripe link (owner, 2026-12-01; §"The funnel").
+    expect(visits).toMatch(/reach a free-use limit, sign in, or click through to checkout/)
+    expect(visits).toMatch(/never your account, sign-in method or email/)
+    expect(visits).toMatch(/passed to our payment provider, Stripe, with your payment/)
     expect(visits).toMatch(/not allowed to use them for its own purposes/)
     expect(visits).toMatch(/replaced with a new, unrelated one after 13 months/)
     expect(visits).toMatch(/“Count my visits” in the Profile menu, which deletes the ID/)

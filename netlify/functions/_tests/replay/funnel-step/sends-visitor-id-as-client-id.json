@@ -1,0 +1,46 @@
+{
+  "description": "A limit hit carrying a first-party visitor id (design/new/analytics-consent.md §\"The funnel\") goes to the Measurement Protocol as funnel_limit_reached under that id as client_id, and neither the id nor the step is among the params.",
+  "now": "2026-12-01T12:00:00.000Z",
+  "env": {
+    "GA4_MEASUREMENT_ID": "G-REPLAY0001",
+    "GA4_API_SECRET": "mp-secret-replay"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/funnel-step",
+    "headers": {
+      "origin": "https://bldrs.ai",
+      "content-type": "text/plain;charset=UTF-8"
+    },
+    "body": "{\"step\":\"limit_reached\",\"feature\":\"ai_credits\",\"tier\":\"anonymous\",\"form_factor\":\"mobile\",\"session_id\":\"4503599627370497\",\"visitor_id\":\"2718281828.1796040000\"}"
+  },
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.google-analytics.com/mp/collect?measurement_id=G-REPLAY0001&api_secret=mp-secret-replay",
+        "body": {
+          "client_id": "2718281828.1796040000",
+          "events": [
+            {
+              "name": "funnel_limit_reached",
+              "params": {
+                "feature": "ai_credits",
+                "tier": "anonymous",
+                "form_factor": "mobile",
+                "session_id": "4503599627370497"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 204,
+        "text": ""
+      }
+    }
+  ],
+  "expect": {
+    "statusCode": 204
+  }
+}
