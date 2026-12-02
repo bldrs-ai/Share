@@ -1,0 +1,72 @@
+import {Raycaster, Vector3} from 'three'
+import {unclippedHits} from '../three/clippedHits'
+import {finiteHits} from '../three/finiteHits'
+
+
+/**
+ * What the walker collides with (view-250, #2433): the models a pick lands
+ * on, minus what the user can't see, plus a ground plane so nobody falls
+ * forever. walkPhysics.js asks it one question, `castRay`.
+ *
+ * Collides with the same objects a pick does (`getPickableModels`, which the
+ * isolator swaps for its subsets), without the hits a pick drops: a
+ * NaN-vertex triangle (finiteHits.js) and geometry a cut plane removed
+ * (clippedHits.js). Hidden BatchedMesh instances are skipped by three's own
+ * BatchedMesh#raycast; a hidden scene-graph mesh, which three's Mesh#raycast
+ * doesn't check, is skipped here.
+ *
+ * @param {object} options
+ * @param {function(): Array<object>} options.getObjects the pickable models
+ * @param {function(): Array<object>} [options.getClippingPlanes] the global cut planes
+ * @param {number|null} [options.groundY] height of an infinite floor, or null for none
+ * @param {function(object): boolean} [options.isPassable] a hit to walk
+ *   through (an open door)
+ * @return {object} `{castRay(origin, dir, far), groundY}`: castRay answers the
+ *   nearest solid hit `{distance, point}` along a unit direction, or null
+ */
+export function createWalkWorld({
+  getObjects,
+  getClippingPlanes = () => [],
+  groundY = null,
+  isPassable = () => false,
+}) {
+  const raycaster = new Raycaster()
+  const groundPoint = new Vector3()
+  return {
+    groundY,
+    castRay(origin, dir, far) {
+      raycaster.set(origin, dir)
+      raycaster.near = 0
+      raycaster.far = far
+      const objects = getObjects() ?? []
+      let nearest = null
+      if (objects.length > 0) {
+        const hits = unclippedHits(finiteHits(raycaster.intersectObjects(objects, true)), getClippingPlanes())
+        nearest = hits.find((hit) => isShown(hit.object) && !isPassable(hit)) ?? null
+      }
+      // The ground plane only stops rays going down onto it from above.
+      if (groundY !== null && dir.y < 0 && origin.y >= groundY) {
+        const distance = (groundY - origin.y) / dir.y
+        if (distance <= far && (nearest === null || distance < nearest.distance)) {
+          groundPoint.copy(origin).addScaledVector(dir, distance)
+          nearest = {distance, point: groundPoint.clone(), isGround: true}
+        }
+      }
+      return nearest
+    },
+  }
+}
+
+
+/**
+ * @param {object} object
+ * @return {boolean} whether it and every ancestor are visible
+ */
+function isShown(object) {
+  for (let o = object; o; o = o.parent) {
+    if (o.visible === false) {
+      return false
+    }
+  }
+  return true
+}
