@@ -1,4 +1,25 @@
 /**
+ * The isolator slice's per-model state (store/modelState.js): the model's
+ * isolation, which goes with the model when the user leaves it. Hidden
+ * elements are keyed per model already (`claimHiddenElementsForModel`). Left
+ * out of the reset until one viewer outlived its models (open-t200 slice 2d):
+ * a viewer per open came up with an isolator in no isolation, whatever the
+ * store said, and the next model's UI followed the store.
+ *
+ * @return {object} fresh defaults
+ */
+export function isolatorModelState() {
+  return {
+    isolatedElements: {},
+    // The STEP occurrences isolated, by `occurrenceKey` → true: what an
+    // occurrence row's isolation glasses read (see `hiddenOccurrenceKeys`).
+    isolatedOccurrenceKeys: {},
+    isTempIsolationModeOn: false,
+  }
+}
+
+
+/**
  * Data stored in Zustand for Isolator state.
  *
  * @param {Function} set
@@ -20,11 +41,7 @@ export default function createIsolatorSlice(set, get) {
     // loader defaults (overlays the loader hid) into `hiddenElements`. Reset
     // with the path, so a re-init doesn't seed over the user's own state.
     sceneGraphDefaultsSeeded: false,
-    isolatedElements: {},
-    // The STEP occurrences isolated, by `occurrenceKey` → true: what an
-    // occurrence row's isolation glasses read (see `hiddenOccurrenceKeys`).
-    isolatedOccurrenceKeys: {},
-    isTempIsolationModeOn: false,
+    ...isolatorModelState(),
 
     updateHiddenStatus: (elementId, isHidden) =>
       set((state) => ({

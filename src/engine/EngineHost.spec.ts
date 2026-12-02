@@ -12,6 +12,8 @@ import {
   isSameDocument,
   markDocument,
   openFromSearchBar,
+  modelsStillReachableAfterGc,
+  rememberModelWeakly,
   rememberShownModel,
   toggleTheme,
   waitForModelOtherThan,
@@ -43,8 +45,6 @@ import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
 // Three model loads, the GLB writer after each.
 const THREE_LOADS_TIMEOUT_MS = 150_000
 const WORKER_CLOSE_TIMEOUT_MS = 10_000
-const GC_ROUNDS = 5
-const GC_PAUSE_MS = 100
 
 
 type LeaseRow = {owner: unknown, kind: string, state: string}
@@ -87,51 +87,6 @@ async function expectOneLiveEngine(page: Page, workers: EngineWorker[]) {
 }
 
 
-/**
- * Hold the shown model weakly as `window.__leftModels[name]`.
- *
- * @param page
- * @param name
- */
-async function rememberModelWeakly(page: Page, name: string) {
-  await page.evaluate((key) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any
-    w.__leftModels = w.__leftModels ?? {}
-    w.__leftModels[key] = new w.WeakRef(w.store.getState().model)
-  }, name)
-}
-
-
-/**
- * Force GCs until every model rememberModelWeakly held is cleared, or
- * GC_ROUNDS pass.
- *
- * @param page
- * @return the names of the ones still reachable
- */
-async function stillReachableAfterGc(page: Page): Promise<string[]> {
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Runtime.enable')
-  await cdp.send('Runtime.discardConsoleEntries')
-  let held: string[] = []
-  for (let i = 0; i < GC_ROUNDS; i++) {
-    await cdp.send('HeapProfiler.collectGarbage')
-    await page.waitForTimeout(GC_PAUSE_MS)
-    held = await page.evaluate(() => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const refs = (window as any).__leftModels as Record<string, {deref: () => unknown}>
-      return Object.keys(refs).filter((name) => refs[name].deref() !== undefined)
-    })
-    if (held.length === 0) {
-      break
-    }
-  }
-  await cdp.detach()
-  return held
-}
-
-
 describeMobileAndDesktop('open-t200 1b: the engine host owns every engine', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(THREE_LOADS_TIMEOUT_MS)
@@ -165,7 +120,7 @@ describeMobileAndDesktop('open-t200 1b: the engine host owns every engine', () =
 
       expect(await isSameDocument(page), 'the switches must not load a page').toBe(true)
       expect(workers.length, 'each model started an engine worker of its own').toBe(3)
-      expect(await stillReachableAfterGc(page), 'A\'s and B\'s models must be garbage-collected').toEqual([])
+      expect(await modelsStillReachableAfterGc(page), 'A\'s and B\'s models must be garbage-collected').toEqual([])
     })
 
   test('a theme toggle after a finished load leaves one worker and one worker lease, and the model drawn again',

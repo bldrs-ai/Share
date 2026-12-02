@@ -1209,6 +1209,16 @@ read by one predicate, `utils/singleViewerMode.js`, shaped like
     probe) and picks. Each shown red with one detach step reverted (the
     isolator keeping A, a root left undisposed).
   - *Rollback:* `disableSingleViewer` (static first).
+  - *As built* (#2325): `Containers/singleViewer.spec.ts`, desktop and
+    mobile. A → B → C is run twice, once after a cut plane and once after
+    an isolation in A (the cut-plane menu is not shown while isolating),
+    each with the pointer resting on the model and an element selected.
+    "Equals a fresh page's C" is a second page of the same context, C's
+    artifact dropped so it parses as C did. Context loss passes in place,
+    so the fallback was not built (layering.md §7 "As built in 2d").
+    The detach steps were already 2b's; the retainers 2d found and cut,
+    and the break-it table that shows each red, are in layering.md §4.6
+    "As built in 2d" and the PR.
 - **2e. On by default**, after a burn-in of the whole suite with the flag
   on, as `spaModelNav` had (in-app-model-switch.md §4.8). Cap N (slice 3b)
   needs it: `backgroundSessionsMode.js` returns `SingleModelReason.NO_SINGLE_VIEWER`

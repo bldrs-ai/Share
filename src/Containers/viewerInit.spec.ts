@@ -36,9 +36,16 @@ describeMobileAndDesktop('Containers/viewerInit', () => {
   })
 
 
-  test('a page load builds one viewer and one WebGL context', async ({page}) => {
-    await page.goto('/share/v/p/index.ifc')
-    await waitForModelReady(page)
-    expect(await page.evaluate(() => (window as unknown as {__webglContexts: number}).__webglContexts)).toBe(1)
-  })
+  // With a viewer per open, and with one viewer for the page (open-t200
+  // slice 2d, layering.md §8 "StrictMode"): StrictMode's double mount builds
+  // one viewer and attaches the model's root once (viewer/viewerCounts.js).
+  for (const query of ['', '?feature=singleViewer']) {
+    test(`a page load builds one viewer and one WebGL context, and attaches once${query ? ' (singleViewer)' : ''}`, async ({page}) => {
+      await page.goto(`/share/v/p/index.ifc${query}`)
+      await waitForModelReady(page)
+      expect(await page.evaluate(() => (window as unknown as {__webglContexts: number}).__webglContexts)).toBe(1)
+      expect(await page.evaluate(() =>
+        (window as unknown as {__bldrsViewerCounts: () => object}).__bldrsViewerCounts())).toEqual({builds: 1, attaches: 1})
+    })
+  }
 })

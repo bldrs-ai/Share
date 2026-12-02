@@ -26,6 +26,7 @@ import BlogRoutes from './pages/blog/BlogRoutes'
 import {initializeOctoKitAuthenticated, initializeOctoKitUnauthenticated} from './net/github/OctokitExport'
 import {trackSubscriptionFromToken} from './app/subscriptionTracking'
 import useStore from './store/useStore'
+import {viewerCounts} from './viewer/viewerCounts'
 import {getEngineHost} from './engine/EngineHost'
 import useShareTheme from './theme/Theme'
 import debug from './utils/debug'
@@ -185,6 +186,9 @@ export default function BaseRoutes({testElt = null}) {
       // 1b, engine/EngineHost.js#snapshot): test builds only, like the store.
       const engineHost = getEngineHost()
       window.__bldrsEngineHost = {snapshot: () => engineHost.snapshot(), limits: () => engineHost.limits()}
+      // The viewers this page built and the roots they showed (layering.md §8,
+      // "StrictMode"; viewer/viewerCounts.js).
+      window.__bldrsViewerCounts = () => ({...viewerCounts})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setAppPrefix, appPrefix])

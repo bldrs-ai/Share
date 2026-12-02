@@ -1084,6 +1084,39 @@ describe('viewer/ShareViewer#attach across viewer rebuilds', () => {
 // build a new one (Containers/viewerTheme.js#applyThemeInPlace). Each test
 // here is one thing the rebuild re-derived from the theme, or the look it
 // rebuilt and the theme does not own.
+// open-t200 slice 2d: with one viewer for the page the viewer has no idle
+// engine, so no manager; a pick on a non-batched mesh asks the picked model's.
+describe('viewer/ShareViewer#getPickedItemId with no viewer manager', () => {
+  /**
+   * @param {object|null} modelManager the picked model's ifcManager
+   * @return {{viewer: object, mesh: Mesh}}
+   */
+  function pickSetup(modelManager) {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(9), 3))
+    geometry.setAttribute('expressID', new BufferAttribute(new Uint32Array([42, 42, 42]), 1))
+    geometry.setIndex([0, 1, 2])
+    const mesh = new Mesh(geometry, new MeshBasicMaterial())
+    const model = new Group()
+    model.add(mesh)
+    model.ifcManager = modelManager
+    const viewer = Object.create(ShareViewer.prototype)
+    viewer.IFC = {loader: {ifcManager: null}, context: {items: {ifcModels: [model]}}}
+    return {viewer, mesh}
+  }
+
+  it('asks the picked model\'s own manager', () => {
+    const {viewer, mesh} = pickSetup({getExpressId: (geom) => geom.id})
+    expect(viewer.getPickedItemId({object: mesh, faceIndex: 0})).toBe(mesh.geometry.id)
+  })
+
+  it('reads the per-vertex attribute for a model whose manager cannot', () => {
+    const {viewer, mesh} = pickSetup({getSpatialStructure: () => null})
+    expect(viewer.getPickedItemId({object: mesh, faceIndex: 0})).toBe(42)
+  })
+})
+
+
 describe('viewer/ShareViewer theme in place (slice 2c)', () => {
   let clock
   let demand

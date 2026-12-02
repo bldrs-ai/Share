@@ -206,6 +206,11 @@ export class RootAttachment {
       // both turn interaction on with a plane (CutPlaneMenu.jsx, MeshClipper).
       viewer.clipper.setInteractionEnabled(true)
     }
+    // The look's material settings, which a load applies at its end
+    // (Containers/modelPlacement.js); a root attached already filled (slice
+    // 4's reload, cap N's return to a model) skips that end, and the look may
+    // have changed while it was away.
+    viewer.applyLookToModel?.(model)
     viewer.groundModel?.(model)
     requestPaint()
   }

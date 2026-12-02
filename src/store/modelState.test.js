@@ -30,6 +30,17 @@ describe('store/modelState', () => {
     ]))
   })
 
+  // open-t200 slice 2d: one viewer outlives its models, so an isolation made
+  // in one must not come up in the next.
+  it('resets the model\'s isolation', () => {
+    useStore.setState({isTempIsolationModeOn: true, isolatedElements: {7: true}, isolatedOccurrenceKeys: {k: true}})
+    resetModelState()
+    const state = useStore.getState()
+    expect(state.isTempIsolationModeOn).toBe(false)
+    expect(state.isolatedElements).toEqual({})
+    expect(state.isolatedOccurrenceKeys).toEqual({})
+  })
+
   it('resets the model\'s state and clears the search index', () => {
     const clearIndex = jest.spyOn(useStore.getState().searchIndex, 'clearIndex')
     useStore.setState({model: {}, rootElement: {}, expandedElements: ['1'], opfsFile: {}, glbArtifact: {}})

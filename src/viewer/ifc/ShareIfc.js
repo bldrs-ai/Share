@@ -179,7 +179,12 @@ export default class ShareIfc {
     if (modelID === null || modelID === undefined || id === null || id === undefined) {
       return null
     }
-    const manager = this.loader.ifcManager
+    // None with one viewer for the page (open-t200 slice 2d): no idle engine
+    // to read from, and every model reads its own properties.
+    const manager = this.loader?.ifcManager
+    if (!manager) {
+      return null
+    }
     const props = await manager.getItemProperties(modelID, id, recursive)
     if (indirect && props) {
       props.psets = await manager.getPropertySets(modelID, id, recursive)

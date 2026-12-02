@@ -84,7 +84,7 @@ import {
 } from './authLoadGate'
 import {elementSelection} from './selection'
 import {partsToPath} from './urls'
-import {initViewer} from './viewer'
+import {initViewer, keptViewer} from './viewer'
 import {applySelectionMaterials, applyThemeInPlace, sceneBackgroundOf} from './viewerTheme'
 import {NO_BINDING, RootBinding} from './rootBinding'
 import {reportLoadFailure} from './loadFailure'
@@ -408,7 +408,29 @@ export default function CadView({
       theme.removeThemeChangeListener(previousThemeChangeCbRef.current)
     }
     previousThemeChangeCbRef.current = onThemeChange
-    initViewerCb(undefined, theme)
+    // One viewer for the page (open-t200 slice 2d): the model switch the
+    // [modelPath] effect just made closed the model left, and its root went
+    // with that session's `closing` (the binder detached it, the session
+    // freed its content), so the viewer is kept and the next model's load
+    // binds its root into it. Nothing here changes the store's viewer, so the
+    // [viewer] effect does not run: the load is started here instead.
+    const kept = isSingleViewerOn() ? keptViewer() : null
+    if (kept) {
+      // As initViewerCb does: a CadView remounted for the same model gives up
+      // the run the previous view started, and its root is shown again.
+      abortLoadInFlight()
+      rootBindingRef.current?.unbind()
+      rootBindingRef.current = null
+      // The theme may have changed while no CadView was mounted.
+      applyThemeInPlace(kept, theme)
+      if (useStore.getState().viewer === kept) {
+        onViewer()
+      } else {
+        setViewer(kept)
+      }
+    } else {
+      initViewerCb(undefined, theme)
+    }
     theme.addThemeChangeListener(onThemeChange)
   }
 

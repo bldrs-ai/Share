@@ -1,4 +1,5 @@
 import {isFeatureEnabled} from '../FeatureFlags'
+import {getEngineHost} from '../engine/EngineHost'
 import {canOpenFromStore} from './Loader'
 
 
@@ -75,6 +76,27 @@ describe('Loader#canOpenFromStore', () => {
     flags(['demandGeometry'])
     expect(await canOpenFromStore(viewer(), 'ifc', part21('AUTOMOTIVE_DESIGN'), ROOT)).toBe(false)
     expect(await canOpenFromStore(viewer(), 'step', part21('IFC4'), ROOT)).toBe(true)
+  })
+
+  // open-t200 slice 2d: with one viewer for the page the viewer has no idle
+  // engine; the host answers for the same conway build.
+  it('asks the engine host when the viewer has no engine, with one viewer for the page', async () => {
+    flags(['demandGeometry', 'singleViewer'])
+    const host = getEngineHost()
+    const opensStream = jest.spyOn(host, 'opensStream')
+    try {
+      opensStream.mockReturnValue(true)
+      expect(await canOpenFromStore({IFC: {engine: null}}, 'ifc', part21('IFC4'), ROOT)).toBe(true)
+      opensStream.mockReturnValue(false)
+      expect(await canOpenFromStore({IFC: {engine: null}}, 'ifc', part21('IFC4'), ROOT)).toBe(false)
+      expect(opensStream).toHaveBeenCalledTimes(2)
+      // A viewer per open always has its engine; one without buffers.
+      flags(['demandGeometry'])
+      opensStream.mockReturnValue(true)
+      expect(await canOpenFromStore({IFC: {engine: null}}, 'ifc', part21('IFC4'), ROOT)).toBe(false)
+    } finally {
+      opensStream.mockRestore()
+    }
   })
 
   it('no format conway detects, a non-part-21 type, or the kill switch buffers', async () => {

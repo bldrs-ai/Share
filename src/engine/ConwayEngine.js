@@ -83,6 +83,17 @@ const ENGINE_LOG_LEVEL_WARN = 3
  */
 export class ConwayEngine {
   /**
+   * Whether this page's conway build opens a model from a byte store: a
+   * prototype method, so known without an engine. With one viewer for the
+   * page there is no idle engine to ask (EngineHost#opensStream).
+   *
+   * @return {boolean}
+   */
+  static get opensStream() {
+    return typeof IfcAPI?.prototype?.OpenModelStream === 'function'
+  }
+
+  /**
    * @param {object} [options]
    * @param {object} [options.ifcAPI] a Conway `IfcAPI`; one is made when not
    *   given (tests pass a stub)

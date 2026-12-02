@@ -2292,6 +2292,65 @@ describe('CadView', () => {
         })
     })
 
+    // open-t200 slice 2d (layering.md §7 "2c–2e", engine-worker.md §5.2a):
+    // with one viewer for the page a switch detaches and closes the model
+    // left and loads the next one into the same viewer.
+    describe('a switch with ?feature=singleViewer (slice 2d)', () => {
+      /**
+       * Show /index.ifc, then switch to /other.ifc, with `features`.
+       *
+       * @param {string} features
+       * @return {Promise<object>} `{result, calls, firstViewer, initViewer, detach}`
+       */
+      async function switchModels(features) {
+        window.history.replaceState(null, '', `/?feature=disableEngineWorker${features}`)
+        const {result} = renderHook(() => useStore((state) => state))
+        const calls = []
+        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path) => {
+          calls.push(String(path))
+          return Promise.resolve(getHarness()._loadedModel)
+        })
+        await act(() => result.current.setIsOpfsAvailable(false))
+        await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+        render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+        await actAsyncFlush()
+        await waitFor(() => expect(result.current.isModelReady).toBe(true))
+        const firstViewer = result.current.viewer
+        const initViewer = jest.spyOn(viewerModule, 'initViewer')
+        const detach = jest.spyOn(ShareViewer.prototype, 'detach')
+        await act(() => result.current.setModelPath({filepath: '/other.ifc'}))
+        await actAsyncFlush()
+        await waitFor(() => expect(calls.length).toBe(2))
+        return {result, calls, firstViewer, initViewer, detach}
+      }
+
+      it('keeps the viewer, takes the model left out of it, and loads the next one into it', async () => {
+        const {result, calls, firstViewer, initViewer, detach} = await switchModels(',singleViewer')
+        try {
+          expect(calls[1]).toContain('other.ifc')
+          expect(initViewer, 'no viewer is built').not.toHaveBeenCalled()
+          expect(result.current.viewer).toBe(firstViewer)
+          expect(detach.mock.calls.some(([root], i) => root && detach.mock.instances[i] === firstViewer &&
+            detach.mock.results[i].value !== null), 'the left model\'s root is detached').toBe(true)
+          await waitFor(() => expect(result.current.isModelReady).toBe(true))
+        } finally {
+          initViewer.mockRestore()
+          detach.mockRestore()
+        }
+      })
+
+      it('builds a viewer per open, as without the flag, under ?feature=disableSingleViewer', async () => {
+        const {result, firstViewer, initViewer, detach} = await switchModels(',singleViewer,disableSingleViewer')
+        try {
+          expect(initViewer).toHaveBeenCalledTimes(1)
+          expect(result.current.viewer).not.toBe(firstViewer)
+        } finally {
+          initViewer.mockRestore()
+          detach.mockRestore()
+        }
+      })
+    })
+
     // open-205 #2019: the left load's writes are dropped because its session
     // is closed, not only because its work stopped. Here A's load finishes as
     // the user leaves (its parse resolved before the abort could reject it),

@@ -93,6 +93,19 @@ export default class CutPlaneArrowHelper extends Group {
     // A colour is no change the render-on-demand hooks see (renderDemandHooks.js).
     requestPaint()
   }
+
+  /**
+   * Free the arrow's geometries and its material, once it is out of the
+   * scene for good (MeshClipper#deletePlane, #deleteAllPlanes). With a viewer
+   * per open the renderer's own dispose freed them; with one viewer for the
+   * page (open-t200 slice 2d) each plane's arrow would stay on the GPU.
+   */
+  dispose() {
+    this.traverse((object) => {
+      (object as Mesh).geometry?.dispose()
+    })
+    this.material.dispose()
+  }
 }
 
 

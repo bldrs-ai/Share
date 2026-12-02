@@ -38,6 +38,7 @@ import {noteUserDisplayChange} from '../Share/viewLink'
 import {readModelDisplayHash} from './displayHash'
 import {useGridAxes, useGridOverlay} from './useGridOverlay'
 import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
+import {remountKeyOf} from '../remountKey'
 
 
 /**
@@ -98,7 +99,7 @@ export default function ResidencyControl() {
   // the model into a new object, so it remounts too, which is invisible: the
   // controller and driver were rebuilt for the new object anyway, and the
   // menu is closed while the profile menu is open.
-  return <ResidencyMenu key={modelKeyOf(model)}/>
+  return <ResidencyMenu key={remountKeyOf(model)}/>
 }
 
 
@@ -690,28 +691,4 @@ function niceStep(raw) {
   const scaled = raw / power
   const nice = [1, 2, 5, 10].find((m) => scaled <= m)
   return nice * power
-}
-
-
-// A React key per model object, for ResidencyControl's remount. A WeakMap,
-// so a key never keeps its model, and any model object gets one (an
-// Object3D's `uuid` would leave out the doubles and non-three models).
-const modelKeys = new WeakMap()
-let lastModelKey = 0
-
-
-/**
- * @param {object|null} model
- * @return {number} 0 for no model, else one number per model object
- */
-function modelKeyOf(model) {
-  if (!model) {
-    return 0
-  }
-  let key = modelKeys.get(model)
-  if (key === undefined) {
-    key = ++lastModelKey
-    modelKeys.set(model, key)
-  }
-  return key
 }

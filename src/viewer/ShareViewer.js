@@ -44,6 +44,8 @@ import {gtagEvent} from '../privacy/analytics'
 import {MotionAO} from './motionAO'
 import LightingGui from './three/LightingGui'
 import {requestPaint} from './three/renderDemand'
+import {viewerCounts} from './viewerCounts'
+import {expressIdOfFace} from '../engine/ShareIfcManager'
 import {
   applyBatchedInstancePreselection,
   applyBatchedInstanceSelection,
@@ -280,6 +282,7 @@ export class ShareViewer {
     // node_modules IfcContext, now our vendored copy).
     const ifcContext = new IfcContext(options)
     this.context = new ThreeContext(ifcContext)
+    viewerCounts.builds++
     // Slice 5d.4: in-repo Conway-backed IFC namespace (was the fork's
     // `IfcManager` via `makeForkIfc(ifcContext)`).
     // Its engine is the viewer build's idle ConwayEngine, a lease the
@@ -705,6 +708,19 @@ export class ShareViewer {
 
 
   /**
+   * Show the canvas in `container` (Containers/viewer.js#keptViewer): the
+   * page's one viewer outlives the CadView that built it when a route change
+   * remounts CadView (open-t200 slice 2d).
+   *
+   * @param {HTMLElement} container
+   */
+  moveTo(container) {
+    this.IFC?.context?.moveTo?.(container)
+    requestPaint()
+  }
+
+
+  /**
    * Set the scene's background colour in place: the day/night theme's
    * `sceneBackground` (theme/Palette.js). Under one viewer for the page
    * (utils/singleViewerMode.js, slice 2c) a theme change calls this
@@ -792,6 +808,7 @@ export class ShareViewer {
     }
     this.detach(this.attached)
     this._attachment = new RootAttachment(this, root, {statePort, isCameraPinned})
+    viewerCounts.attaches++
     return this._attachment.attach({viewState})
   }
 
@@ -2312,8 +2329,15 @@ export class ShareViewer {
     if (!areDefinedAndNotNull(mesh.geometry, picked.faceIndex)) {
       return null
     }
-    const ifcManager = this.IFC
-    return ifcManager.loader.ifcManager.getExpressId(mesh.geometry, picked.faceIndex)
+    // The viewer's one manager with a viewer per open; with one viewer for
+    // the page (open-t200 slice 2d) there is none, and the picked model's own
+    // answers: a mesh model's (Loader.js#convertToShareModel) is patched for
+    // it, and a model without one reads the per-vertex attribute as the
+    // viewer's did.
+    const manager = this.IFC?.loader?.ifcManager ?? this._modelForPickedObject(mesh)?.ifcManager
+    return typeof manager?.getExpressId === 'function' ?
+      manager.getExpressId(mesh.geometry, picked.faceIndex) :
+      expressIdOfFace(mesh.geometry, picked.faceIndex)
   }
 
 

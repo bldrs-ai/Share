@@ -1,5 +1,6 @@
 import {browserModelState} from './BrowserSlice'
 import {ifcModelState} from './IFCSlice'
+import {isolatorModelState} from './IfcIsolatorSlice'
 import {navTreeModelState} from './NavTreeSlice'
 import useStore from './useStore'
 
@@ -31,6 +32,7 @@ export function modelStateDefaults() {
     ...ifcModelState(),
     ...navTreeModelState(),
     ...browserModelState(),
+    ...isolatorModelState(),
   }
 }
 
