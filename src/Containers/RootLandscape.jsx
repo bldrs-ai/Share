@@ -5,6 +5,7 @@ import {useIsMobile} from '../Components/Hooks'
 import LoadingBackdrop from '../Components/LoadingBackdrop'
 import AppsRail from '../Components/Apps/AppsRail'
 import DebugDock from '../Components/DebugDock/DebugDock'
+import WalkSession from '../Components/Walk/WalkSession'
 import AlertDialogAndSnackbar from './AlertDialogAndSnackbar'
 import BottomBar from './BottomBar'
 import ControlsGroup from './ControlsGroup'
@@ -91,6 +92,8 @@ export default function RootLandscape({pathPrefix, branch, selectWithShiftClickE
         {/* Perf + Render panels (backtick, Display > Render...): fixed,
             centred over the Elements control. */}
         <DebugDock/>
+        {/* Street View mode's controller, hint and touch controls. */}
+        <WalkSession/>
         <AlertDialogAndSnackbar/>
         <LoadingBackdrop/>
       </Box>

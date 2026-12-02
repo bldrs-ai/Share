@@ -118,6 +118,7 @@ export default function CadView({
   const isAuthResolved = useStore((state) => state.isAuthResolved)
   const connections = useStore((state) => state.connections)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
+  const walkMode = useStore((state) => state.walkMode)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const elementTypesMap = useStore((state) => state.elementTypesMap)
   const preselectedElementIds = useStore((state) => state.preselectedElementIds)
@@ -2974,7 +2975,9 @@ export default function CadView({
         * cube comes back when isolation ends.
         */}
       {!viewer && isWebglUnavailable && <WebglUnavailable/>}
-      {viewer && isViewCubeVisible && !isTempIsolationModeOn && <ViewCube/>}
+      {/* Not while walking (view-250): camera-controls are off then, so
+          its snaps and drags would do nothing (codex on #2435). */}
+      {viewer && isViewCubeVisible && !isTempIsolationModeOn && walkMode === 'off' && <ViewCube/>}
       {viewer && (
         <RootLandscape
           pathPrefix={pathPrefix}

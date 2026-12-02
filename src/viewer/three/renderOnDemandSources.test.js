@@ -72,6 +72,7 @@ const AUDITED = {
   'model/ResidencyController.js': ASKS_FOR_PAINT,
   'Components/Markers/MarkerControl.jsx': ASKS_FOR_PAINT,
   'Infrastructure/PlaceMark.js': ASKS_FOR_PAINT,
+  'viewer/walk/WalkController.js': ASKS_FOR_PAINT,
   'Containers/CadView.jsx': 'calls ShareViewer#setSelection, which paints through IfcHighlighter',
   'Components/ViewCube/ViewCube.jsx': 'its own renderer and scene, painted by its own dirty-flag loop',
   'Components/HideToggleButton.jsx': 'a CSS icon style, not the scene',

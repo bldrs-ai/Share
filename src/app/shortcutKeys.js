@@ -22,12 +22,14 @@ export function setKeydownListeners(viewer, selectItemsInScene) {
     if (viewer._isDisposed) {
       return
     }
-    if (event.code === 'KeyQ') {
-      viewer.clipper.createPlane()
-    } else if (event.code === 'KeyW') {
+    // WASD and its neighbours (Q, E) are the camera's, in the orbit view and
+    // in Street View mode (view-250, #2433; viewer/walk/WalkController.js):
+    // Q no longer adds a cut plane (the cut plane menu does), W no longer
+    // deletes one (Delete does) and A no longer deselects (Esc does). Owner,
+    // 2026-12-02.
+    if (event.code === 'Delete' || event.code === 'Backspace') {
       viewer.clipper.deletePlane()
-    } else if (event.code === 'KeyA' ||
-               event.code === 'Escape') {
+    } else if (event.code === 'Escape') {
       selectItemsInScene([])
     } else if (event.code === 'KeyH') {
       viewer.isolator.hideSelectedElements()

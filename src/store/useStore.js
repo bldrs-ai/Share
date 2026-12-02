@@ -21,6 +21,7 @@ import createSourcesSlice from './SourcesSlice'
 import createUIEnabledSlice from './UIEnabledSlice'
 import createUISlice from './UISlice'
 import createVersionsSlice from './VersionsSlice'
+import createWalkSlice from './WalkSlice'
 import createWorkspaceSlice from './WorkspaceSlice'
 import createViewCubeSlice from './ViewCubeSlice'
 
@@ -48,6 +49,7 @@ const useStore = create((set, get) => ({
   ...createUIEnabledSlice(set, get),
   ...createUISlice(set, get),
   ...createVersionsSlice(set, get),
+  ...createWalkSlice(set, get),
   ...createWorkspaceSlice(set, get),
   ...createViewCubeSlice(set, get),
 }))
