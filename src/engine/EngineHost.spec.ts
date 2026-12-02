@@ -1,4 +1,5 @@
-import {expect, Page, test, Worker} from '@playwright/test'
+import {expect, Page, test} from '@playwright/test'
+import {EngineWorker, watchEngineWorkers} from '../tests/e2e/engineWorker'
 import {describeMobileAndDesktop} from '../tests/e2e/formFactor'
 import {setupVirtualPathIntercept} from '../tests/e2e/models'
 import {
@@ -7,10 +8,12 @@ import {
   HOME_PATH,
   WALL_LINK,
   WALL_PATH,
+  dropGlbArtifacts,
   isSameDocument,
   markDocument,
   openFromSearchBar,
   rememberShownModel,
+  toggleTheme,
   waitForModelOtherThan,
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
@@ -37,7 +40,6 @@ import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
  *     release the snapshot shows two: nothing else frees that engine now that
  *     the viewer owns none.
  */
-const ENGINE_WORKER_SUFFIX = '/Engine.worker.js'
 // Three model loads, the GLB writer after each.
 const THREE_LOADS_TIMEOUT_MS = 150_000
 const WORKER_CLOSE_TIMEOUT_MS = 10_000
@@ -45,30 +47,7 @@ const GC_ROUNDS = 5
 const GC_PAUSE_MS = 100
 
 
-type EngineWorker = {closed: boolean}
 type LeaseRow = {owner: unknown, kind: string, state: string}
-
-
-/**
- * Record every engine worker the page starts, and whether it has closed.
- *
- * @param page
- * @return the list, kept current
- */
-function watchEngineWorkers(page: Page): EngineWorker[] {
-  const workers: EngineWorker[] = []
-  page.on('worker', (worker: Worker) => {
-    if (!worker.url().endsWith(ENGINE_WORKER_SUFFIX)) {
-      return
-    }
-    const entry = {closed: false}
-    workers.push(entry)
-    worker.on('close', () => {
-      entry.closed = true
-    })
-  })
-  return workers
-}
 
 
 /**
@@ -150,53 +129,6 @@ async function stillReachableAfterGc(page: Page): Promise<string[]> {
   }
   await cdp.detach()
   return held
-}
-
-
-/**
- * Remove every `.glb` artifact from OPFS, so the theme toggle's reload parses
- * again rather than opening the first run's artifact with no engine at all (as
- * engineSidecar.spec.ts#dropGlbArtifact does).
- *
- * @param page
- * @return how many it removed
- */
-function dropGlbArtifacts(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    let removed = 0
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const walk = async (dir: any) => {
-      const names: string[] = []
-      for await (const [name, handle] of dir.entries()) {
-        if (handle.kind === 'directory') {
-          await walk(handle)
-        } else if (name.includes('.glb')) {
-          names.push(name)
-        }
-      }
-      for (const name of names) {
-        await dir.removeEntry(name)
-        removed++
-      }
-    }
-    await walk(await navigator.storage.getDirectory())
-    return removed
-  })
-}
-
-
-/**
- * Switch day ↔ night from the profile menu, which re-creates the viewer and
- * reloads the model into it (as openPerOpen.spec.ts does).
- *
- * @param page
- */
-async function toggleTheme(page: Page) {
-  await page.getByTestId('control-button-profile').click()
-  const night = page.getByTestId('control-button-profile-menu-item-theme-night')
-  const isNight = (await night.getAttribute('aria-checked')) === 'true'
-  await (isNight ? page.getByTestId('control-button-profile-menu-item-theme-day') : night).click()
-  await page.keyboard.press('Escape')
 }
 
 

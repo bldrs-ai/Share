@@ -1,0 +1,92 @@
+// The viewer's colours that come from the day/night theme (theme/Palette.js
+// `primary.sceneBackground` and `primary.sceneHighlight`), for the two ways a
+// theme reaches the viewer (CadView#onModelPath):
+//   - a viewer build (Containers/viewer.js#initViewer), which takes the
+//     background, and each load's start, which puts the highlight on the
+//     selector's materials (applySelectionMaterials). With a viewer per open
+//     and per theme change (utils/singleViewerMode.js off, the default until
+//     slice 2e) that is every way: a theme change rebuilds the viewer and
+//     reloads the model into it;
+//   - a theme change under one viewer for the page (slice 2c of
+//     design/tracks/open-t200/layering.md, engine-worker.md §5.2a), which
+//     builds nothing and starts no load, and sets both in place
+//     (applyThemeInPlace).
+// Nothing else the viewer draws is the theme's. The render look (model/looks.js:
+// tone map, IBL, AO, the contact shadow) is the profile menu's and is kept
+// across a theme change; the grid overlay's colour is a React prop of the
+// Display menu (Components/Residency/useGridOverlay.js), whose effect redraws
+// it in the same viewer.
+import {captureException} from '@sentry/react'
+import {MeshLambertMaterial} from 'three'
+
+
+// Shown when a theme has no scene background, which is a bug (reported).
+const FALLBACK_BACKGROUND = '#abcdef'
+const PRESELECTION_OPACITY = 0.5
+
+
+/**
+ * @param {object} theme the MUI theme (theme/Theme.jsx)
+ * @return {string} its scene background, or a fallback after reporting the
+ *   theme that had none
+ */
+export function sceneBackgroundOf(theme) {
+  const background = theme?.palette?.primary?.sceneBackground
+  if (!background) {
+    const error = new Error(`Theme sceneBackground is undefined. themeArg: ${JSON.stringify(theme)}`)
+    console.error(error.message)
+    captureException(error)
+    return FALLBACK_BACKGROUND
+  }
+  return background
+}
+
+
+/**
+ * Give the selector the theme's highlight materials, for the selection and
+ * the hover. Called at each load's start; a material set before is left for
+ * the collector, as it always was.
+ *
+ * @param {object} viewer the ShareViewer
+ * @param {object} theme the MUI theme
+ */
+export function applySelectionMaterials(viewer, theme) {
+  if (!viewer.selector?.hasForkSelector) {
+    return
+  }
+  const color = theme.palette.primary.sceneHighlight
+  viewer.selector.setPreselectionMaterial(new MeshLambertMaterial({
+    transparent: true,
+    opacity: PRESELECTION_OPACITY,
+    color,
+    depthTest: true,
+  }))
+  viewer.selector.setSelectionMaterial(new MeshLambertMaterial({
+    transparent: true,
+    color,
+    depthTest: true,
+  }))
+}
+
+
+/**
+ * A theme change under one viewer for the page: set the theme's background
+ * and highlight on the live viewer (ShareViewer#setBackground,
+ * #setHighlightColor), with no viewer built and no load started or aborted.
+ *
+ * @param {object|null} viewer the store's ShareViewer
+ * @param {object} theme the new MUI theme
+ * @return {boolean} false when there is no live viewer to set them on (WebGL
+ *   was unavailable, or it was disposed): the caller builds one instead
+ */
+export function applyThemeInPlace(viewer, theme) {
+  if (!viewer || viewer.isDisposed) {
+    return false
+  }
+  viewer.setBackground(sceneBackgroundOf(theme))
+  const highlight = theme?.palette?.primary?.sceneHighlight
+  if (highlight) {
+    viewer.setHighlightColor(highlight)
+  }
+  return true
+}

@@ -40,33 +40,52 @@ describe('utils/backgroundSessionsMode', () => {
     expect(flags.find((f) => f.name === 'disableBackgroundSessions')?.isActive).toBe(false)
   })
 
-  it('is single-model outside workspace, which is the default', () => {
+  it('is single-model with a viewer per open, which is the default', () => {
     setSearch('')
-    expect(singleModelReason()).toBe(SingleModelReason.NO_WORKSPACE)
+    expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
     expect(isBackgroundSessionsOn()).toBe(false)
+    expect(backgroundSessionsMode()).toBe('off:noSingleViewer')
+  })
+
+  it('is single-model outside workspace, with one viewer', () => {
+    setSearch('?feature=singleViewer')
+    expect(singleModelReason()).toBe(SingleModelReason.NO_WORKSPACE)
     expect(backgroundSessionsMode()).toBe('off:noWorkspace')
   })
 
-  it('allows background sessions under ?feature=workspace, and the kill switch takes it back', () => {
-    setSearch('?feature=workspace')
+  it('allows background sessions under ?feature=workspace with one viewer, and the kill switch takes it back', () => {
+    setSearch('?feature=workspace,singleViewer')
     expect(singleModelReason()).toBeNull()
     expect(backgroundSessionsMode()).toBe('on')
-    setSearch('?feature=workspace,disableBackgroundSessions')
+    setSearch('?feature=workspace,singleViewer,disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.KILL_SWITCH)
   })
 
-  it('reads its reasons in order: the rollback, page loads, no workspace, the kill switch', () => {
+  // The issue's rule (#2325): `disableSingleViewer` also forces cap 1, in
+  // both of its forms.
+  it('disableSingleViewer forces cap 1 under workspace', () => {
+    setSearch('?feature=workspace,singleViewer,disableSingleViewer')
+    expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
+    setSearch('?feature=workspace,singleViewer')
+    withStaticFlag('disableSingleViewer', true, () => {
+      expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
+    })
+  })
+
+  it('reads its reasons in order: the rollback, page loads, no single viewer, no workspace, the kill switch', () => {
     setSearch('?feature=disableSpaModelNav,disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.PAGE_LOADS)
     withStaticFlag('disableBackgroundSessions', true, () => {
       expect(singleModelReason()).toBe(SingleModelReason.ROLLBACK)
     })
     setSearch('?feature=disableBackgroundSessions')
+    expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
+    setSearch('?feature=singleViewer,disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.NO_WORKSPACE)
   })
 
   it('the static rollback beats a ?feature=workspace link', () => {
-    setSearch('?feature=workspace')
+    setSearch('?feature=workspace,singleViewer')
     withStaticFlag('disableBackgroundSessions', true, () => {
       expect(singleModelReason()).toBe(SingleModelReason.ROLLBACK)
       expect(backgroundSessionsMode()).toBe('off:rollback')

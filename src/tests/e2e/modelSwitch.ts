@@ -139,3 +139,93 @@ export function isSameDocument(page: Page): Promise<boolean> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__sameDocument === true)
 }
+
+
+/**
+ * Hold the `nth` load's geometry pump (1 = the page's first) at its index
+ * until the test lets it go (`window.__bldrsTestReleaseHeldPump`); every
+ * other load passes straight through. The conway loaders await
+ * `__bldrsTestHoldGeometryPump` between the deferred open and the first
+ * batch, in the worker load too, whose engine then starts paused
+ * (engine/engineModelLoad.js). Call before `page.goto`.
+ *
+ * @param page
+ * @param nth
+ */
+export async function holdLoadAtIndex(page: Page, nth: number) {
+  await page.addInitScript((heldLoad) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any
+    let loads = 0
+    w.__bldrsTestHoldGeometryPump = () => {
+      loads++
+      if (loads !== heldLoad) {
+        return Promise.resolve()
+      }
+      return new Promise<void>((resolve) => {
+        w.__bldrsTestReleaseHeldPump = resolve
+      })
+    }
+  }, nth)
+}
+
+
+/**
+ * Wait until the held load is parked at its index.
+ *
+ * @param page
+ */
+export async function waitForHeldLoad(page: Page) {
+  await page.waitForFunction(() =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    typeof (window as any).__bldrsTestReleaseHeldPump === 'function')
+}
+
+
+/**
+ * Switch day ↔ night from the profile menu. With a viewer per theme change
+ * (`singleViewer` off, the default until open-t200 slice 2e) that re-creates
+ * the viewer and reloads the model into it (CadView#onModelPath's theme
+ * listener); with one viewer it sets the colours in place.
+ *
+ * @param page
+ */
+export async function toggleTheme(page: Page) {
+  await page.getByTestId('control-button-profile').click()
+  const night = page.getByTestId('control-button-profile-menu-item-theme-night')
+  const isNight = (await night.getAttribute('aria-checked')) === 'true'
+  await (isNight ? page.getByTestId('control-button-profile-menu-item-theme-day') : night).click()
+  await page.keyboard.press('Escape')
+}
+
+
+/**
+ * Remove every `.glb` artifact from OPFS, so a reload of the same model
+ * parses again rather than opening the first run's artifact with no engine
+ * at all (as engineSidecar.spec.ts#dropGlbArtifact does).
+ *
+ * @param page
+ * @return how many it removed
+ */
+export function dropGlbArtifacts(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    let removed = 0
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const walk = async (dir: any) => {
+      const names: string[] = []
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === 'directory') {
+          await walk(handle)
+        } else if (name.includes('.glb')) {
+          names.push(name)
+        }
+      }
+      for (const name of names) {
+        await dir.removeEntry(name)
+        removed++
+      }
+    }
+    await walk(await navigator.storage.getDirectory())
+    return removed
+  })
+}

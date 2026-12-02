@@ -1,7 +1,37 @@
-import {Page, expect} from '@playwright/test'
+import {Page, Worker, expect} from '@playwright/test'
 
 
 const MAIN_THREAD_PUMP_TIMEOUT_MS = 60_000
+const ENGINE_WORKER_SUFFIX = '/Engine.worker.js'
+
+
+/** An engine worker the page started, and whether it has closed. */
+export type EngineWorker = {closed: boolean}
+
+
+/**
+ * Record every engine worker the page starts, in order, and whether it has
+ * closed: Playwright's `Worker` 'close' event, which fires when the dedicated
+ * worker's target goes away (a `terminate()`, engine-worker.md §3). Call
+ * before `page.goto`.
+ *
+ * @param page
+ * @return the list, kept current
+ */
+export function watchEngineWorkers(page: Page): EngineWorker[] {
+  const workers: EngineWorker[] = []
+  page.on('worker', (worker: Worker) => {
+    if (!worker.url().endsWith(ENGINE_WORKER_SUFFIX)) {
+      return
+    }
+    const entry = {closed: false}
+    workers.push(entry)
+    worker.on('close', () => {
+      entry.closed = true
+    })
+  })
+  return workers
+}
 
 
 /**

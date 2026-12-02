@@ -1,6 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
 import {useNavigate, useSearchParams, useLocation} from 'react-router-dom'
-import {MeshLambertMaterial} from 'three'
 import {Box} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {captureException} from '@sentry/react'
@@ -59,6 +58,7 @@ import {isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {hasParams} from '../utils/location'
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
+import {isSingleViewerOn} from '../utils/singleViewerMode'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
 import {setKeydownListeners} from '../app/shortcutKeys'
 import Picker from '../viewer/three/Picker'
@@ -85,6 +85,7 @@ import {
 import {elementSelection} from './selection'
 import {partsToPath} from './urls'
 import {initViewer} from './viewer'
+import {applySelectionMaterials, applyThemeInPlace, sceneBackgroundOf} from './viewerTheme'
 import {NO_BINDING, RootBinding} from './rootBinding'
 import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
@@ -345,15 +346,9 @@ export default function CadView({
       // frees only its own things. The next run binds it in the new viewer.
       rootBindingRef.current?.unbind()
       rootBindingRef.current = null
-      const sceneBackground = themeArg?.palette?.primary?.sceneBackground
-      if (!sceneBackground) {
-        const error = new Error(`Theme sceneBackground is undefined. themeArg: ${JSON.stringify(themeArg)}`)
-        console.error(error.message)
-        captureException(error)
-      }
       let initializedViewer
       try {
-        initializedViewer = initViewer(pathPrefix, sceneBackground || '#abcdef')
+        initializedViewer = initViewer(pathPrefix, sceneBackgroundOf(themeArg))
       } catch (e) {
         if (!isWebGLUnavailableError(e)) {
           throw e
@@ -386,8 +381,9 @@ export default function CadView({
         return
       }
       // Apply the persisted §6e render look (profile-menu toggle). Runs on
-      // every (re)init — including theme changes, which re-create the viewer —
-      // so the chosen look survives re-creation.
+      // every (re)init — including theme changes, which re-create the viewer
+      // unless the page keeps one (onThemeChange, below) — so the chosen look
+      // survives re-creation.
       initializedViewer.applyLook?.(getRenderMode() ?? DEFAULT_LOOK)
       setViewer(initializedViewer)
     }
@@ -395,12 +391,25 @@ export default function CadView({
     if (isModelReady) {
       resetState()
     }
+    // A theme change. With one viewer for the page (utils/singleViewerMode.js,
+    // open-t200 slice 2c) it sets the theme's colours on the live viewer and
+    // nothing else happens: the load in flight goes on, the root stays bound,
+    // no engine is released and the model is not reloaded. Otherwise, and
+    // when there is no live viewer to set them on (WebGL unavailable), it
+    // rebuilds the viewer as above, and the [viewer] effect reloads the model
+    // into it. Read at each change, like every `?feature=`.
+    const onThemeChange = (mode, themeArg) => {
+      if (isSingleViewerOn() && applyThemeInPlace(useStore.getState().viewer, themeArg)) {
+        return
+      }
+      initViewerCb(mode, themeArg)
+    }
     if (previousThemeChangeCbRef.current) {
       theme.removeThemeChangeListener(previousThemeChangeCbRef.current)
     }
-    previousThemeChangeCbRef.current = initViewerCb
+    previousThemeChangeCbRef.current = onThemeChange
     initViewerCb(undefined, theme)
-    theme.addThemeChangeListener(initViewerCb)
+    theme.addThemeChangeListener(onThemeChange)
   }
 
 
@@ -658,23 +667,10 @@ export default function CadView({
     // load's events on it (viewer/loadFollow.js).
     bindRoot(job).bindWindowHandler('ondblclick', canvasDoubleClickHandler)
 
-    // define mesh colors for selected and preselected element
-    const preselectMat = new MeshLambertMaterial({
-      transparent: true,
-      opacity: 0.5,
-      color: theme.palette.primary.sceneHighlight,
-      depthTest: true,
-    })
-    const selectMat = new MeshLambertMaterial({
-      transparent: true,
-      color: theme.palette.primary.sceneHighlight,
-      depthTest: true,
-    })
-
-    if (viewer.selector?.hasForkSelector) {
-      viewer.selector.setPreselectionMaterial(preselectMat)
-      viewer.selector.setSelectionMaterial(selectMat)
-    }
+    // The theme's highlight on the selection and hover materials. A theme
+    // change mid-load under one viewer sets their colour in place
+    // (viewerTheme.js#applyThemeInPlace).
+    applySelectionMaterials(viewer, theme)
 
     debug().log('CadView#onViewer: modelPath:', modelPath)
 
