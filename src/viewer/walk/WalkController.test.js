@@ -291,6 +291,27 @@ describe('viewer/walk/WalkController', () => {
     expect(t.walk.doorHint).toBe('open')
   })
 
+  it('catches a fall past the model\'s lowest point where it last stood', () => {
+    t.walk.enter({x: 3, y: 0, z: 0, yaw: 0, pitch: 0}, {isSettled: true})
+    t.frame(0.016)
+    // Out over nothing, far below the floor: as if stepped off an unmodelled edge.
+    t.walk.walker.position.set(30, -50, 30)
+    t.walk.walker.isGrounded = false
+    t.frame(0.016)
+    const pose = t.walk.getPose()
+    expect(pose.x).toBeCloseTo(3, 6)
+    expect(pose.y).toBeCloseTo(0, 6)
+    expect(pose.z).toBeCloseTo(0, 6)
+  })
+
+  it('forgets held keys when Cmd is pressed (macOS sends no keyup under it)', () => {
+    t.walk.enter({x: 3, y: 0, z: 0, yaw: 0, pitch: 0}, {isSettled: true})
+    key(t.canvas, 'keydown', 'KeyW')
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Meta', code: 'MetaLeft'}))
+    t.frame(0.1)
+    expect(t.walk.getPose().z).toBeCloseTo(0, 6)
+  })
+
   it('stops listening once disposed', () => {
     t.walk.dispose()
     key(t.canvas, 'keydown', 'KeyW')

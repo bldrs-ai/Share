@@ -38,8 +38,8 @@ down and up, Shift moves faster.
 ## Decisions
 
 **Rays, not a physics engine.** Walking needs a character controller, not
-rigid bodies. The walker is a set of rays: three horizontal probes (just over
-a step, mid-body, head) along the move, five down at the feet for the floor,
+rigid bodies. The walker is a set of rays: four horizontal probes (just over
+a step, mid-body, rail height, head) along the move, five down at the feet for the floor,
 one up for a ceiling while jumping, two sideways to find a wall's direction to
 slide along, and eight round the body to step back out of a wall met at an
 angle. Rays work on every mesh kind through three's own `raycast`, which the
@@ -71,13 +71,16 @@ is locked or drives the look, so nothing is being pointed at.
 **Where you stand** (owner, #2433). IFC: a drop lands on the model's surface,
 or the ground plane off it. Other formats: always the ground plane. The ground
 plane is y=0 where the model spans it, else the model's lowest point (where the
-viewer draws its ground). It is a floor only where the model has nothing below:
-a downward ray looks all the way to the model's lowest point, and only if it
-meets nothing does the plane count. So over the model's footprint you follow
-its own surfaces, down a ramp or stair into a basement under y=0, and off it
-you walk the site at y=0. (A first version stopped every downward ray at the
-plane, which held the owner at street level over a basement ramp, head into
-the ceiling.) IFC is walked at human size, since Conway scales it
+viewer draws its ground). It gives way to a model surface just under it
+(within two step heights): the top of a ramp or stair down into a basement, so
+that's walked down, and once the walker is below the plane the plane is out of
+play. A surface well under it (a footing or a garage roof reaching past the
+walls) doesn't open a trench beside the building: the plane holds there. (A
+first version stopped every downward ray at the plane, which held the owner at
+street level over a basement ramp, head into the ceiling. A second let any
+geometry below switch the plane off, which made footings into trenches.) A
+walker that falls 2 m past the model's lowest point, off an unmodelled edge,
+is put back where it last stood. IFC is walked at human size, since Conway scales it
 to metres. A non-IFC model under 10 units across has no reliable unit and is
 often one part, so it's walked by a walker scaled to it, as if it were 10 m
 across.
@@ -107,7 +110,8 @@ passable door still drawn didn't read as open). A hidden door isn't hit by the
 probe, so near one E closes the nearest open door. A door closes on E, once
 the walker is 4 m from where it was opened, and on leaving walk mode. During
 isolation, whose subset owns visibility, an open door stays drawn and is only
-made passable.
+made passable. A door opened before isolating is shown again when it closes,
+and a door the user hid themselves is never shown by a walk.
 
 **The hint.** One line at the top in glass chrome and the theme's text colour,
 so it reads on Day and Night. It fades after 5 s and comes back when there's
@@ -116,8 +120,8 @@ released.
 
 ## Left for later
 
-- A capsule against the BVH, if rays let the walker clip a thin post between
-  probes.
+- A capsule against the BVH, or rays offset to the body's sides: the probes
+  run down the walker's centre line, so a thin post can slip past them.
 - Swinging an open door from `IfcDoor`'s operation type, rather than hiding it.
   An opened door shows in the hidden elements (Show all brings it back).
 - Instances that budgeted residency evicted are not collided with (they aren't

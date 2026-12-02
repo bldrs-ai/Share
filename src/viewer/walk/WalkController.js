@@ -200,6 +200,7 @@ export default class WalkController {
       this.setHoverSuspended(true)
     }
     this.walker = createWalkerState(new Vector3(x, y, z), yaw, pitch)
+    this.lastGround = null
     if (!isSettled) {
       settleOnGround(this.walker, this.world, this.scale)
     } else {
@@ -214,8 +215,9 @@ export default class WalkController {
 
   /**
    * Stop walking: release the mouse, give the camera back to camera-controls
-   * at the pose it had before the drop. A walk started from a link has no
-   * such pose, so the model is framed instead.
+   * at the pose it had when walking started: before the drop, or for a walk
+   * opened from a link, the page's own orbit camera (the link's `#c:`, or
+   * the load's framing). Only without camera-controls is the model framed.
    */
   exit() {
     if (this.mode === 'placing') {
@@ -367,6 +369,7 @@ export default class WalkController {
     }
     this.isJumpQueued = false
     const moved = stepWalker(this.walker, input, delta, this.world, this.scale)
+    this.catchFall()
     this.closeDistantDoors()
     this.probeDoor()
     if (moved || this.isLookDirty) {
@@ -374,6 +377,28 @@ export default class WalkController {
       this.applyCamera()
       this.onPoseChange()
     }
+  }
+
+
+  /**
+   * A walker that has fallen past the model's lowest point has nothing left
+   * to land on (stepped off an unmodelled ramp side, a link below ground
+   * outside the footprint): put it back where it last stood, or on the
+   * ground plane (review on #2435).
+   */
+  catchFall() {
+    const walker = this.walker
+    if (walker.isGrounded) {
+      this.lastGround = walker.position.clone()
+      return
+    }
+    const floor = (this.bottomY ?? this.groundY ?? 0) - (FALL_LIMIT * this.scale)
+    if (walker.position.y >= floor) {
+      return
+    }
+    walker.position.copy(this.lastGround ?? walker.position.clone().setY(this.groundY ?? 0))
+    walker.velocityY = 0
+    walker.isGrounded = true
   }
 
 
@@ -436,6 +461,12 @@ export default class WalkController {
       // walking goes on (owner, 2026-12-02).
       return
     }
+    if (event.key === 'Meta') {
+      // macOS sends no keyup for a key released while Cmd is down: forget
+      // them all rather than walk on with W stuck (review on #2435).
+      this.keys.clear()
+      return
+    }
     if (!this.isKeyForUs(event)) {
       return
     }
@@ -463,6 +494,10 @@ export default class WalkController {
 
   /** @param {KeyboardEvent} event */
   onKeyUp(event) {
+    if (event.key === 'Meta') {
+      this.keys.clear()
+      return
+    }
     this.keys.delete(event.code)
   }
 
@@ -607,11 +642,12 @@ export default class WalkController {
     const box = root ? robustBoundsFor(root)?.box ?? null : null
     this.scale = walkScaleFor(box, this.isIfc())
     this.groundY = groundYFor(box)
+    this.bottomY = bottomYFor(box)
     this.world = createWalkWorld({
       getObjects: () => this.context.getPickableModels?.() ?? [],
       getClippingPlanes: () => this.context.getClippingPlanes?.() ?? [],
       groundY: this.groundY,
-      bottomY: bottomYFor(box),
+      planeSlack: WALKER.stepHeight * 2 * this.scale,
       isPassable: (hit) => this.isPassable(hit),
     })
     this.marker.scale.setScalar(this.scale)
@@ -933,6 +969,8 @@ const DOOR_REACH = 1.5
 const DOOR_PROBE_MS = 150
 const DOOR_PROBE_FRACTION = 0.6
 const DOOR_CLOSE_DISTANCE = 4
+// A fall this far past the model's lowest point is caught (catchFall).
+const FALL_LIMIT = 2
 // While an open door is within this of where it was opened from, E closes it.
 const DOOR_OPEN_NEAR = 2.5
 

@@ -37,6 +37,9 @@ export default function WalkSession() {
       return undefined
     }
     const {setWalkState, setWalkController} = useStore.getState()
+    // The doors this walk hid, so closing one never shows a door the user
+    // hid themselves.
+    const walkHiddenDoors = new Set()
     let walk = null
     try {
       walk = new WalkController({
@@ -44,20 +47,7 @@ export default function WalkSession() {
         isIfc: () => useStore.getState().model?.format === 'ifc',
         resolveElement: (hit) => viewer.getPickedItemId(hit),
         isDoor: (id) => doorIdsOf(useStore.getState().elementTypesMap).has(id),
-        // An open door is hidden the way H hides an element. Not during
-        // isolation, whose subset owns visibility: there the door stays
-        // drawn and is passable while open.
-        setDoorShown: (id, isShown) => {
-          const isolator = viewer.isolator
-          if (!isolator || isolator.tempIsolationModeOn) {
-            return
-          }
-          if (isShown) {
-            isolator.unHideElementsById([id])
-          } else {
-            isolator.hideElementsById([id])
-          }
-        },
+        setDoorShown: (id, isShown) => setDoorShown(viewer.isolator, walkHiddenDoors, id, isShown),
         onChange: (state) => {
           onModeChange(state.mode, walk, termRef)
           setWalkState(state)
@@ -116,6 +106,48 @@ export default function WalkSession() {
       {walkMode === 'walking' && <WalkTouchControls controller={controller} doorHint={walkDoorHint}/>}
     </>
   )
+}
+
+
+/**
+ * Hide an opened door the way H hides an element, and show it again on
+ * close. Not hidden during isolation, whose subset owns visibility: there
+ * it stays drawn and is only passable. Shown again even during isolation
+ * (review on #2435): the id leaves the isolator's hidden list and store, so
+ * ending isolation rebuilds the view without it.
+ *
+ * @param {object|null} isolator the viewer's IfcIsolator
+ * @param {Set<number>} walkHidden the doors this walk hid
+ * @param {number} id
+ * @param {boolean} isShown
+ */
+export function setDoorShown(isolator, walkHidden, id, isShown) {
+  if (!isolator) {
+    return
+  }
+  if (!isShown) {
+    const isHidden = isolator.hiddenIds?.includes(id)
+    if (isolator.tempIsolationModeOn || isHidden) {
+      return
+    }
+    // hideElementsById drops every hidden id from the selection; keep the
+    // user's selection as it was (review on #2435).
+    const selection = useStore.getState().selectedElements
+    isolator.hideElementsById([id])
+    walkHidden.add(id)
+    useStore.setState({selectedElements: (selection ?? []).filter((s) => Number(s) !== id)})
+    return
+  }
+  if (!walkHidden.delete(id) || !isolator.hiddenIds?.includes(id)) {
+    return
+  }
+  if (isolator.tempIsolationModeOn) {
+    // IfcIsolator's own fields: `resetTempIsolation` rebuilds from them.
+    isolator.hiddenIds = isolator.hiddenIds.filter((h) => h !== id)
+    isolator._syncHiddenStore?.()
+    return
+  }
+  isolator.unHideElementsById([id])
 }
 
 

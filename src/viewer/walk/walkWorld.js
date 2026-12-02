@@ -19,8 +19,8 @@ import {finiteHits} from '../three/finiteHits'
  * @param {function(): Array<object>} options.getObjects the pickable models
  * @param {function(): Array<object>} [options.getClippingPlanes] the global cut planes
  * @param {number|null} [options.groundY] height of an infinite floor, or null for none
- * @param {number|null} [options.bottomY] the model's lowest point: how far
- *   down a ray looks for geometry under the ground plane
+ * @param {number} [options.planeSlack] how far under the ground plane a model
+ *   surface makes the plane give way to it (a ramp's top); 0 for never
  * @param {function(object): boolean} [options.isPassable] a hit to walk
  *   through (an open door)
  * @return {object} `{castRay(origin, dir, far), groundY}`: castRay answers the
@@ -30,48 +30,58 @@ export function createWalkWorld({
   getObjects,
   getClippingPlanes = () => [],
   groundY = null,
-  bottomY = null,
+  planeSlack = 0,
   isPassable = () => false,
 }) {
   const raycaster = new Raycaster()
   const groundPoint = new Vector3()
+
+  /**
+   * @param {Vector3} origin
+   * @param {Vector3} dir unit
+   * @param {number} far
+   * @return {object|null} the nearest solid model hit within `far`
+   */
+  function castModel(origin, dir, far) {
+    const objects = getObjects() ?? []
+    if (objects.length === 0) {
+      return null
+    }
+    raycaster.set(origin, dir)
+    raycaster.near = 0
+    raycaster.far = far
+    const hits = unclippedHits(finiteHits(raycaster.intersectObjects(objects, true)), getClippingPlanes())
+    return hits.find((hit) => isShown(hit.object) && !isPassable(hit)) ?? null
+  }
   return {
     groundY,
     castRay(origin, dir, far) {
-      // The ground plane only stops a ray going down onto it from above, and
-      // only where the model has nothing anywhere below: over the model's
-      // footprint the walker follows the model's own surfaces, so a ramp or
-      // stair down into a basement under y=0 is walked down, not stood over
-      // (owner on #2435's preview). So such a ray looks all the way down.
-      const isDown = groundY !== null && dir.y < 0 && origin.y >= groundY
-      const lookFar = isDown && bottomY !== null ? Math.max(far, ((bottomY - origin.y) / dir.y) + LOOK_MARGIN) : far
-      raycaster.set(origin, dir)
-      raycaster.near = 0
-      raycaster.far = lookFar
-      const objects = getObjects() ?? []
-      let nearest = null
-      if (objects.length > 0) {
-        const hits = unclippedHits(finiteHits(raycaster.intersectObjects(objects, true)), getClippingPlanes())
-        nearest = hits.find((hit) => isShown(hit.object) && !isPassable(hit)) ?? null
-      }
+      const nearest = castModel(origin, dir, far)
       if (nearest !== null) {
-        return nearest.distance <= far ? nearest : null
+        return nearest
       }
-      if (isDown) {
-        const distance = (groundY - origin.y) / dir.y
-        if (distance <= far) {
-          groundPoint.copy(origin).addScaledVector(dir, distance)
-          return {distance, point: groundPoint.clone(), isGround: true}
-        }
+      // The ground plane only stops a ray going down onto it from above, and
+      // gives way where a model surface lies just under it: the top of a ramp
+      // or stair down into a basement below y=0, so it is walked down, not
+      // stood over (owner on #2435's preview). Once the walker is below the
+      // plane the plane is out of play. A surface well under it (a footing,
+      // a garage roof past the walls) doesn't open a trench beside a
+      // building: the plane holds there (review on #2435).
+      if (groundY === null || dir.y >= 0 || origin.y < groundY) {
+        return null
       }
-      return null
+      const toPlane = (groundY - origin.y) / dir.y
+      if (toPlane > far) {
+        return null
+      }
+      if (planeSlack > 0 && castModel(origin, dir, toPlane + planeSlack) !== null) {
+        return null
+      }
+      groundPoint.copy(origin).addScaledVector(dir, toPlane)
+      return {distance: toPlane, point: groundPoint.clone(), isGround: true}
     },
   }
 }
-
-
-// How far past the model's lowest point a downward ray looks.
-const LOOK_MARGIN = 0.01
 
 
 /**

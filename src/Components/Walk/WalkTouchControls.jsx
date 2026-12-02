@@ -1,4 +1,4 @@
-import React, {ReactElement, useRef, useState} from 'react'
+import React, {ReactElement, useEffect, useRef, useState} from 'react'
 import {Box, Stack} from '@mui/material'
 import {TooltipIconButton} from '../Buttons'
 import {useIsTouchLayout} from './useIsTouchLayout'
@@ -78,6 +78,9 @@ function WalkStick({controller}) {
   const baseRef = useRef(null)
   const [knob, setKnob] = useState({x: 0, y: 0})
   const pointerRef = useRef(null)
+
+  // A layout flip mid-drag unmounts the stick with no pointerup: stop.
+  useEffect(() => () => controller.setStick(0, 0), [controller])
 
   const move = (event) => {
     const base = baseRef.current

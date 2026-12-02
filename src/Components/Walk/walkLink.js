@@ -26,6 +26,7 @@ const ANGLE_DIGITS = 1
 const HALF_TURN_DEGREES = 180
 const DEGREES_PER_RADIAN = HALF_TURN_DEGREES / Math.PI
 const POSE_FIELDS = 5
+const MAX_PITCH_DEGREES = 89
 
 
 /**
@@ -58,7 +59,9 @@ export function parseWalkTerm(encoded) {
     return null
   }
   const [x, y, z, yawDeg = 0, pitchDeg = 0] = values
-  return {x, y, z, yaw: yawDeg / DEGREES_PER_RADIAN, pitch: pitchDeg / DEGREES_PER_RADIAN}
+  // Short of straight up or down, as a look can turn (WalkController).
+  const pitch = Math.max(-MAX_PITCH_DEGREES, Math.min(MAX_PITCH_DEGREES, pitchDeg))
+  return {x, y, z, yaw: yawDeg / DEGREES_PER_RADIAN, pitch: pitch / DEGREES_PER_RADIAN}
 }
 
 

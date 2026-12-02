@@ -7,7 +7,7 @@ import {hitsInFrontOfControls} from './pickControls'
  * The hits of a raycast that a pick may land on: what the user sees under the
  * pointer, nearest first. Every pick against the scene goes through here:
  * `Picker#castRay` (the double-click), `IfcRaycaster#castRay` (hover, and the
- * Q shortcut's `castRayIfc`) and `PlaceMark`'s drop, so they cannot disagree.
+ * clipper's at-cursor plane create) and `PlaceMark`'s drop, so they cannot disagree.
  *
  * In order:
  *  1. `finiteHits`: three r187's watertight triangle test reports a

@@ -27,6 +27,11 @@ describe('Components/Walk/walkLink', () => {
     expect(parseWalkTerm('4,5,6')).toEqual({x: 4, y: 5, z: 6, yaw: 0, pitch: 0})
   })
 
+  it('clamps the pitch short of straight up or down', () => {
+    expect(parseWalkTerm('w:0,0,0,0,400').pitch).toBeCloseTo(89 * Math.PI / 180, 6)
+    expect(parseWalkTerm('w:0,0,0,0,-400').pitch).toBeCloseTo(-89 * Math.PI / 180, 6)
+  })
+
   it('rejects a malformed term', () => {
     expect(parseWalkTerm(undefined)).toBeNull()
     expect(parseWalkTerm('w:1,2')).toBeNull()

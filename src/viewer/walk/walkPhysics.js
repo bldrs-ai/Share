@@ -39,6 +39,7 @@ export const WALKER = Object.freeze({
 // rays. The lowest sits just over a step (see KNEE_CLEARANCE) so a stair
 // doesn't block and the vertical snap climbs it instead.
 const MID_FRACTION = 0.5
+const RAIL_FRACTION = 0.6
 const HEAD_FRACTION = 0.95
 // How far over `stepHeight` the knee probe sits.
 const KNEE_CLEARANCE = 0.05
@@ -431,6 +432,9 @@ function probeHeights(scale) {
   return [
     (WALKER.stepHeight + KNEE_CLEARANCE) * scale,
     WALKER.height * MID_FRACTION * scale,
+    // A handrail or balcony rail, which the knee and mid probes pass under
+    // and the head probe over (review on #2435).
+    WALKER.height * RAIL_FRACTION * scale,
     WALKER.height * HEAD_FRACTION * scale,
   ]
 }

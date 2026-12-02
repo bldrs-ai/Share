@@ -199,7 +199,7 @@ describe('viewer/walk/walkPhysics', () => {
     group.add(ramp)
     group.add(box([-1, -1.7, -12], [1, -1.5, -6], 'basement'))
     group.updateMatrixWorld(true)
-    const world = createWalkWorld({getObjects: () => [group], groundY: 0, bottomY: -1.7})
+    const world = createWalkWorld({getObjects: () => [group], groundY: 0, planeSlack: WALKER.stepHeight * 2})
     const state = createWalkerState(new Vector3(0, 0, -0.3))
     expect(settleOnGround(state, world)).toBe(true)
     run(state, {forward: 1, right: 0}, FRAMES_PER_SECOND * 5, world)
@@ -207,13 +207,16 @@ describe('viewer/walk/walkPhysics', () => {
     expect(state.position.y).toBeCloseTo(-1.5, 2)
   })
 
-  it('stands on the ground plane where the model has nothing below', () => {
+  it('stands on the ground plane over a footing well below it, not in a trench', () => {
     const group = new Group()
-    group.add(box([-1, -1.7, -12], [1, -1.5, -6], 'basement'))
+    // A strip footing 1 m under the plane, reaching past a wall.
+    group.add(box([-5, -1.5, -1], [5, -1, 1], 'footing'))
     group.updateMatrixWorld(true)
-    const world = createWalkWorld({getObjects: () => [group], groundY: 0, bottomY: -1.7})
-    const state = createWalkerState(new Vector3(5, 0, 0))
+    const world = createWalkWorld({getObjects: () => [group], groundY: 0, planeSlack: WALKER.stepHeight * 2})
+    const state = createWalkerState(new Vector3(0, 0, 0))
     expect(settleOnGround(state, world)).toBe(true)
+    expect(state.position.y).toBeCloseTo(0, 6)
+    run(state, {forward: 1, right: 0}, FRAMES_PER_SECOND, world)
     expect(state.position.y).toBeCloseTo(0, 6)
   })
 
