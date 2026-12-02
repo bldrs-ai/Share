@@ -92,7 +92,7 @@ window. The period records are filed under (below) is the reporting month,
 not the metering window in `quota/limits.js`. The per-user 30-day periods
 (branch `claude/metering-periods`) therefore change nothing here.
 
-### Funnel steps, forwarded and not stored
+### Funnel steps: forwarded, and counted once per account
 
 The page sends `login` and `begin_checkout` to `account-usage`, which forwards
 them to GA with `source: 'server'`:
@@ -100,8 +100,33 @@ them to GA with `source: 'server'`:
   sign-in;
 - `begin_checkout` carries `from` and `destination`.
 
-Nothing is stored for them, and the opt-out doesn't stop them: they carry no
-account (§"Opt-out").
+The forwarded event carries no account, so the opt-out doesn't stop it
+(§"Opt-out"). But every click is one event, so counting them counts clicks,
+not accounts. To let the bizdev funnel count **accounts** per step without
+any per-account id in GA, the function also writes a step marker,
+`step/<YYYY-MM>/<account>/<step>`, `onlyIfNew` (`recordFunnelStep`):
+- the steps are `signin` (any `login`) and `checkout` (a `begin_checkout`
+  bound for `checkout`; a billing-portal visit is an existing customer
+  managing billing, and takes no step);
+- only the write that creates the marker sends that step's event,
+  `signin_first_reached` or `checkout_first_reached`, so it goes once per
+  account and period, however the clicks race, and its count **is** the
+  number of distinct accounts at that step. One event name per step, not one
+  name with a `step` param: a GA4 custom dimension applies only from the day
+  it is registered, so a filter on it would read nothing for earlier days;
+- the marker holds the account's key, so it is analytics and follows the
+  opt-out: none is written for an opted-out account, opting out deletes the
+  account's markers, and retention reduces them to per-step counts
+  (`steps` in `rollup/<period>`);
+- a marker that can't be stored is a log line: the forwarded event is
+  already counted, so the page still gets 204.
+- a marker means GA has the first, so a first-reached send that doesn't go
+  (GA unset, a timeout, a non-2xx) deletes its marker and the account's next
+  sign-in or click that month retries. A timeout GA did receive then counts
+  twice, which is rarer and smaller than an account never counted.
+
+The anonymous steps (`anon_limit_stage`, `anon_limit_signin`, Share#2368)
+follow the same rule on the metering token: one event per token per stage.
 
 `begin_checkout` is awaited for at most 300 ms (`FUNNEL_REPORT_WAIT_MS`) before
 the checkout navigation. `keepalive` protects a fetch already issued, and this
@@ -116,6 +141,7 @@ One Netlify Blobs store, `account-usage`, append-only, one blob per event
 load/<YYYY-MM>/<account>/<iso time>-<uuid>   one load report
 limit/<YYYY-MM>/<account>/<iso time>-<uuid>  one limit hit
 first/<YYYY-MM>/<account>/<limit kind>       this account first reached it this period
+step/<YYYY-MM>/<account>/<funnel step>       this account first took a funnel step this period
 pref/<account>                               {usage_reports: false} once opted out
 rollup/<YYYY-MM>                             counts left after retention, no account
 ```
@@ -158,11 +184,15 @@ user, and no per-account id ever reaches it.
 | `quota_limit_reached` | `tier`, `feature` (`private_load` \| `export`), `source: 'server'`, `route_kind` | every `blocked` limit hit |
 | `quota_soft_limit_exceeded` | same | every `soft` limit hit |
 | `limit_first_reached` | `limit`, `gate`, `tier`, `period` | the first hit of a limit by an account in a period: only the write that creates the `first/` marker (`onlyIfNew`) sends it, so the event count **is** the number of distinct accounts, however hits race |
-| `login` | `method`, `from`, `feature`, `source: 'server'` | forwarded from the page |
-| `begin_checkout` | `from`, `destination`, `source: 'server'` | forwarded from the page |
+| `login` | `method`, `from`, `feature`, `source: 'server'` | forwarded from the page, every sign-in |
+| `begin_checkout` | `from`, `destination`, `source: 'server'` | forwarded from the page, every click |
+| `signin_first_reached` | `period`, `from`, `source: 'server'` | an account's first sign-in in a period: only the write that creates the `step/…/signin` marker sends it, so its count **is** the number of distinct accounts that signed in; not sent for an opted-out account |
+| `checkout_first_reached` | same | an account's first upgrade click (bound for checkout) in a period, the same way, behind `step/…/checkout` |
 
 **Why one fixed id is enough.** The question "how many users hit a limit" is
-answered by counting `limit_first_reached`, so no per-user id is needed.
+answered by counting `limit_first_reached`, and "how many signed in / clicked
+upgrade" by counting `signin_first_reached` and `checkout_first_reached`, so no per-user id is
+needed.
 Per-user questions go to our own reader (§"The reader"), never to GA.
 
 **The page's own copies are dormant.** `quota_limit_reached`,
@@ -221,14 +251,19 @@ leaves it as it was and says so.
   flips back. This assumes the Auth0 Action stamps all of `app_metadata` into
   the claim, as it does for `subscriptionStatus`; if it lists keys, add
   `usageReports` there.
-- **Turning it off deletes the account's stored load reports**, across every
-  period. An objection to processing should stop it, not just pause it.
+- **Turning it off deletes the account's stored load reports** and its
+  funnel-step markers, across every period. An objection to processing should stop it, not just pause it.
 - **What it doesn't cover:**
   - limit hits and their GA counts, which are the service's records (above);
-  - funnel steps, which are forwarded but never stored and carry no account,
-    so like #2355's count they are only counts. Gating them would also skew
-    the funnel: an opted-out user's limit hits would count, but not their
-    checkouts;
+  - the forwarded funnel events (`login`, `begin_checkout`), which carry no
+    account and are not stored, so like #2355's count they are only counts.
+    The once-per-account counts of the same steps (`signin_first_reached`,
+    `checkout_first_reached`) *are*
+    covered: its `step/` marker holds the account's key, so none is written
+    for an opted-out account and opting out deletes them. The cost is a small
+    skew in the funnel's per-account steps: an opted-out account's first limit
+    hit still counts (it is the service's record), but not its first sign-in
+    or upgrade click;
   - the anonymous `model_open_count`, which has no account to opt out of.
 
 ## Retention and deletion
@@ -279,7 +314,7 @@ living on this site: a function reads its own site's store with no token.
 
 | Request | Answer |
 |---|---|
-| `GET` | the current period's aggregate: `periods` (opens and active accounts per period, from the keys alone), `opens` (opens per account: mean, p50/p90/p99, max, a histogram), `performance` (p50/p90/p99 of `loadTime`, `firstMeshMs`, `openMs`, overall and per format; loads with errors), `outcomes` (counts by outcome, format, source, tier, cache hit, form factor), `limits` (per kind: hits, blocked, soft, by decider, and accounts reaching it), `rollups` |
+| `GET` | the current period's aggregate: `periods` (opens and active accounts per period, from the keys alone), `opens` (opens per account: mean, p50/p90/p99, max, a histogram), `performance` (p50/p90/p99 of `loadTime`, `firstMeshMs`, `openMs`, overall and per format; loads with errors), `outcomes` (counts by outcome, format, source, tier, cache hit, form factor), `limits` (per kind: hits, blocked, soft, by decider, and accounts reaching it), `steps` (accounts taking each funnel step: `signin`, `checkout`), `rollups` |
 | `GET ?period=YYYY-MM` | the same for that period |
 | `GET ?sub=<Auth0 sub>` | one account: its hash, whether it opted out, and per period its load reports, limit hits and first-hit kinds |
 | `DELETE ?sub=<Auth0 sub>` | a deletion request (above) |
@@ -343,6 +378,37 @@ existing behaviour, shared with every function that uses it.
 
 ## Known gaps
 
+- **Opting out and back in can count a funnel step twice.** Opting out
+  deletes the account's `step/` markers, and they are the only record that the
+  account already took a step this month. If it opts back in and signs in or
+  clicks upgrade again in the same month, `signin_first_reached` or
+  `checkout_first_reached` goes out a second time. Keeping a dedupe record
+  through an opt-out would keep account-keyed analytics the user asked us to
+  drop, so the rare double count is the accepted cost (codex on #2407).
+  A narrower form of it: a send that fails deletes its marker, and Blobs has
+  no conditional delete. So an opt-out and an opt-in landing inside one GA
+  send's 1.5 s timeout, followed by another step, could see the late
+  failure delete the newer marker, and a later step counts again. Closing
+  that needs a "failed" state claimed with `onlyIfMatch`, which every reader
+  then has to skip. That's not worth it for a sequence this narrow.
+- **An opt-out can finish while a first-reached send is in flight.** The
+  marker write is followed by a fresh preference read, and only an
+  opted-in answer lets the GA send go. An opt-out that completes between
+  that read and the send can't stop it, so one count can land just after
+  the opt-out returned. The marker itself is still deleted (the opt-out
+  removes it, and a marker written later is withdrawn by the read). What
+  goes out carries no account: `period`, `from` and `source` under the
+  shared client id. It was admitted while the account was opted in.
+  Closing the window would need a lock shared by the two functions, which
+  Blobs doesn't provide, for one anonymous count (codex on #2407).
+- **A deletion request racing an in-flight report.** `DELETE ?sub=` removes
+  everything held against the account, but a report already past its
+  authentication when the deletion runs can still write afterwards: a load
+  report or a funnel-step marker. An opt-out is safe from this (both paths
+  read the preference again after writing), but a deletion writes no
+  preference. Deletions are manual and rare; running the DELETE a second time
+  a minute later clears a straggler. A deletion tombstone the writers check
+  would close it.
 - **Two retention runs at once.** The sweep assumes one run at a time. That
   holds for the daily schedule, since a run stops after about 20 s. A manual
   trigger during a scheduled run would race on the checkpoint, last write

@@ -1,5 +1,6 @@
 {
-  "description": "A login started from a gate is forwarded to GA under the fixed client id with source: server, whatever the opt-out says (nothing is stored, and GA gets no account): no store read at all.",
+  "description": "A login started from a gate is forwarded to GA under the fixed client id with source: server, whatever the opt-out says (GA gets no account). Then, the account not having opted out, its funnel-step marker step/2026-11/<account>/signin is written onlyIfNew; the write being new, the preference is read again (a racing opt-out wins), and only then signin_first_reached goes to GA once, still under the fixed client id.",
+  "now": "2026-11-25T12:00:00.000Z",
   "env": {
     "$fixture": "env/account-usage.json"
   },
@@ -38,6 +39,65 @@
                 "method": "google",
                 "from": "gate",
                 "feature": "export",
+                "source": "server"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 204
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://blobs-uncached.replay.test/replay-site/site:account-usage/pref/84a40528eaa5146ae8b4b4089614b29a"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "url": "https://blobs-uncached.replay.test/replay-site/site:account-usage/step/2026-11/84a40528eaa5146ae8b4b4089614b29a/signin",
+        "headers": {
+          "if-none-match": "*"
+        },
+        "bodyJson": {
+          "at": "2026-11-25T12:00:00.000Z",
+          "from": "gate"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "etag": "\"s1\""
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://blobs-uncached.replay.test/replay-site/site:account-usage/pref/84a40528eaa5146ae8b4b4089614b29a"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.google-analytics.com/mp/collect?measurement_id=G-REPLAY0001&api_secret=mp-secret-replay",
+        "bodyJson": {
+          "client_id": "188986569.3581900407",
+          "events": [
+            {
+              "name": "signin_first_reached",
+              "params": {
+                "period": "2026-11",
+                "from": "gate",
                 "source": "server"
               }
             }

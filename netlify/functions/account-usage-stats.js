@@ -131,8 +131,8 @@ export async function aggregateStats(store, period, nowMs) {
   // The trend lists every load key (keys only, no reads); the period's own
   // reports and hits are listed under the period's prefix and read with
   // bounded concurrency.
-  const [loadKeys, periodLimitKeys, firstKeys, rollupKeys] = await Promise.all(
-    ['load/', `limit/${period}/`, `first/${period}/`, 'rollup/'].map((prefix) => listKeys(store, prefix)))
+  const [loadKeys, periodLimitKeys, firstKeys, stepKeys, rollupKeys] = await Promise.all(
+    ['load/', `limit/${period}/`, `first/${period}/`, `step/${period}/`, 'rollup/'].map((prefix) => listKeys(store, prefix)))
   const loads = loadKeys.map(parseEventKey).filter(Boolean)
   const periodLoadKeys = loadKeys.filter((key) => parseEventKey(key)?.period === period)
   const reports = await readAll(store, periodLoadKeys)
@@ -147,6 +147,7 @@ export async function aggregateStats(store, period, nowMs) {
     performance: performanceStats(reports),
     outcomes: countBy(reports, ['load_outcome', 'content_type', 'source', 'tier', 'cache_hit', 'form_factor']),
     limits: limitStats(hits, firstKeys.map(parseEventKey).filter(Boolean)),
+    steps: stepCounts(stepKeys.map(parseEventKey).filter(Boolean)),
     rollups: rollups.sort((a, b) => String(a.period).localeCompare(String(b.period))),
   }
 }
@@ -266,6 +267,23 @@ export function countBy(rows, fields) {
     }
     return [field, counts]
   }))
+}
+
+
+/**
+ * How many accounts took each funnel step in the period: one `step/` marker
+ * per account and step (_lib/accountUsage.js#recordFunnelStep), so counting
+ * keys is counting accounts.
+ *
+ * @param {Array<object>} steps parseEventKey of the period's step/ keys
+ * @return {object} {step: accounts}
+ */
+export function stepCounts(steps) {
+  const out = {}
+  for (const {rest: step} of steps) {
+    out[step] = (out[step] ?? 0) + 1
+  }
+  return out
 }
 
 
