@@ -31,7 +31,7 @@ import {robustBoundsFor} from '../model/robustBounds'
 import ShareIfc from './ifc/ShareIfc'
 import {IfcContext} from './three/context'
 import ThreeContext from './three/ThreeContext'
-import debug from '../utils/debug'
+import debug, {WARN} from '../utils/debug'
 import {occurrencePathKey} from '../utils/occurrencePaths'
 import {modelHasCapability} from '../model/ShareModel'
 import {paintPreviewSelection} from '../model/previewSelection'
@@ -2067,24 +2067,49 @@ export class ShareViewer {
    * @param {Array<object>} models the root's registered models
    */
   forgetModelPaint(models) {
-    this._clearPreselectionForAllModels()
-    this.highlighter?.setHighlighted(null)
-    this._clearConwaySelectionSubsets()
-    for (const model of models) {
-      if (modelHasCapability(model, 'batchedPicking')) {
-        clearBatchedSelection(model)
+    // Each on its own, the two that hang this viewer's materials under the
+    // model first: one that throws must not leave them in the root, whose
+    // dispose follows (model/disposeRoot.js; review of #2427, round 2).
+    const steps = [
+      () => this._takePreselectionPoolOffModel_(),
+      () => this._clearConwaySelectionSubsets(),
+      () => this._clearPreselectionForAllModels(),
+      () => this.highlighter?.setHighlighted(null),
+      () => models.forEach((model) => {
+        if (modelHasCapability(model, 'batchedPicking')) {
+          clearBatchedSelection(model)
+        }
+      }),
+    ]
+    for (const step of steps) {
+      try {
+        step()
+      } catch (e) {
+        debug(WARN).warn('ShareViewer#forgetModelPaint: a step failed:', e)
       }
     }
     this._selectedExpressIds = []
+  }
+
+
+  /**
+   * Take the hover pool out of the model it last hovered, and drop the
+   * vertex attributes it borrowed from it; the pool and its index buffer
+   * are kept for the next model (forgetModelPaint).
+   *
+   * @private
+   */
+  _takePreselectionPoolOffModel_() {
     const pool = this._conwayPreselectionPool
-    if (pool) {
-      pool.mesh.removeFromParent()
-      pool.mesh.userData.sourceMesh = null
-      for (const name of Object.keys(pool.geometry.attributes)) {
-        pool.geometry.deleteAttribute(name)
-      }
-      pool.attributeSource = null
+    if (!pool) {
+      return
     }
+    pool.mesh.removeFromParent()
+    pool.mesh.userData.sourceMesh = null
+    for (const name of Object.keys(pool.geometry.attributes)) {
+      pool.geometry.deleteAttribute(name)
+    }
+    pool.attributeSource = null
   }
 
 

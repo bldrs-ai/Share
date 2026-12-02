@@ -315,6 +315,19 @@ export default class IfcIsolator {
       this.unhiddenSubset = null
       this.isolationSubset = null
       this.revealedElementsSubset = null
+      // And the hides and isolation, which a detach normally clears first
+      // (visibilityState.js): the next model starts from none even if that
+      // step was skipped or failed (review of #2427, round 2).
+      this.hiddenIds = []
+      this.hiddenOccurrences.clear()
+      this.hiddenOccurrencePaths.clear()
+      this._productParts.clear()
+      this.isolatedIds = []
+      this.isolatedInstanceIds = null
+      this.isolatedOccurrences = null
+      this._isolatedSelection = null
+      this.tempIsolationModeOn = false
+      this.revealHiddenElementsMode = false
       return
     }
     this.ifcModel = ifcModel

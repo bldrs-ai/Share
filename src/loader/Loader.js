@@ -1269,7 +1269,6 @@ export async function load(
     // the model for picking (model/loadEvents.js#addModelToRoot; layering.md
     // §7 "2b"). ShareIfcLoader#parse does the same for IFC and STEP.
     addModelToRoot(ctx.root, model)
-    viewer.IFC.loader.ifcManager.state.models.push(model)
   }
 
   // Used for GA stats

@@ -58,8 +58,7 @@ jest.mock('./urls', () => ({
 
 /**
  * Build a minimal viewer stub that satisfies the non-IFC path through
- * load(): `viewer.IFC.addIfcModel`, `viewer.IFC.loader.ifcManager.state.models`,
- * a `.type` slot for the loader to tag, and a `viewer.ifcLoader`
+ * load(): `viewer.IFC.loader.ifcManager`, a `.type` slot for the loader to tag, and a `viewer.ifcLoader`
  * placeholder so `findLoader`'s `case 'ifc'` arm can set `.type` on it
  * before any IFC-specific test wires a real ShareIfcLoader.
  *

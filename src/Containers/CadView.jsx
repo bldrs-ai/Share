@@ -1283,6 +1283,10 @@ export default function CadView({
     // the next model's page through this render's viewer (modelSession.js).
     job.ifCurrent(() => {
       const binding = bindRoot(job)
+      if (binding === NO_BINDING) {
+        // A disposed viewer's: no handler of its may reach the window.
+        return
+      }
       binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
       setKeydownListeners(viewer, selectItemsInScene)
       binding.bindWindowHandler('onkeydown', window.onkeydown)

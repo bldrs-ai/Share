@@ -8,7 +8,7 @@
 jest.mock('three', () => jest.requireActual('three'))
 jest.mock('./three/IfcIsolator', () => jest.requireActual('./three/IfcIsolator'))
 import '../../__mocks__/shareViewerTestHarness'
-import {Scene, Vector3} from 'three'
+import {BufferGeometry, Mesh, MeshBasicMaterial, Scene, Vector3} from 'three'
 import {ShareViewer} from './ShareViewer'
 import ThreeContext from './three/ThreeContext'
 import IfcIsolator from './three/IfcIsolator'
@@ -269,6 +269,44 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     expect(viewer.context.getModelRoot()).toBeNull()
     expect(viewer.isolator.statePort).not.toBe(storeStatePort)
     expect(viewer.IFC.context.items.ifcModels).toEqual([])
+  })
+
+  it('takes the hover pool and the selection subsets out of the root even when a paint step fails', async () => {
+    const {viewer} = makeViewer()
+    viewer.selector.getPreselectionMaterial = () => new MeshBasicMaterial()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    const {model} = makeModel()
+    addModelToRoot(root, model)
+    // A hover and a selection, as they hang under the model's meshes.
+    const pool = viewer._ensureConwayPreselectionPool(3)
+    model.add(pool.mesh)
+    const subset = new Mesh(new BufferGeometry(), new MeshBasicMaterial())
+    model.add(subset)
+    viewer._conwaySelectionSubsets = [subset]
+    viewer._clearPreselectionForAllModels = () => {
+      throw new Error('preselection teardown failed')
+    }
+
+    viewer.detach(root)
+
+    expect(pool.mesh.parent).toBeNull()
+    expect(subset.parent).toBeNull()
+    expect(viewer._conwaySelectionSubsets).toEqual([])
+  })
+
+  it('a released isolator carries no hides or isolation to the next model', async () => {
+    const {viewer} = makeViewer()
+    const {model, tree} = makeModel()
+    useStore.setState({rootElement: tree})
+    await viewer.attach(createModelRoot(), {statePort: storeStatePort})
+    await viewer.isolator.setModel(model)
+    viewer.isolator.hideElementsById([101])
+    viewer.isolator.isolateElementsById([100])
+    await viewer.isolator.setModel(null)
+    expect(viewer.isolator.hiddenIds).toEqual([])
+    expect(viewer.isolator.isolatedIds).toEqual([])
+    expect(viewer.isolator.tempIsolationModeOn).toBe(false)
   })
 
   // What a viewer's dispose leaves of a root (this test), and that neither of
