@@ -22,20 +22,34 @@ import {writeSelectionHash} from './selectionHash'
  * left model's `#sel:` into the next model's URL as a new history entry, and
  * removed it in another once the selection was reset (two entries per
  * switch, and a Back that stepped through them). A path whose model file is
- * not the one this viewer became ready at is another model's
+ * not the one this model became ready at is another model's
  * (`modelFileInPath`).
+ *
+ * Keyed by the model, not the viewer: with one viewer for the page
+ * (utils/singleViewerMode.js, on by default since open-t200 slice 2e) the
+ * viewer outlives every switch, so a viewer key kept the page's first model
+ * file and no later model's `#sel:` was ever written (its burn-in: a
+ * multi-selection in a model opened second fell back to the path's one row
+ * at the next hash write). The store's model is a new object per load and
+ * null while one runs, and it is still the left model's in the renders
+ * where the path already names the next one, which is what the guard needs.
+ * Held weakly: this component outlives the switch too, and a strong ref
+ * would keep the left model reachable until the next one is ready
+ * (singleViewer.spec.ts, "A is collected while B is still loading").
  *
  * @return {null}
  */
 export default function SelectionHashWriter() {
   const viewer = useStore((state) => state.viewer)
+  const model = useStore((state) => state.model)
   const isModelReady = useStore((state) => state.isModelReady)
   const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
   // Re-checked when the path changes: a single selection's navigation can
   // land after the selection itself.
   const {pathname} = useLocation()
-  // The viewer, and the model file in the URL when it was first ready here.
+  // The model (weakly), and the model file in the URL when it was first ready
+  // here.
   const shownRef = useRef(null)
 
   useEffect(() => {
@@ -43,8 +57,9 @@ export default function SelectionHashWriter() {
       return
     }
     const modelFile = modelFileInPath(window.location.pathname)
-    if (shownRef.current?.viewer !== viewer) {
-      shownRef.current = {viewer, modelFile}
+    // A model since collected is not this one, which the store holds.
+    if (shownRef.current?.modelRef.deref() !== model) {
+      shownRef.current = {modelRef: new WeakRef(model), modelFile}
     } else if (modelFile !== shownRef.current.modelFile) {
       return
     }
@@ -58,7 +73,7 @@ export default function SelectionHashWriter() {
       (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) ||
       pathElementId() === Number(anchors[0])
     writeSelectionHash(window.location, viewer, anchors, pathNamesSelection)
-  }, [viewer, isModelReady, selectedAnchorIds, selectedOccurrencePath, pathname])
+  }, [viewer, model, isModelReady, selectedAnchorIds, selectedOccurrencePath, pathname])
 
   return null
 }

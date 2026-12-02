@@ -17,7 +17,9 @@ import ElementsControl from './ElementsControl'
 //     tests reset both before each case to keep state from leaking
 //     across test files run together (useStore is a module-singleton).
 //
-// `selectedElement`, the third source, was already store-backed.
+// The selection, the third source, is the store's `selectedElements`: the
+// ids the isolator acts on, not `selectedElement`, the properties read for
+// the last one, which a mesh model's element has none of (open-t200 slice 2e).
 describe('ElementsControl', () => {
   let deselectItems
   let viewer
@@ -42,6 +44,7 @@ describe('ElementsControl', () => {
       // Reset both isolator-related store keys and selection so each
       // test starts from a known idle state.
       result.current.setSelectedElement(null)
+      result.current.setSelectedElements([])
       result.current.setHiddenElements({})
       result.current.setIsTempIsolationModeOn(false)
     })
@@ -80,6 +83,7 @@ describe('ElementsControl', () => {
     beforeEach(async () => {
       const {result} = renderHook(() => useStore((state) => state))
       await act(() => {
+        result.current.setSelectedElements(['123'])
         result.current.setSelectedElement({id: 123})
       })
     })
@@ -118,6 +122,25 @@ describe('ElementsControl', () => {
   })
 
 
+  // A mesh model's element (an ADF tooth, an OBJ group) has no properties,
+  // so `selectedElement` stays null while it is selected.
+  it('offers Isolate, Hide and Clear for a selection with no properties', async () => {
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => {
+      result.current.setSelectedElements(['14'])
+      result.current.setSelectedElement(null)
+    })
+    const {queryByTitle} = render(
+      <ShareMock initialEntries={['/v/p/index.ifc#p:x']}>
+        <ElementsControl deselectItems={deselectItems}/>
+      </ShareMock>,
+    )
+    expect(queryByTitle('Isolate')).toBeInTheDocument()
+    expect(queryByTitle('Hide')).toBeInTheDocument()
+    expect(queryByTitle('Clear')).toBeInTheDocument()
+  })
+
+
   describe('isolation state (out-of-sync regression coverage)', () => {
     it('keeps the Isolate button visible after deselecting mid-isolation', async () => {
       // The exact "no way out" bug: pre-fix, the Isolate button was
@@ -129,6 +152,7 @@ describe('ElementsControl', () => {
       const {result} = renderHook(() => useStore((state) => state))
       await act(() => {
         result.current.setSelectedElement(null)
+        result.current.setSelectedElements([])
         result.current.setIsTempIsolationModeOn(true)
       })
       const {getByTitle} = render(
@@ -145,6 +169,7 @@ describe('ElementsControl', () => {
     it('hides CutPlaneMenu / Hide / Show-all during isolation', async () => {
       const {result} = renderHook(() => useStore((state) => state))
       await act(() => {
+        result.current.setSelectedElements(['123'])
         result.current.setSelectedElement({id: 123})
         result.current.setHiddenElements({99: true})
         result.current.setIsTempIsolationModeOn(true)

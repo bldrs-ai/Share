@@ -69,3 +69,34 @@ export const DEFAULT_ARMS = ['policyDefault', 'windowedHandle', 'windowedHeld', 
 
 /** Arms that also run the two reopen phases by default. */
 export const DEFAULT_REOPEN_ARMS = ['policyDefault', 'windowedHandle', 'heldBuffer']
+
+
+/**
+ * Define an arm from the command line (`--arm name=base+flag+flag`, README.md
+ * §"Arms"): the base arm's `expect` with more `?feature=` flags, for an A/B
+ * of a flag that is not a source mode (`--arm perOpen=policyDefault+disableSingleViewer`
+ * against `policyDefault`) without editing this file. It gets its own name, so
+ * its records, the resume check and the summary keep it apart from its base.
+ * Registered in ARMS, here in the orchestrator and again in each round's
+ * child from the round's spec.
+ *
+ * @param {string} definition `name=base+flag+…`
+ * @return {string} the new arm's name
+ */
+export function defineArm(definition) {
+  const match = /^([A-Za-z0-9_-]+)=([A-Za-z0-9_]+)((?:\+[A-Za-z0-9_]+)+)$/.exec(definition ?? '')
+  if (!match) {
+    throw new Error(`--arm ${definition}: expected name=base+flag[+flag…]`)
+  }
+  const [, name, baseName, extras] = match
+  const base = ARMS[baseName]
+  if (!base) {
+    throw new Error(`--arm ${definition}: unknown base arm ${baseName}; known: ${Object.keys(ARMS).join(', ')}`)
+  }
+  if (ARMS[name] && ARMS[name].definition !== definition) {
+    throw new Error(`--arm ${definition}: ${name} is already an arm`)
+  }
+  const added = extras.slice(1).split('+')
+  ARMS[name] = {...base, label: `${base.label} + ${added.join(', ')}`, features: [...base.features, ...added], definition}
+  return name
+}

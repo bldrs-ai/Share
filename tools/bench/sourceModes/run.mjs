@@ -27,7 +27,7 @@ import {
 import {cpus, loadavg, tmpdir, totalmem} from 'node:os'
 import {basename, dirname, extname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {ARMS, DEFAULT_ARMS, DEFAULT_REOPEN_ARMS} from './arms.mjs'
+import {ARMS, DEFAULT_ARMS, DEFAULT_REOPEN_ARMS, defineArm} from './arms.mjs'
 import {
   CONTENDED_CORES, RECORD_SCHEMA, checkArm, isContended, loadSharedMeasurement, parseLoadReport, readRecords, toMb, trialDone,
 } from './lib.mjs'
@@ -58,7 +58,8 @@ const PROPERTY_TIMEOUT_MS = 60000
  */
 function parseArgs(argv) {
   const opts = {models: [], n: {}, arms: DEFAULT_ARMS, reopen: DEFAULT_REOPEN_ARMS, port: DEFAULT_PORT,
-    build: join(REPO, 'docs'), out: DEFAULT_OUT, lock: null, child: null, chromium: null, spillTimeoutMs: 120000, skipDone: true}
+    build: join(REPO, 'docs'), out: DEFAULT_OUT, lock: null, child: null, chromium: null, spillTimeoutMs: 120000, skipDone: true,
+    armDefinitions: []}
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
     const value = argv[i + 1]
@@ -82,6 +83,8 @@ function parseArgs(argv) {
         i++
         break
       }
+      // `name=base+flag+…`: an arm of more `?feature=` flags (arms.mjs#defineArm).
+      case '--arm': defineArm(value); opts.armDefinitions.push(value); i++; break
       case '--arms': opts.arms = value.split(',').filter(Boolean); i++; break
       case '--reopen': opts.reopen = value === 'none' ? [] : value.split(',').filter(Boolean); i++; break
       case '--port': opts.port = parseInt(value, 10); i++; break
@@ -216,7 +219,8 @@ async function orchestrate(opts) {
           process.stdout.write(`\n== ${model.label} round ${round + 1}/${rounds}: already recorded, skipped\n`)
           continue
         }
-        const spec = {model, round, rounds, arms: opts.arms, reopen: opts.reopen, port: opts.port, out: opts.out,
+        const spec = {model, round, rounds, arms: opts.arms, armDefinitions: opts.armDefinitions, reopen: opts.reopen,
+          port: opts.port, out: opts.out,
           chromium: opts.chromium, spillTimeoutMs: opts.spillTimeoutMs, build, identity, skipDone: opts.skipDone}
         const specPath = join(mkdtempSync(join(tmpdir(), 'bldrs-bench-round-')), 'round.json')
         writeFileSync(specPath, JSON.stringify(spec))
@@ -447,6 +451,11 @@ class RendererMemory {
  * @param {object} spec written by orchestrate
  */
 async function runRound(spec) {
+  // The child imports arms.mjs afresh: the command line's arms are defined
+  // again from the spec.
+  for (const definition of spec.armDefinitions ?? []) {
+    defineArm(definition)
+  }
   const playwright = await import('playwright')
   const chromium = playwright.chromium ?? playwright.default.chromium
   const shared = await loadSharedMeasurement(REPO)

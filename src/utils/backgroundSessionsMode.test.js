@@ -40,31 +40,31 @@ describe('utils/backgroundSessionsMode', () => {
     expect(flags.find((f) => f.name === 'disableBackgroundSessions')?.isActive).toBe(false)
   })
 
-  it('is single-model with a viewer per open, which is the default', () => {
-    setSearch('')
+  it('is single-model with a viewer per open (?feature=disableSingleViewer)', () => {
+    setSearch('?feature=disableSingleViewer')
     expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
     expect(isBackgroundSessionsOn()).toBe(false)
     expect(backgroundSessionsMode()).toBe('off:noSingleViewer')
   })
 
-  it('is single-model outside workspace, with one viewer', () => {
-    setSearch('?feature=singleViewer')
+  it('is single-model outside workspace, with one viewer, which is the default (slice 2e)', () => {
+    setSearch('')
     expect(singleModelReason()).toBe(SingleModelReason.NO_WORKSPACE)
     expect(backgroundSessionsMode()).toBe('off:noWorkspace')
   })
 
   it('allows background sessions under ?feature=workspace with one viewer, and the kill switch takes it back', () => {
-    setSearch('?feature=workspace,singleViewer')
+    setSearch('?feature=workspace')
     expect(singleModelReason()).toBeNull()
     expect(backgroundSessionsMode()).toBe('on')
-    setSearch('?feature=workspace,singleViewer,disableBackgroundSessions')
+    setSearch('?feature=workspace,disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.KILL_SWITCH)
   })
 
   // The issue's rule (#2325): `disableSingleViewer` also forces cap 1, in
   // both of its forms.
   it('disableSingleViewer forces cap 1 under workspace', () => {
-    setSearch('?feature=workspace,singleViewer,disableSingleViewer')
+    setSearch('?feature=workspace,disableSingleViewer')
     expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
     setSearch('?feature=workspace,singleViewer')
     withStaticFlag('disableSingleViewer', true, () => {
@@ -78,14 +78,14 @@ describe('utils/backgroundSessionsMode', () => {
     withStaticFlag('disableBackgroundSessions', true, () => {
       expect(singleModelReason()).toBe(SingleModelReason.ROLLBACK)
     })
-    setSearch('?feature=disableBackgroundSessions')
+    setSearch('?feature=disableSingleViewer,disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.NO_SINGLE_VIEWER)
-    setSearch('?feature=singleViewer,disableBackgroundSessions')
+    setSearch('?feature=disableBackgroundSessions')
     expect(singleModelReason()).toBe(SingleModelReason.NO_WORKSPACE)
   })
 
   it('the static rollback beats a ?feature=workspace link', () => {
-    setSearch('?feature=workspace,singleViewer')
+    setSearch('?feature=workspace')
     withStaticFlag('disableBackgroundSessions', true, () => {
       expect(singleModelReason()).toBe(SingleModelReason.ROLLBACK)
       expect(backgroundSessionsMode()).toBe('off:rollback')

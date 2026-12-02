@@ -23,8 +23,8 @@ import {captureRenderedFrame, homepageSetup, setIsReturningUser} from '../tests/
 /**
  * A theme change sets the background in place and keeps the look (open-t200 slice
  * 2c, #2325; design/tracks/open-t200/layering.md §7 "2c–2e", engine-worker.md
- * §5.2a "Its slices"), under `?feature=singleViewer`: CadView's theme
- * listener sets the theme's colours on the live viewer
+ * §5.2a "Its slices"), with one viewer for the page, on by default since
+ * slice 2e: CadView's theme listener sets the theme's colours on the live viewer
  * (Containers/viewerTheme.js#applyThemeInPlace) instead of building a viewer
  * and reloading the model into it.
  *
@@ -33,9 +33,10 @@ import {captureRenderedFrame, homepageSetup, setIsReturningUser} from '../tests/
  *     model" line shows, the clear colour is the new theme's (read off the
  *     drawing buffer at a corner the model never reaches), and the look is
  *     kept: its environment map, post processor and named look.
- *   - With the flag off, the same toggle rebuilds the viewer and reloads the
- *     model, as before 2c: a new canvas and viewer, the first run's worker
- *     closed, an "Opening model" line. That leg is also what shows the
+ *   - Under the kill switch (`?feature=disableSingleViewer`), the same toggle
+ *     rebuilds the viewer and reloads the model, as before 2c: a new canvas
+ *     and viewer, the first run's worker closed, an "Opening model" line.
+ *     That leg keeps the rollback path covered, and is also what shows the
  *     detectors above can see a rebuild.
  *   - Mid-load, held at its index: the load goes on into the same viewer and
  *     finishes there on its one worker, with and without the in-app switch.
@@ -144,10 +145,10 @@ describeMobileAndDesktop('open-t200 2c: a theme change sets the background in pl
     await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
   })
 
-  test('with ?feature=singleViewer, a toggle after a finished load keeps the canvas, the viewer, the model, ' +
+  test('by default, a toggle after a finished load keeps the canvas, the viewer, the model, ' +
     'its engine worker and the look, and shows the new clear colour', async ({page}) => {
     const workers = watchEngineWorkers(page)
-    await page.goto(`${BOX_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+    await page.goto(BOX_PATH, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     expect(await dropGlbArtifacts(page), 'the first run cached its artifact').toBeGreaterThan(0)
     await expectBackground(page, DAY_BACKGROUND)
@@ -173,9 +174,9 @@ describeMobileAndDesktop('open-t200 2c: a theme change sets the background in pl
     expect(workers[0].closed, 'and none closed').toBe(false)
   })
 
-  test('with the flag off, the same toggle rebuilds the viewer and reloads the model, as before', async ({page}) => {
+  test('with ?feature=disableSingleViewer, the same toggle rebuilds the viewer and reloads the model', async ({page}) => {
     const workers = watchEngineWorkers(page)
-    await page.goto(BOX_PATH, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}?feature=disableSingleViewer`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     expect(await dropGlbArtifacts(page), 'the first run cached its artifact').toBeGreaterThan(0)
     await rememberViewer(page)
@@ -197,12 +198,13 @@ describeMobileAndDesktop('open-t200 2c: a theme change sets the background in pl
     expect(workers.length, 'the reload started one of its own').toBe(2)
   })
 
-  for (const features of ['singleViewer', 'singleViewer,disableSpaModelNav']) {
-    test(`with ?feature=${features}, a toggle mid-load lets the load finish into the same viewer on its one worker`,
+  for (const search of ['', '?feature=disableSpaModelNav']) {
+    const when = search ? `with ${search}` : 'by default'
+    test(`${when}, a toggle mid-load lets the load finish into the same viewer on its one worker`,
       async ({page}) => {
         await holdLoadAtIndex(page, 1)
         const workers = watchEngineWorkers(page)
-        await page.goto(`${BOX_PATH}?feature=${features}`, {waitUntil: 'domcontentloaded'})
+        await page.goto(`${BOX_PATH}${search}`, {waitUntil: 'domcontentloaded'})
         await waitForHeldLoad(page)
         await rememberViewer(page)
 

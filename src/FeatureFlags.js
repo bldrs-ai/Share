@@ -237,18 +237,21 @@ export const flags = [
   // of design/tracks/open-t200/layering.md, engine-worker.md §5.2a). 2c: a
   // theme change sets the background and the highlight in place instead of
   // rebuilding the viewer and reloading the model into it (CadView's theme
-  // listener, Containers/viewerTheme.js). Off until 2e's burn-in;
-  // utils/singleViewerMode.js is the one predicate. When 2e turns it on, do
-  // NOT roll back by setting it to false: `?feature=singleViewer` in a URL
-  // would still turn it on for that link. Roll back with
-  // `disableSingleViewer` below.
-  {name: 'singleViewer', isActive: false},
+  // listener, Containers/viewerTheme.js). 2d: a switch detaches and closes
+  // the left model and attaches the next into the same viewer. On by default
+  // since 2e's burn-in of the whole suite; utils/singleViewerMode.js is the
+  // one predicate. Do NOT roll back by setting this to false:
+  // `?feature=singleViewer` in a URL would still turn it on for that link.
+  // Roll back with `disableSingleViewer` below.
+  {name: 'singleViewer', isActive: true},
   // OFF-switch for the single viewer above, the same inverted shape as
   // `disableSpaModelNav`: `?feature=disableSingleViewer` is the per-session
   // way back to a viewer per open and per theme change, and `isActive: true`
   // here is the PROD ROLLBACK, which singleViewerMode.js reads before any URL
-  // flag. Either also forces cap 1 (utils/backgroundSessionsMode.js): with a
-  // viewer per open no scene outlives a switch.
+  // flag, so no `?feature=singleViewer` link can keep one viewer. Either also
+  // forces cap 1 (utils/backgroundSessionsMode.js): with a viewer per open no
+  // scene outlives a switch. Sentry's `model_viewer` tag says which a failed
+  // load had (utils/reportModelOpen.js).
   {name: 'disableSingleViewer', isActive: false},
   // Render on demand for the whole session (open-205 story #2055,
   // design/new/offscreen-rendering.md §7.1): between loads as well as during

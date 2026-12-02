@@ -16,6 +16,7 @@ import PopupCallback from './Components/Auth/PopupCallback'
 import {checkOPFSAvailability, setUpGlobalDebugFunctions} from './OPFS/utils'
 import pruneMissingLocalRecents from './connections/pruneLocalRecents'
 import {seedUploadLedgerFromRecents} from './connections/uploadLedger'
+import {flags} from './FeatureFlags'
 import ShareRoutes from './ShareRoutes'
 import Styles from './Styles'
 import About from './pages/About'
@@ -189,6 +190,11 @@ export default function BaseRoutes({testElt = null}) {
       // The viewers this page built and the roots they showed (layering.md §8,
       // "StrictMode"; viewer/viewerCounts.js).
       window.__bldrsViewerCounts = () => ({...viewerCounts})
+      // The static feature flags, so an E2E can play a prod rollback (a
+      // `disable*` flag deployed `isActive: true`) without a build of its
+      // own: the mode predicates read the static value at each call
+      // (utils/singleViewerMode.js; Containers/singleViewer.spec.ts).
+      window.__bldrsStaticFlags = flags
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setAppPrefix, appPrefix])

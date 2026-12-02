@@ -166,14 +166,17 @@ describeMobileAndDesktop('ADF crown picking', () => {
     await expect.poll(async () => (await shownState(page))['Tooth_07_crown']).toBe(true)
   })
 
-  // A theme change re-creates the viewer and reloads the model. The user's
-  // choices survive it: a hidden tooth stays hidden and shown curves stay
-  // shown, rather than the loader defaults being seeded back over them.
-  test('a theme-change reload keeps what the user hid and showed', async ({page}) => {
+  // Under the kill switch (`disableSingleViewer`) a theme change re-creates
+  // the viewer and reloads the model; one viewer for the page, the default
+  // since open-t200 slice 2e, sets the theme in place and reloads nothing.
+  // The user's choices survive the reload: a hidden tooth stays hidden and
+  // shown curves stay shown, rather than the loader defaults being seeded
+  // back over them.
+  test('a theme-change reload keeps what the user hid and showed (disableSingleViewer)', async ({page}) => {
     // Two model loads, one of them after a viewer re-init.
     const RELOAD_TEST_TIMEOUT_MS = 90_000
     test.setTimeout(RELOAD_TEST_TIMEOUT_MS)
-    const {row, expand} = await loadAndOpenTree(page)
+    const {row, expand} = await loadAndOpenTree(page, '?feature=disableSingleViewer')
     await expand('Upper Jaw')
     await row('facc').getByTestId('unhide-icon').click()
     await expand('teeth')
@@ -250,11 +253,12 @@ describeMobileAndDesktop('ADF crown picking', () => {
  * root.
  *
  * @param page Playwright page
+ * @param query a `?feature=` query for the page, or none
  * @return the tree panel, a row locator by label, and an idempotent expander
  */
-async function loadAndOpenTree(page: Page) {
+async function loadAndOpenTree(page: Page, query = '') {
   await setupVirtualPathIntercept(page, ADF_PATH, ADF_FIXTURE)
-  await page.goto(ADF_PATH)
+  await page.goto(`${ADF_PATH}${query}`)
   await waitForModelReady(page)
   await pauseViewerRendering(page)
   const panel = page.getByTestId('NavTreePanel')

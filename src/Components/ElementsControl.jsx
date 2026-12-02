@@ -39,13 +39,20 @@ import {
  */
 export default function ElementsControl({deselectItems}) {
   const viewer = useStore((state) => state.viewer)
-  const selectedElement = useStore((state) => state.selectedElement)
+  const selectedElements = useStore((state) => state.selectedElements)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const hiddenElements = useStore((state) => state.hiddenElements)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
-  const isSelected = selectedElement !== null
+  // The selection, not the selected element's properties: Isolate, Hide and
+  // Clear act on the ids. A mesh model's element has no properties to read
+  // (`selectedElement` stays null), and used to show these buttons only
+  // because the viewer's idle engine answered `undefined` for it; with one
+  // viewer for the page (open-t200 slice 2e) there is no idle engine, the
+  // answer is null, and a selected tooth of an ADF model had no Isolate
+  // (loader/adf.spec.ts).
+  const isSelected = (selectedElements?.length ?? 0) > 0
   // `hiddenElements` is a sparse map keyed by expressID with `true`
   // for currently-hidden, `false` for explicitly-unhidden, missing
   // for never-touched. `unHideAllElements` resets to `{}`. Show the
