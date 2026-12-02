@@ -1366,6 +1366,20 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     (`CutPlaneArrowHelper#dispose`). And the store's isolation flags were
     never per-model state (`IfcIsolatorSlice#isolatorModelState`), so an
     isolation made in A showed in B's UI.
+  - Review (#2437) found two more, both of a kind: what a load or a render
+    leaves on the page-lived viewer. A PDB load wrote its properties
+    reader onto the viewer (now the molecule's `getItemProperties`;
+    `loader/loadersWriteNoViewer.test.js` keeps the loader layer from
+    writing to a viewer at all). And closures made in the CadView render
+    that runs the switch, which still reads the model left (a mesh model's
+    tree root is the model): the attachment's `isCameraPinned`, the
+    registered theme listener, and the next load's own window handlers.
+    The first is module-level (`isCameraPinnedByLink`), the second a stable
+    listener over a ref (`themeListenerOver`) registered for the view's life
+    in an effect of its own, and a kept viewer's next load starts from the
+    `[viewer]` effect in the following render (`keptViewerRun`), as after a
+    viewer build; a remount's own first run, aborted by the kept branch,
+    replays once it unwinds (`isViewerReloadPendingRef`).
   - The per-load highlight materials are one pair per viewer
     (`viewerTheme.js#applySelectionMaterials` keeps the pair it made);
     `IfcIsolator#setModel` reads the spatial structure afresh per model.

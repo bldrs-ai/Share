@@ -305,6 +305,8 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
           isSame: viewer === w.__firstViewer.viewer,
           props: (await viewer.getProperties(0, 0)) ?? null,
         }
+        // Bites for the PDB leg, whose loader wrote its reader onto the viewer
+        // (review of #2437); for the others the WeakRef below is the check.
       }), 'the same viewer, which answers no properties of its own').toEqual({isSame: true, props: null})
       expect(await modelsStillReachableAfterGc(page), `the ${format} model must be garbage-collected`).toEqual([])
     })

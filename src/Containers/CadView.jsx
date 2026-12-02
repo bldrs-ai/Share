@@ -173,23 +173,20 @@ export default function CadView({
   const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
   const setAppPrefix = useStore((state) => state.setAppPrefix)
 
-  // Tracks the theme-change listener registered by onModelPath() so we
-  // can remove it before registering a new one on the next model load.
-  // Otherwise each prior listener stays in the registry, capturing its
-  // (now-disposed) viewer via closure and pinning it from GC. A ref
-  // (not module-level state) so two CadView mounts in the same process —
-  // tests, multi-pane layouts — don't stomp each other.
-  const previousThemeChangeCbRef = useRef(null)
-  // The theme listener registered (the stable one below calls through this),
-  // and this render's theme handler, set on every render. The registered
-  // listener is made at module scope (themeListenerOver) so it closes over
-  // the ref alone: a listener made in a render shares that render's context,
-  // and the render that runs a switch still reads the model left (its tree
-  // root, which for a mesh model is the model itself). With one viewer for the
-  // page nothing else lets go of that render (open-t200 slice 2d, review of
-  // #2437); with a viewer per open it was held until the next switch.
+  // This render's theme handler, set on every render, and the one listener
+  // this CadView registers with the theme for its life (the theme-listener
+  // effect below), which calls through it. The listener is made at module
+  // scope (themeListenerOver) so it closes over the ref alone: a listener
+  // made in a render shares that render's context, and the render that runs
+  // a switch still reads the model left (its tree root, which for a mesh
+  // model is the model itself). It was re-made per model in onModelPath, so
+  // it held that render until the next switch, and with one viewer for the
+  // page nothing else lets go of it (open-t200 slice 2d, review of #2437).
+  // The theme's registry is keyed by the function's source text, so two
+  // CadViews share one entry, as they did before; a remount's cleanup runs
+  // before the new view's effect re-adds it.
   const themeChangeRef = useRef(null)
-  const themeListenerRef = useRef(null)
+  const [themeListener] = useState(() => themeListenerOver(themeChangeRef))
   // Bumped to start the next model's load into a kept viewer (one viewer for
   // the page, slice 2d): the [viewer] effect runs on it, from the render after
   // the switch has reset the store, as it does after a viewer build. Started
@@ -443,12 +440,6 @@ export default function CadView({
     if (isModelReady) {
       resetState()
     }
-    // A theme change (onThemeChange, through the stable listener).
-    themeListenerRef.current = themeListenerRef.current ?? themeListenerOver(themeChangeRef)
-    if (previousThemeChangeCbRef.current) {
-      theme.removeThemeChangeListener(previousThemeChangeCbRef.current)
-    }
-    previousThemeChangeCbRef.current = themeListenerRef.current
     // One viewer for the page (open-t200 slice 2d): the model switch the
     // [modelPath] effect just made closed the model left, and its root went
     // with that session's `closing` (the binder detached it, the session
@@ -460,6 +451,15 @@ export default function CadView({
       // As initViewerCb does: a CadView remounted for the same model gives up
       // the run the previous view started, and its root is shown again.
       abortLoadInFlight()
+      // And that run may be this view's own, started by the auth-state effect
+      // a moment ago on mount: then the `keptViewerRun` start below meets it
+      // still in flight for the same model, which onViewer drops as a
+      // duplicate. Replay once it unwinds, whichever lands first (review of
+      // #2437, round 2; a rebuilt viewer gets the same from onViewer's
+      // "viewer replaced mid-load").
+      if (onViewerInFlightRef.current) {
+        isViewerReloadPendingRef.current = true
+      }
       rootBindingRef.current?.unbind()
       rootBindingRef.current = null
       // The theme may have changed while no CadView was mounted.
@@ -472,7 +472,6 @@ export default function CadView({
     } else {
       initViewerCb(undefined, theme)
     }
-    theme.addThemeChangeListener(themeListenerRef.current)
   }
 
 
@@ -2756,6 +2755,17 @@ export default function CadView({
       }
     }
   }, [isAuthLoading, isAuthenticated, isAuthResolved, accessToken, isOpfsAvailable])
+
+
+  // The theme listener (see `themeChangeRef`), for this view's life. In an
+  // effect of its own, not onModelPath, so StrictMode's simulated remount,
+  // whose [modelPath] effect returns early, re-adds what its cleanup removed;
+  // and a view that unmounts for good leaves no listener (and no last render)
+  // behind.
+  useEffect(() => {
+    theme.addThemeChangeListener(themeListener)
+    return () => theme.removeThemeChangeListener(themeListener)
+  }, [])
 
 
   // ModelPath changes in parent (ShareRoutes) from user and
