@@ -12,6 +12,7 @@ import {
 } from '../../privacy/analytics'
 import {trackModelActionWhenAuthSettled} from '../../app/modelActionTracking'
 import {aiCreditsCopy} from '../../quota/aiCreditsCopy'
+import {FUNNEL_STEPS, reportFunnelStepVisit} from '../../app/funnelStep'
 import {LIMITS, QUOTA_FEATURES, SLOT_PERIOD_DAYS, TIERS} from '../../quota/quota'
 import useStore from '../../store/useStore'
 import {useMock} from '../Profile/ProfileControl'
@@ -79,6 +80,10 @@ export default function QuotaLimitDialog({
     reportedRefusalRef.current = refusalId
     for (let i = 0; i < refusalCount; i++) {
       gtagFunnelEvent(FUNNEL_EVENTS.QUOTA_LIMIT_REACHED, {tier, feature})
+      // The visitor funnel's "Hit a limit" (app/funnelStep.js), once per
+      // refusal too, so a batch that landed while nothing was shown counts
+      // each one (codex on #2418).
+      reportFunnelStepVisit(FUNNEL_STEPS.LIMIT_REACHED, {feature, tier})
     }
   }, [byRefusal, isOpen, refusalId, refusalCount, tier, feature])
 
@@ -102,6 +107,9 @@ export default function QuotaLimitDialog({
     // what users actually saw — whatever decided to show it, and whether or
     // not the `quotas` flag is what's enforcing.
     gtagFunnelEvent(FUNNEL_EVENTS.QUOTA_LIMIT_REACHED, {tier, feature})
+    // The same step for the visitor funnel, under the visitor id
+    // (app/funnelStep.js, design/new/analytics-consent.md §"The funnel").
+    reportFunnelStepVisit(FUNNEL_STEPS.LIMIT_REACHED, {feature, tier})
     if (isAiCredits) {
       // No model twin: nothing was opened, shared or exported.
       return

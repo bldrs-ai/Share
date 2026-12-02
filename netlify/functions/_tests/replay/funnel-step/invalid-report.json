@@ -1,0 +1,23 @@
+{
+  "description": "A body that isn't a funnel step (the deployed smoke probe sends `{}`) is refused with 400 invalid_funnel_step, and nothing reaches GA.",
+  "env": {
+    "GA4_MEASUREMENT_ID": "G-REPLAY0001",
+    "GA4_API_SECRET": "mp-secret-replay"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/funnel-step",
+    "headers": {
+      "origin": "https://bldrs.ai",
+      "content-type": "text/plain;charset=UTF-8"
+    },
+    "body": {}
+  },
+  "exchanges": [],
+  "expect": {
+    "statusCode": 400,
+    "json": {
+      "error": "invalid_funnel_step"
+    }
+  }
+}

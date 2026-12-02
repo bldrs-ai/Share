@@ -93,18 +93,23 @@ export default function PrivacyPage() {
           basis of our legitimate interest in running and improving the service.
         </Typography>
         <Typography variant="body1">
-          <strong>Counting visits.</strong> So that we can count how many people use Bldrs Share and whether
-          they come back, the model and page reports also carry a visitor ID: a random number this site keeps in
-          your browser, with the date it was made. It is used only for our own statistics about how the site is
-          used. It is never sent with your account, never combined with other information about you, and never
-          used for advertising. Our server passes it on to Google Analytics, which keeps these statistics for us
-          and is not allowed to use them for its own purposes; Google never receives your browser’s cookies or
-          network address. The ID is replaced with a new, unrelated one after 13 months, and the statistics are
-          kept for 14 months. To turn it off, use “Count my visits” in the Profile menu, which deletes the ID;
-          if your browser sends Global Privacy Control, no ID is kept. Without one, your visits are still
-          counted, but not linked to each other. This needs no consent, on the basis of our legitimate interest
-          in measuring how the service is used, within the limits data protection authorities set for audience
-          measurement: first party, our statistics only, and easy to turn off.
+          <strong>Counting visits.</strong> So that we can count how many people use Bldrs Share, whether they
+          come back and how many go on to subscribe, the model and page reports also carry a visitor ID: a
+          random number this site keeps in your browser, with the date it was made. The same ID goes with a
+          short note when you reach a free-use limit, sign in, or click through to checkout, saying only which
+          of those happened and where it started, never your account, sign-in method or email. It is used only
+          for our own statistics about how the site is used, and never for advertising. Our servers never keep
+          it with your account. The one place it meets your account is checkout: it is passed to our payment
+          provider, Stripe, with your payment, so that a new subscription can be counted with the visits that
+          led to it, and Stripe keeps it with that payment. Our server passes it on to Google Analytics, which
+          keeps these statistics for us and is not allowed to use them for its own purposes; Google never
+          receives your browser’s cookies or network address. The ID is replaced with a new, unrelated one after
+          13 months, and the statistics are kept for 14 months. To turn it off, use “Count my visits” in the
+          Profile menu, which deletes the ID; if your browser sends Global Privacy Control, no ID is kept.
+          Without one, your visits are still counted, but not linked to each other. This needs no consent, on
+          the basis of our legitimate interest in measuring how the service is used, within the limits data
+          protection authorities set for audience measurement: first party, our statistics only, and easy to
+          turn off.
         </Typography>
         <Typography variant="body1">
           <strong>Your account’s usage.</strong> If you’re signed in, the report of each
@@ -118,8 +123,11 @@ export default function PrivacyPage() {
           turn this off, use “Use my usage to improve Bldrs” in the Profile menu; turning
           it off also deletes the records already kept. Records of when your account
           reaches a free-use limit are kept either way, for the same 13 months, because
-          they are part of applying the limits. Sign-ins and upgrade clicks are counted in
-          Google Analytics from our server under one shared ID, never yours.
+          they are part of applying the limits. Sign-ins and upgrade clicks are
+          counted in Google Analytics from our server under one shared ID, never
+          yours; so that each account counts once, the first of each in a month is
+          noted with your account, and turning the setting off deletes those notes
+          too.
         </Typography>
         <Typography variant="body1">
           <strong>Free-use limits.</strong> Some features have a free allowance, counted in a 30-day

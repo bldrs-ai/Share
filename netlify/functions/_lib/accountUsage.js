@@ -22,6 +22,7 @@
  *   load/<YYYY-MM>/<account>/<iso time>-<uuid>   one load report
  *   limit/<YYYY-MM>/<account>/<iso time>-<uuid>  one limit hit
  *   first/<YYYY-MM>/<account>/<limit kind>       this account first reached it this period
+ *   step/<YYYY-MM>/<account>/<funnel step>       this account first took a funnel step this period
  *   pref/<account>                               {usage_reports: false} once opted out
  *   rollup/<YYYY-MM>                             counts left after retention, no account
  *
@@ -39,7 +40,13 @@
  * never a user, and no per-account id ever reaches it. "How many accounts hit
  * a limit" is the count of `limit_first_reached`, which is sent once per
  * account, limit kind and period (the `first/` marker is written
- * `onlyIfNew`, and only the write that created it sends).
+ * `onlyIfNew`, and only the write that created it sends). The funnel's
+ * other steps work the same way: `signin_first_reached` and
+ * `checkout_first_reached` are sent once per account and period, behind a `step/` marker (recordFunnelStep), so
+ * the bizdev funnel counts accounts per step by counting events, with no
+ * per-account id in GA. Step markers are analytics, so unlike limit hits they
+ * follow the opt-out: none is written for an opted-out account, and opting
+ * out deletes them.
  */
 import {createHmac, randomUUID} from 'node:crypto'
 import {connectLambda, getStore} from '@netlify/blobs'
@@ -66,7 +73,47 @@ export const ACCOUNT_USAGE_GA_EVENTS = Object.freeze({
   QUOTA_LIMIT_REACHED: 'quota_limit_reached',
   QUOTA_SOFT_LIMIT_EXCEEDED: 'quota_soft_limit_exceeded',
   LIMIT_FIRST_REACHED: 'limit_first_reached',
+  SIGNIN_FIRST_REACHED: 'signin_first_reached',
+  CHECKOUT_FIRST_REACHED: 'checkout_first_reached',
 })
+
+
+/**
+ * The funnel steps counted once per account and period (`step/` markers,
+ * recordFunnelStep), by the forwarded event that takes them. Only a
+ * begin_checkout bound for checkout is an upgrade click: a billing-portal
+ * visit is an existing customer managing billing (bizdev's funnel leaves it
+ * out the same way).
+ */
+export const FUNNEL_STEPS = Object.freeze({SIGNIN: 'signin', CHECKOUT: 'checkout'})
+
+
+/*
+ * One event NAME per step rather than one name with a `step` param, so the
+ * dashboard counts each by eventName alone: a GA4 custom dimension applies
+ * only from the day it is registered, so a `step` filter would read nothing
+ * for the days before (the same reason limit_first_reached is its own name).
+ */
+const FIRST_EVENT_OF_STEP = Object.freeze({
+  [FUNNEL_STEPS.SIGNIN]: ACCOUNT_USAGE_GA_EVENTS.SIGNIN_FIRST_REACHED,
+  [FUNNEL_STEPS.CHECKOUT]: ACCOUNT_USAGE_GA_EVENTS.CHECKOUT_FIRST_REACHED,
+})
+
+
+/**
+ * @param {string} event a FUNNEL_REPORT_EVENTS value
+ * @param {object} params its parsed params
+ * @return {?string} the FUNNEL_STEPS value it takes, or null
+ */
+export function funnelStepOf(event, params) {
+  if (event === 'login') {
+    return FUNNEL_STEPS.SIGNIN
+  }
+  if (event === 'begin_checkout' && params?.destination === 'checkout') {
+    return FUNNEL_STEPS.CHECKOUT
+  }
+  return null
+}
 
 /**
  * `feature` on quota_limit_reached, as QuotaLimitDialog sends it for a
@@ -250,6 +297,66 @@ export async function recordLoadReport(store, account, report, {tier = null, now
 
 
 /**
+ * Mark the account's first time taking a funnel step this period, and send
+ * its first-reached event (`signin_first_reached`, `checkout_first_reached`)
+ * if this call made the mark. `onlyIfNew`: of every
+ * sign-in or checkout click this period, only the write that creates the
+ * marker sees `modified: true`, so the event goes once per account, step and
+ * period however the calls race (as for limit_first_reached). The caller
+ * checks the opt-out first, and this checks it again after the write (see
+ * below), so a racing opt-out wins.
+ *
+ * @param {object} store
+ * @param {string} account accountKey's
+ * @param {string} step FUNNEL_STEPS
+ * @param {object} args
+ * @param {?string} [args.from] where the step started (gate, quota, export, profile), for the event
+ * @param {object} [args.env]
+ * @param {number} args.nowMs
+ * @return {Promise<boolean>} whether this call sent the first (a failed send keeps no marker, so a later call retries)
+ */
+export async function recordFunnelStep(store, account, step, {from = null, env = process.env, nowMs}) {
+  const period = usagePeriod(nowMs)
+  const key = `step/${period}/${account}/${step}`
+  const result = await store.set(key, JSON.stringify({at: new Date(nowMs).toISOString(), ...(from && {from})}),
+    {onlyIfNew: true})
+  if (result?.modified !== true) {
+    return false
+  }
+  // An opt-out can land between the caller's preference check and this
+  // write: its deletion then lists the markers before this one exists, and
+  // the marker (and its event) would outlive the opt-out. So the preference
+  // is read again after the write, before anything is sent, as the load path
+  // does (account-usage.js): the opt-out writes the preference before it
+  // lists, and the store is strongly consistent, so either the deletion sees
+  // this marker or this sees the preference. A read that fails counts as
+  // opted out: the marker is withdrawn rather than kept unchecked.
+  let stillAllowed = false
+  try {
+    stillAllowed = await usageReportsAllowed(store, account)
+  } finally {
+    if (!stillAllowed) {
+      await store.delete(key)
+    }
+  }
+  if (!stillAllowed) {
+    return false
+  }
+  // The marker means "GA has this account's first", so a send that didn't go
+  // (GA unset, a timeout, a non-2xx) takes the marker back: the account's next
+  // sign-in or click this month retries, instead of GA undercounting for good
+  // while `steps` says it was counted (codex on #2407). A timeout GA did in
+  // fact receive then counts twice; rarer and smaller than losing it.
+  const sent = await sendAccountUsageEvent(env, FIRST_EVENT_OF_STEP[step], {period, ...(from && {from}), source: 'server'})
+  if (!sent) {
+    await store.delete(key)
+    return false
+  }
+  return true
+}
+
+
+/**
  * Record one limit hit and send its GA events: quota_limit_reached (blocked)
  * or quota_soft_limit_exceeded (soft), and limit_first_reached when this is
  * the account's first hit of that limit this period. Kept whatever the
@@ -410,7 +517,7 @@ export async function listKeys(store, prefix) {
  * @return {?{type: string, period: string, account: string, rest: string}}
  */
 export function parseEventKey(key) {
-  const match = /^(load|limit|first)\/(\d{4}-\d{2})\/([0-9a-f]{32})\/(.+)$/.exec(key)
+  const match = /^(load|limit|first|step)\/(\d{4}-\d{2})\/([0-9a-f]{32})\/(.+)$/.exec(key)
   return match ? {type: match[1], period: match[2], account: match[3], rest: match[4]} : null
 }
 
@@ -432,7 +539,7 @@ export function liveUsagePeriods(nowMs) {
 
 /**
  * Every period the store holds records under, from a directory listing of
- * each type (`load/`, `limit/`, `first/` with `directories: true`; the
+ * each type (`load/`, `limit/`, `first/`, `step/` with `directories: true`; the
  * service answers each period as `<type>/<YYYY-MM>`, a trailing slash
  * tolerated).
  *
@@ -440,12 +547,12 @@ export function liveUsagePeriods(nowMs) {
  * @param {Array<string>} [types]
  * @return {Promise<Array<string>>} `YYYY-MM`, oldest first
  */
-export async function usagePeriodsInStore(store, types = ['load', 'limit', 'first']) {
+export async function usagePeriodsInStore(store, types = ['load', 'limit', 'first', 'step']) {
   const periods = new Set()
   await Promise.all(types.map(async (type) => {
     const {directories} = await store.list({prefix: `${type}/`, directories: true})
     for (const dir of directories || []) {
-      const match = /^(?:load|limit|first)\/(\d{4}-\d{2})\/?$/.exec(dir)
+      const match = /^(?:load|limit|first|step)\/(\d{4}-\d{2})\/?$/.exec(dir)
       if (match) {
         periods.add(match[1])
       }
@@ -509,15 +616,17 @@ export async function readAll(store, keys, {keepMissing = false} = {}) {
  * @return {Promise<number>} how many were deleted
  */
 export async function deleteLoadReports(store, account, nowMs) {
-  const keys = await listAccountKeys(store, account, ['load'], nowMs)
+  // Funnel-step markers too: like load reports they are analytics, which the
+  // opt-out withdraws (limit hits and their first/ markers stay).
+  const keys = await listAccountKeys(store, account, ['load', 'step'], nowMs)
   await Promise.all(keys.map((key) => store.delete(key)))
   return keys.length
 }
 
 
 /**
- * Delete everything held against the account: load reports, limit hits and
- * first-hit markers. For an account deletion request (account-usage-stats'
+ * Delete everything held against the account: load reports, limit hits,
+ * first-hit markers and funnel-step markers. For an account deletion request (account-usage-stats'
  * DELETE); the counts already rolled up hold no account and stay. An opt-out
  * outlives it: deleting the records must not turn recording back on for an
  * account that still exists and said no.
@@ -528,7 +637,7 @@ export async function deleteLoadReports(store, account, nowMs) {
  * @return {Promise<number>} how many event records were deleted
  */
 export async function deleteAccountRecords(store, account, nowMs) {
-  const keys = await listAccountKeys(store, account, ['load', 'limit', 'first'], nowMs)
+  const keys = await listAccountKeys(store, account, ['load', 'limit', 'first', 'step'], nowMs)
   await Promise.all(keys.map((key) => store.delete(key)))
   return keys.length
 }

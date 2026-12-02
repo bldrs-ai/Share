@@ -1,0 +1,20 @@
+{
+  "description": "A valid step from an origin that isn't Share's is dropped quietly: 204, and nothing reaches GA.",
+  "env": {
+    "GA4_MEASUREMENT_ID": "G-REPLAY0001",
+    "GA4_API_SECRET": "mp-secret-replay"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/funnel-step",
+    "headers": {
+      "origin": "https://elsewhere.example",
+      "content-type": "text/plain;charset=UTF-8"
+    },
+    "body": "{\"step\":\"checkout_started\",\"from\":\"quota\",\"form_factor\":\"desktop\",\"session_id\":\"4503599627370497\"}"
+  },
+  "exchanges": [],
+  "expect": {
+    "statusCode": 204
+  }
+}
