@@ -11,13 +11,18 @@ import {requestPaint} from '../three/renderDemand'
 /**
  * gridMode — the `grid` axis of the display-override stack: the model's
  * IfcGrid axes drawn as lines (view-140, Share#2421). Model scope, a boolean,
- * off by default, written as `#d:grid=1` (Residency/displayHash.js).
+ * ON by default (the owner, on #2424's preview), so only the user's turning
+ * it off is written: `#d:grid=0` (Residency/displayHash.js). A `grid=1` from
+ * before the flip still reads, as on.
  *
  * **Where the lines come from.** Conway's `GetGridAxes`, through the model's
- * engine (`engine.gridAxes()`, `capabilities.gridAxes`), fetched the first
- * time something needs them — the Display menu opening, or the axis turned on
- * by the user or a link — and kept per model. Never in the load's stream:
- * grids are not meshes, and Conway keeps them out of every mesh output.
+ * engine (`engine.gridAxes()`, `capabilities.gridAxes`), read once per model
+ * and kept. Never in the load's stream: grids are not meshes, and Conway
+ * keeps them out of every mesh output. With the axis on by default every IFC
+ * load reads them, so the read waits until the model is ready and the page
+ * is idle (Residency/useGridOverlay.js#useGridAxes): it can never hold up the
+ * model, and a failed read only costs the grid. The Display menu opening
+ * reads at once, so its switch doesn't wait for idle time.
  *
  * **Where they go.** Their own `LineSegments` at the scene root, beside the
  * model, never under it. Under the model they would be in everything that
@@ -40,12 +45,11 @@ import {requestPaint} from '../three/renderDemand'
  * serves one (a GLB cache hit, which drops the engine; a mesh format; a
  * stale worker), when it has no frame stamp, or when its read came back with
  * no axis (a gridless IFC, any STEP). The Display menu then shows no switch,
- * and the axis resolves to off whatever the stack says
- * (DisplayController.js#resolvedAppearance): a `#d:grid=1` link on such a
- * model draws nothing, doesn't light the Display button, and is dropped
- * from the link at the next write. For a gridless file that is known only
- * once the read has answered, so it is the read's answer that turns the
- * axis off ({@link modelOffersGrid}).
+ * nothing is drawn, and the axis resolves to its default whatever the stack
+ * says (DisplayController.js#resolvedAppearance), so it neither lights the
+ * Display button nor writes a term: a `#d:grid=0` link on such a model is
+ * dropped at the next write. For a gridless file that is known only once
+ * the read has answered ({@link modelOffersGrid}).
  */
 
 
@@ -59,8 +63,8 @@ function noRaycast() {
 }
 
 
-/** The axis' default: grids hidden. */
-export const GRID_DEFAULT = false
+/** The axis' default: grids shown, where the model has one. */
+export const GRID_DEFAULT = true
 
 
 /**
@@ -72,10 +76,10 @@ export const GRID_COLOR = '#9e9e9e'
 
 /**
  * @param {*} grid an axis value
- * @return {boolean} whether it shows the grid
+ * @return {boolean} whether it shows the grid: anything but an explicit off
  */
 export function gridOrDefault(grid) {
-  return grid === true
+  return typeof grid === 'boolean' ? grid : GRID_DEFAULT
 }
 
 

@@ -321,28 +321,28 @@ describe('the volume terms', () => {
 
 
 describe('the grid term', () => {
-  it('writes nothing for the grid off, its default', () => {
-    expect(modelDisplayParams(appearance({grid: false}))).toEqual({})
+  it('writes nothing for the grid on, its default', () => {
+    expect(modelDisplayParams(appearance({grid: true}))).toEqual({})
     expect(modelDisplayParams(appearance({}))).toEqual({})
   })
 
-  it('writes grid=1 for the grid on, after the volume terms and before hide', () => {
-    expect(modelDisplayParams(appearance({grid: true}))).toEqual({grid: '1'})
+  it('writes grid=0 for the grid off, after the volume terms and before hide', () => {
+    expect(modelDisplayParams(appearance({grid: false}))).toEqual({grid: '0'})
     const location = loc('#d:hide=e5')
-    writeModelDisplayHash(location, appearance({color: SOURCE, grid: true}))
-    expect(location.hash).toBe('#d:color=src,grid=1,hide=e5')
+    writeModelDisplayHash(location, appearance({color: SOURCE, grid: false}))
+    expect(location.hash).toBe('#d:color=src,grid=0,hide=e5')
   })
 
-  it('round-trips on, and drops the term when it goes back off', () => {
+  it('round-trips off, and drops the term when it goes back on', () => {
     const location = loc()
-    writeModelDisplayHash(location, appearance({grid: true}))
-    expect(readModelDisplayHash(location)).toEqual({grid: true})
     writeModelDisplayHash(location, appearance({grid: false}))
+    expect(readModelDisplayHash(location)).toEqual({grid: false})
+    writeModelDisplayHash(location, appearance({grid: true}))
     expect(location.hash).not.toContain('grid')
   })
 
-  it('reads an explicit grid=0, and ignores anything else', () => {
-    expect(readModelDisplayHash(loc('#d:grid=0'))).toEqual({grid: false})
+  it('still reads a grid=1 written before the default flipped, and ignores anything else', () => {
+    expect(readModelDisplayHash(loc('#d:grid=1'))).toEqual({grid: true})
     expect(readModelDisplayHash(loc('#d:grid=yes'))).toEqual({})
     expect(readModelDisplayHash(loc('#d:grid'))).toEqual({})
   })

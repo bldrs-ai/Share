@@ -3,7 +3,7 @@ import {motionResidencyOrDefault, setMotionResidencyMode} from './motionResidenc
 import {residencyOrDefault, setResidencyMode} from './residencyMode'
 import {ShadingMode, activeShadingMode, modelSupportsShading, setShadingMode} from './shadingMode'
 import {setVolumeMode, volumeOf, volumeOrDefault} from './volumeMode'
-import {gridOrDefault, modelOffersGrid} from './gridMode'
+import {GRID_DEFAULT, gridOrDefault, modelOffersGrid} from './gridMode'
 import {resolveAppearance} from './overrideStack'
 
 
@@ -217,9 +217,11 @@ export function applyMotionResidencyOverrides(driver, overrides) {
  *
  * The grid follows the same rule with one difference: whether a model HAS a
  * grid is an engine read the menu makes later, so the gate is whether it
- * offers one as far as is known (gridMode.js#modelOffersGrid). A GLB cache
- * hit, which has no engine, resolves `grid` to off even under a link's
- * `grid=1`, and so does a gridless model once its read has answered.
+ * offers one as far as is known (gridMode.js#modelOffersGrid). On a GLB
+ * cache hit, which has no engine, and on a gridless model once its read has
+ * answered, `grid` resolves to its default (on) whatever the stack says, so
+ * no `grid=0` is written for a switch the menu doesn't show; nothing is
+ * drawn there either way.
  *
  * @param {object} model BatchedMesh or Group, may be null
  * @param {Array<{scope: object, appearance: object}>} overrides
@@ -237,7 +239,7 @@ export function resolvedAppearance(model, overrides) {
     residency: resolvedResidency(overrides),
     motionResidency: resolvedMotionResidency(overrides),
     volume: resolvedVolume(overrides),
-    grid: (!model || modelOffersGrid(model)) && resolvedGrid(overrides),
+    grid: (!model || modelOffersGrid(model)) ? resolvedGrid(overrides) : GRID_DEFAULT,
   }
 }
 

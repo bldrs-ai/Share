@@ -298,7 +298,7 @@ New prefix `d` (free — see §1 table), following the `cp:` convention
 
 term      := global | scoped
 global    := color=auto|src | wire=0|1|edges | res=<pct>[.<metric>]
-           | grid=0|1
+           | grid=0|1             (on is the default: grid=0 is written)
            | hide=<refs> | show=<refs> | iso=<refs>
 refs      := scopeRef[+scopeRef]*
 scoped    := <scopeRef>=<flags>
@@ -404,18 +404,30 @@ one NRRD".
 ### 6.3b The model's grid — the `grid` axis (Share#2421)
 
 An IFC model's `IfcGrid` axes, drawn as lines, behind the Display menu's
-**Grid** switch. Off by default: most viewers hide grids, and a grid can
-reach well past the building. It is a model-scope boolean axis, `grid`
-(`viewer/display/gridMode.js`), in `APPEARANCE_AXES`, written `#d:grid=1`
-(only the non-default is written; `grid=0` is read, like `wire=0`).
+**Grid** switch. **On by default.** The owner chose it on #2424's preview:
+the grid is how a reader orients themself in a structural model, and it
+never moves the camera, since grids don't feed framing. It is a model-scope
+boolean axis, `grid` (`viewer/display/gridMode.js`), in `APPEARANCE_AXES`.
+Only the non-default is written, `#d:grid=0` once the user turns it off.
+`grid=1` still reads, from links written in the few hours it was off by
+default.
 
 - **Where the lines come from.** Conway's `IfcAPI.GetGridAxes` (conway#828),
   through the model's engine (`engine.gridAxes()`, an `Op.GRID_AXES` request
-  on a worker; `capabilities.gridAxes`, no protocol bump). It is a read
-  made when the menu first opens or the axis turns on, not part of the
-  load's stream, so a load pays nothing for a grid nobody looks at, and no
-  mesh output (FlatMesh, picking BVH, GLB export, regression digests) ever
-  carries a grid axis. Conway answers each axis as a polyline in the
+  on a worker; `capabilities.gridAxes`, no protocol bump). It is not part
+  of the load's stream, so no mesh output (FlatMesh, picking BVH, GLB
+  export, regression digests) ever carries a grid axis.
+- **When it is read.** The grid is on by default, so every IFC load reads
+  its axes once. The read waits until the model is ready (`isModelReady`)
+  and the page is idle (`requestIdleCallback`, at most 2 s; a timeout
+  without it). It can never hold up the model, and a slow or failed read
+  only means the grid comes later or not at all. Opening the Display menu
+  reads at once. Measured cost: about 20 ms on the D3D224 shard (17 grids,
+  272 axes) and 2 ms on `bldrs-ai/test-models`
+  `ifc/thatopen/ifcfiles/ISSUE_098_R8_F1_MAB_AR_M3_XX_XXX_MO_7000.IFC` at
+  218d697 (10 grids, 30 axes, all drawn). That public model is the
+  real-model grid check. At 73 MB it is too large for a Share fixture, so
+  the E2E uses `grid-axes.ifc`. Conway answers each axis as a polyline in the
   model's *authored* world space. `gridMode.js` places it the way every
   authored point is placed (`model/appliedCoordination.js`):
   `rendered = (A * world) - coordinationOffset`. It composes in float64,
@@ -434,19 +446,20 @@ reach well past the building. It is a model-scope boolean axis, `grid`
   its place with the switch disabled, so the open menu doesn't grow under
   the pointer.
 - **A model with no grid** (a gridless IFC, any STEP) gets no switch once
-  its read has answered. The axis then resolves to off whatever the stack
-  says (`gridMode.js#modelOffersGrid`): a `#d:grid=1` link draws nothing,
-  doesn't light the Display button, and is dropped at the next write.
+  its read has answered. Nothing is drawn, and the axis resolves to its
+  default whatever the stack says (`gridMode.js#modelOffersGrid`). It
+  neither lights the Display button nor writes a term: a `#d:grid=0` link
+  there is dropped at the next write.
 - **GLB cache hit: no switch.** A cache hit has no engine (the
   artifact carries the tree and properties, not a grid), so there is
   nothing to read the axes from. The menu shows no switch rather than a
   disabled one: without the engine it can't tell whether the model has a
   grid at all, and a disabled switch on every cached IFC and STEP model
-  would be noise. A `#d:grid=1` link opened on a cache hit draws nothing.
-  `resolvedAppearance` resolves `grid` to off for a model that can't fetch
-  one, so a later write of the token drops the term. **Because a reload is
-  usually a cache hit, most re-opens lose the grid.** Carrying the axes in
-  the artifact is #2426.
+  would be noise. Nothing is drawn, and `resolvedAppearance` keeps `grid` at
+  its default, so no term is written. **With the grid on by default this
+  gap is visible: a model shows its grid on first open and loses it on a
+  re-open, which is usually a cache hit.** Carrying the axes in the
+  artifact is #2426.
 - **Appearance.** The lines use the theme's mid-grey (`palette.grey[500]`)
   at 0.8 opacity. They are kept out of tone mapping, so that grey is stable
   under every look. It reads on the Day and Night canvas alike and leaves

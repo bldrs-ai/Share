@@ -57,9 +57,9 @@ import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
  *     evicted) plus the priority metric that orders what survives in between.
  *     Doubles as the instrumentation surface for picking a default policy.
  *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
- *     off by default. Shown only for a model whose engine has at least one
- *     grid axis to draw, which is read from the engine the first time the
- *     menu opens (or a `#d:grid=1` link turns it on); a GLB cache hit has no
+ *     on by default. Shown only for a model whose engine has at least one
+ *     grid axis to draw, read from the engine once the model is ready and the
+ *     page idle (or at once when the menu opens); a GLB cache hit has no
  *     engine and offers none (viewer/display/gridMode.js).
  *   - **While moving** (B3; on by default, `?feature=disableMotionResidency`
  *     hides it and builds no driver) — the same slider and metric for while
@@ -144,13 +144,14 @@ function ResidencyMenu() {
   // S7 landing; the gate is kept for S5's scoped controls). Whole-model scope.
   const showShading = isFeatureEnabled('displayControls') && modelHasShadingChoice(model)
 
-  // Grid section (Share#2421): read from the engine when first wanted, the
-  // menu opening or the axis on, so a load pays nothing for a grid nobody
-  // looks at. The overlay follows the axis; both hooks run before the early
-  // return below, so a `#d:grid=1` link draws with the menu closed.
+  // Grid section (Share#2421): on by default, so read from the engine after
+  // every IFC load, once the model is ready and the page idle (useGridAxes),
+  // never on the load's path; at once if the menu opens first. Both hooks run
+  // before the early return below, so the grid draws with the menu closed.
   const theme = useTheme()
+  const isModelReady = useStore((state) => state.isModelReady)
   const gridOn = appearance.grid
-  const gridRecords = useGridAxes(model, anchorEl !== null || gridOn)
+  const gridRecords = useGridAxes(model, {now: anchorEl !== null, wanted: gridOn, ready: isModelReady})
   const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
   // While the read is out, the section is there, disabled, so the open menu
   // doesn't grow under the pointer when it answers. It goes again only for a
@@ -372,7 +373,7 @@ function ResidencyMenu() {
         variant='solid'
         selected={anchorEl !== null || percent < RESIDENCY_FULL ||
           colorMode === ColorMode.SOURCE || shadingMode === ShadingMode.WIREFRAME ||
-          !isDefaultVolume(volume) || gridOn}
+          !isDefaultVolume(volume) || (showGrid && !gridOn)}
         dataTestId='control-button-residency'
       />
       <Popover

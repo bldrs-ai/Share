@@ -43,7 +43,8 @@ import {ResidencyMetric} from '../../model/ResidencyController'
  *   #d:mres=auto.memory    Auto while moving, memory-budget priority
  *   #d:vw=150_900          a volume's window, in its own units (HU for CT)
  *   #d:vo=60               a volume at 60% of its default density
- *   #d:grid=1              the model's IfcGrid axes shown (gridMode.js)
+ *   #d:grid=0              the model's IfcGrid axes hidden (gridMode.js;
+ *                          on is the default; a `grid=1` still reads)
  *
  * `res` follows §6.1's `res=<pct>[.<metric>]`: the metric is appended only
  * when it isn't the default, and spelled out (`memory`, not `m`) so parsing
@@ -199,9 +200,9 @@ export function modelDisplayParams(appearance = {}) {
   if (volume.opacity !== VOLUME_DEFAULT.opacity) {
     params.vo = `${Math.round(volume.opacity)}`
   }
-  // Off is the default, so only `grid=1` is ever written.
-  if (gridOrDefault(appearance.grid)) {
-    params.grid = '1'
+  // On is the default (gridMode.js), so only `grid=0` is ever written.
+  if (!gridOrDefault(appearance.grid)) {
+    params.grid = '0'
   }
   return params
 }
@@ -325,8 +326,9 @@ export function readModelDisplayHash(location) {
   if (volume) {
     appearance.volume = volume
   }
-  // `grid=0` is read too (a hand-written link turning it off explicitly),
-  // like `wire=0`; anything else leaves the axis unset.
+  // Both values read: `grid=0` is what is written (off; on is the default),
+  // and `grid=1` is what links written before the default flipped carry.
+  // Anything else leaves the axis unset.
   if (obj.grid === '1') {
     appearance.grid = true
   } else if (obj.grid === '0') {

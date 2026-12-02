@@ -7,36 +7,71 @@ import {
 } from '../../viewer/display/gridMode'
 
 
+// How long an idle read may wait for idle time before it runs anyway.
+const IDLE_TIMEOUT_MS = 2000
+
+
 /**
- * The model's grid records, fetched from its engine the first time `wanted`
- * is true (the Display menu open, or the grid axis on) and kept after that.
- * `null` until then, and for a model that can't fetch a grid at all
+ * Run `fn` when the page is idle, or after {@link IDLE_TIMEOUT_MS} at the
+ * latest; returns a cancel. A plain timeout where there is no
+ * `requestIdleCallback` (Safari before 18).
+ *
+ * @param {Function} fn
+ * @return {Function} cancel
+ */
+function whenIdle(fn) {
+  if (typeof window.requestIdleCallback === 'function') {
+    const handle = window.requestIdleCallback(fn, {timeout: IDLE_TIMEOUT_MS})
+    return () => window.cancelIdleCallback(handle)
+  }
+  const handle = setTimeout(fn, 0)
+  return () => clearTimeout(handle)
+}
+
+
+/**
+ * The model's grid records, read from its engine once and kept. `null`
+ * until then, and for a model that can't fetch a grid at all
  * (gridMode.js#modelCanFetchGrid: a GLB cache hit, a mesh format).
+ *
+ * When: at once when `now` (the Display menu is open, so its switch doesn't
+ * wait); otherwise, while `wanted` (the grid axis on, its default), once
+ * `ready` (the model is in the scene and its link applied: CadView's
+ * `isModelReady`) and the page is idle. So the read every IFC load now makes
+ * is never on the load's path. It can't delay the model, and a slow or failed
+ * read only means the grid comes later or not at all (fetchGridAxes turns a
+ * failure into no grid).
  *
  * The caller is remounted per model (ResidencyControl), so the state never
  * carries one model's records to the next.
  *
  * @param {object} model
- * @param {boolean} wanted
+ * @param {object} when
+ * @param {boolean} when.now read at once
+ * @param {boolean} when.wanted read once ready and idle
+ * @param {boolean} when.ready the model is ready
  * @return {Array<object>|null} validated conway `GridAxes` records
  */
-export function useGridAxes(model, wanted) {
+export function useGridAxes(model, {now, wanted, ready}) {
   const [records, setRecords] = useState(null)
   const canFetch = modelCanFetchGrid(model)
+  const due = now || (wanted && ready)
   useEffect(() => {
-    if (!wanted || !canFetch || records !== null) {
+    if (!due || !canFetch || records !== null) {
       return undefined
     }
     let live = true
-    fetchGridAxes(model).then((fetched) => {
+    const read = () => fetchGridAxes(model).then((fetched) => {
       if (live) {
         setRecords(fetched)
       }
     })
+    const cancel = now ? (read(), null) : whenIdle(read)
     return () => {
       live = false
+      cancel?.()
     }
-  }, [model, wanted, canFetch, records])
+  }, [model, due, now, canFetch, records])
   return records
 }
 
