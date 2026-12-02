@@ -18,8 +18,5 @@
   "src/session/modelSession.js": [
     "src/store/IFCSlice.js",
     "src/store/useStore.js"
-  ],
-  "src/viewer/three/IfcIsolator.js": [
-    "src/store/useStore.js"
   ]
 }

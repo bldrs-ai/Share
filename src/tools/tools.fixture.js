@@ -12,6 +12,7 @@
 import {Group, Matrix4, Quaternion, Vector3} from 'three'
 import SearchIndex from '../search/SearchIndex'
 import useStore from '../store/useStore'
+import {storeStatePort} from '../store/statePort'
 import {groupElementsByTypes} from '../utils/ifc'
 import {decorateBatchMeshes} from '../model/buildBatchedConwayModel'
 import {SHAPE_ID, SPACING, unitTriangleApi} from '../model/batchedModel.fixture'
@@ -605,6 +606,9 @@ export async function loadFixture({build = makeModel, viewer = {}} = {}) {
     context: {getCameraControls: () => controls, fitModelToFrame: jest.fn()},
   })
   viewer.isolator = new IfcIsolator(isolatorContext, viewer)
+  // The store as the attached model's state, as the binder hands it over at
+  // attach (Containers/rootBinding.js).
+  viewer.isolator.setStatePort(storeStatePort)
   await viewer.isolator.setModel(model)
   const searchIndex = new SearchIndex()
   searchIndex.indexElement({properties: {getIfcType: (type) => type}}, tree)

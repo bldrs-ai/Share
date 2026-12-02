@@ -13,7 +13,7 @@
 // serves it through `recapture()`, the page engine's capability.
 
 import ShareIfcLoader from './ShareIfcLoader'
-import {createModelRoot} from '../model/loadEvents'
+import {createModelRoot, modelsOfRoot} from '../model/loadEvents'
 import {assembleBatchedModel, buildBatchedConwayModel} from '../model/buildBatchedConwayModel'
 import {buildConwayIfcModel} from '../model/buildConwayIfcModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
@@ -351,13 +351,14 @@ describe('loader/ShareIfcLoader degraded end-of-load builds (conway#638)', () =>
       'and the re-walk resolved none of the model')
     recapture.mockRejectedValue(evicted)
     const onError = jest.fn()
-    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), onError, {root: createModelRoot()})
+    const root = createModelRoot()
+    const model = await loader.parse(new ArrayBuffer(4), jest.fn(), onError, {root})
     expect(model).toBeNull()
     expect(onError).toHaveBeenCalledWith(evicted)
     expect(loader.ifcLastError).toBe(evicted)
     // The load is over, and nothing was added to the scene — no partial or
     // empty model presented as a successful one.
-    expect(ifc.addIfcModel).not.toHaveBeenCalled()
+    expect(modelsOfRoot(root)).toEqual([])
     expect(buildConwayIfcModel).not.toHaveBeenCalled()
   })
 

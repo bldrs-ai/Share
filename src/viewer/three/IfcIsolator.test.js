@@ -23,6 +23,7 @@ import {
 } from 'three'
 import {applyVisibilityHash, writeVisibilityHash} from '../../Components/Residency/visibilityHash'
 import IfcIsolator from './IfcIsolator'
+import {storeStatePort} from '../../store/statePort'
 import {createModelRoot} from '../../model/loadEvents'
 
 
@@ -78,7 +79,11 @@ function makeIsolator(overrides = {}) {
     _clearPreselectionForAllModels: jest.fn(),
     _clearConwaySelectionSubsets: jest.fn(),
   }
-  return new IfcIsolator(context, viewer)
+  const isolator = new IfcIsolator(context, viewer)
+  // The state the viewer hands the isolator at attach (layering.md §4.6): the
+  // store, here its mock, which the tests below set and read.
+  isolator.setStatePort(storeStatePort)
+  return isolator
 }
 
 

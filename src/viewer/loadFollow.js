@@ -56,7 +56,7 @@ const OVERFRAME_FACTOR = 4
 
 /**
  * Follows every load into one root until disposed: the viewer makes one
- * while it shows the root (ShareViewer#addModelRoot) and disposes it when it
+ * while it shows the root (ShareViewer#attach) and disposes it when it
  * stops showing it or is disposed itself.
  */
 export class LoadFollower {

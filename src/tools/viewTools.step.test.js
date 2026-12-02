@@ -23,7 +23,7 @@ import {
   makeTwoRootStepModel,
   visibleProducts,
 } from './tools.fixture'
-import {captureVisibility, restoreVisibility} from './visibilityState'
+import {captureVisibility, restoreVisibility} from '../viewer/three/visibilityState'
 
 
 /**

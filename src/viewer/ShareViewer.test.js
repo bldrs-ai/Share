@@ -1008,7 +1008,7 @@ describe('viewer/ShareViewer per-instance queries while a load streams (no model
 })
 
 
-describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
+describe('viewer/ShareViewer#attach across viewer rebuilds', () => {
   // layering.md §7 "2a": a session's root outlives the viewer it was shown in
   // (a theme change rebuilds the viewer around the same session), so a
   // disposed viewer's follower must let go of the root, or the next load
@@ -1021,6 +1021,7 @@ describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
     const controls = {
       minDistance: 1, maxDistance: 300,
       fitToSphere: jest.fn(), update: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn(),
+      getPosition: (out) => out.set(0, 0, 10), getTarget: (out) => out.set(0, 0, 0),
     }
     const camera = {fov: 45, aspect: 1.5, near: 1, far: 100, updateProjectionMatrix: () => undefined}
     const demand = {
@@ -1039,7 +1040,7 @@ describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
     const scene = new Scene()
     const root = createModelRoot()
     const first = viewerWithView(scene)
-    first.viewer.addModelRoot(root)
+    first.viewer.attach(root)
     jest.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       await first.viewer.dispose()
@@ -1047,7 +1048,7 @@ describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
       console.warn.mockRestore()
     }
     const next = viewerWithView(scene)
-    next.viewer.addModelRoot(root)
+    next.viewer.attach(root)
 
     const load = new ProgressiveLoadSession({root})
     load.notifyBounds(new Box3().setFromCenterAndSize(new Vector3(0, 0, 0), new Vector3(1, 1, 1)))
@@ -1058,17 +1059,18 @@ describe('viewer/ShareViewer#addModelRoot across viewer rebuilds', () => {
     expect(first.controls.fitToSphere).not.toHaveBeenCalled()
     expect(next.demand.begin).toHaveBeenCalledTimes(1)
     expect(next.controls.fitToSphere).toHaveBeenCalledTimes(1)
-    // One follower on the root, the shown viewer's: one listener per event.
-    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1])
+    // One attachment on the root, the shown viewer's: one listener per event
+    // (the follower's four, and the attachment's `modeladd`).
+    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1, 1])
   })
 
-  it('showing the root again replaces the follower rather than adding one', () => {
+  it('showing the root again keeps its one attachment rather than adding one', () => {
     const scene = new Scene()
     const root = createModelRoot()
     const {viewer} = viewerWithView(scene)
-    viewer.addModelRoot(root)
-    viewer.addModelRoot(root)
-    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1])
+    viewer.attach(root)
+    viewer.attach(root)
+    expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1, 1])
     expect(scene.children.filter((child) => child === root)).toHaveLength(1)
     expect(viewer.context.getModelRoot() === root).toBe(true)
   })

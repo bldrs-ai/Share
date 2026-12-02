@@ -142,7 +142,7 @@ export default class ThreeContext {
   /**
    * The session root this viewer shows (model/loadEvents.js): what a fit
    * with no target frames, and where the preview and streaming picks look.
-   * Set by ShareViewer#addModelRoot.
+   * Set by ShareViewer#attach.
    *
    * @param {Object3D|null} root
    */

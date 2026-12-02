@@ -141,6 +141,7 @@ const impl = {
   _loadedModel: loadedModel,
   IFC: {
     addIfcModel: jest.fn(),
+    removeIfcModel: jest.fn(),
     // Mirrors production: the fork's IfcManager holds the raw legacy
     // IfcContext; only `viewer.context` is the ThreeContext wrapper.
     context: legacyContextMock,

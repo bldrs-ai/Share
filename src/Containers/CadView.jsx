@@ -85,6 +85,7 @@ import {
 import {elementSelection} from './selection'
 import {partsToPath} from './urls'
 import {initViewer} from './viewer'
+import {RootBinding} from './rootBinding'
 import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 import {placeModelInScene, reapplyHiddenElements} from './modelPlacement'
@@ -161,6 +162,11 @@ export default function CadView({
   // on every dev and Playwright page load, disposing the first ~80 ms later.
   // Prod builds never ran it.
   const viewerBuiltForRef = useRef(null)
+  // The active session's root as shown in the viewer, with the window
+  // handlers bound while it is (Containers/rootBinding.js; layering.md §4.6).
+  // Bound at each run's start (bindRoot), unbound by the session's `closing`
+  // and before the viewer it shows in is rebuilt (initViewerCb).
+  const rootBindingRef = useRef(null)
   const stopModelEngagementRef = useRef(null)
   // The path and tree the location watcher last selected from (see there).
   const lastPathSelectionRef = useRef(null)
@@ -334,6 +340,11 @@ export default function CadView({
       // a torn-down viewer (open-205 #2011 step A). The identity-change
       // effect and a theme change both come through here.
       abortLoadInFlight()
+      // The viewer goes, the session's root stays (a theme change runs again
+      // into the same session): take it down first, so the viewer it leaves
+      // frees only its own things. The next run binds it in the new viewer.
+      rootBindingRef.current?.unbind()
+      rootBindingRef.current = null
       const sceneBackground = themeArg?.palette?.primary?.sceneBackground
       if (!sceneBackground) {
         const error = new Error(`Theme sceneBackground is undefined. themeArg: ${JSON.stringify(themeArg)}`)
@@ -386,6 +397,34 @@ export default function CadView({
     previousThemeChangeCbRef.current = initViewerCb
     initViewerCb(undefined, theme)
     theme.addThemeChangeListener(initViewerCb)
+  }
+
+
+  /**
+   * Show the run's session root in this render's viewer, or answer the
+   * binding already showing it (Containers/rootBinding.js): a run binds at
+   * its start and again at its end, and an authed retry is the same run.
+   *
+   * @param {object} job the run (see onViewerInternal)
+   * @return {RootBinding}
+   */
+  function bindRoot(job) {
+    const current = rootBindingRef.current
+    if (current?.isFor(job.session, viewer)) {
+      return current
+    }
+    current?.unbind()
+    rootBindingRef.current = new RootBinding(job.session, viewer, {
+      // A `#c:` permalink pins the camera to an exact pose — the user asked
+      // for THAT view, not an auto-frame. The load-time camera follow then
+      // leaves the camera where the permalink put it, so streaming geometry
+      // can't drag it off the pinned pose (the follow's last portrait fit was
+      // overriding the permalink on uncached mobile loads, where a desktop
+      // cache-hit — which runs no progressive session — showed it correctly).
+      // The preview meshes still render; only the camera stays put.
+      isCameraPinned: () => hasParams(HASH_PREFIX_CAMERA),
+    })
+    return rootBindingRef.current
   }
 
 
@@ -606,7 +645,10 @@ export default function CadView({
     // onModel installs it again at the end, as before.
     pendingPreviewPickRef.current = null
     previewPickedRef.current = false
-    job.session.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+    // The run's root (ctx.root, layering.md §4.3) is shown from here, empty:
+    // everything the load adds goes under it, and the viewer follows the
+    // load's events on it (viewer/loadFollow.js).
+    bindRoot(job).bindWindowHandler('ondblclick', canvasDoubleClickHandler)
 
     // define mesh colors for selected and preselected element
     const preselectMat = new MeshLambertMaterial({
@@ -1066,20 +1108,9 @@ export default function CadView({
     // load parses into is a lease the session records and releases
     // (modelSession.js), never the viewer's.
     const engine = job.enginePort()
-    // The run's root (ctx.root, layering.md §4.3): everything the load adds
-    // goes under it, and the viewer shows it from now and follows the load's
-    // events on it (ShareViewer#addModelRoot, viewer/loadFollow.js).
+    // The run's root (ctx.root, layering.md §4.3), shown since the run began
+    // (bindRoot in onViewerInternal).
     const root = job.session.root
-    viewer.addModelRoot(root, {
-      // A `#c:` permalink pins the camera to an exact pose — the user asked
-      // for THAT view, not an auto-frame. The load-time camera follow then
-      // leaves the camera where the permalink put it, so streaming geometry
-      // can't drag it off the pinned pose (the follow's last portrait fit was
-      // overriding the permalink on uncached mobile loads, where a desktop
-      // cache-hit — which runs no progressive session — showed it correctly).
-      // The preview meshes still render; only the camera stays put.
-      isCameraPinned: () => hasParams(HASH_PREFIX_CAMERA),
-    })
     let loadedModel
     // Captured in the catch so the finally can tell the report's end whether
     // the load succeeded (success grace line) or failed (error grace line),
@@ -1243,9 +1274,10 @@ export default function CadView({
     // Bound for this session: closing it unbinds them, so they never reach
     // the next model's page through this render's viewer (modelSession.js).
     job.ifCurrent(() => {
-      job.session.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+      const binding = bindRoot(job)
+      binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
       setKeydownListeners(viewer, selectItemsInScene)
-      job.session.bindWindowHandler('onkeydown', window.onkeydown)
+      binding.bindWindowHandler('onkeydown', window.onkeydown)
     })
     // Everything below here needs the rootElt, which may not be available
     // if we can't read the full model structure.

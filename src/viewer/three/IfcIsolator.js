@@ -20,7 +20,7 @@ import {
   selectedOccurrences,
 } from '../../utils/occurrencePaths'
 import {MeshLambertMaterial, DoubleSide, Mesh} from 'three'
-import useStore from '../../store/useStore'
+import {createMemoryStatePort} from '../../session/statePort'
 import {BlendFunction} from 'postprocessing'
 import {isDefinedAndNotNull} from '../../utils/assert'
 import ThreeContext from './ThreeContext'
@@ -125,6 +125,18 @@ function pathlessNodeById(rootNode, id) {
 }
 
 
+// What a detached isolator reads (createMemoryStatePort): the fields it reads
+// without a guard, at their store defaults.
+const DETACHED_STATE = Object.freeze({
+  selectedElements: [],
+  selectedInstanceIds: [],
+  hiddenElements: {},
+  elementTypesMap: [],
+  rootElement: null,
+  sceneGraphDefaultsSeeded: false,
+})
+
+
 /**
  * Provides hiding, unhiding, isolation, and unisolation functionalities.
  *
@@ -207,6 +219,11 @@ export default class IfcIsolator {
   revealHiddenElementsMode = false
   hiddenMaterial = null
   isolationOutlineEffect = null
+  // The attached model's hidden, isolated and selected sets, and the tree they
+  // resolve against (layering.md §4.6), read and written through the port the
+  // viewer was handed at attach (`setStatePort`). Detached, a port of its own,
+  // so nothing the isolator does then reaches a model's state.
+  statePort = createMemoryStatePort(DETACHED_STATE)
 
   /**
    * Instantiates a new instance of IfcIsolator
@@ -233,6 +250,32 @@ export default class IfcIsolator {
   }
 
   /**
+   * Read and write the attached model's state through `port` from now on
+   * (session/statePort.js), or through a fresh port of the isolator's own with
+   * none: ShareViewer#attach and #detach.
+   *
+   * @param {object|null} port a StatePort
+   */
+  setStatePort(port) {
+    this.statePort = port ?? createMemoryStatePort(DETACHED_STATE)
+  }
+
+
+  /**
+   * One element's hidden flag in the state's `hiddenElements`, as the store's
+   * `updateHiddenStatus` action wrote it: through the port's `set`, which is
+   * all a port has.
+   *
+   * @param {number} elementId
+   * @param {boolean} isHidden
+   * @private
+   */
+  _setHiddenStatus(elementId, isHidden) {
+    this.statePort.set({hiddenElements: {...this.statePort.get().hiddenElements, [elementId]: isHidden}})
+  }
+
+
+  /**
    * Sets the loaded model to the isolator context.
    *
    * Two model shapes are supported:
@@ -247,9 +290,26 @@ export default class IfcIsolator {
    *    with its own `expressID` per-vertex attribute. Traverse and
    *    union the IDs across children.
    *
-   * @param {Mesh|object} ifcModel The loaded ifc model (Mesh or Group)
+   * `null` lets go of the model and everything read from it (ShareViewer
+   * #detach, layering.md §4.6). The caller takes the model's hides and
+   * isolation off first (visibilityState.js), so the root it leaves with shows
+   * its model as loaded.
+   *
+   * @param {Mesh|object|null} ifcModel The loaded ifc model (Mesh or Group)
    */
   async setModel(ifcModel) {
+    if (ifcModel === null) {
+      this.ifcModel = null
+      this.visualElementsIds = []
+      this.spatialStructure = {}
+      this.defaultHiddenIds = []
+      this._occurrenceKeyed = null
+      this._hideableOccurrences = new Map()
+      this.unhiddenSubset = null
+      this.isolationSubset = null
+      this.revealedElementsSubset = null
+      return
+    }
     this.ifcModel = ifcModel
     this.defaultHiddenIds = []
     this._occurrenceKeyed = null
@@ -279,12 +339,12 @@ export default class IfcIsolator {
         }
       }
       this.defaultHiddenIds = [...seeded]
-      if (useStore.getState().sceneGraphDefaultsSeeded) {
+      if (this.statePort.get().sceneGraphDefaultsSeeded) {
         this.hiddenIds = []
       } else {
         this.hiddenIds = [...seeded]
         this._syncHiddenStore()
-        useStore.setState({sceneGraphDefaultsSeeded: true})
+        this.statePort.set({sceneGraphDefaultsSeeded: true})
       }
       applySceneGraphVisibility(ifcModel, {hiddenIds: this.hiddenIds})
       return
@@ -517,7 +577,7 @@ export default class IfcIsolator {
       }
       return result
     } else {
-      const types = useStore.getState().elementTypesMap
+      const types = this.statePort.get().elementTypesMap
       const elements = types.filter((t) => t.name === elementId)[0].elements
       const flattenedTypeElements = []
       elements.forEach((e) => {
@@ -850,7 +910,7 @@ export default class IfcIsolator {
       hiddenOccurrenceKeys[key] = true
       hiddenElements[nodeId] = true
     }
-    useStore.setState({hiddenElements, hiddenOccurrenceKeys})
+    this.statePort.set({hiddenElements, hiddenOccurrenceKeys})
   }
 
 
@@ -944,7 +1004,7 @@ export default class IfcIsolator {
    * @private
    */
   _recordProductParts(occurrences, added) {
-    const rootElement = useStore.getState().rootElement
+    const rootElement = this.statePort.get().rootElement
     for (const {nodeId, occurrencePath} of occurrences) {
       if (!Array.isArray(occurrencePath) || occurrencePath.length !== 0) {
         continue
@@ -1111,7 +1171,7 @@ export default class IfcIsolator {
       // made while isolated still highlights normally.
       this._clearSelectionVisualOnly()
       if (this.tempIsolationModeOn) {
-        this._isolatedSelection = useStore.getState().selectedElements ?? null
+        this._isolatedSelection = this.statePort.get().selectedElements ?? null
       }
       this._applyBatchedVisibility(isolatedInstances ? {isolatedInstances} : {isolatedIds: includedIds})
       // No subset Mesh exists to outline. Point the effect at the batch meshes
@@ -1184,7 +1244,7 @@ export default class IfcIsolator {
     if (typeof this.viewer.getInstanceIdsForOccurrencePath !== 'function') {
       return []
     }
-    const state = useStore.getState()
+    const state = this.statePort.get()
     const path = state.selectedOccurrencePath
     const single = Array.isArray(path) && path.length > 0
     if (!single && !this._isOccurrenceKeyed()) {
@@ -1338,7 +1398,7 @@ export default class IfcIsolator {
    * @param {object} [rootElement] the NavTree root; the store's by default
    * @return {Array<object>}
    */
-  splitProductOccurrences(occurrences, rootElement = useStore.getState().rootElement) {
+  splitProductOccurrences(occurrences, rootElement = this.statePort.get().rootElement) {
     const out = []
     const seen = new Set()
     const add = (occurrence) => {
@@ -1407,7 +1467,7 @@ export default class IfcIsolator {
 
   /**
    * Plain-data copy of what each product hide hid with it (`_productParts`),
-   * for a snapshot of the visibility state (`tools/visibilityState.js`).
+   * for a snapshot of the visibility state (`visibilityState.js`).
    * Restoring the hides alone re-records every row restored with a product as
    * hidden with it, which would make the product's eye show a row the user
    * had hidden on its own.
@@ -1448,7 +1508,7 @@ export default class IfcIsolator {
         typeof this.viewer.getInstanceIdsForOccurrencePath !== 'function') {
       return []
     }
-    const rootElement = useStore.getState().rootElement
+    const rootElement = this.statePort.get().rootElement
     const product = findRootLevelProductNode(rootElement, nodeId)
     if (!product) {
       return []
@@ -1499,7 +1559,7 @@ export default class IfcIsolator {
     if (this._wholeProductOccurrences(nodeId).length === 0) {
       return false
     }
-    const product = findRootLevelProductNode(useStore.getState().rootElement, nodeId)
+    const product = findRootLevelProductNode(this.statePort.get().rootElement, nodeId)
     this.unHideOccurrences(this._withProductParts([{nodeId: product.expressID, occurrencePath: []}]))
     return true
   }
@@ -1683,17 +1743,26 @@ export default class IfcIsolator {
    * @private
    */
   _rebuildSelectionVisualFromStore() {
-    const sel = useStore.getState().selectedElements
+    const sel = this.statePort.get().selectedElements
     if (!Array.isArray(sel) || sel.length === 0) {
       return
     }
     const ids = sel.map((e) => Number(e))
     this.viewer.setSelection(0, ids, false)
-    const instIds = useStore.getState().selectedInstanceIds
+    const instIds = this.statePort.get().selectedInstanceIds
     if (Array.isArray(instIds) && instIds.length > 0 &&
         typeof this.viewer.setInstanceSelection === 'function') {
       this.viewer.setInstanceSelection(0, instIds)
     }
+  }
+
+  /**
+   * Paint the attached model's selection from its state: what an attach of a
+   * filled root does once the model is bound (viewer/rootAttachment.js), as
+   * the unhide paths do after their teardown.
+   */
+  paintSelectionFromState() {
+    this._rebuildSelectionVisualFromStore()
   }
 
   /**
@@ -1718,14 +1787,14 @@ export default class IfcIsolator {
         return
       }
       this.hiddenIds.push(toBeHiddenElementIds)
-      useStore.getState().updateHiddenStatus(toBeHiddenElementIds, true)
+      this._setHiddenStatus(toBeHiddenElementIds, true)
     } else {
       return
     }
     const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
     this.initHideOperationsSubset(toBeShown)
-    const selection = useStore.getState().selectedElements.filter((el) => !this.hiddenIds.includes(Number(el)))
-    useStore.setState({selectedElements: selection})
+    const selection = this.statePort.get().selectedElements.filter((el) => !this.hiddenIds.includes(Number(el)))
+    this.statePort.set({selectedElements: selection})
     if (this.revealHiddenElementsMode) {
       this.revealHiddenElementsMode = false
       this.toggleRevealHiddenElements()
@@ -1750,7 +1819,7 @@ export default class IfcIsolator {
     } else if (Number.isFinite(toBeUnhiddenElementIds)) {
       if (this.hiddenIds.includes(toBeUnhiddenElementIds)) {
         this.hiddenIds = arrayRemove(this.hiddenIds, toBeUnhiddenElementIds)
-        useStore.getState().updateHiddenStatus(toBeUnhiddenElementIds, false)
+        this._setHiddenStatus(toBeUnhiddenElementIds, false)
       } else {
         return
       }
@@ -1799,7 +1868,7 @@ export default class IfcIsolator {
     this.hiddenOccurrencePaths.clear()
     this._productParts.clear()
     this._restoreModelToScene()
-    useStore.setState({hiddenElements: {}, hiddenOccurrenceKeys: {}})
+    this.statePort.set({hiddenElements: {}, hiddenOccurrenceKeys: {}})
     // Rebuild the cyan selection visual from the preserved store
     // state. `hideSelectedElements` cleared the visual but kept the
     // store side (for H-toggle semantics); the Show All button
@@ -1890,7 +1959,7 @@ export default class IfcIsolator {
    */
   isSelectionPaintSuppressed() {
     return this.tempIsolationModeOn && this._isolatedSelection !== null &&
-      useStore.getState().selectedElements === this._isolatedSelection
+      this.statePort.get().selectedElements === this._isolatedSelection
   }
 
 
@@ -1973,7 +2042,7 @@ export default class IfcIsolator {
       return
     }
     this.tempIsolationModeOn = true
-    useStore.setState({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true})
     this.isolatedIds = occurrences.map(({nodeId}) => nodeId)
     this.isolatedInstanceIds = instanceIds
     // What the link is built from. An empty path is a top-level product's own
@@ -1985,7 +2054,7 @@ export default class IfcIsolator {
         ...(inexact === true ? {inexact: true} : {}),
         // A product's own geometry has no path to resolve, and an inexact
         // entry's path resolves to more than it holds, so each keeps its
-        // instances. A snapshot (`tools/visibilityState.js`) restores
+        // instances. A snapshot (`visibilityState.js`) restores
         // the isolation from this list.
         ...((occurrencePath.length === 0 || inexact === true) && Array.isArray(held) ?
           {instanceIds: [...held]} : {}),
@@ -1993,7 +2062,7 @@ export default class IfcIsolator {
     // The rows' ids, for everything that reads isolated ids; and each
     // occurrence's key, for its row's isolation glasses (the copies of a
     // reused sub-assembly share their row ids, and only one may be isolated).
-    useStore.setState({
+    this.statePort.set({
       isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true])),
       isolatedOccurrenceKeys: Object.fromEntries(occurrences.map(
         ({nodeId, occurrencePath, solidExpressId}) => [occurrenceKey(occurrencePath, solidExpressId, nodeId), true])),
@@ -2015,11 +2084,11 @@ export default class IfcIsolator {
       return
     }
     this.tempIsolationModeOn = true
-    useStore.setState({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true})
     this.isolatedIds = [...ids]
     const isolatedIdsObject = Object.fromEntries(
       this.isolatedIds.map((id) => [id, true]))
-    useStore.setState({isolatedElements: isolatedIdsObject, isolatedOccurrenceKeys: {}})
+    this.statePort.set({isolatedElements: isolatedIdsObject, isolatedOccurrenceKeys: {}})
     this.initTemporaryIsolationSubset(this.isolatedIds)
   }
 
@@ -2032,12 +2101,12 @@ export default class IfcIsolator {
       return
     }
     this.tempIsolationModeOn = false
-    useStore.setState({isTempIsolationModeOn: false})
+    this.statePort.set({isTempIsolationModeOn: false})
     this.isolatedIds = []
     this._isolatedSelection = null
     this.isolatedInstanceIds = null
     this.isolatedOccurrences = null
-    useStore.setState({isolatedElements: {}, isolatedOccurrenceKeys: {}})
+    this.statePort.set({isolatedElements: {}, isolatedOccurrenceKeys: {}})
     this._removeSubsetFromScene(this.isolationSubset)
     this.isolationSubset = null
     // Rebuild the hide reveal (which subtracts occurrence-hidden instances) when

@@ -5,6 +5,8 @@ import {consoleTeeHolder} from '../loader/consoleTee'
 import {LoadState, ModelSessionHost} from './modelSession'
 import {EngineHost} from '../engine/EngineHost'
 import {createEngineModelLoad} from '../engine/engineModelLoad'
+import {BufferGeometry, Mesh, MeshBasicMaterial} from 'three'
+import {addModelToRoot, modelsOfRoot} from '../model/loadEvents'
 
 
 // open-205 #2019 (Phase 1b step 1): a model session owns its load job, and
@@ -145,17 +147,23 @@ describe('session/modelSession', () => {
     expect(forget).not.toHaveBeenCalled()
   })
 
-  it('closing a session unbinds its window handlers, releases its engine lease and drops it', async () => {
+  it('closing a session tells its closing listeners first, releases its engine lease and drops it', async () => {
     const sessionA = host.open('A')
     const lease = await sessionA.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
     const engine = lease.engine
-    const ondblclick = () => null
-    sessionA.bindWindowHandler('ondblclick', ondblclick)
-    expect(window.ondblclick).toBe(ondblclick)
+    // What the binder sees at `closing` (layering.md §4.6): the root not yet
+    // freed and the engine not yet released.
+    const model = new Mesh(new BufferGeometry(), new MeshBasicMaterial())
+    addModelToRoot(sessionA.root, model)
+    const seenAtClosing = []
+    sessionA.onClosing(() => seenAtClosing.push({
+      children: sessionA.root.children.length, engineClosed: engine.close.mock.calls.length,
+    }))
 
     host.open('B')
 
-    expect(window.ondblclick).toBeNull()
+    expect(seenAtClosing).toEqual([{children: 1, engineClosed: 0}])
+    expect(sessionA.root.children).toEqual([])
     expect(engine.close).toHaveBeenCalledTimes(1)
     expect(lease.engine).toBeNull()
     expect(sessionA.leases.size).toBe(0)
@@ -254,13 +262,16 @@ describe('session/modelSession', () => {
     expect(closer).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves a handler alone once the next session has bound its own', () => {
-    const sessionA = host.open('A')
-    sessionA.bindWindowHandler('onkeydown', () => 'A')
-    const ofB = () => 'B'
-    window.onkeydown = ofB
-    sessionA.close()
-    expect(window.onkeydown).toBe(ofB)
+  it('a new run tells the closing listeners, then starts from an empty root (layering.md §7 "2b")', () => {
+    const session = host.open('A')
+    session.beginLoad({isAbortable: true})
+    addModelToRoot(session.root, new Mesh(new BufferGeometry(), new MeshBasicMaterial()))
+    const childrenAtClosing = []
+    session.onClosing(() => childrenAtClosing.push(session.root.children.length))
+    session.beginLoad({isAbortable: true})
+    expect(childrenAtClosing).toEqual([1])
+    expect(session.root.children).toEqual([])
+    expect(modelsOfRoot(session.root)).toEqual([])
   })
 
   describe('the loading UI belongs to the run that put it up (codex on #2247)', () => {

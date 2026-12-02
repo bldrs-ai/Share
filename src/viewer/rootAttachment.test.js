@@ -1,0 +1,227 @@
+/* eslint-disable no-magic-numbers */
+// ShareViewer#attach / #detach (design/tracks/open-t200/layering.md §4.6,
+// slice 2b) over the real pieces they drive: the isolator, the clipper and
+// ShareIfc's registry, a real batched model (tools.fixture.js), the real
+// store as the state port, and a camera-controls double that keeps its pose.
+// The harness mocks ShareViewer's heavy dependencies; these three are put
+// back, as viewTools.step.test.js does.
+jest.mock('three', () => jest.requireActual('three'))
+jest.mock('./three/IfcIsolator', () => jest.requireActual('./three/IfcIsolator'))
+import '../../__mocks__/shareViewerTestHarness'
+import {Scene, Vector3} from 'three'
+import {ShareViewer} from './ShareViewer'
+import ThreeContext from './three/ThreeContext'
+import IfcIsolator from './three/IfcIsolator'
+import Clipper from './three/Clipper'
+import {addModelToRoot, createModelRoot, isModelRoot} from '../model/loadEvents'
+import {disposeModelRoot} from '../model/disposeRoot'
+import useStore from '../store/useStore'
+import {storeStatePort} from '../store/statePort'
+import {makeCameraControls, makeModel, visibleProducts} from '../tools/tools.fixture'
+
+
+const ShareIfc = jest.requireActual('./ifc/ShareIfc').default
+const ALL = [100, 101, 102, 103, 200, 201, 202]
+
+
+/**
+ * A ShareViewer over a plain scene, with the real isolator, clipper and
+ * registry, and nothing that needs WebGL.
+ *
+ * @return {{viewer: object, scene: Scene, controls: object}}
+ */
+function makeViewer() {
+  const scene = new Scene()
+  const controls = makeCameraControls()
+  const canvas = document.createElement('canvas')
+  canvas.getBoundingClientRect = () => ({left: 0, top: 0, width: 800, height: 600})
+  const camera = {zoom: 1, getWorldDirection: (target) => target.set(0, 0, -1)}
+  const legacy = {
+    getScene: () => scene,
+    getCamera: () => camera,
+    getDomElement: () => canvas,
+    getRenderer: () => undefined,
+    getClippingPlanes: () => [],
+    renderer: {clippingPlanes: [], localClippingEnabled: false},
+    ifcCamera: {cameraControls: controls, perspectiveCamera: camera},
+    items: {ifcModels: [], pickableIfcModels: [], components: []},
+    castRayIfc: () => null,
+    castRay: () => [],
+  }
+  const viewer = Object.create(ShareViewer.prototype)
+  Object.assign(viewer, {
+    _selectedExpressIds: [],
+    _conwaySelectionSubsets: [],
+    context: new ThreeContext(legacy),
+    IFC: new ShareIfc(legacy),
+    postProcessor: {createOutlineEffect: () => ({setSelection: jest.fn()})},
+    highlighter: {setHighlighted: jest.fn(), removeFromHighlighting: jest.fn(), hoverOverlay: null},
+    selector: {clearSelection: jest.fn(), clearPreselection: jest.fn()},
+  })
+  // A class-field arrow on ShareViewer, so not on its prototype.
+  viewer.getSelectedIds = () => [...viewer._selectedExpressIds]
+  viewer.isolator = new IfcIsolator(viewer.context, viewer)
+  viewer.clipper = new Clipper(viewer)
+  return {viewer, scene, controls}
+}
+
+
+/**
+ * @param {object} viewer
+ * @return {Array<object>} the cut planes, as plain data
+ */
+function planesOf(viewer) {
+  return viewer.clipper.planes.map(({normal, point, direction, offset}) => ({
+    normal: normal.toArray(), point: point.toArray(), direction, offset,
+  }))
+}
+
+
+describe('viewer/ShareViewer#attach and #detach', () => {
+  beforeEach(() => {
+    useStore.setState({
+      hiddenElements: {}, hiddenOccurrenceKeys: {}, isolatedElements: {}, isolatedOccurrenceKeys: {},
+      isTempIsolationModeOn: false, selectedElements: [], selectedInstanceIds: [], rootElement: null,
+    })
+  })
+
+  it('detach then attach puts back the camera, the planes, and the hidden, isolated and selected sets', async () => {
+    const {viewer, scene, controls} = makeViewer()
+    const {model, tree, batch} = makeModel()
+    useStore.setState({rootElement: tree})
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    addModelToRoot(root, model)
+    await viewer.isolator.setModel(model)
+    // The user's view of the model: hides, an isolation, a selection, a cut
+    // plane, a camera move.
+    viewer.isolator.hideElementsById([101])
+    viewer.isolator.isolateElementsById([100, 102, 200])
+    useStore.setState({selectedElements: ['102']})
+    viewer.isolator.paintSelectionFromState()
+    viewer.clipper.setModel(model)
+    viewer.clipper.createFromNormalAndCoplanarPoint(new Vector3(0, -1, 0), new Vector3(0, 2, 0), 'y', 2)
+    viewer.clipper.setInteractionEnabled(true)
+    controls.setLookAt(7, 8, 9, 1, 2, 3)
+    const before = {
+      visible: visibleProducts(batch), hidden: [...viewer.isolator.hiddenIds],
+      isolated: [...viewer.isolator.isolatedIds], selected: viewer.getSelectedIds(), planes: planesOf(viewer),
+      state: {...useStore.getState()},
+    }
+    expect(before.visible).toEqual([100, 102, 200])
+
+    const viewState = viewer.detach(root)
+
+    // The root leaves showing its model as loaded, and the viewer holds
+    // nothing of it; its state is untouched.
+    expect(scene.children.includes(root)).toBe(false)
+    expect(visibleProducts(batch)).toEqual(ALL)
+    expect(viewer.isolator.ifcModel).toBeNull()
+    expect(viewer.getSelectedIds()).toEqual([])
+    expect(viewer.clipper.planes).toEqual([])
+    expect(viewer.IFC.context.items.ifcModels).toEqual([])
+    expect(viewer.context.getModelRoot()).toBeNull()
+    for (const key of ['hiddenElements', 'isolatedElements', 'isTempIsolationModeOn', 'selectedElements']) {
+      expect(useStore.getState()[key]).toEqual(before.state[key])
+    }
+
+    controls.setLookAt(0, 0, 50, 0, 0, 0)
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+
+    expect(controls.getPosition().toArray()).toEqual([7, 8, 9])
+    expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
+    expect(planesOf(viewer)).toEqual(before.planes)
+    expect(viewer.isolator.hiddenIds).toEqual(before.hidden)
+    expect(viewer.isolator.isolatedIds).toEqual(before.isolated)
+    expect(viewer.isolator.tempIsolationModeOn).toBe(true)
+    expect(visibleProducts(batch)).toEqual(before.visible)
+    expect(viewer.getSelectedIds()).toEqual(before.selected)
+    expect(viewer.IFC.context.items.ifcModels).toEqual([model])
+    for (const key of ['hiddenElements', 'isolatedElements', 'isTempIsolationModeOn', 'selectedElements']) {
+      expect(useStore.getState()[key]).toEqual(before.state[key])
+    }
+  })
+
+  it('registers a model the load hands over while the root is shown, and lets it go at detach', async () => {
+    const {viewer} = makeViewer()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    const {model} = makeModel()
+    addModelToRoot(root, model)
+    expect(viewer.IFC.context.items.ifcModels).toEqual([model])
+    expect(viewer.IFC.context.items.pickableIfcModels).toEqual([model])
+
+    viewer.detach(root)
+    expect(viewer.IFC.context.items.ifcModels).toEqual([])
+    expect(viewer.IFC.context.items.pickableIfcModels).toEqual([])
+    // A detached root registers nothing in the viewer it left.
+    addModelToRoot(root, makeModel().model)
+    expect(viewer.IFC.context.items.ifcModels).toEqual([])
+  })
+
+  it('runs a root\'s view resources\' attach once per attach, and detach once per detach', async () => {
+    const {viewer, scene} = makeViewer()
+    const root = createModelRoot()
+    const view = {attach: jest.fn(), detach: jest.fn(), dispose: jest.fn()}
+    await viewer.attach(root)
+    // As a splat load sets them: on the root, just before it hands the model
+    // over (loader/splats.js, Loader.js#load).
+    root.userData.view = view
+    addModelToRoot(root, makeModel().model)
+    addModelToRoot(root, makeModel().model)
+    expect(view.attach).toHaveBeenCalledTimes(1)
+    expect(view.attach).toHaveBeenCalledWith(viewer)
+    await viewer.attach(root)
+    expect(view.attach).toHaveBeenCalledTimes(1)
+
+    viewer.detach(root)
+    expect(view.detach).toHaveBeenCalledTimes(1)
+    await viewer.attach(root)
+    expect(view.attach).toHaveBeenCalledTimes(2)
+    expect(scene.children.filter(isModelRoot)).toHaveLength(1)
+    expect(view.dispose).not.toHaveBeenCalled()
+  })
+
+  it('detach, dispose the content, refill and attach: one root in the scene, the camera where it was (reload)', async () => {
+    const {viewer, scene, controls} = makeViewer()
+    const root = createModelRoot()
+    const first = makeModel()
+    await viewer.attach(root, {statePort: storeStatePort})
+    addModelToRoot(root, first.model)
+    await viewer.isolator.setModel(first.model)
+    controls.setLookAt(4, 5, 6, 1, 1, 1)
+
+    const viewState = viewer.detach(root)
+    disposeModelRoot(root)
+    const refill = makeModel()
+    addModelToRoot(root, refill.model)
+    controls.setLookAt(0, 0, 50, 0, 0, 0)
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+
+    expect(scene.children.filter(isModelRoot)).toHaveLength(1)
+    expect(root.children).toEqual([refill.model])
+    expect(viewer.IFC.context.items.ifcModels).toEqual([refill.model])
+    expect(viewer.isolator.ifcModel).toBe(refill.model)
+    expect(controls.getPosition().toArray()).toEqual([4, 5, 6])
+    expect(controls.getTarget().toArray()).toEqual([1, 1, 1])
+  })
+
+  it('a viewer\'s dispose detaches its root and frees nothing of it', async () => {
+    const {viewer, scene} = makeViewer()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    const {model, batch} = makeModel()
+    addModelToRoot(root, model)
+    const dispose = jest.spyOn(batch.geometry, 'dispose')
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await viewer.dispose()
+    } finally {
+      console.warn.mockRestore()
+    }
+    expect(scene.children.includes(root)).toBe(false)
+    expect(viewer.attached).toBeNull()
+    expect(dispose).not.toHaveBeenCalled()
+    expect(root.children).toEqual([model])
+  })
+})

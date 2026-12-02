@@ -28,7 +28,7 @@ const PRECISION = 6
 /**
  * Minimal stand-ins for IfcContext + IfcCamera: OrbitControl only reads
  * `context.modelRoot` (the session root the viewer shows, set by
- * ShareViewer#addModelRoot), `ifcCamera.perspectiveCamera` and
+ * ShareViewer#attach), `ifcCamera.perspectiveCamera` and
  * `ifcCamera.cameraControls` off them.
  *
  * @param {Scene} scene its session root, if any, is the viewer's

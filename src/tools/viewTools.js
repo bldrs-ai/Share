@@ -19,7 +19,7 @@ import {createAnalysisTools} from './analysisTools'
 import {elementBounds} from './elementBounds'
 import {assertResolved, nodeName, nodeType, nodesById, refMaker, resolveRefs, walkTree} from './refs'
 import {getSelectionFunnel} from './selectionFunnel'
-import {captureVisibility, restoreVisibility} from './visibilityState'
+import {captureVisibility, restoreVisibility} from '../viewer/three/visibilityState'
 
 
 /**

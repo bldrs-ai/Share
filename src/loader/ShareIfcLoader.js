@@ -44,6 +44,7 @@ import {getEngineHost} from '../engine/EngineHost'
 import {runIfcItemsMapParityCheck} from '../model/ifcItemsMapParity'
 import ProgressiveLoadSession from './ProgressiveLoadSession'
 import {beginLoadSelection, endLoadSelection} from '../model/streamingBatchPick'
+import {addModelToRoot, modelsOfRoot} from '../model/loadEvents'
 import debug, {DEBUG, WARN, isLogEnabled} from '../utils/debug'
 
 
@@ -396,11 +397,10 @@ function isEngineWorkerCandidate(loaderType, root) {
 export default class ShareIfcLoader {
   /**
    * @param {object} args
-   * @param {object} args.ifc The IFC namespace (`viewer.IFC`) — used
-   *   to reach `context.items.ifcModels` (model registry) and
-   *   `addIfcModel(model)` (registration for picking) from inside
-   *   `parse(...)`. What the load adds to a scene goes under its root
-   *   (`options.root`), never through the viewer.
+   * @param {object} args.ifc The IFC namespace (`viewer.IFC`), for its
+   *   `ifcLastError` slot. What the load adds to a scene goes under its root
+   *   (`options.root`), never through the viewer, and the viewer showing the
+   *   root registers the model for picking (layering.md §7 "2b").
    */
   constructor({ifc}) {
     if (!ifc) {
@@ -478,7 +478,7 @@ export default class ShareIfcLoader {
     // leak into this load's error path.
     this.ifcLastError = null
     ifc.ifcLastError = null
-    if (ifc.context.items.ifcModels.length !== 0) {
+    if (modelsOfRoot(root).length !== 0) {
       throw new Error('Model cannot be loaded.  A model is already present')
     }
     throwIfLoadAborted(signal)
@@ -763,11 +763,11 @@ export default class ShareIfcLoader {
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)
-      // Under the load's root, then registered for picking: addIfcModel puts
-      // nothing in a scene (layering.md §7 "2a"). Re-adding the incremental
-      // path's root, already under it, only moves it to the end.
-      root?.add(ifcModel)
-      ifc.addIfcModel(ifcModel)
+      // Under the load's root, which tells the viewer showing it to register
+      // the model for picking (model/loadEvents.js#addModelToRoot; layering.md
+      // §7 "2b"). Re-adding the incremental path's root, already under it,
+      // only moves it to the end.
+      addModelToRoot(root, ifcModel)
 
       // eslint-disable-next-line new-cap
       const matrixArr = await reads.GetCoordinationMatrix(modelID)

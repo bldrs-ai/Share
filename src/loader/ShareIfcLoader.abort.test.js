@@ -9,6 +9,7 @@
 // engine/engineModelLoad.abort.test.js's, and each engine's the contract
 // test's and ConwayEngine.test.js's).
 import ShareIfcLoader from './ShareIfcLoader'
+import {createModelRoot, modelsOfRoot} from '../model/loadEvents'
 import {assembleBatchedModel} from '../model/buildBatchedConwayModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
 import {createEngineModelLoad} from '../engine/engineModelLoad'
@@ -133,14 +134,15 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       loader.type = type
       const onError = jest.fn()
       const controller = new AbortController()
-      const parsing = loader.parse(new ArrayBuffer(4), jest.fn(), onError, {signal: controller.signal})
+      const root = createModelRoot()
+      const parsing = loader.parse(new ArrayBuffer(4), jest.fn(), onError, {signal: controller.signal, root})
       await Promise.resolve()
 
       controller.abort()
 
       await expect(parsing).rejects.toBeInstanceOf(LoadAbortedError)
       expect(engineLoad.abort).toHaveBeenCalledTimes(1)
-      expect(ifc.addIfcModel).not.toHaveBeenCalled()
+      expect(modelsOfRoot(root)).toEqual([])
       // Not a failure: nothing for readModel or CadView to report.
       expect(ifc.ifcLastError).toBeNull()
       expect(loader.ifcLastError).toBeNull()
@@ -171,9 +173,10 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       const loader = new ShareIfcLoader({ifc})
       loader.type = type
       const controller = new AbortController()
-      const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal})
+      const root = createModelRoot()
+      const model = await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal, root})
       expect(model).toBeTruthy()
-      expect(ifc.addIfcModel).toHaveBeenCalledWith(model)
+      expect(modelsOfRoot(root)).toEqual([model])
       controller.abort()
       expect(engineLoad.abort).not.toHaveBeenCalled()
     })
@@ -184,7 +187,8 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       loader.type = type
       const controller = new AbortController()
       controller.abort()
-      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal}))
+      const root = createModelRoot()
+      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal, root}))
         .rejects.toBeInstanceOf(LoadAbortedError)
       expect(createEngineModelLoad).not.toHaveBeenCalled()
     })
@@ -226,7 +230,8 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       const loader = new ShareIfcLoader({ifc})
       loader.type = type
 
-      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal}))
+      const root = createModelRoot()
+      await expect(loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {signal: controller.signal, root}))
         .rejects.toBeInstanceOf(LoadAbortedError)
 
       // The host gave the load a page engine of its own, not a worker, and
@@ -240,7 +245,7 @@ describe.each(['ifc', 'step'])('loader/ShareIfcLoader abort, %s', (type) => {
       // Dropped straight after the parse, before the streamed batches are
       // even assembled into a model.
       expect(finalize).not.toHaveBeenCalled()
-      expect(ifc.addIfcModel).not.toHaveBeenCalled()
+      expect(modelsOfRoot(root)).toEqual([])
       expect(ifc.ifcLastError).toBeNull()
     })
   })

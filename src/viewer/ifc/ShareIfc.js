@@ -126,21 +126,38 @@ export default class ShareIfc {
 
   /**
    * Register a built model with the model and raycast registries: push to
-   * `ifcModels` (model list) + `pickableIfcModels` (raycast targets).
-   * Called by `ShareIfcLoader.parse` (IFC, STEP) and `Loader.js` (GLB /
-   * OBJ / … after conversion), each once the model is under its load's root.
+   * `ifcModels` (model list) + `pickableIfcModels` (raycast targets). Called
+   * by the viewer's attach for each model under the root it shows, and as a
+   * load hands one over on that root (`modeladd`; viewer/rootAttachment.js),
+   * so the registry is the shown root's models (layering.md §7 "2b"). The
+   * loaders put the model under its root and register nothing
+   * (model/loadEvents.js#addModelToRoot).
    *
    * Registers only. The fork's `IfcManager.addIfcModel` also added the model
    * to the scene, and so did this until layering.md §7 "2a": that re-parented
-   * a model out of its session's root, which is what a viewer adds to its
-   * scene (ShareViewer#addModelRoot). Registering at attach rather than at
-   * load is 2b.
+   * a model out of its session's root.
    *
    * @param {object} ifcMesh the model root `Object3D`
    */
   addIfcModel(ifcMesh) {
     this.context.items.ifcModels.push(ifcMesh)
     this.context.items.pickableIfcModels.push(ifcMesh)
+  }
+
+
+  /**
+   * Take a model out of both registries: the root it is under is detached
+   * (viewer/rootAttachment.js). Leaves the model where it is in its root.
+   *
+   * @param {object} ifcMesh
+   */
+  removeIfcModel(ifcMesh) {
+    for (const list of [this.context?.items?.ifcModels, this.context?.items?.pickableIfcModels]) {
+      const at = list?.indexOf(ifcMesh) ?? -1
+      if (at >= 0) {
+        list.splice(at, 1)
+      }
+    }
   }
 
 
