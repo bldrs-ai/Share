@@ -721,6 +721,9 @@ export class ShareViewer {
    * @return {Promise<void>} settles once a filled root's model is bound
    */
   attach(root, {viewState = null, statePort = null, isCameraPinned = undefined} = {}) {
+    if (this._isDisposed) {
+      throw new Error('ShareViewer#attach: the viewer is disposed')
+    }
     if (this._attachment?.root === root) {
       return Promise.resolve()
     }
@@ -751,6 +754,12 @@ export class ShareViewer {
   /** @return {object|null} the session root this viewer shows */
   get attached() {
     return this._attachment?.root ?? null
+  }
+
+
+  /** @return {boolean} whether dispose() has run: nothing attaches to it then */
+  get isDisposed() {
+    return this._isDisposed
   }
 
 

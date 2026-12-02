@@ -308,6 +308,29 @@ describe('Containers/viewer', () => {
       expect(spies.clipperDispose).toHaveBeenCalledTimes(1)
     })
 
+    // layering.md §7 "2b": the root a viewer shows is the session's, so it
+    // leaves the scene before the walk below frees the viewer's own things.
+    it('takes the root it shows out of the scene before its walk, and frees none of it', () => {
+      const viewer = initViewer('/share/v/p')
+      const spies = attachDisposeSpies(viewer)
+      const rootGeometry = {dispose: jest.fn()}
+      const root = {geometry: rootGeometry, material: null}
+      const children = [{geometry: spies.meshGeometry, material: spies.meshMaterial}, root]
+      spies.fakeScene.traverse = jest.fn((cb) => [...children].forEach(cb))
+      Object.defineProperty(viewer, 'attached', {configurable: true, get: () => (children.includes(root) ? root : null)})
+      viewer.detach = jest.fn((r) => {
+        children.splice(children.indexOf(r), 1)
+        return {}
+      })
+
+      disposeViewer()
+
+      expect(viewer.detach).toHaveBeenCalledWith(root)
+      expect(viewer.detach.mock.invocationCallOrder[0]).toBeLessThan(spies.fakeScene.traverse.mock.invocationCallOrder[0])
+      expect(rootGeometry.dispose).not.toHaveBeenCalled()
+      expect(spies.meshGeometry.dispose).toHaveBeenCalledTimes(1)
+    })
+
     it('is idempotent — calling twice does not throw or double-dispose', () => {
       const viewer = initViewer('/share/v/p')
       const spies = attachDisposeSpies(viewer)

@@ -37,6 +37,11 @@ export class RootBinding {
     this.windowHandlers = {}
     this.isBound = true
     this.stopListening = session.onClosing(() => this.unbind())
+    // No view state, on purpose: in 2b each attach is of the root emptied for
+    // a new run, which the load's follow and CadView's placement frame. The
+    // `session.viewState` unbind keeps is for slices 4 and 2d, which attach a
+    // filled root; restoring it here would put a theme change's old camera
+    // over the reloaded model's framing.
     viewer.attach(session.root, {statePort: storeStatePort, viewState: null, isCameraPinned})
   }
 
@@ -83,3 +88,18 @@ export class RootBinding {
     this.session.viewState = this.viewer.detach(this.session.root) ?? this.session.viewState ?? null
   }
 }
+
+
+/**
+ * What CadView's `bindRoot` answers for a viewer already disposed: binds
+ * nothing. A run that is not aborted when its viewer is rebuilt (the in-app
+ * switch's kill switch, `disableSpaModelNav`) reaches its end against the
+ * disposed viewer of its render; that run's window handlers would only reach
+ * the disposed viewer, and an attach would throw into the load (review of
+ * #2427).
+ */
+export const NO_BINDING = Object.freeze({
+  bindWindowHandler: () => undefined,
+  unbind: () => undefined,
+  isFor: () => false,
+})

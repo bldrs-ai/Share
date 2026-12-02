@@ -2191,8 +2191,9 @@ are outside it).
 - **Rollback:** revert.
 - **As built** (#2324): §4.6 "As built in 2b" has what differs from the
   sketch. The root's content is freed by its session
-  (`ModelSession#close`, and `beginLoad`'s `dropScene_`, which slice 4
-  makes `dropScene()`), after `closing` lets the binder detach it; a
+  (`ModelSession#close`, and `ModelSession#dropScene()` at each run's
+  start, which slice 4 grows into the dormant drop above by releasing the
+  leases too), after `closing` lets the binder detach it; a
   viewer's dispose detaches what it shows and frees only its own things
   (`IfcContext#dispose` no longer disposes the registered models). The
   window handlers moved from `ModelSession` to the binder, so the session

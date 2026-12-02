@@ -323,7 +323,7 @@ export class ModelSession {
     /** @type {Set<object>} EngineLeases */
     this.leases = new Set()
     // Told, synchronously and first, when this session's scene goes: at close
-    // and when a new run starts over its root (`dropScene_`). The binder
+    // and when a new run starts over its root (`dropScene`). The binder
     // listens while the root is shown, and detaches it there (layering.md §4.6:
     // a root is never disposed while attached, and the session never calls
     // the viewer to make that so).
@@ -335,7 +335,7 @@ export class ModelSession {
     // Everything this session's loads add to a scene goes under it
     // (layering.md §4.3 `ctx.root`, slice 2a); the binder shows it in the
     // viewer (ShareViewer#attach, Containers/rootBinding.js). Its content is
-    // this session's to free, at close and at each new run (`dropScene_`,
+    // this session's to free, at close and at each new run (`dropScene`,
     // model/disposeRoot.js; slice 2b): a viewer frees only its own things.
     this.root = createModelRoot()
     // What the root's last detach returned (`{camera, planes, visibility}`,
@@ -374,7 +374,7 @@ export class ModelSession {
     // rather than drawing the last one's model again beside its own (a theme
     // change rebuilds the viewer, then runs again here; the authed retry runs
     // again into the same viewer).
-    this.dropScene_()
+    this.dropScene()
     if (previous !== null) {
       const wasGivenUp = isAborted(previous.signal) && !previous.isComplete
       previous.leave()
@@ -442,12 +442,12 @@ export class ModelSession {
 
   /**
    * Tell the closing listeners, then free the root's content
-   * (model/disposeRoot.js), leaving it empty for a next run. Slice 4 makes
-   * this `dropScene()` (layering.md §4.6), for `reload` and the scene tier.
-   *
-   * @private
+   * (model/disposeRoot.js), leaving it empty for a next run: at each run's
+   * start, and when the view gives up its viewer with no run to follow (no
+   * WebGL). Slice 4 grows this into layering.md §4.6's `dropScene()` (the
+   * leases released too), for `reload` and the scene tier.
    */
-  dropScene_() {
+  dropScene() {
     this.emitClosing_()
     disposeModelRoot(this.root)
   }

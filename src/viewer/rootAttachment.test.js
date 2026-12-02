@@ -220,6 +220,60 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     expect(controls.getTarget().toArray()).toEqual([1, 1, 1])
   })
 
+  it('a model still being bound when its root detaches is not left on the isolator', async () => {
+    const {viewer} = makeViewer()
+    const root = createModelRoot()
+    const {model} = makeModel()
+    addModelToRoot(root, model)
+    const binding = viewer.attach(root, {statePort: storeStatePort})
+    viewer.detach(root)
+    await binding
+    expect(viewer.isolator.ifcModel).toBeNull()
+    expect(viewer.isolator.visualElementsIds).toEqual([])
+    expect(viewer.isolator.spatialStructure).toEqual({})
+  })
+
+  it('a later model\'s bind is not undone by an earlier one that settles after it', async () => {
+    const {viewer} = makeViewer()
+    const first = createModelRoot()
+    const second = createModelRoot()
+    const a = makeModel()
+    const b = makeModel()
+    // Each tree has a storey the other lacks, so whose tree the isolator read
+    // shows.
+    b.tree.children[0].children[0].children.push(
+      {expressID: 999, type: 'IFCBUILDINGSTOREY', children: [{expressID: 998, children: []}]})
+    a.tree.children[0].children[0].children.push(
+      {expressID: 777, type: 'IFCBUILDINGSTOREY', children: [{expressID: 776, children: []}]})
+    addModelToRoot(first, a.model)
+    addModelToRoot(second, b.model)
+    const binding = viewer.attach(first, {statePort: storeStatePort})
+    await viewer.attach(second, {statePort: storeStatePort})
+    await binding
+    expect(viewer.isolator.ifcModel).toBe(b.model)
+    expect(Object.keys(viewer.isolator.spatialStructure)).toContain('999')
+    expect(Object.keys(viewer.isolator.spatialStructure)).not.toContain('777')
+  })
+
+  it('a step that fails still leaves the root out of the scene and the isolator off its state', async () => {
+    const {viewer, scene} = makeViewer()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    addModelToRoot(root, makeModel().model)
+    viewer.forgetModelPaint = () => {
+      throw new Error('paint teardown failed')
+    }
+    // Logged at debug's WARN, which the test setup silences.
+    viewer.detach(root)
+    expect(scene.children.includes(root)).toBe(false)
+    expect(viewer.context.getModelRoot()).toBeNull()
+    expect(viewer.isolator.statePort).not.toBe(storeStatePort)
+    expect(viewer.IFC.context.items.ifcModels).toEqual([])
+  })
+
+  // What a viewer's dispose leaves of a root (this test), and that neither of
+  // the two places that used to free its content does any more
+  // (context.test.js, Containers/viewer.test.js).
   it('a viewer\'s dispose detaches its root and frees nothing of it', async () => {
     const {viewer, scene} = makeViewer()
     const root = createModelRoot()
@@ -227,11 +281,13 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     const {model, batch} = makeModel()
     addModelToRoot(root, model)
     const dispose = jest.spyOn(batch.geometry, 'dispose')
-    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const warn = jest.spyOn(console, 'warn')
     try {
       await viewer.dispose()
+      // Not a dispose step that failed quietly.
+      expect(warn).not.toHaveBeenCalled()
     } finally {
-      console.warn.mockRestore()
+      warn.mockRestore()
     }
     expect(scene.children.includes(root)).toBe(false)
     expect(viewer.attached).toBeNull()

@@ -85,7 +85,7 @@ import {
 import {elementSelection} from './selection'
 import {partsToPath} from './urls'
 import {initViewer} from './viewer'
-import {RootBinding} from './rootBinding'
+import {NO_BINDING, RootBinding} from './rootBinding'
 import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 import {placeModelInScene, reapplyHiddenElements} from './modelPlacement'
@@ -379,6 +379,10 @@ export default function CadView({
         // instead of being recorded (review of #2417, round 2).
         sessionHost.active?.job?.leave()
         sessionHost.active?.releaseLeases()
+        // Likewise the root's content, which the binder took out of the
+        // disposed viewer (above): no next run frees it either (review of
+        // #2427).
+        sessionHost.active?.dropScene()
         return
       }
       // Apply the persisted §6e render look (profile-menu toggle). Runs on
@@ -406,12 +410,16 @@ export default function CadView({
    * its start and again at its end, and an authed retry is the same run.
    *
    * @param {object} job the run (see onViewerInternal)
-   * @return {RootBinding}
+   * @return {RootBinding|object} the binding, or NO_BINDING when this
+   *   render's viewer has been disposed
    */
   function bindRoot(job) {
     const current = rootBindingRef.current
     if (current?.isFor(job.session, viewer)) {
       return current
+    }
+    if (viewer.isDisposed) {
+      return NO_BINDING
     }
     current?.unbind()
     rootBindingRef.current = new RootBinding(job.session, viewer, {

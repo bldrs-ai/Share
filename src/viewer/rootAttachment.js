@@ -2,6 +2,7 @@ import {Vector3} from 'three'
 import {LoadEvent, modelsOfRoot} from '../model/loadEvents'
 import {LoadFollower} from './loadFollow'
 import {requestPaint} from './three/renderDemand'
+import debug, {WARN} from '../utils/debug'
 import {NO_VISIBILITY, captureVisibility, restoreVisibility} from './three/visibilityState'
 
 
@@ -102,34 +103,42 @@ export class RootAttachment {
   detach() {
     const {viewer, root} = this
     this.isDetached = true
-    // First, so whatever follows can't leave the root's loads reaching a
-    // viewer that no longer shows it.
-    root.removeEventListener(LoadEvent.MODEL, this.onModel)
-    this.follower?.dispose()
-    this.follower = null
     const isolator = viewer.isolator
-    const viewState = {
-      camera: captureCamera(viewer),
-      planes: capturePlanes(viewer),
-      // Nothing is hidden or isolated without a model (a root detached
-      // mid-load).
-      visibility: isolator?.ifcModel ? captureVisibility(isolator) : NO_VISIBILITY,
-    }
     const models = modelsOfRoot(root)
-    if (isolator?.ifcModel) {
-      // Its own port first, so taking the hides and isolation off the model
-      // writes nothing to the model's state: the next attach puts them back
-      // from `viewState.visibility`, and the state still says what they are.
-      isolator.setStatePort(null)
-      restoreVisibility(isolator, NO_VISIBILITY)
-    }
-    isolator?.setStatePort(null)
-    viewer.forgetModelPaint(models)
-    isolator?.setModel(null)
+    let viewState = {camera: null, planes: [], visibility: NO_VISIBILITY}
+    // Each step on its own (`attempt`): detach runs on the way to freeing the
+    // root (the session's `closing`), so one step's failure must not leave the
+    // root in the scene, or the isolator on the model's state, when its
+    // content is disposed (review of #2427). The last three always run.
+    attempt('stop following', () => {
+      root.removeEventListener(LoadEvent.MODEL, this.onModel)
+      this.follower?.dispose()
+      this.follower = null
+    })
+    attempt('save the view state', () => {
+      viewState = {
+        camera: captureCamera(viewer),
+        planes: capturePlanes(viewer),
+        // Nothing is hidden or isolated without a model (a root detached
+        // mid-load).
+        visibility: isolator?.ifcModel ? captureVisibility(isolator) : NO_VISIBILITY,
+      }
+    })
+    // Its own port first, so taking the hides and isolation off the model
+    // writes nothing to the model's state: the next attach puts them back
+    // from `viewState.visibility`, and the state still says what they are.
+    attempt('detach the state', () => isolator?.setStatePort(null))
+    attempt('take the visibility off', () => {
+      if (isolator?.ifcModel) {
+        restoreVisibility(isolator, NO_VISIBILITY)
+      }
+    })
+    attempt('take the paint off', () => viewer.forgetModelPaint(models))
+    attempt('release the isolator', () => isolator?.setModel(null))
     // Its MeshClipper holds the model, and its arrows are in the scene.
-    viewer.clipper?.setModel(null)
-    models.forEach((model) => viewer.IFC?.removeIfcModel?.(model))
-    this.attachedView?.detach?.(viewer)
+    attempt('release the clipper', () => viewer.clipper?.setModel(null))
+    attempt('unregister', () => models.forEach((model) => viewer.IFC?.removeIfcModel?.(model)))
+    attempt('detach the view resources', () => this.attachedView?.detach?.(viewer))
     this.attachedView = null
     root.removeFromParent()
     viewer.context.setModelRoot(null)
@@ -177,8 +186,9 @@ export class RootAttachment {
     const isolator = viewer.isolator
     if (isolator) {
       await isolator.setModel(model)
+      // Detached meanwhile: the detach's `setModel(null)` superseded this
+      // one, whose writes after its await were dropped (IfcIsolator#setModel).
       if (this.isDetached) {
-        isolator.setModel(null)
         return
       }
       if (viewState?.visibility) {
@@ -257,4 +267,19 @@ function capturePlanes(viewer) {
   return (viewer.clipper?.planes ?? []).map(({normal, point, direction, offset}) => ({
     normal: normal.toArray(), point: point.toArray(), direction, offset,
   }))
+}
+
+
+/**
+ * Run one step of a detach, logging rather than throwing its failure.
+ *
+ * @param {string} step what it does, for the log
+ * @param {Function} fn
+ */
+function attempt(step, fn) {
+  try {
+    fn()
+  } catch (e) {
+    debug(WARN).warn(`ShareViewer#detach: could not ${step}:`, e)
+  }
 }

@@ -224,6 +224,8 @@ export default class IfcIsolator {
   // viewer was handed at attach (`setStatePort`). Detached, a port of its own,
   // so nothing the isolator does then reaches a model's state.
   statePort = createMemoryStatePort(DETACHED_STATE)
+  // Counts setModel calls, so only the latest writes after its await.
+  _modelGeneration = 0
 
   /**
    * Instantiates a new instance of IfcIsolator
@@ -298,6 +300,11 @@ export default class IfcIsolator {
    * @param {Mesh|object|null} ifcModel The loaded ifc model (Mesh or Group)
    */
   async setModel(ifcModel) {
+    // Only the latest call writes after its await: a `setModel(model)` still
+    // reading its tree when a detach's `setModel(null)` (or the next model's
+    // `setModel`) runs must not put the model it was handed back on the
+    // isolator, or clear the newer one (review of #2427).
+    const generation = ++this._modelGeneration
     if (ifcModel === null) {
       this.ifcModel = null
       this.visualElementsIds = []
@@ -320,7 +327,11 @@ export default class IfcIsolator {
     // (an `Int8Array(1)` serial) is not an element list, so read the objects.
     if (isSceneGraphModel(ifcModel)) {
       this.visualElementsIds = sceneGraphElementIds(ifcModel)
-      this.collectSpatialElementsId(await this._getSpatialStructure())
+      const tree = await this._getSpatialStructure()
+      if (generation !== this._modelGeneration) {
+        return
+      }
+      this.collectSpatialElementsId(tree)
       this.hiddenOccurrences.clear()
       this.hiddenOccurrencePaths.clear()
       // Its keys are `hiddenOccurrences` keys, so it goes with them.
@@ -371,7 +382,9 @@ export default class IfcIsolator {
     if (foundBatched) {
       this.visualElementsIds = [...ids]
       const rootElement = await this._getSpatialStructure()
-      this.collectSpatialElementsId(rootElement)
+      if (generation === this._modelGeneration) {
+        this.collectSpatialElementsId(rootElement)
+      }
       return
     }
     if (ifcModel.geometry && ifcModel.geometry.attributes) {
@@ -410,7 +423,9 @@ export default class IfcIsolator {
     }
     this.visualElementsIds = [...ids]
     const rootElement = await this._getSpatialStructure()
-    this.collectSpatialElementsId(rootElement)
+    if (generation === this._modelGeneration) {
+      this.collectSpatialElementsId(rootElement)
+    }
   }
 
 
