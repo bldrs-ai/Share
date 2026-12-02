@@ -36,7 +36,7 @@ describe('app/shortcutKeys', () => {
   /**
    * Dispatch a keydown event originating from the canvas.
    *
-   * @param {string} code KeyboardEvent.code value, e.g. 'KeyQ'
+   * @param {string} code KeyboardEvent.code value, e.g. 'KeyH'
    */
   function dispatchKey(code) {
     const event = new KeyboardEvent('keydown', {code, bubbles: true})
@@ -46,7 +46,7 @@ describe('app/shortcutKeys', () => {
 
   it('does nothing once its viewer is disposed', () => {
     viewer._isDisposed = true
-    for (const code of ['KeyQ', 'KeyW', 'KeyA', 'KeyH', 'KeyU', 'KeyI', 'KeyR']) {
+    for (const code of ['Delete', 'Escape', 'KeyH', 'KeyU', 'KeyI', 'KeyR']) {
       dispatchKey(code)
     }
     expect(viewer.clipper.createPlane).not.toHaveBeenCalled()
@@ -62,31 +62,32 @@ describe('app/shortcutKeys', () => {
   it('ignores key events whose target is not a CANVAS', () => {
     const input = document.createElement('input')
     document.body.appendChild(input)
-    const event = new KeyboardEvent('keydown', {code: 'KeyQ', bubbles: true})
+    const event = new KeyboardEvent('keydown', {code: 'Delete', bubbles: true})
     input.dispatchEvent(event)
     input.remove()
 
-    expect(viewer.clipper.createPlane).not.toHaveBeenCalled()
+    expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
   })
 
   it('ignores key events with no target', () => {
-    window.onkeydown({code: 'KeyQ'})
+    window.onkeydown({code: 'Delete'})
+    expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
+  })
+
+  it('Delete and Backspace delete a clip plane', () => {
+    dispatchKey('Delete')
+    dispatchKey('Backspace')
+    expect(viewer.clipper.deletePlane).toHaveBeenCalledTimes(2)
+  })
+
+  // The camera's keys (view-250, #2433): WalkController handles them.
+  it('leaves WASD, Q and E to the camera', () => {
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']) {
+      dispatchKey(code)
+    }
     expect(viewer.clipper.createPlane).not.toHaveBeenCalled()
-  })
-
-  it('KeyQ creates a clip plane', () => {
-    dispatchKey('KeyQ')
-    expect(viewer.clipper.createPlane).toHaveBeenCalledTimes(1)
-  })
-
-  it('KeyW deletes a clip plane', () => {
-    dispatchKey('KeyW')
-    expect(viewer.clipper.deletePlane).toHaveBeenCalledTimes(1)
-  })
-
-  it('KeyA clears the selection', () => {
-    dispatchKey('KeyA')
-    expect(selectItemsInScene).toHaveBeenCalledWith([])
+    expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
+    expect(selectItemsInScene).not.toHaveBeenCalled()
   })
 
   it('Escape clears the selection', () => {

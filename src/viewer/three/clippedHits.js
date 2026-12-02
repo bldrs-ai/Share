@@ -6,7 +6,7 @@
  * still meets the walls and windows the plane removed from view, nearest
  * first, so hover and click picked them instead of the interior behind them.
  * Every pick against the scene (`Picker#castRay`, the click;
- * `IfcRaycaster#castRay`, the hover and the Q shortcut; `PlaceMark`'s drop)
+ * `IfcRaycaster#castRay`, the hover and the clipper's Delete shortcut; `PlaceMark`'s drop)
  * passes its hits through here by way of visibleHits.js, so batched and
  * non-batched models, IFC, STEP, GLB, OBJ and STL alike get the same answer.
  *

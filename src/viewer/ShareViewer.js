@@ -1821,21 +1821,43 @@ export class ShareViewer {
   }
 
 
+  /** Take the hover highlight off, wherever it was drawn. */
+  clearHover() {
+    this.selector.togglePreselectionVisibility(false)
+    this._clearPreselectionForAllModels()
+    // A hover the overlay drew asked for its own clear; one painted any
+    // other way needs a full paint to come off (`_askForHoverPaint`).
+    if (this._isHoverPaintedInFull) {
+      this._isHoverPaintedInFull = false
+      requestPaint()
+    }
+  }
+
+
+  /**
+   * Stop or restart hover highlighting (Street View mode stops it while
+   * walking). Stopping takes the current hover off.
+   *
+   * @param {boolean} isSuspended
+   */
+  setHoverSuspended(isSuspended) {
+    this._isHoverSuspended = Boolean(isSuspended)
+    if (this._isHoverSuspended) {
+      this.clearHover()
+    }
+  }
+
+
   /**
    * Highlights the item pointed by the cursor.
    *
    */
   async highlightIfcItem() {
-    const found = this.context.castRayIfc()
+    // Street View mode (viewer/walk/WalkController.js): the pointer is locked
+    // or drives the look, so what's under it isn't being pointed at.
+    const found = this._isHoverSuspended ? null : this.context.castRayIfc()
     if (!found) {
-      this.selector.togglePreselectionVisibility(false)
-      this._clearPreselectionForAllModels()
-      // A hover the overlay drew asked for its own clear; one painted any
-      // other way needs a full paint to come off (`_askForHoverPaint`).
-      if (this._isHoverPaintedInFull) {
-        this._isHoverPaintedInFull = false
-        requestPaint()
-      }
+      this.clearHover()
       return
     }
     const id = this.getPickedItemId(found)

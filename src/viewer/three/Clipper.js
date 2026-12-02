@@ -18,7 +18,8 @@ import MeshClipper from './MeshClipper'
  *      mousemove to gate hover-picking. These are viewer-session state,
  *      not per-model — they outlive the `MeshClipper`, which is rebuilt
  *      on every `setModel`.
- *   2. The Q/W keyboard shortcuts (`createPlane` / `deletePlane`) and the
+ *   2. The Delete keyboard shortcut (`deletePlane`; Q's `createPlane` was
+ *      retired when WASD became the camera's, view-250) and the
  *      cut-plane menu (`createFromNormalAndCoplanarPoint`) both reach
  *      `viewer.clipper` through a stable name; mapping those names onto
  *      the backend in one place keeps call-sites untouched.
@@ -39,8 +40,8 @@ import MeshClipper from './MeshClipper'
  *
  *   clipper.setModel(model)                                  // (re)bind impl
  *   clipper.createFromNormalAndCoplanarPoint(normal, point, direction?, offset?)
- *   clipper.createPlane()                                    // Q shortcut (at cursor)
- *   clipper.deletePlane()                                    // W shortcut (at cursor)
+ *   clipper.createPlane()                                    // at cursor
+ *   clipper.deletePlane()                                    // Delete shortcut (at cursor)
  *   clipper.deleteAllPlanes()
  *   clipper.setInteractionEnabled(enabled)
  *   clipper.dispose()

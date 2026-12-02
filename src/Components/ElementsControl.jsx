@@ -5,6 +5,7 @@ import {TooltipIconButton} from './Buttons'
 import CutPlaneMenu from './CutPlane/CutPlaneMenu'
 import ResidencyControl from './Residency/ResidencyControl'
 import {noteUserDisplayChange} from './Share/viewLink'
+import WalkControl from './Walk/WalkControl'
 import {
   Close as CloseIcon,
   FilterCenterFocus as FilterCenterFocusIcon,
@@ -43,6 +44,7 @@ export default function ElementsControl({deselectItems}) {
   const hiddenElements = useStore((state) => state.hiddenElements)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
+  const walkMode = useStore((state) => state.walkMode)
   const isSelected = selectedElement !== null
   // `hiddenElements` is a sparse map keyed by expressID with `true`
   // for currently-hidden, `false` for explicitly-unhidden, missing
@@ -74,7 +76,7 @@ export default function ElementsControl({deselectItems}) {
          * Enables/disables the ViewCube widget; state persists via the
          * store's ViewCubeSlice.
          */}
-        {!isTempIsolationModeOn &&
+        {!isTempIsolationModeOn && walkMode === 'off' &&
          <TooltipIconButton
            title='View cube'
            onClick={toggleIsViewCubeVisible}
@@ -84,6 +86,13 @@ export default function ElementsControl({deselectItems}) {
            selected={isViewCubeVisible}
            dataTestId='control-button-view-cube'
          />}
+
+        {/*
+         * Street View mode (view-250, #2433): drop a person into the model
+         * and walk it in first person. Stays during isolation: walking an
+         * isolated subset is a way to look round just that part.
+         */}
+        <WalkControl/>
 
         {/*
          * Residency (demand-model eviction / infill). Grouped with the
