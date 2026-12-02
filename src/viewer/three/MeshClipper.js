@@ -232,6 +232,7 @@ export default class MeshClipper {
   deleteAllPlanes() {
     this.planes.forEach((planeData) => {
       this.viewer.context.getScene().remove(planeData.arrow)
+      planeData.arrow.dispose?.()
     })
     this.planes = []
     this._clippingPlanes.length = 0
@@ -254,6 +255,7 @@ export default class MeshClipper {
       return
     }
     this.viewer.context.getScene().remove(planeData.arrow)
+    planeData.arrow.dispose?.()
     this.planes.splice(index, 1)
     const planeIndex = this._clippingPlanes.indexOf(planeData.plane)
     if (planeIndex !== -1) {

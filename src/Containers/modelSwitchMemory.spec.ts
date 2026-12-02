@@ -183,21 +183,30 @@ describeMobileAndDesktop('open-205: an in-app model switch frees the engine it l
     expect(workers[1].closed, 'B\'s engine worker must still run').toBe(false)
   })
 
-  test('A\'s model is collected', async ({page}) => {
-    await switchInApp(page)
-    expect(await stillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
-  })
+  // Each with a viewer per open (the default until open-t200 slice 2e) and
+  // with one viewer for the page (`singleViewer`, slice 2d), where nothing
+  // the viewer keeps may hold A: the same assertion, unchanged (layering.md
+  // §8, "The kill-switch path").
+  for (const viewerFeature of ['', 'singleViewer']) {
+    const named = viewerFeature ? ` (${viewerFeature})` : ''
+    const withViewer = (feature: string) => [viewerFeature, feature].filter(Boolean).join(',')
 
-  // The kill switch keeps the engine on the main thread, so nothing
-  // terminates it: A's IfcAPI and its WASM heap go only once nothing reaches
-  // them.
-  test('on the main-thread engine, A\'s model and its IfcAPI are collected', async ({page}) => {
-    await switchInApp(page, 'disableEngineWorker')
-    expect(await page.evaluate(() =>
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      Object.keys((window as any).__leftWeakRefs)), 'A ran on a main-thread IfcAPI').toEqual(['model', 'ifcAPI'])
-    expect(await stillReachableAfterGc(page), 'A\'s model and IfcAPI must be garbage-collected').toEqual([])
-  })
+    test(`A's model is collected${named}`, async ({page}) => {
+      await switchInApp(page, withViewer(''))
+      expect(await stillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+    })
+
+    // The kill switch keeps the engine on the main thread, so nothing
+    // terminates it: A's IfcAPI and its WASM heap go only once nothing reaches
+    // them.
+    test(`on the main-thread engine, A's model and its IfcAPI are collected${named}`, async ({page}) => {
+      await switchInApp(page, withViewer('disableEngineWorker'))
+      expect(await page.evaluate(() =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        Object.keys((window as any).__leftWeakRefs)), 'A ran on a main-thread IfcAPI').toEqual(['model', 'ifcAPI'])
+      expect(await stillReachableAfterGc(page), 'A\'s model and IfcAPI must be garbage-collected').toEqual([])
+    })
+  }
 
   test('while B loads, the store holds nothing of A', async ({page}) => {
     // B held at its index: the stretch in which, before #2011 step A, the
@@ -278,7 +287,7 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
     await holdLoadAtIndex(page, 1)
   })
 
-  for (const {label, path, fileName, isWorker, isFromUrl} of [
+  for (const {label, path, fileName, isWorker, isFromUrl, feature} of [
     {label: 'IFC in the engine worker', path: HOME_PATH, fileName: 'index.ifc', isWorker: true},
     // A from a generic URL (`/v/u/…`), a route outside the parent route of
     // `/v/gh` (ShareRoutes.jsx): the open of B remounts Share and CadView, so
@@ -289,6 +298,13 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
     {label: 'STEP in the engine worker', path: '/share/v/p/index.step', fileName: 'index.step', isWorker: true},
     {label: 'IFC on the main-thread engine', path: HOME_PATH, fileName: 'index.ifc', isWorker: false,
       feature: 'disableEngineWorker'},
+    // One viewer for the page (open-t200 slice 2d): A's root goes with its
+    // session and B's is attached into the same viewer, which a remount
+    // across route families moves into the next CadView's container.
+    {label: 'IFC in the engine worker, from a generic URL, with one viewer', path: HOME_PATH,
+      fileName: 'index.ifc', isWorker: true, isFromUrl: true, feature: 'singleViewer'},
+    {label: 'IFC on the main-thread engine, with one viewer', path: HOME_PATH, fileName: 'index.ifc',
+      isWorker: false, feature: 'singleViewer,disableEngineWorker'},
   ].map((leg) => ({...leg, path: `${leg.path}${leg.feature ? `?feature=${leg.feature}` : ''}`}))) {
     test(`${label}: A's load stops, B loads, and nothing of A is left`, async ({page, baseURL}) => {
       const workers = watchEngineWorkers(page)
@@ -301,7 +317,8 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
         }
       })
       // The hosted index.ifc by its plain URL, as a link to any server gives it.
-      await page.goto(isFromUrl ? `/share/v/u/${new URL('/index.ifc', baseURL).href}` : path,
+      const query = feature ? `?feature=${feature}` : ''
+      await page.goto(isFromUrl ? `/share/v/u/${new URL('/index.ifc', baseURL).href}${query}` : path,
         {waitUntil: 'domcontentloaded'})
 
       // A at its index, held: tree, title and report up, not ready.
@@ -378,6 +395,16 @@ describeMobileAndDesktop('open-205: a switch while the model is still loading ab
         expect(await page.evaluate(() =>
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (window as any).store.getState().model?.engine?.closed)).toBe(false)
+      }
+      // One viewer for the page: the switch, and the remount from `/v/u`,
+      // kept it, its canvas in the CadView now mounted.
+      if (feature?.includes('singleViewer')) {
+        expect(await page.evaluate(() => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const w = window as any
+          const canvas = w.store.getState().viewer.context.getDomElement()
+          return {builds: w.__bldrsViewerCounts().builds, isShown: document.getElementById('viewer-container')?.contains(canvas)}
+        }), 'one viewer, shown in the CadView mounted now').toEqual({builds: 1, isShown: true})
       }
     })
   }

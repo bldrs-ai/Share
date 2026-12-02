@@ -44,6 +44,8 @@ import {gtagEvent} from '../privacy/analytics'
 import {MotionAO} from './motionAO'
 import LightingGui from './three/LightingGui'
 import {requestPaint} from './three/renderDemand'
+import {viewerCounts} from './viewerCounts'
+import {expressIdOfFace} from '../engine/ShareIfcManager'
 import {
   applyBatchedInstancePreselection,
   applyBatchedInstanceSelection,
@@ -280,6 +282,7 @@ export class ShareViewer {
     // node_modules IfcContext, now our vendored copy).
     const ifcContext = new IfcContext(options)
     this.context = new ThreeContext(ifcContext)
+    viewerCounts.builds++
     // Slice 5d.4: in-repo Conway-backed IFC namespace (was the fork's
     // `IfcManager` via `makeForkIfc(ifcContext)`).
     // Its engine is the viewer build's idle ConwayEngine, a lease the
@@ -705,6 +708,19 @@ export class ShareViewer {
 
 
   /**
+   * Show the canvas in `container` (Containers/viewer.js#keptViewer): the
+   * page's one viewer outlives the CadView that built it when a route change
+   * remounts CadView (open-t200 slice 2d).
+   *
+   * @param {HTMLElement} container
+   */
+  moveTo(container) {
+    this.IFC?.context?.moveTo?.(container)
+    requestPaint()
+  }
+
+
+  /**
    * Set the scene's background colour in place: the day/night theme's
    * `sceneBackground` (theme/Palette.js). Under one viewer for the page
    * (utils/singleViewerMode.js, slice 2c) a theme change calls this
@@ -792,6 +808,7 @@ export class ShareViewer {
     }
     this.detach(this.attached)
     this._attachment = new RootAttachment(this, root, {statePort, isCameraPinned})
+    viewerCounts.attaches++
     return this._attachment.attach({viewState})
   }
 
@@ -984,112 +1001,6 @@ export class ShareViewer {
         console.warn('context.dispose failed:', e)
       }
     }
-  }
-
-  /**
-   *
-   * @param {Array} hits
-   * @return {Array} results
-   */
-  async getSelectedElementsProps(hits) {
-    const manager = this.IFC.loader.ifcManager
-    // TODO: Update this to use the modelID
-    const modelID = 0
-    const results = []
-    for (const expressID of hits) {
-      const props = await this.IFC.getProperties(modelID, expressID, false, false)
-      // getProperties honors a null contract (null/undefined ids → null);
-      // skip rather than deref (#1545).
-      if (!props) {
-        continue
-      }
-      // Conway's getItemProperties (via getLine) returns the entity with
-      // `type` as the numeric IFC type code; `getIfcType` maps that code
-      // to its name (e.g. 1095909175 → 'IFCWALL'). Passing the expressID
-      // here — the pre-#1545 behavior — looked up the wrong key. Guarded
-      // on number so an already-stringified type passes through intact.
-      if (typeof props.type === 'number') {
-        props.type = manager.getIfcType(modelID, props.type)
-      }
-      results.push({modelID, expressID, props})
-    }
-    return results
-  }
-
-  /**
-   *
-   * @param {number} floorNumber
-   * @return {Array} structure
-   */
-  async getByFloor(floorNumber) {
-    // 1. get the full project hierarchy (includeProperties for Elevation)
-    const manager = this.IFC.loader.ifcManager
-    const structure = await manager.getSpatialStructure(0, true)
-    const projectNode = Array.isArray(structure) ?
-      structure[0] :
-      structure
-    if (!projectNode) {
-      console.warn('No project node found in spatial structure')
-      return []
-    }
-
-    // helper: pull out every IfcBuildingStorey node
-    /**
-     * @param {object} node
-     * @param {Array} out
-     * @return {Array} storeys
-     */
-    function collectStoreys(node, out = []) {
-      if (node.type === 'IFCBUILDINGSTOREY') {
-        out.push(node)
-      }
-      for (const c of node.children || []) {
-        collectStoreys(c, out)
-      }
-      return out
-    }
-
-    // 2. extract & sort by Elevation
-    const storeys = collectStoreys(projectNode)
-      .map((s) => ({
-        id: s.expressID,
-        elev: Number(s.properties?.Elevation?.value ?? 0),
-        node: s,
-      }))
-      .sort((a, b) => a.elev - b.elev)
-
-    // 3. pick the requested floor (1-indexed)
-    const idx = floorNumber - 1
-    if (idx < 0 || idx >= storeys.length) {
-      console.warn(`Floor ${floorNumber} out of range (1–${storeys.length})`)
-      return []
-    }
-    const floorNode = storeys[idx].node
-
-    // 4. collect all expressIDs under this storey via node.children
-    /**
-     * @param {object} node
-     * @param {Array} out
-     * @return {Array} elements
-     */
-    function collectElements(node) {
-      const out = [];
-      (node.children || []).forEach((child) => {
-        // grab the ID of this child
-        if (typeof child.expressID === 'number') {
-          out.push(child.expressID)
-        }
-        // recurse into its children
-        out.push(...collectElements(child))
-      })
-      return out
-    }
-
-    // 4. get every element on that floor
-    const elementIDs = collectElements(floorNode)
-
-
-    return elementIDs
   }
 
   /**
@@ -2334,8 +2245,15 @@ export class ShareViewer {
     if (!areDefinedAndNotNull(mesh.geometry, picked.faceIndex)) {
       return null
     }
-    const ifcManager = this.IFC
-    return ifcManager.loader.ifcManager.getExpressId(mesh.geometry, picked.faceIndex)
+    // The viewer's one manager with a viewer per open; with one viewer for
+    // the page (open-t200 slice 2d) there is none, and the picked model's own
+    // answers: a mesh model's (Loader.js#convertToShareModel) is patched for
+    // it, and a model without one reads the per-vertex attribute as the
+    // viewer's did.
+    const manager = this.IFC?.loader?.ifcManager ?? this._modelForPickedObject(mesh)?.ifcManager
+    return typeof manager?.getExpressId === 'function' ?
+      manager.getExpressId(mesh.geometry, picked.faceIndex) :
+      expressIdOfFace(mesh.geometry, picked.faceIndex)
   }
 
 

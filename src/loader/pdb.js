@@ -14,10 +14,10 @@ import {
 
 /**
  * @param {object} pdb
- * @param {object} viewer
+ * @param {object} _viewer unused: a loader's fixup takes the viewer, and this one writes nothing to it
  * @return {Group}
  */
-export default function pdbToThree(pdb, viewer) {
+export default function pdbToThree(pdb, _viewer) {
   // Ensure bonds exist before we copy/translate geometry
   ensureBondsIfMissing(pdb)
 
@@ -105,12 +105,14 @@ export default function pdbToThree(pdb, viewer) {
     root.add(bondMesh)
   }
 
-  viewer.getProperties = (modelId, expressId) => {
-    return {
-      id: expressId,
-      element: lookupName(pdb.json, expressId),
-    }
-  }
+  // On the molecule, not the viewer: CadView reads a model's own
+  // `getItemProperties` first, and with one viewer for the page (open-t200
+  // slice 2d) a reader set on the viewer outlived the molecule, keeping its
+  // atoms reachable and answering for the next model (review of #2437).
+  root.getItemProperties = (expressId) => ({
+    id: expressId,
+    element: lookupName(pdb.json, expressId),
+  })
 
   root.getPropertySets = () => []
   root.type = 'Molecule'

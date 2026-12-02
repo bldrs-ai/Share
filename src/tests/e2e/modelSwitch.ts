@@ -23,6 +23,11 @@ export const WALL_LINK = 'https://github.com/bldrs-ai/test-models/main/ifc/misc/
 // Long enough for a fixture-sized model on a loaded CI shard, as
 // waitForModelReady's own default is for one load.
 const SWITCH_TIMEOUT_MS = 30_000
+// Forced GCs before giving up on a WeakRef. One usually does it; a few cover
+// what a GC finalizes only on the next (V8 clears a WeakRef only after the
+// task that last dereferenced it).
+const GC_ROUNDS = 5
+const GC_PAUSE_MS = 100
 const WRITER_IDLE_TIMEOUT_MS = 30_000
 
 
@@ -228,4 +233,53 @@ export function dropGlbArtifacts(page: Page): Promise<number> {
     await walk(await navigator.storage.getDirectory())
     return removed
   })
+}
+
+
+/**
+ * Hold the shown model weakly as `window.__leftModels[name]`, for
+ * {@link modelsStillReachableAfterGc}.
+ *
+ * @param page
+ * @param name
+ */
+export async function rememberModelWeakly(page: Page, name: string) {
+  await page.evaluate((key) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any
+    w.__leftModels = w.__leftModels ?? {}
+    // The repo's TS lib predates WeakRef; the browser has it.
+    w.__leftModels[key] = new w.WeakRef(w.store.getState().model)
+  }, name)
+}
+
+
+/**
+ * Force GCs (CDP `HeapProfiler.collectGarbage`) until every model
+ * {@link rememberModelWeakly} held is cleared, or GC_ROUNDS pass.
+ *
+ * @param page
+ * @return the names of the ones still reachable
+ */
+export async function modelsStillReachableAfterGc(page: Page): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page)
+  // DevTools' console store keeps whatever the page logged, and the load
+  // logs the model; that would be a retainer only while CDP is attached.
+  await cdp.send('Runtime.enable')
+  await cdp.send('Runtime.discardConsoleEntries')
+  let held: string[] = []
+  for (let i = 0; i < GC_ROUNDS; i++) {
+    await cdp.send('HeapProfiler.collectGarbage')
+    await page.waitForTimeout(GC_PAUSE_MS)
+    held = await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const refs = (window as any).__leftModels as Record<string, {deref: () => unknown}>
+      return Object.keys(refs).filter((name) => refs[name].deref() !== undefined)
+    })
+    if (held.length === 0) {
+      break
+    }
+  }
+  await cdp.detach()
+  return held
 }

@@ -156,6 +156,18 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     expect(viewer.getSelectedIds()).toEqual([101, 103])
   })
 
+  // open-t200 slice 2d: a filled root skips its load's end, where the look's
+  // materials are applied (Containers/modelPlacement.js).
+  it('applies the look to a filled root\'s model at attach', async () => {
+    const {viewer} = makeViewer()
+    viewer.applyLookToModel = jest.fn()
+    const {model} = makeModel()
+    const root = createModelRoot()
+    addModelToRoot(root, model)
+    await viewer.attach(root, {statePort: storeStatePort})
+    expect(viewer.applyLookToModel).toHaveBeenCalledWith(model)
+  })
+
   it('registers a model the load hands over while the root is shown, and lets it go at detach', async () => {
     const {viewer} = makeViewer()
     const root = createModelRoot()

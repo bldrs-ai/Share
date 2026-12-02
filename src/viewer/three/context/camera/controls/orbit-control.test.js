@@ -1,6 +1,7 @@
 import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene} from 'three'
 import {OrbitControl} from './orbit-control'
 import {createModelRoot, isModelRoot} from '../../../../../model/loadEvents'
+import {isCollected} from '../../../../../utils/gc.fixture'
 
 
 /** IfcCamera constructor defaults the fix has to displace. */
@@ -252,6 +253,16 @@ describe('viewer/three/context/camera/controls/orbit-control', () => {
       expect(fitted.radius).toBeGreaterThan(MODEL_SIZE / 2)
     })
 
+    // open-t200 slice 2d: the controls outlive the model under one viewer, and
+    // a transition that never rests never settles its promise.
+    it('keeps nothing of the object it framed while the camera has not come to rest', async () => {
+      const {control, controls} = makeControl(new Scene())
+      controls.fitToSphere.mockImplementation(() => new Promise(() => {}))
+      const ref = frameAndForget(control)
+      expect(controls.fitToSphere).toHaveBeenCalledTimes(1)
+      expect(await isCollected(ref)).toBe(true)
+    })
+
     it('is a no-op while disabled', async () => {
       const {control, camera, controls} = makeControl(sceneWithCube(MODEL_SIZE))
       control.toggle(false)
@@ -263,3 +274,17 @@ describe('viewer/three/context/camera/controls/orbit-control', () => {
     })
   })
 })
+
+
+/**
+ * Frame a cube no one else holds, leaving the fit pending. Its own function so
+ * the test's scope never holds the cube.
+ *
+ * @param {OrbitControl} control
+ * @return {WeakRef} to the cube
+ */
+function frameAndForget(control) {
+  const cube = new Mesh(new BoxGeometry(MODEL_SIZE, MODEL_SIZE, MODEL_SIZE), new MeshBasicMaterial())
+  control.fitModelToFrame(cube)
+  return new WeakRef(cube)
+}

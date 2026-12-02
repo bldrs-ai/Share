@@ -38,7 +38,7 @@ export function attachEngineReads(target, engine) {
     getPropertySets: (_modelIDArg, expressID, recursive = false) => engine.propertySets(expressID, {recursive}),
   }
   // Two calling conventions exist across consumers:
-  //   - `(modelID, withProps)`: CadView.jsx, ShareViewer#getByFloor,
+  //   - `(modelID, withProps)`: CadView.jsx,
   //     IfcIsolator (the `ifcManager.getSpatialStructure` shape);
   //   - `(withProps)`: the cache-hit closure pattern.
   // If the only argument is a boolean or Conway's `'names'` mode, it is the

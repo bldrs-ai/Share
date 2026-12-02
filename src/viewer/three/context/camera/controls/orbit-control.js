@@ -113,18 +113,28 @@ export class OrbitControl extends IfcComponent {
   /**
    * Size the camera limits to `object` and frame it.
    *
+   * Not `async`, on purpose. camera-controls settles a transition's promise
+   * on its `rest` event, which comes only while the controls update, and an
+   * async body awaiting it keeps its arguments (`object`, the model) until
+   * then: a fit that never rests (an idle viewer painting on demand, a phone)
+   * pinned the model. With a viewer per open the viewer's dispose dropped the
+   * listener (camera.js#dispose); with one viewer for the page (open-t200
+   * slice 2d) the controls outlive the model, so nothing here may hold it.
+   * The promise holds only the sphere.
+   *
    * @param {object} [object] framing target; defaults to the session root
    *   the viewer shows (see fitCameraLimitsToModel)
+   * @return {Promise<void>} settles when the camera rests
    */
-  async fitModelToFrame(object = null) {
+  fitModelToFrame(object = null) {
     if (!this.enabled) {
-      return
+      return Promise.resolve()
     }
     const sphere = this.fitCameraLimitsToModel(object)
     if (sphere === null) {
-      return
+      return Promise.resolve()
     }
-    await this.ifcCamera.cameraControls.fitToSphere(sphere, true)
+    return Promise.resolve(this.ifcCamera.cameraControls.fitToSphere(sphere, true)).then(() => undefined)
   }
   activateOrbitControls() {
     const controls = this.ifcCamera.cameraControls

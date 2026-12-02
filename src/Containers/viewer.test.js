@@ -1,5 +1,5 @@
 import {__getShareViewerMockSingleton} from '../../__mocks__/shareViewerTestHarness'
-import {disposeViewer, initViewer} from './viewer'
+import {disposeViewer, initViewer, keptViewer} from './viewer'
 import {MAX_INTERVAL_MS} from '../viewer/hoverPick'
 import {flags} from '../FeatureFlags'
 import ThreeContext from '../viewer/three/ThreeContext'
@@ -139,6 +139,17 @@ describe('Containers/viewer', () => {
       expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
     })
 
+    // open-t200 slice 2d: with one viewer for the page only a main-thread
+    // load acquires a ConwayEngine, so a worker-route page has none at all.
+    it('with one viewer for the page, acquires no main-thread engine', () => {
+      const host = getEngineHost()
+      withSearch('?feature=singleViewer', () => {
+        const viewer = initViewer('/share/v/p')
+        expect(host.snapshot().filter((row) => row.owner === 'viewer')).toEqual([])
+        expect(viewer).toBeDefined()
+      })
+    })
+
     it('registers window mousedown / mouseup / mousemove handlers', () => {
       initViewer('/share/v/p')
       const events = windowAddSpy.mock.calls.map(([eventName]) => eventName)
@@ -227,6 +238,42 @@ describe('Containers/viewer', () => {
       expect(spies.clipperDispose).toHaveBeenCalled()
       expect(spies.viewerDispose).toHaveBeenCalled()
       expect(spies.resizeObserver.disconnect).toHaveBeenCalled()
+    })
+  })
+
+
+  // open-t200 slice 2d: the page's viewer is kept across switches.
+  describe('keptViewer', () => {
+    it('is null before a viewer is built, then the one built', () => {
+      expect(keptViewer()).toBeNull()
+      const viewer = initViewer('/share/v/p')
+      expect(keptViewer()).toBe(viewer)
+    })
+
+    it('moves the canvas into the container a remounted CadView rendered', () => {
+      const viewer = initViewer('/share/v/p')
+      viewer.moveTo = jest.fn()
+      document.body.innerHTML = '<div id="viewer-container"></div>'
+      const container = document.getElementById('viewer-container')
+      expect(keptViewer()).toBe(viewer)
+      expect(viewer.moveTo).toHaveBeenCalledWith(container)
+      expect(viewer.container).toBe(container)
+      viewer.moveTo.mockClear()
+      keptViewer()
+      expect(viewer.moveTo).not.toHaveBeenCalled()
+    })
+
+    it('is null for a viewer whose WebGL context is lost, so the next open builds one', () => {
+      const viewer = initViewer('/share/v/p')
+      viewer.context.getRenderer = () => ({getContext: () => ({isContextLost: () => true}),
+        dispose: jest.fn(), forceContextLoss: jest.fn()})
+      expect(keptViewer()).toBeNull()
+    })
+
+    it('is null once the viewer is disposed', () => {
+      const viewer = initViewer('/share/v/p')
+      Object.defineProperty(viewer, 'isDisposed', {value: true, configurable: true})
+      expect(keptViewer()).toBeNull()
     })
   })
 
@@ -374,3 +421,20 @@ describe('Containers/viewer', () => {
     })
   })
 })
+
+
+/**
+ * Run `body` with `search` as the page's query.
+ *
+ * @param {string} search
+ * @param {Function} body
+ */
+function withSearch(search, body) {
+  const original = window.location.href
+  window.history.replaceState(null, '', `/${search}`)
+  try {
+    body()
+  } finally {
+    window.history.replaceState(null, '', original)
+  }
+}

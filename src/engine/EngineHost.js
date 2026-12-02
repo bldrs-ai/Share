@@ -328,6 +328,19 @@ export class EngineHost {
   }
 
   /**
+   * Whether an engine this host makes can open a model from a byte store
+   * (`capabilities.openStream`), asked before there is one: Loader.js
+   * #canOpenFromStore, on a page with one viewer, whose build has no idle
+   * engine (open-t200 slice 2d). Both kinds answer alike: a worker runs the
+   * page's own conway build.
+   *
+   * @return {boolean}
+   */
+  opensStream() {
+    return ConwayEngine.opensStream
+  }
+
+  /**
    * The viewer's idle ConwayEngine, synchronously (layering.md §4.1, "The
    * main-thread lease"): Containers/viewer.js#initViewer acquires it and
    * disposeViewer releases it, one per viewer build, as ShareIfc's own

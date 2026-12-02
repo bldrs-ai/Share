@@ -14,6 +14,7 @@ import {Close as CloseIcon, CropOutlined as CropOutlinedIcon} from '@mui/icons-m
 import ElevationIcon from '../../assets/icons/Elevation.svg'
 import PlanIcon from '../../assets/icons/Plan.svg'
 import SectionIcon from '../../assets/icons/Section.svg'
+import {remountKeyOf} from '../remountKey'
 
 
 /**
@@ -201,7 +202,13 @@ export default function CutPlaneMenu() {
         placement='top'
         dataTestId='control-button-cut-plane'
       />
+      {/* One Menu per model (remountKey.js): MUI keeps a mounted Menu's first
+          render's closures (`onClose` among them), and with them this
+          render's `model`, so under one viewer for the page the first model
+          shown stayed reachable (open-t200 slice 2d). The Menu alone, not
+          the component, whose effects own the permalink's planes. */}
       <Menu
+        key={remountKeyOf(model)}
         elevation={1}
         id='basic-menu'
         anchorEl={anchorEl}

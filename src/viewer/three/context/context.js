@@ -178,6 +178,22 @@ export class IfcContext {
   getContainerElement() {
     return this.options.container
   }
+  /**
+   * Show the canvas in another container: a CadView remounted across route
+   * families renders a new one, and the page's one viewer moves into it
+   * (Containers/viewer.js#keptViewer, open-t200 slice 2d). Postproduction's
+   * `htmlOverlay` is left where it is, on purpose: that postproduction is
+   * never activated in Share (offscreen-rendering.md inventory #10).
+   *
+   * @param {HTMLElement} container
+   */
+  moveTo(container) {
+    this.options.container = container
+    this.renderer.container = container
+    container.appendChild(this.renderer.renderer.domElement)
+    container.appendChild(this.renderer.renderer2D.domElement)
+    this.updateAspect()
+  }
   getDimensions() {
     const element = this.getContainerElement()
     return new Vector2(element.clientWidth, element.clientHeight)

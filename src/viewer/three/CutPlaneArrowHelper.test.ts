@@ -89,4 +89,16 @@ describe('viewer/three/CutPlaneArrowHelper', () => {
       expect(arrow.material.color.getHex()).toBe(0x0000ff)
     })
   })
+
+  // open-t200 slice 2d: a deleted plane's arrow leaves the GPU.
+  describe('dispose', () => {
+    it('frees every child geometry and the material', () => {
+      const arrow = new CutPlaneArrowHelper(new Vector3(0, 1, 0))
+      const geometries = arrow.children.map((child) => jest.spyOn((child as Mesh).geometry, 'dispose'))
+      const material = jest.spyOn(arrow.material, 'dispose')
+      arrow.dispose()
+      geometries.forEach((spy) => expect(spy).toHaveBeenCalledTimes(1))
+      expect(material).toHaveBeenCalledTimes(1)
+    })
+  })
 })

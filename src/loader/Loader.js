@@ -24,7 +24,9 @@ import {
 import {UploadNotInBrowserError} from '../OPFS/messages'
 import {modelEntryKey} from '../OPFS/entryGate'
 import {getEngineHost} from '../engine/EngineHost'
+import {isSingleViewerOn} from '../utils/singleViewerMode'
 import {engineName} from '../engine/Engine'
+import {makeMeshModelManager} from '../engine/ShareIfcManager'
 import {getInMemoryUpload} from './inMemoryUploads'
 import {fileNameFromPath, uploadedDisplayFileName} from './uploadedFileName'
 import {HTTP_NOT_FOUND} from '../net/http'
@@ -219,8 +221,16 @@ export async function canOpenFromStore(viewer, loaderType, file, root) {
   }
   // The viewer's engine answers for the engine the load will get: the
   // windowed store open is a Conway call both engines have or lack together,
-  // since a worker runs the page's own conway build.
-  if (viewer?.IFC?.engine?.capabilities?.openStream !== true) {
+  // since a worker runs the page's own conway build. With one viewer for the
+  // page the viewer has no engine (Containers/viewer.js#initViewer, slice
+  // 2d), and the host answers for the same build. Only then: a viewer per
+  // open always has its idle engine, and one without is a degenerate viewer,
+  // which buffers as it always did.
+  const viewerEngine = viewer?.IFC?.engine ?? null
+  const opensStream = viewerEngine ?
+    viewerEngine.capabilities?.openStream === true :
+    isSingleViewerOn() && getEngineHost().opensStream()
+  if (!opensStream) {
     return false
   }
   if (file === null || file === undefined || typeof file.slice !== 'function') {
@@ -2238,8 +2248,11 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
     }
   }
 
-  // model.ifcManager = viewer.IFC
-  model.ifcManager = viewer.IFC.loader.ifcManager
+  // With a viewer per open, the viewer's one manager, patched for this model
+  // below. With one viewer for the page (open-t200 slice 2d) the viewer has
+  // no idle engine and so no manager, and a second mesh model's patches would
+  // overwrite the first's: the model gets one of its own (layering.md §4.1).
+  model.ifcManager = viewer.IFC.loader?.ifcManager ?? makeMeshModelManager()
   model.ifcManager.getSpatialStructure = () => {
     return model
   }
@@ -2696,7 +2709,6 @@ async function findLoader(pathname, viewer) {
     }
     case 'glb':
     case 'gltf': {
-      viewer.IFC.type = 'glb'
       loader = newGltfLoader()
       fixupCb = glbToThree
       break
@@ -2974,8 +2986,9 @@ function swapToGlbLoader(viewer) {
   // `expressID` from the IFC→GLB cache round-trip), and
   // `attachElementSubsets` gives the model a `createSubset` method
   // that synthesises the selection / preselection meshes directly
-  // from the per-vertex attribute. No need to fake `viewer.IFC.type`.
-  viewer.IFC.type = 'glb'
+  // from the per-vertex attribute. No need to fake `viewer.IFC.type`, which
+  // nothing reads, and which a load must not write: the viewer outlives its
+  // models under one viewer for the page (loadersWriteNoViewer.test.js).
   return [loader, false /* isLoaderAsync */, false /* isFormatText */, false /* isIfc */, glbToThree]
 }
 

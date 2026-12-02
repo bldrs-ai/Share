@@ -23,6 +23,8 @@ import {MeshLambertMaterial} from 'three'
 // Shown when a theme has no scene background, which is a bug (reported).
 const FALLBACK_BACKGROUND = '#abcdef'
 const PRESELECTION_OPACITY = 0.5
+// Marks the pair applySelectionMaterials made, so a viewer keeps it.
+const THEME_HIGHLIGHT_KEY = 'isThemeHighlight'
 
 
 /**
@@ -44,8 +46,11 @@ export function sceneBackgroundOf(theme) {
 
 /**
  * Give the selector the theme's highlight materials, for the selection and
- * the hover. Called at each load's start; a material set before is left for
- * the collector, as it always was.
+ * the hover. Called at each load's start. One pair per viewer: a viewer that
+ * already has the pair this made keeps it, with the theme's colour set on it,
+ * because under one viewer for the page (open-t200 slice 2d) a pair per load
+ * was never disposed, and the shown selection's subsets draw with the pair
+ * there is (#2315).
  *
  * @param {object} viewer the ShareViewer
  * @param {object} theme the MUI theme
@@ -55,16 +60,22 @@ export function applySelectionMaterials(viewer, theme) {
     return
   }
   const color = theme.palette.primary.sceneHighlight
+  if (viewer.selector.getSelectionMaterial()?.userData?.[THEME_HIGHLIGHT_KEY] === true) {
+    viewer.setHighlightColor(color)
+    return
+  }
   viewer.selector.setPreselectionMaterial(new MeshLambertMaterial({
     transparent: true,
     opacity: PRESELECTION_OPACITY,
     color,
     depthTest: true,
+    userData: {[THEME_HIGHLIGHT_KEY]: true},
   }))
   viewer.selector.setSelectionMaterial(new MeshLambertMaterial({
     transparent: true,
     color,
     depthTest: true,
+    userData: {[THEME_HIGHLIGHT_KEY]: true},
   }))
 }
 

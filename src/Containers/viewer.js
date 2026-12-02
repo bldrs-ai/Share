@@ -4,6 +4,7 @@ import {ShareViewer} from '../viewer/ShareViewer'
 import {isFeatureEnabled} from '../FeatureFlags'
 import {getEngineHost} from '../engine/EngineHost'
 import {createFrameHoverPicker, createTimerHoverPicker} from '../viewer/hoverPick'
+import {isSingleViewerOn} from '../utils/singleViewerMode'
 
 
 // Track the current viewer for cleanup so a subsequent call to
@@ -137,6 +138,37 @@ export function disposeViewer() {
 
 
 /**
+ * The page's viewer, kept rather than rebuilt (one viewer for the page,
+ * utils/singleViewerMode.js; open-t200 slice 2d, engine-worker.md §5.2a), or
+ * null when there is none to keep: none built yet, it was disposed (WebGL
+ * unavailable), or its WebGL context is lost. A lost context that comes back
+ * is restored in place (three's own restore, and the paint
+ * renderDemandHooks.js asks for; singleViewer.spec.ts draws and picks after
+ * one); one that has not come back by the next open is given up here, and
+ * that open builds a viewer as a viewer per open always did, which is what
+ * hid a lost context before (layering.md §8). A CadView remounted across
+ * route families (`/v/u` and the rest, ShareRoutes.jsx) renders a new
+ * `#viewer-container`; the kept viewer's canvas moves into it.
+ *
+ * @return {object|null} the ShareViewer
+ */
+export function keptViewer() {
+  if (!currentViewer || currentViewer.isDisposed) {
+    return null
+  }
+  if (currentViewer.context.getRenderer()?.getContext?.()?.isContextLost?.() === true) {
+    return null
+  }
+  const container = document.getElementById('viewer-container')
+  if (container && currentViewer.container !== container) {
+    currentViewer.moveTo(container)
+    currentViewer.container = container
+  }
+  return currentViewer
+}
+
+
+/**
  * @param {string} pathPrefix E.g. /share/v/p
  * @param {string} backgroundColorStr CSS str like '#abcdef'
  * @return {object} ShareViewer instance, with a .container property
@@ -156,22 +188,26 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
   // main-thread engine the host makes (this build's, and a kill-switch load's).
   const host = getEngineHost()
   host.setWasmPath('./static/js/')
-  // The viewer build's idle ConwayEngine: a `mainThread` lease, held here and
-  // released by disposeViewer, one per viewer build as ShareIfc's own engine
-  // was (design/tracks/open-t200/layering.md §4.1, "The main-thread lease").
-  // Until slice 2d it is what Loader.js#canOpenFromStore probes and the
-  // manager a GLB cache hit and a mesh model share.
-  const engineLease = host.acquireMainThread('viewer')
+  // With a viewer per open (utils/singleViewerMode.js off), the viewer
+  // build's idle ConwayEngine: a `mainThread` lease, held here and released
+  // by disposeViewer, one per viewer build as ShareIfc's own engine was
+  // (design/tracks/open-t200/layering.md §4.1, "The main-thread lease"). It
+  // is what Loader.js#canOpenFromStore probes and the manager a GLB cache hit
+  // and a mesh model share. With one viewer for the page (slice 2d) there is
+  // none: only a main-thread load acquires one, so a worker-route page has no
+  // IfcAPI at all, and a mesh model gets a manager of its own
+  // (Loader.js#convertToShareModel).
+  const engineLease = isSingleViewerOn() ? null : host.acquireMainThread('viewer')
   let viewer
   try {
     viewer = new ShareViewer({
       container,
       backgroundColor: new Color(backgroundColorStr),
-      engine: engineLease.engine,
+      engine: engineLease?.engine ?? null,
     })
   } catch (e) {
     // No viewer to dispose (WebGL unavailable), so nothing else would.
-    engineLease.release()
+    engineLease?.release()
     throw e
   }
   viewerEngineLease = engineLease

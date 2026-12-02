@@ -37,6 +37,9 @@
 // If something tries to reach for them, the failure is loud (undefined
 // is not a function) and we'll see it.
 
+import {ifcTypeName} from './Engine'
+
+
 /**
  * @typedef {object} ConwayIfcAPI
  * @property {object} properties Conway properties namespace.
@@ -79,18 +82,7 @@ export default class ShareIfcManager {
    * @return {number|null}
    */
   getExpressId(geometry, faceIndex) {
-    if (!geometry || typeof faceIndex !== 'number') {
-      return null
-    }
-    const index = typeof geometry.getIndex === 'function' ? geometry.getIndex() : null
-    const expr = typeof geometry.getAttribute === 'function' ?
-      geometry.getAttribute('expressID') :
-      geometry.attributes && geometry.attributes.expressID
-    if (!index || !expr || typeof index.getX !== 'function' || typeof expr.getX !== 'function') {
-      return null
-    }
-    const vertexIdx = index.getX(faceIndex * 3)
-    return expr.getX(vertexIdx)
+    return expressIdOfFace(geometry, faceIndex)
   }
 
 
@@ -159,5 +151,50 @@ export default class ShareIfcManager {
    */
   idsByType(modelID, typeName, verbose = false) {
     return this.ifcAPI.properties.getAllItemsOfType(modelID, typeName, verbose)
+  }
+}
+
+
+/**
+ * The parent product's expressID for a triangle hit, from the per-vertex
+ * `expressID` attribute; null when the geometry has none to read (a mocked
+ * mesh, no index buffer). See ShareIfcManager#getExpressId.
+ *
+ * @param {object} geometry three.js `BufferGeometry`
+ * @param {number} faceIndex triangle index from a raycaster hit
+ * @return {number|null}
+ */
+export function expressIdOfFace(geometry, faceIndex) {
+  if (!geometry || typeof faceIndex !== 'number') {
+    return null
+  }
+  const index = typeof geometry.getIndex === 'function' ? geometry.getIndex() : null
+  const expr = typeof geometry.getAttribute === 'function' ?
+    geometry.getAttribute('expressID') :
+    geometry.attributes && geometry.attributes.expressID
+  if (!index || !expr || typeof index.getX !== 'function' || typeof expr.getX !== 'function') {
+    return null
+  }
+  const vertexIdx = index.getX(faceIndex * 3)
+  return expr.getX(vertexIdx)
+}
+
+
+/**
+ * A manager of a mesh model's own, over no engine: what a GLB cache hit or a
+ * mesh format gets when the viewer has no idle engine to share (one viewer
+ * for the page, open-t200 slice 2d; layering.md §4.1). Its own, so a second
+ * mesh model's patches (Loader.js#convertToShareModel sets
+ * `getSpatialStructure`, and `getExpressId` for an unstructured model) never
+ * overwrite the first's. Type names come from conway's static table, as the
+ * idle engine's did.
+ *
+ * @return {object} the IFCManager-shaped surface its readers use
+ */
+export function makeMeshModelManager() {
+  return {
+    state: {models: []},
+    getExpressId: expressIdOfFace,
+    getIfcType: (_modelID, typeCode) => ifcTypeName(typeCode),
   }
 }

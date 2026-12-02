@@ -1,5 +1,6 @@
 import {Color} from 'three'
 import {day, night} from '../theme/Palette'
+import Selector from '../viewer/three/Selector'
 import {applySelectionMaterials, applyThemeInPlace, sceneBackgroundOf} from './viewerTheme'
 
 
@@ -8,6 +9,13 @@ import {applySelectionMaterials, applyThemeInPlace, sceneBackgroundOf} from './v
  * @return {object} the part of a MUI theme this module reads
  */
 const themeOf = (palette) => ({palette})
+
+
+/** @return {object} a viewer with a real Selector over IFC.selector's two slots */
+const viewerWithSelector = () => ({
+  selector: new Selector({selection: {material: null}, preselection: {material: null}}),
+  setHighlightColor: jest.fn(),
+})
 
 
 describe('Containers/viewerTheme', () => {
@@ -33,13 +41,26 @@ describe('Containers/viewerTheme', () => {
 
   describe('applySelectionMaterials', () => {
     it('gives the selector the theme\'s highlight for the selection and the hover', () => {
-      const selector = {hasForkSelector: true, setPreselectionMaterial: jest.fn(), setSelectionMaterial: jest.fn()}
-      applySelectionMaterials({selector}, themeOf(night))
-      const hover = selector.setPreselectionMaterial.mock.calls[0][0]
-      const selection = selector.setSelectionMaterial.mock.calls[0][0]
+      const viewer = viewerWithSelector()
+      applySelectionMaterials(viewer, themeOf(night))
+      const hover = viewer.selector.getPreselectionMaterial()
+      const selection = viewer.selector.getSelectionMaterial()
       expect(hover.color.equals(new Color(night.primary.sceneHighlight))).toBe(true)
       expect(hover.opacity).toBeLessThan(1)
       expect(selection.color.equals(new Color(night.primary.sceneHighlight))).toBe(true)
+    })
+
+    // Slice 2d: one viewer outlives its loads, and a pair per load was never
+    // disposed (#2315).
+    it('keeps the pair it gave a viewer, at the next load', () => {
+      const viewer = viewerWithSelector()
+      applySelectionMaterials(viewer, themeOf(day))
+      const hover = viewer.selector.getPreselectionMaterial()
+      const selection = viewer.selector.getSelectionMaterial()
+      applySelectionMaterials(viewer, themeOf(night))
+      expect(viewer.selector.getPreselectionMaterial()).toBe(hover)
+      expect(viewer.selector.getSelectionMaterial()).toBe(selection)
+      expect(viewer.setHighlightColor).toHaveBeenCalledWith(night.primary.sceneHighlight)
     })
 
     it('does nothing without a selector to give them to', () => {

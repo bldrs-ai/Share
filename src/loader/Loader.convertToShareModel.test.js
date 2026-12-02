@@ -873,3 +873,35 @@ describe('Loader/convertToShareModel — cached backstop offset (Share#1633 item
     }
   })
 })
+
+
+// open-t200 slice 2d: with one viewer for the page the viewer has no idle
+// engine and so no manager to share (Containers/viewer.js#initViewer), and two
+// mesh models in one viewer would overwrite each other's patches on a shared
+// one (layering.md §4.1).
+describe('Loader/convertToShareModel — a viewer with no manager (one viewer for the page)', () => {
+  /** @return {object} a viewer whose IFC namespace has no manager */
+  const viewerWithoutManager = () => ({IFC: {loader: {ifcManager: null}}})
+
+  it('gives each mesh model a manager of its own, patched for it alone', () => {
+    const viewer = viewerWithoutManager()
+    const first = convertToShareModel(new Scene().add(makeMesh({position: new BufferAttribute(new Float32Array(9), 3)})), viewer)
+    const second = convertToShareModel(new Scene().add(makeMesh({position: new BufferAttribute(new Float32Array(9), 3)})), viewer)
+    expect(first.ifcManager).toBeTruthy()
+    expect(second.ifcManager).not.toBe(first.ifcManager)
+    expect(first.ifcManager.getSpatialStructure()).toBe(first)
+    expect(second.ifcManager.getSpatialStructure()).toBe(second)
+    // Unstructured: picks answer the geometry's id, from the model's own.
+    const geom = {id: 7}
+    expect(first.ifcManager.getExpressId(geom, 0)).toBe(7)
+  })
+
+  it('reads a cache hit\'s per-vertex expressID through its own manager, and names IFC types', () => {
+    const ids = new BufferAttribute(new Float32Array([42, 42, 42]), 1)
+    const mesh = makeMesh({position: new BufferAttribute(new Float32Array(9), 3), _expressid: ids})
+    mesh.geometry.setIndex([0, 1, 2])
+    const model = convertToShareModel(new Scene().add(mesh), viewerWithoutManager())
+    expect(model.ifcManager.getExpressId(mesh.geometry, 0)).toBe(42)
+    expect(model.ifcManager.getIfcType(0, 1095909175)).toBe('IFCBUILDINGELEMENTPROXY')
+  })
+})

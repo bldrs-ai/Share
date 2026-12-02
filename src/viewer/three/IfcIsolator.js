@@ -331,6 +331,11 @@ export default class IfcIsolator {
       return
     }
     this.ifcModel = ifcModel
+    // Read afresh for each model: collectSpatialElementsId only adds, and an
+    // isolator outlives its models under one viewer for the page (open-t200
+    // slice 2d), so a model bound without a `setModel(null)` first would see
+    // the last one's elements (#2315).
+    this.spatialStructure = {}
     this.defaultHiddenIds = []
     this._occurrenceKeyed = null
     this._hideableOccurrences = new Map()

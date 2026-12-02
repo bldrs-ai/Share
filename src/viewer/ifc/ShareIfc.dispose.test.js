@@ -37,6 +37,15 @@ describe('viewer/ifc/ShareIfc', () => {
     expect(ifc.loader.ifcManager.ifcAPI).toBe(engine.ifcAPI)
   })
 
+  // open-t200 slice 2d: with one viewer for the page the viewer has no idle
+  // engine, and every model reads its own properties.
+  it('with no engine has no manager, and reads no properties', async () => {
+    const ifc = new ShareIfc(makeContext())
+    expect(ifc.loader.ifcManager).toBeNull()
+    const expressID = 42
+    expect(await ifc.getProperties(0, expressID)).toBeNull()
+  })
+
   it('dispose closes no engine: neither a registered model\'s nor the one it was handed', () => {
     const engine = makeEngine()
     const modelEngine = makeEngine()

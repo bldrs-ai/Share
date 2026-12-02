@@ -487,6 +487,23 @@ describe('viewer/three/MeshClipper', () => {
       expect(viewer._renderer.localClippingEnabled).toBe(false)
     })
 
+    // open-t200 slice 2d: the viewer outlives its models, so a deleted
+    // plane's arrow must leave the GPU too (renderer.info.memory).
+    it('frees a deleted plane\'s arrow, by one and all', () => {
+      const viewer = makeViewerStub()
+      const model = new Group()
+      model.add(new Mesh(new BoxGeometry(2, 2, 2), new MeshBasicMaterial()))
+      const clipper = new MeshClipper(viewer, model)
+      clipper.createPlane(new Vector3(0, 1, 0), new Vector3(0, 0, 0), 'y', 0)
+      clipper.createPlane(new Vector3(1, 0, 0), new Vector3(0, 0, 0), 'x', 0)
+      const [first, second] = clipper.planes.map(({arrow}) => jest.spyOn(arrow, 'dispose'))
+      clipper.deletePlane(clipper.planes[0])
+      expect(first).toHaveBeenCalledTimes(1)
+      expect(second).not.toHaveBeenCalled()
+      clipper.deleteAllPlanes()
+      expect(second).toHaveBeenCalledTimes(1)
+    })
+
     it('keeps a stable _clippingPlanes array reference across mutations', () => {
       const viewer = makeViewerStub()
       const model = new Group()

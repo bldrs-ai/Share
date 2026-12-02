@@ -397,6 +397,27 @@ describe('viewer/three/IfcIsolator', () => {
         expect(iso.canBeHidden(900)).toBe(true)
       })
     })
+
+    // open-t200 slice 2d (#2315): the isolator outlives its models under one
+    // viewer, and collectSpatialElementsId only adds.
+    it('reads the spatial structure afresh for each model', async () => {
+      const iso = makeIsolator()
+      /**
+       * @param {number} rootId
+       * @return {Mesh} a cache-hit shaped model whose tree is one assembly
+       */
+      const modelWithTree = (rootId) => {
+        const g = new BufferGeometry()
+        g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3))
+        g.setAttribute('expressID', new BufferAttribute(new Uint32Array([rootId, rootId, rootId]), 1))
+        const model = new Mesh(g, new MeshBasicMaterial())
+        model.getSpatialStructure = () => Promise.resolve({expressID: rootId, children: [{expressID: rootId + 1, children: []}]})
+        return model
+      }
+      await iso.setModel(modelWithTree(100))
+      await iso.setModel(modelWithTree(200))
+      expect(Object.keys(iso.spatialStructure)).toEqual(['200'])
+    })
   })
 
 

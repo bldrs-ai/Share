@@ -677,7 +677,9 @@ that reason, with no admission to wait for.
   one shared manager (`Loader.js:2261–2264`); under one viewer a second
   mesh model's load would overwrite the first one's. `MeshEngine` is the
   better form of that shim, and the convergence follow-up: a mesh model's
-  reads through `Engine`, from its own scene (§4.8).
+  reads through `Engine`, from its own scene (§4.8). As built in 2d
+  (#2325), under `singleViewer` only, so a viewer per open keeps its idle
+  engine: §7 "2c–2e", "As built in 2d".
 
 **Host ↔ engine.**
 
@@ -1336,6 +1338,51 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     a paint.
   - With no live viewer to set them on (WebGL was unavailable), a theme
     change still runs the rebuild path, which is what retries the build.
+- **As built in 2d** (#2325, slice 2d of three): under `singleViewer` a
+  switch keeps the viewer (`Containers/viewer.js#keptViewer`): the
+  [modelPath] effect's `sessionHost.open(B)` closes A, whose `closing`
+  detaches its root and whose close frees it, and CadView starts B's load
+  into the same viewer, whose run binds B's root at its start as before.
+  A CadView remounted across route families (`/v/u`) gets the same
+  viewer, its canvas moved into the new container (`ShareViewer#moveTo`).
+  What differs from the sketch, and what 2d found:
+  - Attach still binds an empty root at a load's start; a filled-root
+    attach (slice 4's reload, 3b's return) now applies the look too
+    (`RootAttachment#bindModel_`). The residency motion driver is not
+    moved: it belongs to `ResidencyControl`, which is remounted per model
+    object and follows the store's model, the attached root's at cap 1.
+    3b, which attaches roots that are not the store's model, moves it.
+  - Detach needed nothing new: 2b's steps already let go of everything
+    §8 lists. What held A once the viewer outlived it was elsewhere, each
+    shown by a heap snapshot's retainer path and each with its fix:
+    `OrbitControl#fitModelToFrame` was `async` and awaited a camera
+    transition that never rests on an idle on-demand viewer, keeping its
+    argument, the model (now returns the promise and holds only the
+    sphere); the cut-plane menu's MUI `Menu` kept its first render's
+    closures, and with them the model (its `Menu` remounted per model,
+    `Components/remountKey.js`, shared with `ResidencyControl`). The
+    renderer's counts (`renderer.info.memory`) showed one more: a deleted
+    plane's arrow left its geometries and material on the GPU
+    (`CutPlaneArrowHelper#dispose`). And the store's isolation flags were
+    never per-model state (`IfcIsolatorSlice#isolatorModelState`), so an
+    isolation made in A showed in B's UI.
+  - Review (#2437) found two more, both of a kind: what a load or a render
+    leaves on the page-lived viewer. A PDB load wrote its properties
+    reader onto the viewer (now the molecule's `getItemProperties`;
+    `loader/loadersWriteNoViewer.test.js` keeps the loader layer from
+    writing to a viewer at all). And closures made in the CadView render
+    that runs the switch, which still reads the model left (a mesh model's
+    tree root is the model): the attachment's `isCameraPinned`, the
+    registered theme listener, and the next load's own window handlers.
+    The first is module-level (`isCameraPinnedByLink`), the second a stable
+    listener over a ref (`themeListenerOver`) registered for the view's life
+    in an effect of its own, and a kept viewer's next load starts from the
+    `[viewer]` effect in the following render (`keptViewerRun`), as after a
+    viewer build; a remount's own first run, aborted by the kept branch,
+    replays once it unwinds (`isViewerReloadPendingRef`).
+  - The per-load highlight materials are one pair per viewer
+    (`viewerTheme.js#applySelectionMaterials` keeps the pair it made);
+    `IfcIsolator#setModel` reads the spatial structure afresh per model.
 - **Attach** adds the root to the scene, registers its models for
   picking (`context.items.ifcModels`, which the loader fills today),
   binds the isolator, highlighter and clipper to it, restores `viewState`
@@ -2262,6 +2309,24 @@ A → B equals a fresh page's B.
   disposed viewer, where `placeModelInScene` threw and the model never
   came up (recorded on #2315). One viewer removes that path; the flag-off
   path is unchanged.
+- **As built in 2d** (#2325): §4.6 "As built in 2d" has the viewer side.
+  The main-thread lease moved as §4.1 says, under the flag only:
+  `initViewer` acquires no idle engine (so a worker-route page has no
+  `IfcAPI`), `Loader.js#canOpenFromStore` asks the host for the build's
+  `openStream` (`EngineHost#opensStream`), a mesh model or GLB cache hit
+  gets a manager of its own (`ShareIfcManager.js#makeMeshModelManager`),
+  and a pick on a non-batched mesh asks the picked model's manager. The
+  main-thread engine route keeps the one viewer: `modelSwitchMemory.spec.ts`'s
+  `disableEngineWorker` leg passes unchanged with `singleViewer` on, as do
+  its `/v/u` remount and mid-load legs. The E2E is
+  `Containers/singleViewer.spec.ts` (A → B → C after a cut plane, and
+  after an isolation, in A; context loss), and `viewerInit.spec.ts`
+  counts one build and one attach per page load under StrictMode
+  (`viewer/viewerCounts.js`, `window.__bldrsViewerCounts`). WebGL context
+  loss: three's restore brings everything back in place (the scene draws
+  and picks after `WEBGL_lose_context`'s restore), so the §8 fallback was
+  not built; a context still lost at the next open is given up there and
+  that open builds a viewer (`keptViewer`), as a viewer per open did.
 
 ### 3a. Session state, the projection, `load(source, ctx)`
 
@@ -2493,7 +2558,10 @@ Two more things land here:
   is safe for kept roots because `renderer.dispose()` removes its
   `dispose` listeners from every tracked geometry and texture
   (three 0.187, `WebGLGeometries.js:188`, `WebGLTextures.js:391`); a unit
-  test pins that, because an older three did not.
+  test pins that, because an older three did not. *Found in 2d:* the
+  restore brings everything back in place under SwiftShader, so the
+  fallback is not built; a context still lost at the next open is given
+  up there (§7 "As built in 2d").
 - **The memory E2E gets harder.** A viewer that outlives its models
   turns every cached reference in it into a leak: the isolator's
   `ifcModel`, the highlighter's last ids, the hover overlay's pool, the
@@ -2672,7 +2740,10 @@ values). The tripwire itself is not written; 3a writes it.
   (3a). Conway under Jest in process is run today, on an IFC only
   (`engine/engineCapture.test.js:23`); no Node test parses a STEP in
   process, and the session layer above it has never run there;
-- what survives a WebGL context restore (2d);
+- ~~what survives a WebGL context restore (2d)~~. Run in 2d:
+  `Containers/singleViewer.spec.ts` loses and restores the context with
+  `WEBGL_lose_context` on the page's one viewer, then the frame shows the
+  model again and a double-click selects in it, desktop and mobile;
 - that a second engine reopening an entry the first is still closing
   gets its handle: read-only handles share a file by the spec
   (`engineSources.js:359–362`), and Safari and Firefox have none, so a

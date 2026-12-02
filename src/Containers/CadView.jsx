@@ -84,7 +84,7 @@ import {
 } from './authLoadGate'
 import {elementSelection} from './selection'
 import {partsToPath} from './urls'
-import {initViewer} from './viewer'
+import {initViewer, keptViewer} from './viewer'
 import {applySelectionMaterials, applyThemeInPlace, sceneBackgroundOf} from './viewerTheme'
 import {NO_BINDING, RootBinding} from './rootBinding'
 import {reportLoadFailure} from './loadFailure'
@@ -98,6 +98,33 @@ import {reportClientCapability} from '../privacy/clientCapabilities'
 
 
 let count = 0
+
+/**
+ * Whether a `#c:` permalink pins the camera (see bindRoot). At module scope,
+ * not made in the render: a closure made there shares the render's context,
+ * so the attachment holding it kept that render's store reads alive, and a
+ * mesh model's tree root is the model itself. With one viewer for the page
+ * the attachment outlives the render, which kept the model left reachable
+ * until the next switch (open-t200 slice 2d, review of #2437).
+ *
+ * @return {boolean}
+ */
+function isCameraPinnedByLink() {
+  return hasParams(HASH_PREFIX_CAMERA)
+}
+
+
+/**
+ * The theme listener CadView registers: it calls the latest render's handler
+ * through `ref`, and closes over nothing else (see `themeChangeRef`).
+ *
+ * @param {object} ref `{current}`: the latest render's handler, or null
+ * @return {Function} `(mode, theme) => void`
+ */
+function themeListenerOver(ref) {
+  return (mode, themeArg) => ref.current?.(mode, themeArg)
+}
+
 
 /**
  * Only container for the app.  Hosts the IfcViewer as well as nav components.
@@ -147,13 +174,27 @@ export default function CadView({
   const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
   const setAppPrefix = useStore((state) => state.setAppPrefix)
 
-  // Tracks the theme-change listener registered by onModelPath() so we
-  // can remove it before registering a new one on the next model load.
-  // Otherwise each prior listener stays in the registry, capturing its
-  // (now-disposed) viewer via closure and pinning it from GC. A ref
-  // (not module-level state) so two CadView mounts in the same process —
-  // tests, multi-pane layouts — don't stomp each other.
-  const previousThemeChangeCbRef = useRef(null)
+  // This render's theme handler, set on every render, and the one listener
+  // this CadView registers with the theme for its life (the theme-listener
+  // effect below), which calls through it. The listener is made at module
+  // scope (themeListenerOver) so it closes over the ref alone: a listener
+  // made in a render shares that render's context, and the render that runs
+  // a switch still reads the model left (its tree root, which for a mesh
+  // model is the model itself). It was re-made per model in onModelPath, so
+  // it held that render until the next switch, and with one viewer for the
+  // page nothing else lets go of it (open-t200 slice 2d, review of #2437).
+  // The theme's registry is keyed by the function's source text, so two
+  // CadViews share one entry, as they did before; a remount's cleanup runs
+  // before the new view's effect re-adds it.
+  const themeChangeRef = useRef(null)
+  const [themeListener] = useState(() => themeListenerOver(themeChangeRef))
+  // Bumped to start the next model's load into a kept viewer (one viewer for
+  // the page, slice 2d): the [viewer] effect runs on it, from the render after
+  // the switch has reset the store, as it does after a viewer build. Started
+  // straight from onModelPath, the load's closures (the window handlers it
+  // binds among them) would hold the switch's render, and with it the model
+  // left, for the next model's whole life.
+  const [keptViewerRun, setKeptViewerRun] = useState(0)
   // Set when three got no WebGL context: no viewer exists, so nothing the
   // viewer gates renders, and Components/WebglUnavailable takes its place.
   const [isWebglUnavailable, setIsWebglUnavailable] = useState(false)
@@ -330,88 +371,130 @@ export default function CadView({
 
   // Begin helpers //
   /**
+   * Build the viewer for this view (Containers/viewer.js#initViewer), with
+   * the theme's background and the persisted look, and set it in the store,
+   * where the [viewer] effect loads the model into it.
+   *
+   * @param {*} any unused (a theme listener's mode)
+   * @param {object} themeArg the MUI theme
+   */
+  function initViewerCb(any, themeArg) {
+    // Before the viewer it loads into is disposed (initViewer, below): a
+    // load given up first unwinds as aborted, rather than failing against
+    // a torn-down viewer (open-205 #2011 step A). The identity-change
+    // effect and a theme change both come through here.
+    abortLoadInFlight()
+    // The viewer goes, the session's root stays (a theme change runs again
+    // into the same session): take it down first, so the viewer it leaves
+    // frees only its own things. The next run binds it in the new viewer.
+    rootBindingRef.current?.unbind()
+    rootBindingRef.current = null
+    let initializedViewer
+    try {
+      initializedViewer = initViewer(pathPrefix, sceneBackgroundOf(themeArg))
+    } catch (e) {
+      if (!isWebGLUnavailableError(e)) {
+        throw e
+      }
+      // No WebGL context (SHARE-1DZ): a property of this browser, not a
+      // Share defect. Count it as a client capability (its one sink) and
+      // tell the user what to try, rather than letting the throw take the
+      // app down into the error boundary. With no viewer set, nothing tries
+      // to load (viewer/webglUnavailable.js). The report dedupes itself, so
+      // a re-init that fails the same way (a theme change) sends nothing.
+      // initViewer disposed any previous viewer before it threw, so the
+      // store must not keep pointing at it.
+      reportClientCapability('webgl_unavailable')
+      setViewer(null)
+      setIsWebglUnavailable(true)
+      // initViewer disposed the viewer the active session's model was in,
+      // and no next run will begin (beginLoad is what releases the previous
+      // run's engines), so release them here: the viewer owns no engine
+      // since open-t200 slice 1b, and nothing else would free the model's
+      // worker while the page shows this notice (Codex on #2417). The run is
+      // left first, so a lease its acquire is still waiting on (a run that
+      // is not abortable, under the kill switch) is released as it lands
+      // instead of being recorded (review of #2417, round 2).
+      sessionHost.active?.job?.leave()
+      sessionHost.active?.releaseLeases()
+      // Likewise the root's content, which the binder took out of the
+      // disposed viewer (above): no next run frees it either (review of
+      // #2427).
+      sessionHost.active?.dropScene()
+      return
+    }
+    // Apply the persisted §6e render look (profile-menu toggle). Runs on
+    // every (re)init — including theme changes, which re-create the viewer
+    // unless the page keeps one (onThemeChange, below) — so the chosen look
+    // survives re-creation.
+    initializedViewer.applyLook?.(getRenderMode() ?? DEFAULT_LOOK)
+    setViewer(initializedViewer)
+  }
+
+
+  /**
    * Begin setup for new model. Turn off nav, search and item and init
    * new viewer.
    */
   function onModelPath() {
-    // TODO(pablo): First arg isn't used for first time, and then it's
-    // newMode for the themeChangeListeners, which is also unused.
-    const initViewerCb = (any, themeArg) => {
-      // Before the viewer it loads into is disposed (initViewer, below): a
-      // load given up first unwinds as aborted, rather than failing against
-      // a torn-down viewer (open-205 #2011 step A). The identity-change
-      // effect and a theme change both come through here.
-      abortLoadInFlight()
-      // The viewer goes, the session's root stays (a theme change runs again
-      // into the same session): take it down first, so the viewer it leaves
-      // frees only its own things. The next run binds it in the new viewer.
-      rootBindingRef.current?.unbind()
-      rootBindingRef.current = null
-      let initializedViewer
-      try {
-        initializedViewer = initViewer(pathPrefix, sceneBackgroundOf(themeArg))
-      } catch (e) {
-        if (!isWebGLUnavailableError(e)) {
-          throw e
-        }
-        // No WebGL context (SHARE-1DZ): a property of this browser, not a
-        // Share defect. Count it as a client capability (its one sink) and
-        // tell the user what to try, rather than letting the throw take the
-        // app down into the error boundary. With no viewer set, nothing tries
-        // to load (viewer/webglUnavailable.js). The report dedupes itself, so
-        // a re-init that fails the same way (a theme change) sends nothing.
-        // initViewer disposed any previous viewer before it threw, so the
-        // store must not keep pointing at it.
-        reportClientCapability('webgl_unavailable')
-        setViewer(null)
-        setIsWebglUnavailable(true)
-        // initViewer disposed the viewer the active session's model was in,
-        // and no next run will begin (beginLoad is what releases the previous
-        // run's engines), so release them here: the viewer owns no engine
-        // since open-t200 slice 1b, and nothing else would free the model's
-        // worker while the page shows this notice (Codex on #2417). The run is
-        // left first, so a lease its acquire is still waiting on (a run that
-        // is not abortable, under the kill switch) is released as it lands
-        // instead of being recorded (review of #2417, round 2).
-        sessionHost.active?.job?.leave()
-        sessionHost.active?.releaseLeases()
-        // Likewise the root's content, which the binder took out of the
-        // disposed viewer (above): no next run frees it either (review of
-        // #2427).
-        sessionHost.active?.dropScene()
-        return
-      }
-      // Apply the persisted §6e render look (profile-menu toggle). Runs on
-      // every (re)init — including theme changes, which re-create the viewer
-      // unless the page keeps one (onThemeChange, below) — so the chosen look
-      // survives re-creation.
-      initializedViewer.applyLook?.(getRenderMode() ?? DEFAULT_LOOK)
-      setViewer(initializedViewer)
-    }
     // Don't call first time since component states get set from permalinks
     if (isModelReady) {
       resetState()
     }
-    // A theme change. With one viewer for the page (utils/singleViewerMode.js,
-    // open-t200 slice 2c) it sets the theme's colours on the live viewer and
-    // nothing else happens: the load in flight goes on, the root stays bound,
-    // no engine is released and the model is not reloaded. Otherwise, and
-    // when there is no live viewer to set them on (WebGL unavailable), it
-    // rebuilds the viewer as above, and the [viewer] effect reloads the model
-    // into it. Read at each change, like every `?feature=`.
-    const onThemeChange = (mode, themeArg) => {
-      if (isSingleViewerOn() && applyThemeInPlace(useStore.getState().viewer, themeArg)) {
-        return
+    // One viewer for the page (open-t200 slice 2d): the model switch the
+    // [modelPath] effect just made closed the model left, and its root went
+    // with that session's `closing` (the binder detached it, the session
+    // freed its content), so the viewer is kept and the next model's load
+    // binds its root into it. The store's viewer does not change, so the
+    // [viewer] effect is run by `keptViewerRun` instead, from the next render.
+    const kept = isSingleViewerOn() ? keptViewer() : null
+    if (kept) {
+      // As initViewerCb does: a CadView remounted for the same model gives up
+      // the run the previous view started, and its root is shown again.
+      abortLoadInFlight()
+      // And that run may be this view's own, started by the auth-state effect
+      // a moment ago on mount: then the `keptViewerRun` start below meets it
+      // still in flight for the same model, which onViewer drops as a
+      // duplicate. Replay once it unwinds, whichever lands first (review of
+      // #2437, round 2; a rebuilt viewer gets the same from onViewer's
+      // "viewer replaced mid-load").
+      if (onViewerInFlightRef.current) {
+        isViewerReloadPendingRef.current = true
       }
-      initViewerCb(mode, themeArg)
+      rootBindingRef.current?.unbind()
+      rootBindingRef.current = null
+      // The theme may have changed while no CadView was mounted.
+      applyThemeInPlace(kept, theme)
+      if (useStore.getState().viewer === kept) {
+        setKeptViewerRun((run) => run + 1)
+      } else {
+        setViewer(kept)
+      }
+    } else {
+      initViewerCb(undefined, theme)
     }
-    if (previousThemeChangeCbRef.current) {
-      theme.removeThemeChangeListener(previousThemeChangeCbRef.current)
-    }
-    previousThemeChangeCbRef.current = onThemeChange
-    initViewerCb(undefined, theme)
-    theme.addThemeChangeListener(onThemeChange)
   }
+
+
+  /**
+   * A theme change. With one viewer for the page (utils/singleViewerMode.js,
+   * open-t200 slice 2c) it sets the theme's colours on the live viewer and
+   * nothing else happens: the load in flight goes on, the root stays bound,
+   * no engine is released and the model is not reloaded. Otherwise, and when
+   * there is no live viewer to set them on (WebGL unavailable), it rebuilds
+   * the viewer (initViewerCb), and the [viewer] effect reloads the model into
+   * it. Read at each change, like every `?feature=`.
+   *
+   * @param {string} mode the theme's mode
+   * @param {object} themeArg the new MUI theme
+   */
+  function onThemeChange(mode, themeArg) {
+    if (isSingleViewerOn() && applyThemeInPlace(useStore.getState().viewer, themeArg)) {
+      return
+    }
+    initViewerCb(mode, themeArg)
+  }
+  themeChangeRef.current = onThemeChange
 
 
   /**
@@ -440,7 +523,7 @@ export default function CadView({
       // overriding the permalink on uncached mobile loads, where a desktop
       // cache-hit — which runs no progressive session — showed it correctly).
       // The preview meshes still render; only the camera stays put.
-      isCameraPinned: () => hasParams(HASH_PREFIX_CAMERA),
+      isCameraPinned: isCameraPinnedByLink,
     })
     return rootBindingRef.current
   }
@@ -2675,6 +2758,17 @@ export default function CadView({
   }, [isAuthLoading, isAuthenticated, isAuthResolved, accessToken, isOpfsAvailable])
 
 
+  // The theme listener (see `themeChangeRef`), for this view's life. In an
+  // effect of its own, not onModelPath, so StrictMode's simulated remount,
+  // whose [modelPath] effect returns early, re-adds what its cleanup removed;
+  // and a view that unmounts for good leaves no listener (and no last render)
+  // behind.
+  useEffect(() => {
+    theme.addThemeChangeListener(themeListener)
+    return () => theme.removeThemeChangeListener(themeListener)
+  }, [])
+
+
   // ModelPath changes in parent (ShareRoutes) from user and
   // programmatic navigation (e.g. clicking element links).
   useEffect(() => {
@@ -2699,7 +2793,7 @@ export default function CadView({
       // [auth]-state effect during a mid-load auth resolution.
       await onViewer()
     })()
-  }, [viewer])
+  }, [viewer, keptViewerRun])
 
 
   // Under `?feature=renderOnDemand` (story #2055) a store change opens the
