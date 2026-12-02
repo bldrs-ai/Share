@@ -1,4 +1,4 @@
-import {ARMS, defineArm} from './arms.mjs'
+import {ARMS, defineArm, definedArmConflict} from './arms.mjs'
 
 
 // `--arm name=base+flag+…` (README.md §"Arms"): an A/B of a flag that is not
@@ -33,5 +33,16 @@ describe('bench/sourceModes/arms#defineArm', () => {
     expect(() => defineArm('perOpen=nope+disableSingleViewer')).toThrow(/unknown base arm nope/)
     expect(() => defineArm('buffered=policyDefault+disableSingleViewer')).toThrow(/already an arm/)
     expect(() => defineArm('perOpen=policyDefault+a,b')).toThrow(/expected/)
+  })
+
+  // Resume keys a trial by arm name: the same name over other flags would
+  // skip rounds recorded under the old ones (Opus review of #2438).
+  it('refuses to resume a command-line arm into an output that holds it with other flags', () => {
+    defineArm('perOpen=policyDefault+disableSingleViewer')
+    expect(definedArmConflict([{arm: 'perOpen', features: ['disableSingleViewer']}], ['perOpen'])).toBeNull()
+    expect(definedArmConflict([{arm: 'perOpen', features: ['disableLook']}], ['policyDefault', 'perOpen']))
+      .toMatch(/already holds perOpen with \?feature=disableLook/)
+    // A built-in arm's older records carry the flags it had then.
+    expect(definedArmConflict([{arm: 'heldBuffer', features: ['engineHeldBufferOpen']}], ['heldBuffer'])).toBeNull()
   })
 })

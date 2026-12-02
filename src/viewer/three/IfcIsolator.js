@@ -1669,7 +1669,9 @@ export default class IfcIsolator {
    *
    */
   hideSelectedElements() {
-    if (this.tempIsolationModeOn) {
+    // No model yet: a selection made on a load's preview, before setModel,
+    // has nothing to hide in (see isolateElementsById).
+    if (this.tempIsolationModeOn || !this.ifcModel) {
       return
     }
     // STEP per-occurrence: hide just the selected occurrences' instances rather
@@ -2062,6 +2064,10 @@ export default class IfcIsolator {
    * @param {Array<object>} occurrences `{nodeId, occurrencePath, solidExpressId}`
    */
   isolateOccurrences(occurrences) {
+    // No model yet (see isolateElementsById).
+    if (!this.ifcModel) {
+      return
+    }
     const instanceIds = new Set()
     for (const occurrence of occurrences) {
       for (const id of this._occurrenceInstanceIds(occurrence)) {
@@ -2110,6 +2116,16 @@ export default class IfcIsolator {
    * @param {Array<number>} ids element ids
    */
   isolateElementsById(ids) {
+    // No model yet: a selection made on a load's preview before setModel (a
+    // preview pick, #2043), or the I key while the next model loads into the
+    // one viewer for the page (open-t200 slice 2e: the kept viewer is never
+    // disposed, so the key is not stopped). Going on would set the isolation
+    // flags and then throw building a subset over no model, and the model
+    // would finish loading "isolated" with nothing isolated (Opus review of
+    // #2438).
+    if (!this.ifcModel) {
+      return
+    }
     // Isolating nothing, or only hidden elements, would show nothing at all.
     // (This used to be `selection` equal to `hiddenIds`, which misses both
     // cases once anything else is hidden, as ADF's overlays are from load.)

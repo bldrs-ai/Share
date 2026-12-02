@@ -27,7 +27,7 @@ import {
 import {cpus, loadavg, tmpdir, totalmem} from 'node:os'
 import {basename, dirname, extname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {ARMS, DEFAULT_ARMS, DEFAULT_REOPEN_ARMS, defineArm} from './arms.mjs'
+import {ARMS, DEFAULT_ARMS, DEFAULT_REOPEN_ARMS, defineArm, definedArmConflict} from './arms.mjs'
 import {
   CONTENDED_CORES, RECORD_SCHEMA, checkArm, isContended, loadSharedMeasurement, parseLoadReport, readRecords, toMb, trialDone,
 } from './lib.mjs'
@@ -201,6 +201,10 @@ async function orchestrate(opts) {
   const models = linkModels(opts.build, opts.models)
   mkdirSync(dirname(opts.out), {recursive: true})
   terminateLastLine(opts.out)
+  const conflict = definedArmConflict(readRecords(opts.out), opts.arms)
+  if (conflict) {
+    throw new Error(conflict)
+  }
   const server = spawn(join(REPO, 'node_modules', '.bin', 'http-server'), [opts.build, '-c-1', '-s', '-p', String(opts.port)],
     {stdio: 'ignore'})
   try {

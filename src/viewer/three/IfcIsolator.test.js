@@ -98,6 +98,26 @@ function hasHiddenRow(iso, nodeId) {
 
 
 describe('viewer/three/IfcIsolator', () => {
+  // A selection made on a load's preview, or the I and H keys while the next
+  // model loads into the one viewer for the page (open-t200 slice 2e), reach
+  // the isolator before setModel. Each must do nothing: going on set the
+  // isolation flags and then threw building a subset over no model (Opus
+  // review of #2438).
+  describe('with no model yet', () => {
+    it('isolates and hides nothing, and leaves the isolation flags off', () => {
+      const iso = makeIsolator()
+      iso.viewer.getSelectedIds.mockReturnValue([42])
+      expect(iso.ifcModel ?? null).toBeNull()
+      expect(() => iso.toggleIsolationMode()).not.toThrow()
+      expect(() => iso.isolateElementsById([42])).not.toThrow()
+      expect(() => iso.isolateOccurrences([{nodeId: 7, occurrencePath: [7]}])).not.toThrow()
+      expect(iso.tempIsolationModeOn).toBe(false)
+      expect(iso.isolatedIds).toEqual([])
+      expect(() => iso.hideSelectedElements()).not.toThrow()
+      expect(iso.hiddenIds).toEqual([])
+    })
+  })
+
   describe('canBePickedInScene', () => {
     it('returns true for an element that is not hidden', () => {
       const iso = makeIsolator()

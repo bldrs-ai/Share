@@ -1027,7 +1027,9 @@ describe('viewer/ShareViewer#attach across viewer rebuilds', () => {
     const {viewer} = viewerWithView(scene)
     expect(viewer.isKeptFor(a)).toBe(false)
     viewer.attach(a)
-    // A's root again: a CadView remounted for the same open, an authed retry.
+    // A's root again: a re-run in the same session (the auth-state effect, an
+    // authed retry). A CadView remount makes a new session, so a new root:
+    // `kept`, which is right, since a remount comes with another model.
     expect(viewer.isKeptFor(a)).toBe(false)
     expect(viewer.isKeptFor(b)).toBe(true)
     viewer.attach(b)

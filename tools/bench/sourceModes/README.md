@@ -162,8 +162,9 @@ node tools/bench/sourceModes/run.mjs --lock /tmp/bldrs-bench.lock --model M=/pat
 ```
 
 Re-run with the same `--arm` to resume: a round's child defines it again
-from the round's spec, and a name that is already an arm with other flags is
-refused.
+from the round's spec. A name that is already an arm with other flags is
+refused, and so is a run whose `--out` already holds that name with other
+flags (`arms.mjs#definedArmConflict`), since resume matches trials by name.
 
 **To add a model:** pass `--model label=path`. Nothing else: the format is
 taken from the extension, the URL from the label. A model on another host,

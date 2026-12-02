@@ -45,6 +45,7 @@ describe('ElementsControl', () => {
       // test starts from a known idle state.
       result.current.setSelectedElement(null)
       result.current.setSelectedElements([])
+      result.current.setIsModelReady(true)
       result.current.setHiddenElements({})
       result.current.setIsTempIsolationModeOn(false)
     })
@@ -138,6 +139,25 @@ describe('ElementsControl', () => {
     expect(queryByTitle('Isolate')).toBeInTheDocument()
     expect(queryByTitle('Hide')).toBeInTheDocument()
     expect(queryByTitle('Clear')).toBeInTheDocument()
+  })
+
+
+  // A pick on a load's preview (#2043) selects before the model is set on the
+  // isolator: Isolate and Hide would act on no model (Opus review of #2438).
+  it('offers Clear but not Isolate or Hide for a selection made while the model loads', async () => {
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => {
+      result.current.setSelectedElements(['14'])
+      result.current.setIsModelReady(false)
+    })
+    const {queryByTitle} = render(
+      <ShareMock initialEntries={['/v/p/index.ifc#p:x']}>
+        <ElementsControl deselectItems={deselectItems}/>
+      </ShareMock>,
+    )
+    expect(queryByTitle('Clear')).toBeInTheDocument()
+    expect(queryByTitle('Isolate')).not.toBeInTheDocument()
+    expect(queryByTitle('Hide')).not.toBeInTheDocument()
   })
 
 

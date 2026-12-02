@@ -100,3 +100,30 @@ export function defineArm(definition) {
   ARMS[name] = {...base, label: `${base.label} + ${added.join(', ')}`, features: [...base.features, ...added], definition}
   return name
 }
+
+
+/**
+ * A command-line arm (`defineArm`) whose name the output already holds with
+ * other flags: resuming into it would skip the rounds recorded under the old
+ * flags and summarize both as one arm. Built-in arms are not checked; their
+ * older records carry the flags they had then (README.md §"Arms").
+ *
+ * @param {object[]} records the output's records (lib.mjs#readRecords)
+ * @param {string[]} armNames the run's arms
+ * @return {string|null} why the run is refused, or null
+ */
+export function definedArmConflict(records, armNames) {
+  for (const name of armNames) {
+    const arm = ARMS[name]
+    if (!arm?.definition) {
+      continue
+    }
+    const want = arm.features.join(',')
+    const other = records.find((r) => r.arm === name && (r.features ?? []).join(',') !== want)
+    if (other) {
+      return `--arm ${arm.definition}: the output already holds ${name} with ?feature=${(other.features ?? []).join(',')}; ` +
+        'use another name or another --out'
+    }
+  }
+  return null
+}

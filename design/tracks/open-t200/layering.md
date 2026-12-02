@@ -2363,7 +2363,13 @@ A → B equals a fresh page's B.
     element has none: the viewer's idle engine answered `undefined` for it,
     which passed; with no idle engine the answer is `null`, and a selected
     ADF tooth had no Isolate (`loader/adf.spec.ts`). The buttons follow the
-    selection's ids now.
+    selection's ids now, and Isolate and Hide also wait for `isModelReady`:
+    a pick on a load's preview selects before the isolator has a model.
+    `IfcIsolator#isolateElementsById`, `#isolateOccurrences` and
+    `#hideSelectedElements` now do nothing with no model, which also covers
+    the I and H keys while the next model loads into the kept viewer (a
+    viewer per open was disposed then, which stopped them; review of
+    #2438).
   The E2E
   for the way back is `singleViewer.spec.ts`'s last describe: the kill
   switch, and the rollback set in the page (`window.__bldrsStaticFlags`,

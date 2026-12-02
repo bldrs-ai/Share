@@ -53,7 +53,9 @@ export default function SelectionHashWriter() {
   const shownRef = useRef(null)
 
   useEffect(() => {
-    if (!isModelReady || !viewer?.isolator?.ifcModel) {
+    // `!model` too: a WeakRef can't hold null (review of #2438; no path
+    // raises `isModelReady` before `model` today).
+    if (!isModelReady || !model || !viewer?.isolator?.ifcModel) {
       return
     }
     const modelFile = modelFileInPath(window.location.pathname)

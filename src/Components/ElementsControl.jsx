@@ -45,6 +45,7 @@ export default function ElementsControl({deselectItems}) {
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
+  const isModelReady = useStore((state) => state.isModelReady)
   // The selection, not the selected element's properties: Isolate, Hide and
   // Clear act on the ids. A mesh model's element has no properties to read
   // (`selectedElement` stays null), and used to show these buttons only
@@ -53,6 +54,10 @@ export default function ElementsControl({deselectItems}) {
   // answer is null, and a selected tooth of an ADF model had no Isolate
   // (loader/adf.spec.ts).
   const isSelected = (selectedElements?.length ?? 0) > 0
+  // Isolate and Hide also need the model: a selection made on a load's preview
+  // (#2043) comes before it, and the isolator has nothing to act on then
+  // (IfcIsolator#isolateElementsById). Clear needs only the selection.
+  const canIsolateOrHide = isSelected && isModelReady
   // `hiddenElements` is a sparse map keyed by expressID with `true`
   // for currently-hidden, `false` for explicitly-unhidden, missing
   // for never-touched. `unHideAllElements` resets to `{}`. Show the
@@ -117,7 +122,7 @@ export default function ElementsControl({deselectItems}) {
          * deselecting mid-isolation strands the user with no UI
          * affordance to leave isolation mode.
          */}
-        {(isSelected || isTempIsolationModeOn) &&
+        {(canIsolateOrHide || isTempIsolationModeOn) &&
          <TooltipIconButton
            title='Isolate'
            onClick={() => {
@@ -155,7 +160,7 @@ export default function ElementsControl({deselectItems}) {
          * (`if (this.tempIsolationModeOn) return`) — don't surface
          * a button that no-ops.
          */}
-        {isSelected && !isTempIsolationModeOn &&
+        {canIsolateOrHide && !isTempIsolationModeOn &&
          <TooltipIconButton
            title='Hide'
            onClick={() => {
