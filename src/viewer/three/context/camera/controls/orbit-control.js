@@ -54,27 +54,17 @@ export class OrbitControl extends IfcComponent {
    * follow grows the same two limits while geometry streams in, so only
    * a GLB cache hit (which has no progressive session) showed it.
    *
-   * @param {object} [object] framing target; defaults to the last scene
-   *   child, matching fitModelToFrame's target
+   * @param {object} [object] framing target; defaults to the session root
+   *   the viewer shows (ShareViewer#addModelRoot), matching fitModelToFrame's
    * @return {Sphere|null} the inflated framing sphere, or null when the
    *   bounds are unusable (no target, empty or degenerate box)
    */
   fitCameraLimitsToModel(object = null) {
-    const scene = this.context.getScene()
-    // TODO(#1561): frame the loader's named primary-model object, not the
-    // last scene child. Lights/helpers/isolation subsets appended after the
-    // model can otherwise become the framing target.
-    // An overlay that marks itself `excludeFromFraming` (the model's grid
-    // lines, viewer/display/gridMode.js) is passed over: it is added after
-    // the model and would otherwise become the target.
-    // A reverse loop, not `findLast`: the build targets es2021 with no
-    // polyfill (Safari 11.1 has no Array#findLast).
-    let framed = object
-    for (let i = scene.children.length - 1; framed === null && i >= 0; i--) {
-      if (scene.children[i].userData?.excludeFromFraming !== true) {
-        framed = scene.children[i]
-      }
-    }
+    // Not the last scene child, which this used to be (#1561): the root is
+    // added at the start of its load, and the isolator's subsets, the
+    // clipper's arrows and the lights' helpers are appended after it
+    // (layering.md §7 "2a"). The ViewCube is the caller that passes none.
+    const framed = object ?? this.context.modelRoot ?? null
     if (!framed) {
       return null
     }
@@ -123,9 +113,8 @@ export class OrbitControl extends IfcComponent {
   /**
    * Size the camera limits to `object` and frame it.
    *
-   * @param {object} [object] framing target; defaults to the last scene
-   *   child. Pass it explicitly where the caller knows the model —
-   *   the fallback picks up whatever was added last (see #1561).
+   * @param {object} [object] framing target; defaults to the session root
+   *   the viewer shows (see fitCameraLimitsToModel)
    */
   async fitModelToFrame(object = null) {
     if (!this.enabled) {

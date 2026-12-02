@@ -145,7 +145,7 @@ async function reducePeriod(store, period, nowMs, isOutOfTime) {
     partial.pendingDelete = []
   }
 
-  for (const type of ['load', 'limit', 'first']) {
+  for (const type of ['load', 'limit', 'first', 'step']) {
     const prefix = `${type}/${period}/`
     let page = await firstEventPage(store, prefix, period)
     while (page.length > 0) {
@@ -204,6 +204,7 @@ function emptyPartial(period) {
     period,
     loads: {total: 0, byOutcome: {}, byFormat: {}, bySource: {}, byTier: {}},
     limits: {},
+    steps: {},
     accounts: [],
     pendingDelete: [],
   }
@@ -227,7 +228,13 @@ export async function countBatch(store, partial, keys) {
   for (const {parts} of entries.filter((e) => e.parts?.type === 'first')) {
     limitEntry(parts.rest).accounts++
   }
-  const rows = entries.filter((e) => e.parts && e.parts.type !== 'first')
+  // A step marker is one account taking that step that period: counted by
+  // key alone, like first/. A checkpoint from before steps existed has none.
+  partial.steps ??= {}
+  for (const {parts} of entries.filter((e) => e.parts?.type === 'step')) {
+    partial.steps[parts.rest] = (partial.steps[parts.rest] ?? 0) + 1
+  }
+  const rows = entries.filter((e) => e.parts && e.parts.type !== 'first' && e.parts.type !== 'step')
   const records = await readAll(store, rows.map((e) => e.key), {keepMissing: true})
   for (const [i, {parts}] of rows.entries()) {
     const record = records[i]
@@ -266,6 +273,7 @@ export function finalRollup(partial, nowMs) {
     reducedAt: new Date(nowMs).toISOString(),
     loads: {...partial.loads, accounts: partial.accounts.length},
     limits: partial.limits,
+    steps: partial.steps ?? {},
   }
 }
 

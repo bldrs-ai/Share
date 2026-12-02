@@ -285,9 +285,10 @@ export default function ViewCube() {
    * dollies/moves toward the *end* of the in-flight rotation, so the snap's
    * direction survives the fit.
    *
-   * Frames the loaded model explicitly. The no-argument fallback frames the
-   * scene's last child, which can be a light target or clipping helper
-   * appended after the model (#1561).
+   * Frames the loaded model explicitly, and before a load has put one in the
+   * store, the viewer's session root (the no-argument fit's target since
+   * layering.md §7 "2a"; it used to be the scene's last child, which could
+   * be a light target or clipping helper appended after the model, #1561).
    */
   const fitModelToFrame = () => {
     contextRef.current?.fitModelToFrame?.(modelRef.current ?? null)

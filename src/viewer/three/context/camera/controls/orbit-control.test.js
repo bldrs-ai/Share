@@ -1,5 +1,6 @@
 import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene} from 'three'
 import {OrbitControl} from './orbit-control'
+import {createModelRoot, isModelRoot} from '../../../../../model/loadEvents'
 
 
 /** IfcCamera constructor defaults the fix has to displace. */
@@ -26,10 +27,11 @@ const PRECISION = 6
 
 /**
  * Minimal stand-ins for IfcContext + IfcCamera: OrbitControl only reads
- * `context.getScene()`, `ifcCamera.perspectiveCamera` and
+ * `context.modelRoot` (the session root the viewer shows, set by
+ * ShareViewer#addModelRoot), `ifcCamera.perspectiveCamera` and
  * `ifcCamera.cameraControls` off them.
  *
- * @param {Scene} scene
+ * @param {Scene} scene its session root, if any, is the viewer's
  * @return {object} {control, camera, controls}
  */
 function makeControl(scene) {
@@ -47,6 +49,7 @@ function makeControl(scene) {
   const context = {
     addComponent: () => {},
     getScene: () => scene,
+    modelRoot: scene.children.find(isModelRoot) ?? null,
   }
   const ifcCamera = {perspectiveCamera: camera, cameraControls: controls}
   return {control: new OrbitControl(context, ifcCamera), camera, controls}
@@ -55,24 +58,32 @@ function makeControl(scene) {
 
 /**
  * @param {number} size cube edge length
- * @return {Scene} scene holding one centered cube
+ * @return {Scene} scene holding a session root holding one centered cube
  */
 function sceneWithCube(size) {
   const scene = new Scene()
-  scene.add(new Mesh(new BoxGeometry(size, size, size), new MeshBasicMaterial()))
+  const root = createModelRoot()
+  root.add(new Mesh(new BoxGeometry(size, size, size), new MeshBasicMaterial()))
+  scene.add(root)
   return scene
+}
+
+
+/** @return {Mesh} a 1-unit cube, standing in for what is appended after the root */
+function speck() {
+  return new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
 }
 
 
 describe('viewer/three/context/camera/controls/orbit-control', () => {
   describe('fitCameraLimitsToModel', () => {
-    // Share#2421: the grid overlay is added to the scene after the model, so
-    // the last-child fallback would frame the grid, which can reach far past
-    // the building. An object marked `excludeFromFraming` is passed over.
-    it('passes over a trailing child marked excludeFromFraming in its fallback', () => {
+    // Share#2421: the grid overlay is a scene-root sibling added after the
+    // session root, and a grid can reach far past the building; framing
+    // takes the root, never it.
+    it('never frames the grid overlay appended beside the session root', () => {
       const scene = sceneWithCube(1)
       const overlay = new Mesh(new BoxGeometry(MODEL_SIZE, MODEL_SIZE, MODEL_SIZE), new MeshBasicMaterial())
-      overlay.userData.excludeFromFraming = true
+      overlay.userData.isGridOverlay = true
       scene.add(overlay)
       const {control} = makeControl(scene)
 
@@ -160,18 +171,41 @@ describe('viewer/three/context/camera/controls/orbit-control', () => {
       expect(controls.maxDistance).toBeGreaterThanOrEqual(farOutDistance)
     })
 
-    it('frames an explicit object rather than the last scene child', () => {
+    it('frames an explicit object rather than the root', () => {
       const scene = sceneWithCube(MODEL_SIZE)
-      const model = scene.children[0]
-      // Stand in for the lights/helpers appended after the model.
-      const speck = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
-      scene.add(speck)
       const {control} = makeControl(scene)
+      const small = speck()
+      scene.add(small)
 
-      const framed = control.fitCameraLimitsToModel(model)
-      const lastChild = control.fitCameraLimitsToModel()
+      const framed = control.fitCameraLimitsToModel(small)
+      const root = control.fitCameraLimitsToModel()
 
-      expect(framed.radius).toBeGreaterThan(lastChild.radius)
+      expect(framed.radius).toBeLessThan(root.radius)
+    })
+
+    // layering.md §7 "2a": the root is added at its load's start, and the
+    // isolator's subsets, the clipper's arrows and the lights' helpers are
+    // appended after it, so the last scene child is the wrong default
+    // (#1561). The ViewCube is the production caller that passes nothing.
+    it('frames the root with no argument, even with a subset appended after it', () => {
+      const scene = sceneWithCube(MODEL_SIZE)
+      const {control} = makeControl(scene)
+      scene.add(speck())
+
+      const sphere = control.fitCameraLimitsToModel()
+
+      expect(sphere.radius).toBeGreaterThan(MODEL_SIZE / 2)
+    })
+
+    it('frames nothing before a root is shown, whatever the scene holds', () => {
+      const scene = new Scene()
+      scene.add(speck())
+      const {control, camera, controls} = makeControl(scene)
+
+      expect(control.fitCameraLimitsToModel()).toBeNull()
+
+      expect(camera.far).toEqual(DEFAULT_FAR)
+      expect(controls.maxDistance).toEqual(DEFAULT_MAX_DISTANCE)
     })
 
     it('returns null on an empty scene instead of poisoning the camera', () => {
@@ -195,13 +229,24 @@ describe('viewer/three/context/camera/controls/orbit-control', () => {
       expect(controls.fitToSphere).toHaveBeenCalled()
     })
 
-    it('frames the object it is handed, not the last scene child', async () => {
+    it('frames the object it is handed, not the root', async () => {
       const scene = sceneWithCube(MODEL_SIZE)
-      const model = scene.children[0]
-      scene.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()))
       const {control, controls} = makeControl(scene)
+      const small = speck()
+      scene.add(small)
 
-      await control.fitModelToFrame(model)
+      await control.fitModelToFrame(small)
+
+      const [fitted] = controls.fitToSphere.mock.calls[0]
+      expect(fitted.radius).toBeLessThan(MODEL_SIZE / 2)
+    })
+
+    it('frames the root with no argument, even with a subset appended after it', async () => {
+      const scene = sceneWithCube(MODEL_SIZE)
+      const {control, controls} = makeControl(scene)
+      scene.add(speck())
+
+      await control.fitModelToFrame()
 
       const [fitted] = controls.fitToSphere.mock.calls[0]
       expect(fitted.radius).toBeGreaterThan(MODEL_SIZE / 2)

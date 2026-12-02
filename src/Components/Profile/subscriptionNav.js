@@ -1,6 +1,7 @@
 import {captureException} from '@sentry/react'
-import {FUNNEL_EVENTS, getGaClientReference, gtagFunnelEvent} from '../../privacy/analytics'
+import {FUNNEL_EVENTS, gtagFunnelEvent} from '../../privacy/analytics'
 import {reportFunnelStep} from '../../app/accountUsage'
+import {FUNNEL_STEPS, reportFunnelStepVisit, visitorCheckoutReference} from '../../app/funnelStep'
 import {FUNNEL_REPORT_EVENTS} from '../../privacy/accountUsageReport'
 
 
@@ -67,6 +68,12 @@ export async function goToSubscription({
   // keepalive protects a fetch already issued, and this one first waits for
   // a token, so navigating at once (the checkout branch below) would cancel
   // it before it is sent.
+  // The visitor funnel's "Upgrade click" (app/funnelStep.js): checkout only,
+  // since a portal visit is an existing customer managing billing. A beacon,
+  // so the navigation below doesn't cancel it.
+  if (!stripeCustomerId) {
+    reportFunnelStepVisit(FUNNEL_STEPS.CHECKOUT_STARTED, {from})
+  }
   await Promise.race([
     reportFunnelStep(FUNNEL_REPORT_EVENTS.BEGIN_CHECKOUT, {from, destination: stripeCustomerId ? 'portal' : 'checkout'}),
     new Promise((resolve) => setTimeout(resolve, FUNNEL_REPORT_WAIT_MS)),
@@ -106,14 +113,16 @@ export async function goToSubscription({
   // Encoded: a `+` in an address would otherwise decode as a space on the
   // subscribe page (URLSearchParams), prefilling the wrong email.
   let subscribeUrl = `/subscribe/?theme=${themeParam}&userEmail=${encodeURIComponent(userEmail || '')}`
-  // This browser's GA client id, for the pricing table's client-reference-id:
+  // This browser's visitor id, for the pricing table's client-reference-id:
   // the stripe-webhook reads it back off the Checkout Session to send
-  // subscription_started to the SAME GA client (privacy/gaClientReference.js,
-  // design/new/quotas.md §"Server-side subscription
-  // events"). Passed in the URL because the /subscribe/ page is a separate
-  // bundle with no GA of its own; omitted without consent or a client id,
+  // subscription_started to the SAME GA client as the visits before it
+  // (privacy/gaClientReference.js; design/new/quotas.md §"Server-side
+  // subscription events"). Stripe keeps it with the payment, which the owner
+  // accepted on 2026-12-01 (design/new/analytics-consent.md §"The funnel").
+  // Passed in the URL because the /subscribe/ page is a separate bundle;
+  // omitted where no visitor id is kept (counting off, GPC, not bldrs.ai),
   // and the webhook then falls back to an id flagged as such.
-  const gaRef = getGaClientReference()
+  const gaRef = visitorCheckoutReference()
   if (gaRef) {
     subscribeUrl += `&gaRef=${gaRef}`
   }

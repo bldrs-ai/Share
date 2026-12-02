@@ -16,7 +16,7 @@
  * row. It offers them on its root under `STREAMING_BATCHES_KEY`, and
  * removes the offer at `finalize`, when the decorated model takes over:
  *
- *  - `streamingBatchRoots` finds the offering root(s) in a scene,
+ *  - `streamingBatchRoots` finds the offering root(s) under a session's root,
  *  - `pickStreamingBatch` reads a pick off a raycast against them — the same
  *    `{parentExpressId, instanceId, occurrencePath, geometryId}` the finished
  *    model's batched pick reads, from the same rows, so a selection made now
@@ -43,9 +43,12 @@ export const STREAMING_BATCHES_KEY = 'streamingBatches'
 
 
 /**
- * `scene.userData` key of the selection painted during a load, for a
- * streaming builder that installs after it was made to adopt at its first
- * batch (IncrementalBatchedBuilder#appendBatch). Present only while a load
+ * The load root's `userData` key of the selection painted during a load, for
+ * a streaming builder that installs after it was made to adopt at its first
+ * batch (IncrementalBatchedBuilder#appendBatch, which reads it off its own
+ * root's parent). On the session's root, not the viewer's scene
+ * (layering.md §7 "2a"), so it is per model; the load that began it owns it
+ * (LOAD_SELECTION_OWNER_KEY), which makes it per load. Present only while a load
  * is in flight (`beginLoadSelection` / `endLoadSelection`, ShareIfcLoader
  * #parse), so nothing a finished or failed load selected reaches the next
  * load's builder; `{selection, color}`, or null while there is nothing to
@@ -55,26 +58,41 @@ export const LOAD_SELECTION_KEY = 'loadSelection'
 
 
 /**
- * A load has begun streaming into `scene`: selections made from now on are
+ * The load root's `userData` key of the load that began the selection above.
+ * The root outlives its runs (a theme change, the authed retry), and a run
+ * given up can still be unwinding after the next one began: its end must not
+ * take the next run's selection away (review round 2 on #2423).
+ */
+export const LOAD_SELECTION_OWNER_KEY = 'loadSelectionOwner'
+
+
+/**
+ * A load has begun streaming under `root`: selections made from now on are
  * kept for its builder.
  *
- * @param {object|null} scene three.js scene
+ * @param {object|null} root the load's root (model/loadEvents.js)
+ * @param {object|null} [owner] the load (ShareIfcLoader passes its
+ *   ProgressiveLoadSession), which alone may end it
  */
-export function beginLoadSelection(scene) {
-  if (scene?.userData) {
-    scene.userData[LOAD_SELECTION_KEY] = null
+export function beginLoadSelection(root, owner = null) {
+  if (root?.userData) {
+    root.userData[LOAD_SELECTION_KEY] = null
+    root.userData[LOAD_SELECTION_OWNER_KEY] = owner
   }
 }
 
 
 /**
- * The load is over, however it ended: keep nothing for a builder.
+ * The load is over, however it ended: keep nothing for a builder. A no-op
+ * when another load has begun one since.
  *
- * @param {object|null} scene three.js scene
+ * @param {object|null} root the load's root
+ * @param {object|null} [owner] the load that began it
  */
-export function endLoadSelection(scene) {
-  if (scene?.userData) {
-    delete scene.userData[LOAD_SELECTION_KEY]
+export function endLoadSelection(root, owner = null) {
+  if (root?.userData && root.userData[LOAD_SELECTION_OWNER_KEY] === owner) {
+    delete root.userData[LOAD_SELECTION_KEY]
+    delete root.userData[LOAD_SELECTION_OWNER_KEY]
   }
 }
 
@@ -90,15 +108,15 @@ function isEmptySelection(selection) {
 
 
 /**
- * The streaming builders' roots among the scene's top-level children.
- * `ShareIfcLoader` adds the root straight to the scene, so this never walks
- * the scene graph.
+ * The streaming builders' roots among a session root's children.
+ * `ShareIfcLoader` adds a builder's root straight under the load's root, so
+ * this never walks the scene graph.
  *
- * @param {object} scene three.js scene (or anything with `children`)
+ * @param {object} root the session's root (or anything with `children`)
  * @return {Array<object>} roots, usually zero or one
  */
-export function streamingBatchRoots(scene) {
-  const children = scene?.children
+export function streamingBatchRoots(root) {
+  const children = root?.children
   if (!Array.isArray(children)) {
     return []
   }
@@ -133,10 +151,10 @@ export function streamingPickOf(hit) {
 
 
 /**
- * Paint the selection onto every streaming batch in the scene, restoring
+ * Paint the selection onto every streaming batch under the root, restoring
  * rows that left it. A no-op when nothing is streaming.
  *
- * @param {object} scene three.js scene
+ * @param {object|null} root the session's root
  * @param {object} selection `{parents, instances, occurrencePath}`: the
  *   selected element ids, the per-instance narrowing (when non-empty it
  *   decides alone, as `setInstanceSelection` does on the finished model),
@@ -145,18 +163,18 @@ export function streamingPickOf(hit) {
  *   restore everything
  * @return {number} rows now painted
  */
-export function paintStreamingSelection(scene, selection, color) {
-  // Kept on the scene, while a load is in flight, for a builder that installs
+export function paintStreamingSelection(root, selection, color) {
+  // Kept on the root, while a load is in flight, for a builder that installs
   // later: a selection made after the index but before the first batch finds
   // no streaming root yet, and nothing else would replay it onto the rows
   // when they come (codex round 5 on #2084). See LOAD_SELECTION_KEY.
-  if (scene?.userData && LOAD_SELECTION_KEY in scene.userData) {
-    scene.userData[LOAD_SELECTION_KEY] =
+  if (root?.userData && LOAD_SELECTION_KEY in root.userData) {
+    root.userData[LOAD_SELECTION_KEY] =
       color === null || isEmptySelection(selection) ? null : {selection, color}
   }
   let painted = 0
-  for (const root of streamingBatchRoots(scene)) {
-    painted += root.userData[STREAMING_BATCHES_KEY].paintSelection(selection, color)
+  for (const batchRoot of streamingBatchRoots(root)) {
+    painted += batchRoot.userData[STREAMING_BATCHES_KEY].paintSelection(selection, color)
   }
   return painted
 }
@@ -171,18 +189,18 @@ export function paintStreamingSelection(scene, selection, color) {
  * instances sit at this occurrence" (a shift-pick toggling a root-level shell
  * needs the first; codex on Share#2084). Null when nothing is streaming.
  *
- * @param {object} scene three.js scene
+ * @param {object|null} root the session's root
  * @return {object|null} `{traverse(fn)}`
  */
-export function streamingTablesModel(scene) {
-  const roots = streamingBatchRoots(scene)
+export function streamingTablesModel(root) {
+  const roots = streamingBatchRoots(root)
   if (roots.length === 0) {
     return null
   }
   return {
     traverse(fn) {
-      for (const root of roots) {
-        for (const view of root.userData[STREAMING_BATCHES_KEY].liveTables()) {
+      for (const batchRoot of roots) {
+        for (const view of batchRoot.userData[STREAMING_BATCHES_KEY].liveTables()) {
           fn(view)
         }
       }

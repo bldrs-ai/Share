@@ -226,7 +226,7 @@ describe('viewer/display/gridMode', () => {
       model.matrixWorld.makeTranslation(5, 0, 0)
       const overlay = createGridOverlay(model, records())
       expect(overlay.isLineSegments).toBe(true)
-      expect(overlay.userData).toEqual({isGridOverlay: true, excludeFromFraming: true})
+      expect(overlay.userData).toEqual({isGridOverlay: true})
       expect(overlay.geometry.attributes.position.count).toBe(6)
       expect(overlay.matrixAutoUpdate).toBe(false)
       // The grey asked for, under any look's tone mapping.

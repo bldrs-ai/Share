@@ -436,11 +436,11 @@ default.
   the model, never under it. Under the model they would be in everything
   that walks it: framing (`robustBoundsFor`), the GLB export, residency,
   the look, shading, and hide/isolate. At the root they are in none of
-  those. Two exclusions are explicit:
+  those. Two more facts keep them out:
   - `raycast` is a no-op, because CadView's double-click casts at every
     scene child.
-  - `userData.excludeFromFraming` keeps orbit-control's last-child
-    fallback (#1561) off them.
+  - The camera frames the viewer's session root (`context.modelRoot`,
+    #1561), which the grid is not in.
 - **When the switch shows.** The switch shows only for a model whose engine
   has at least one axis to draw. While the read is out, the section holds
   its place with the switch disabled, so the open menu doesn't grow under

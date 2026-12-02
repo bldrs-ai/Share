@@ -12,6 +12,7 @@
 // ShareIfcLoader tests are.
 
 import ShareIfcLoader from './ShareIfcLoader'
+import {createModelRoot} from '../model/loadEvents'
 import {assembleBatchedModel} from '../model/buildBatchedConwayModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
 import {createEngineModelLoad} from '../engine/engineModelLoad'
@@ -72,14 +73,13 @@ function makeReads() {
 }
 
 
-/** @return {object} a `viewer.IFC` stub with the scene `parse` needs */
+/** @return {object} a `viewer.IFC` stub; the parse's root is passed to it */
 function makeIfcNamespace() {
   return {
     ifcLastError: null,
     addIfcModel: jest.fn(),
     context: {
       items: {ifcModels: []},
-      getScene: () => ({add: jest.fn(), remove: jest.fn()}),
       ifcCamera: {cameraControls: null, perspectiveCamera: null},
     },
   }
@@ -134,6 +134,7 @@ describe('loader/ShareIfcLoader at the model\'s index (open-205 #2029)', () => {
     }))
     let handle
     await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {
+      root: createModelRoot(),
       onIndexed: (indexed) => {
         handle = indexed
         order.push('indexed')
@@ -152,7 +153,7 @@ describe('loader/ShareIfcLoader at the model\'s index (open-205 #2029)', () => {
 
   it('asks the engine for no index callback when the caller passes none', async () => {
     const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc: makeIfcNamespace()})
-    await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())
+    await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {root: createModelRoot()})
     expect(load.parse.mock.calls[0][1].onIndexed).toBeUndefined()
   })
 })

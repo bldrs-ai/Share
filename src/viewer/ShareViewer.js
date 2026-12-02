@@ -36,6 +36,7 @@ import {occurrencePathKey} from '../utils/occurrencePaths'
 import {modelHasCapability} from '../model/ShareModel'
 import {paintPreviewSelection} from '../model/previewSelection'
 import {paintStreamingSelection, streamingTablesModel} from '../model/streamingBatchPick'
+import {LoadFollower} from './loadFollow'
 import {isLookOn} from '../model/lookMode'
 import {isSoftwareRenderer} from './three/softwareRenderer'
 import {gtagEvent} from '../privacy/analytics'
@@ -225,6 +226,8 @@ export class ShareViewer {
   // Set by dispose(), so a dock mount that lands later doesn't build on a
   // viewer whose context is gone.
   _isDisposed = false
+  // Follows the loads into the root this viewer shows (addModelRoot).
+  _loadFollower = null
   // Current IBL environment selection + PMREM blur, tracked so the
   // `?feature=look` GUI can rebuild the env on a type swap or blur change
   // without losing the other setting.
@@ -700,6 +703,35 @@ export class ShareViewer {
 
 
   /**
+   * Show a session's root: add it to the scene at the start of its load,
+   * make it what a fit with no target frames, and follow its loads (the
+   * camera follow and the paints, viewer/loadFollow.js) until this viewer is
+   * disposed or shows another root. Slice 2a of layering.md §7: the viewer
+   * is still built per open, so this runs once per load; 2b's
+   * `attach`/`detach` replace it.
+   *
+   * @param {object} root the session's root (model/loadEvents.js)
+   * @param {object} [options]
+   * @param {Function} [options.isCameraPinned] `() => boolean`, whether a
+   *   `#c:` permalink pins the camera, so the follow leaves it; read at each
+   *   load's start. The UI's to answer: the viewer does not read the URL
+   */
+  addModelRoot(root, {isCameraPinned = () => false} = {}) {
+    this.context.getScene().add(root)
+    this.context.setModelRoot(root)
+    this._loadFollower?.dispose()
+    this._loadFollower = new LoadFollower(root, {
+      // The legacy IfcContext's, as the follow read them when the load held
+      // it, resolved per call because a load can start before they exist.
+      getControls: () => this.IFC?.context?.ifcCamera?.cameraControls,
+      getCamera: () => this.IFC?.context?.ifcCamera?.perspectiveCamera,
+      getRenderDemand: () => this.IFC?.context?.renderDemand ?? null,
+      isCameraPinned,
+    })
+  }
+
+
+  /**
    * Set a named scene light's intensity (no-op if the light is absent).
    *
    * @param {string} name keyLight | fillLight | ambientLight
@@ -767,6 +799,14 @@ export class ShareViewer {
    */
   async dispose() {
     this._isDisposed = true
+    // First: a root outlives its viewer (a theme change rebuilds the viewer
+    // around the same session), and its loads must stop reaching this one.
+    try {
+      this._loadFollower?.dispose()
+    } catch (e) {
+      console.warn('load follow dispose failed:', e)
+    }
+    this._loadFollower = null
     // Local plugins. Each is null-safe individually so partial-init
     // teardown (e.g. constructor throw mid-build) still works.
     try {
@@ -1748,7 +1788,7 @@ export class ShareViewer {
       return model
     }
     try {
-      return streamingTablesModel(this.context?.getScene?.() ?? null)
+      return streamingTablesModel(this.context?.getModelRoot?.() ?? null)
     } catch {
       // A disposed viewer.
       return null
@@ -2073,19 +2113,19 @@ export class ShareViewer {
     instanceIds = [], occurrencePath = null, solidExpressId = null, instancesExact = false,
     rootGeometryId = null,
   } = {}) {
-    let scene = null
+    let root = null
     try {
-      scene = this.context?.getScene?.() ?? null
+      root = this.context?.getModelRoot?.() ?? null
     } catch {
       // A disposed viewer (a selection effect outliving a model switch).
       return 0
     }
-    if (scene === null) {
+    if (root === null) {
       return 0
     }
     const material = this.selector?.getSelectionMaterial?.() ?? null
-    const painted = paintPreviewSelection(scene, expressIds, material, occurrencePath, solidExpressId, rootGeometryId) +
-      paintStreamingSelection(scene,
+    const painted = paintPreviewSelection(root, expressIds, material, occurrencePath, solidExpressId, rootGeometryId) +
+      paintStreamingSelection(root,
         {parents: expressIds, instances: instanceIds, occurrencePath, solidExpressId, instancesExact, rootGeometryId},
         material?.color ?? null)
     // The scene changed under a viewer that may be painting on demand.

@@ -114,8 +114,8 @@ export default class ThreeContext {
    * Fit the current camera to the bounds of the loaded model(s) using
    * whichever nav mode is active.
    *
-   * @param {Object3D} [model] framing target; defaults to the last scene
-   *   child
+   * @param {Object3D} [model] framing target; defaults to the session root
+   *   this viewer shows (setModelRoot)
    */
   fitModelToFrame(model = null) {
     this._legacy.ifcCamera.currentNavMode.fitModelToFrame(model)
@@ -131,11 +131,29 @@ export default class ThreeContext {
    * OrbitControl#fitCameraLimitsToModel for why skipping it clips the
    * model against the default far plane (#1652).
    *
-   * @param {Object3D} [model] framing target; defaults to the last scene
-   *   child
+   * @param {Object3D} [model] framing target; defaults to the session root
+   *   this viewer shows (setModelRoot)
    */
   fitCameraLimitsToModel(model = null) {
     this._legacy.ifcCamera.currentNavMode.fitCameraLimitsToModel(model)
+  }
+
+
+  /**
+   * The session root this viewer shows (model/loadEvents.js): what a fit
+   * with no target frames, and where the preview and streaming picks look.
+   * Set by ShareViewer#addModelRoot.
+   *
+   * @param {Object3D|null} root
+   */
+  setModelRoot(root) {
+    this._legacy.modelRoot = root
+  }
+
+
+  /** @return {Object3D|null} the session root this viewer shows, if any */
+  getModelRoot() {
+    return this._legacy?.modelRoot ?? null
   }
 
 

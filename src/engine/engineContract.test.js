@@ -44,6 +44,7 @@ import ShareIfcLoader from '../loader/ShareIfcLoader'
 import {exportAndCacheGlb} from '../loader/glbExport'
 import {localCacheKey} from '../loader/sourceCacheKey'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
+import {createModelRoot} from '../model/loadEvents'
 import {leaseOf} from './engineLease.fixture'
 import {gridFrameOf, gridLinePositions, validGridRecords} from '../viewer/display/gridMode'
 
@@ -214,11 +215,14 @@ async function loadOn(make, format) {
   engine.on(EngineEvent.DONE, (msg) => {
     summary = msg.summary
   })
-  const scene = new Scene()
+  // The load streams under its session's root, in a viewer's scene
+  // (layering.md §7 "2a"), so it takes the streamed path a page load takes.
+  const root = createModelRoot()
+  new Scene().add(root)
   const ifc = {
     ifcLastError: null,
-    addIfcModel: (model) => scene.add(model),
-    context: {items: {ifcModels: []}, getScene: () => scene, ifcCamera: {}},
+    addIfcModel: () => undefined,
+    context: {items: {ifcModels: []}},
   }
   const loader = new ShareIfcLoader({ifc})
   loader.type = format
@@ -230,7 +234,7 @@ async function loadOn(make, format) {
   const sourceBytes = bytes.byteLength
   const model = await loader.parse(bytes, () => null, (e) => {
     throw e
-  }, {engine: port})
+  }, {engine: port, root})
   expect(model, `${format} on ${engine.kind}: the parse built a model`).toBeTruthy()
   expect(model.engine).toBe(engine)
   const fromSummary = {

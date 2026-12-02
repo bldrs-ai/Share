@@ -79,10 +79,11 @@ async function openHeldAtParse(page: Page, path: string) {
     typeof (window as unknown as Record<string, unknown>).__bldrsTestReleaseIndex === 'function',
   null, {timeout: HELD_TIMEOUT_MS})
   const previewCount = await page.evaluate(() => {
+    // What the load streams is under its session's root (layering.md §7 "2a").
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const scene = (window as any).store.getState().viewer.context.getScene()
+    const sessionRoot = (window as any).store.getState().viewer.context.getModelRoot() ?? {children: []}
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return scene.children.filter((c: any) => c.userData?.isLoadPreview)
+    return sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .reduce((n: number, g: any) => n + g.children.filter((m: any) => m.userData?.previewExpressID !== undefined).length, 0)
   })
@@ -163,14 +164,15 @@ async function previewTargets(page: Page): Promise<PreviewTarget[]> {
   return await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const scene = viewer.context.getScene()
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = viewer.context.getModelRoot() ?? {children: []}
     const camera = viewer.context.getCamera()
     const canvas = document.querySelector('canvas') as HTMLCanvasElement
     const rect = canvas.getBoundingClientRect()
     const seen = new Set<number>()
     const out: Array<{id: number, x: number, y: number}> = []
     const ON_SCREEN = 0.9
-    for (const group of scene.children.filter((c: any) => c.userData?.isLoadPreview)) {
+    for (const group of sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)) {
       group.updateMatrixWorld(true)
       for (const mesh of group.children) {
         const id = mesh.userData?.previewExpressID
@@ -220,7 +222,7 @@ async function previewElementAt(page: Page, x: number, y: number): Promise<numbe
   return await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const targets = viewer.context.getScene().children.filter((c: any) => c.userData?.isLoadPreview)
+    const targets = (viewer.context.getModelRoot()?.children ?? []).filter((c: any) => c.userData?.isLoadPreview)
     targets.forEach((t: any) => t.updateMatrixWorld(true))
     for (const hit of viewer.context.castRay(targets)) {
       const id = hit.object?.userData?.previewExpressID
@@ -333,7 +335,7 @@ describeMobileAndDesktop('Open 205: interactive at first mesh', () => {
         /* eslint-disable @typescript-eslint/no-explicit-any */
         const viewer = (window as any).store.getState().viewer
         const selection = viewer.selector.getSelectionMaterial()
-        const meshes = viewer.context.getScene().children.filter((c: any) => c.userData?.isLoadPreview)
+        const meshes = (viewer.context.getModelRoot()?.children ?? []).filter((c: any) => c.userData?.isLoadPreview)
           .flatMap((g: any) => g.children)
         const own = meshes.filter((m: any) => m.userData?.previewExpressID === target)
         return {
@@ -382,7 +384,7 @@ describeMobileAndDesktop('Open 205: interactive at first mesh', () => {
             }
           }
         })
-        const previews = s.viewer.context.getScene().children.filter((c: any) => c.userData?.isLoadPreview).length
+        const previews = (s.viewer.context.getModelRoot()?.children ?? []).filter((c: any) => c.userData?.isLoadPreview).length
         return {
           anchors: s.selectedAnchorIds,
           properties: s.selectedElement?.expressID ?? null,

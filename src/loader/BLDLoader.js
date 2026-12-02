@@ -27,9 +27,12 @@ export default class BLDLoader {
    *   its own, so the session holds one lease per object and closing it
    *   releases them all (before slice 1b only the viewer's dispose found
    *   them), and siblings do not supersede each other
+   * @param {object} [options.root] the assembly's load root (layering.md
+   *   §4.3, `ctx.root`): each object loads under it, as it loaded into the
+   *   viewer's scene before slice 2a, and is then moved into the assembly
    * @return {Object3D}
    */
-  async parse(data, basePath, {report = null, engine = null} = {}) {
+  async parse(data, basePath, {report = null, engine = null, root: loadRoot = null} = {}) {
     assertDefined(data)
     const model = JSON.parse(data)
     const root = new Object3D
@@ -59,7 +62,7 @@ export default class BLDLoader {
       // (loader/glbArtifactPublish.js).
       // eslint-disable-next-line no-empty-function
       const subModel = await load(subUrlStr, this.viewer, () => {}, () => {}, () => {}, '', {
-        isNestedLoad: true, report, engine: engine?.child?.(subUrlStr) ?? null,
+        isNestedLoad: true, report, engine: engine?.child?.(subUrlStr) ?? null, root: loadRoot,
       })
       debug().log('adding submodel:', subModel)
       root.add(subModel)

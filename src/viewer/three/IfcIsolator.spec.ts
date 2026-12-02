@@ -112,7 +112,9 @@ describe('viewer/three/IfcIsolator: isolate/hide combinations (Conway-direct)', 
         inPickable: pickable.indexOf(m) >= 0,
       })
       return {
-        ifcModelInScene: scene.children.includes(iso.ifcModel),
+        // Under the session's root, which is in the scene (layering.md §7 "2a").
+        ifcModelInScene: iso.ifcModel.parent === viewer.context.getModelRoot() &&
+          viewer.context.getModelRoot().parent === scene,
         ifcModelInPickable: pickable.indexOf(iso.ifcModel) >= 0,
         tempIsolationModeOn: iso.tempIsolationModeOn,
         hiddenIdsCount: iso.hiddenIds.length,
@@ -423,7 +425,8 @@ function readBatchedSnapshot(page: Page): Promise<BatchedSnapshot> {
       parents,
       colors,
       live,
-      modelInScene: iso.context.getScene().children.includes(model),
+      // Under the session's root, which is in the scene (layering.md §7 "2a").
+      modelInScene: model.parent !== null && model.parent.parent === iso.context.getScene(),
       isolationSubsetCount: subset ? (Array.isArray(subset) ? subset.length : 1) : 0,
       tempIsolationModeOn: iso.tempIsolationModeOn,
       isolatedIds: [...(iso.isolatedIds ?? [])],

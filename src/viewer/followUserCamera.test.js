@@ -3,6 +3,8 @@ import {BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene}
 import CameraControls from 'camera-controls'
 import {snapToDirection} from '../Components/ViewCube/ViewCube'
 import ProgressiveLoadSession from '../loader/ProgressiveLoadSession'
+import {createModelRoot} from '../model/loadEvents'
+import {LoadFollower} from './loadFollow'
 import RenderDemand, {noteUserCamera} from './three/renderDemand'
 
 
@@ -40,6 +42,7 @@ describe('viewer: the user\'s camera against the load\'s follow', () => {
   let controls
   let demand
   let session
+  let follower
   let endLoad
   let warnSpy
 
@@ -78,12 +81,16 @@ describe('viewer: the user\'s camera against the load\'s follow', () => {
     controls.update(0)
     demand = new RenderDemand()
     endLoad = demand.begin(controls)
-    session = new ProgressiveLoadSession({
-      scene: new Scene(),
+    // The load's follow is the viewer's, from the events on the load's root
+    // (viewer/loadFollow.js).
+    const root = createModelRoot()
+    new Scene().add(root)
+    follower = new LoadFollower(root, {
       getControls: () => controls,
       getCamera: () => camera,
-      renderDemand: demand,
+      getRenderDemand: () => demand,
     })
+    session = new ProgressiveLoadSession({root})
     // The follow's first fit: a snap, already applied.
     session.addPreviewMesh(cubeAt(0))
     // Let the loop paint, so the next ask is measured from a quiet loop.
@@ -94,6 +101,7 @@ describe('viewer: the user\'s camera against the load\'s follow', () => {
 
   afterEach(() => {
     session.finish()
+    follower.dispose()
     endLoad()
     controls.dispose()
     warnSpy.mockRestore()
@@ -104,9 +112,9 @@ describe('viewer: the user\'s camera against the load\'s follow', () => {
    * cadence gate open, as the next streamed batch would bring.
    */
   function streamFarGeometry() {
-    session.lastFitMs = 0
+    follower.follow.lastFitMs = 0
     session.addPreviewMesh(cubeAt(500))
-    session.followTick_()
+    follower.follow.followTick_()
   }
 
   /**

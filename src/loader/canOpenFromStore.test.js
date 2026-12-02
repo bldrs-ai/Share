@@ -34,15 +34,14 @@ END-ISO-10303-21;
 }
 
 
-/** @return {object} a viewer whose engine has the store open and a scene */
+/** @return {object} a viewer whose engine has the store open */
 function viewer() {
-  return {
-    IFC: {
-      engine: {capabilities: {openStream: true}},
-      context: {getScene: () => ({})},
-    },
-  }
+  return {IFC: {engine: {capabilities: {openStream: true}}}}
 }
+
+
+// The load's root (`ctx.root`), which a load streams under.
+const ROOT = {}
 
 
 /** @param {Array<string>} on the flags that are on */
@@ -54,37 +53,35 @@ function flags(on) {
 describe('Loader#canOpenFromStore', () => {
   it('an IFC takes the store open on either engine', async () => {
     flags(['demandGeometry'])
-    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'))).toBe(true)
+    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'), ROOT)).toBe(true)
     flags(['demandGeometry', 'engineWorker'])
-    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'))).toBe(true)
+    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'), ROOT)).toBe(true)
   })
 
   it('a STEP takes it in the engine worker, and buffers on the main-thread engine', async () => {
     flags(['demandGeometry', 'engineWorker'])
-    expect(await canOpenFromStore(viewer(), 'step', part21('AUTOMOTIVE_DESIGN'))).toBe(true)
+    expect(await canOpenFromStore(viewer(), 'step', part21('AUTOMOTIVE_DESIGN'), ROOT)).toBe(true)
     // An AP203 / AP242 file opens through the same engine, with the same need.
-    expect(await canOpenFromStore(viewer(), 'stp', part21('CONFIG_CONTROL_DESIGN'))).toBe(true)
+    expect(await canOpenFromStore(viewer(), 'stp', part21('CONFIG_CONTROL_DESIGN'), ROOT)).toBe(true)
     flags(['demandGeometry'])
-    expect(await canOpenFromStore(viewer(), 'step', part21('AUTOMOTIVE_DESIGN'))).toBe(false)
-    // The worker load needs a scene to stream into; without one the
+    expect(await canOpenFromStore(viewer(), 'step', part21('AUTOMOTIVE_DESIGN'), ROOT)).toBe(false)
+    // The worker load needs a root to stream under; without one the
     // main-thread engine parses, so the STEP buffers.
     flags(['demandGeometry', 'engineWorker'])
-    const sceneless = viewer()
-    sceneless.IFC.context = {}
-    expect(await canOpenFromStore(sceneless, 'step', part21('AUTOMOTIVE_DESIGN'))).toBe(false)
+    expect(await canOpenFromStore(viewer(), 'step', part21('AUTOMOTIVE_DESIGN'), null)).toBe(false)
   })
 
   it('the suffix decides nothing: a STEP named .ifc is a STEP, an IFC named .step an IFC', async () => {
     flags(['demandGeometry'])
-    expect(await canOpenFromStore(viewer(), 'ifc', part21('AUTOMOTIVE_DESIGN'))).toBe(false)
-    expect(await canOpenFromStore(viewer(), 'step', part21('IFC4'))).toBe(true)
+    expect(await canOpenFromStore(viewer(), 'ifc', part21('AUTOMOTIVE_DESIGN'), ROOT)).toBe(false)
+    expect(await canOpenFromStore(viewer(), 'step', part21('IFC4'), ROOT)).toBe(true)
   })
 
   it('no format conway detects, a non-part-21 type, or the kill switch buffers', async () => {
     flags(['demandGeometry', 'engineWorker'])
-    expect(await canOpenFromStore(viewer(), 'step', new Blob(['not a part-21 file']))).toBe(false)
-    expect(await canOpenFromStore(viewer(), 'glb', part21('IFC4'))).toBe(false)
+    expect(await canOpenFromStore(viewer(), 'step', new Blob(['not a part-21 file']), ROOT)).toBe(false)
+    expect(await canOpenFromStore(viewer(), 'glb', part21('IFC4'), ROOT)).toBe(false)
     flags(['demandGeometry', 'engineWorker', 'disableStreamOpen'])
-    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'))).toBe(false)
+    expect(await canOpenFromStore(viewer(), 'ifc', part21('IFC4'), ROOT)).toBe(false)
   })
 })

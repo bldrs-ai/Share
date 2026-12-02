@@ -94,7 +94,7 @@ export default class ShareIfc {
   /**
    * @param {object} context the vendored `IfcContext`
    *   (`src/viewer/three/context/`) — used by `addIfcModel` for the
-   *   `items.{ifcModels,pickableIfcModels}` registries + `getScene()`.
+   *   `items.{ifcModels,pickableIfcModels}` registries.
    * @param {object} [options]
    * @param {object} [options.engine] the viewer build's idle ConwayEngine (see
    *   the file header); none in a bare test construction
@@ -125,18 +125,22 @@ export default class ShareIfc {
 
 
   /**
-   * Register a built model with the scene + raycast registries.
-   * Mirrors the fork `IfcManager.addIfcModel`: push to `ifcModels`
-   * (model list) + `pickableIfcModels` (raycast targets) and add to the
-   * scene. Called by `ShareIfcLoader.parse` (IFC) and `Loader.js` (GLB
-   * / OBJ / … after conversion).
+   * Register a built model with the model and raycast registries: push to
+   * `ifcModels` (model list) + `pickableIfcModels` (raycast targets).
+   * Called by `ShareIfcLoader.parse` (IFC, STEP) and `Loader.js` (GLB /
+   * OBJ / … after conversion), each once the model is under its load's root.
+   *
+   * Registers only. The fork's `IfcManager.addIfcModel` also added the model
+   * to the scene, and so did this until layering.md §7 "2a": that re-parented
+   * a model out of its session's root, which is what a viewer adds to its
+   * scene (ShareViewer#addModelRoot). Registering at attach rather than at
+   * load is 2b.
    *
    * @param {object} ifcMesh the model root `Object3D`
    */
   addIfcModel(ifcMesh) {
     this.context.items.ifcModels.push(ifcMesh)
     this.context.items.pickableIfcModels.push(ifcMesh)
-    this.context.getScene().add(ifcMesh)
   }
 
 

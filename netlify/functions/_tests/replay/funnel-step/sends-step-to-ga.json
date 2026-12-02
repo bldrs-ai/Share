@@ -1,0 +1,44 @@
+{
+  "description": "A checkout click from Share's origin goes to the Measurement Protocol as funnel_checkout_started, under the fixed client id without a visitor id, with the step's fields and not the step itself, and the page gets 204.",
+  "env": {
+    "GA4_MEASUREMENT_ID": "G-REPLAY0001",
+    "GA4_API_SECRET": "mp-secret-replay"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/.netlify/functions/funnel-step",
+    "headers": {
+      "origin": "https://bldrs.ai",
+      "content-type": "text/plain;charset=UTF-8"
+    },
+    "body": "{\"step\":\"checkout_started\",\"from\":\"quota\",\"form_factor\":\"desktop\",\"session_id\":\"4503599627370497\"}"
+  },
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.google-analytics.com/mp/collect?measurement_id=G-REPLAY0001&api_secret=mp-secret-replay",
+        "body": {
+          "client_id": "3587090903.711617492",
+          "events": [
+            {
+              "name": "funnel_checkout_started",
+              "params": {
+                "from": "quota",
+                "form_factor": "desktop",
+                "session_id": "4503599627370497"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 204,
+        "text": ""
+      }
+    }
+  ],
+  "expect": {
+    "statusCode": 204
+  }
+}

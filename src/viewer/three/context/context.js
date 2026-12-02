@@ -81,6 +81,10 @@ export class IfcContext {
     this.ifcCamera = new IfcCamera(this)
     this.events.publish(IfcEvent.onCameraReady)
     this.clippingPlanes = []
+    // The session root this viewer shows (model/loadEvents.js), set by
+    // ShareViewer#addModelRoot: what the camera fits frame when they are not
+    // handed a target (orbit-control.js). Null before the first load.
+    this.modelRoot = null
     this.ifcCaster = new IfcRaycaster(this)
     this.clock = new Clock(true)
     // Whether a frame paints while a model streams in (open-205 #2043).
@@ -174,6 +178,7 @@ export class IfcContext {
     this.ifcAnimator = null
     this.clock = null
     this.clippingPlanes.length = 0
+    this.modelRoot = null
     this.unsetWindowRescale()
   }
   getScene() {

@@ -28,9 +28,9 @@ import {requestPaint} from '../three/renderDemand'
  * model, never under it. Under the model they would be in everything that
  * walks it: framing (`robustBoundsFor`), the GLB export, residency, the look,
  * shading, hide and isolate. At the root they are in none of those, and two
- * more exclusions are explicit here: `raycast` is a no-op (CadView's
- * double-click casts at every scene child), and `userData.excludeFromFraming`
- * keeps orbit-control's last-child fallback off them.
+ * more facts keep them out: `raycast` is a no-op (CadView's double-click
+ * casts at every scene child), and the camera frames the viewer's session
+ * root (orbit-control.js, `context.modelRoot`), which they are not in.
  *
  * **Frame.** Conway answers in the model's authored world space; the model's
  * own stamps say how that maps to what is rendered (model/appliedCoordination.js):
@@ -262,7 +262,6 @@ export function createGridOverlay(model, records, {color = GRID_COLOR} = {}) {
   const overlay = new LineSegments(geometry, material)
   overlay.name = 'Grid'
   overlay.userData.isGridOverlay = true
-  overlay.userData.excludeFromFraming = true
   // Never a pick target: a grid axis is not an element, and CadView's
   // double-click casts at every scene child (Share#2421: "should a selected
   // grid axis show properties?" is a follow-up, not v1).
