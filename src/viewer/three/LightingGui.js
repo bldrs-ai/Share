@@ -115,7 +115,7 @@ export default class LightingGui {
       ambient: scene?.getObjectByName('ambientLight')?.intensity ?? FALLBACK_AMBIENT,
       roughness: (LOOKS[viewer._currentLook] ?? LOOKS[DEFAULT_LOOK]).roughness,
       metalness: (LOOKS[viewer._currentLook] ?? LOOKS[DEFAULT_LOOK]).metalness,
-      background: `#${scene?.background?.getHexString?.() ?? 'a9a9a9'}`,
+      background: backgroundHex(scene),
       envType: viewer._envType ?? 'gradient',
       aoEnabled: postProcessor?.getAOEnabled?.() ?? true,
       aoStrength: postProcessor?.getAOStrength?.() ?? 1,
@@ -201,7 +201,7 @@ export default class LightingGui {
       }))
 
     const sceneFolder = gui.addFolder('Scene')
-    sceneFolder.addColor(params, 'background')
+    this._backgroundControl = sceneFolder.addColor(params, 'background')
       .onChange((v) => {
         if (scene?.background?.set) {
           scene.background.set(v)
@@ -332,6 +332,17 @@ export default class LightingGui {
     this._openListener = fn
   }
 
+  /**
+   * Show the scene's background as it is now. Called by
+   * ShareViewer#setBackground: under one viewer for the page (slice 2c) a
+   * theme change sets the colour in place, where it used to build a viewer,
+   * and with it a new panel that read the colour afresh.
+   */
+  syncBackground() {
+    this._params.background = backgroundHex(this._scene)
+    this._backgroundControl?.updateDisplay()
+  }
+
   /** Take the panel off the page, keeping its state for the next mount. */
   unmount() {
     this._gui?.domElement.remove()
@@ -344,4 +355,13 @@ export default class LightingGui {
     this._gui?.destroy?.()
     this._gui = null
   }
+}
+
+
+/**
+ * @param {object} scene
+ * @return {string} the scene's background as `#rrggbb`, for the colour control
+ */
+function backgroundHex(scene) {
+  return `#${scene?.background?.getHexString?.() ?? 'a9a9a9'}`
 }

@@ -37,6 +37,8 @@ import {createModelRoot} from '../model/loadEvents'
 import ProgressiveLoadSession from '../loader/ProgressiveLoadSession'
 import {instanceMapFromGeometry, instanceMapFromOrderedPlacedRanges} from '../model/IfcInstanceMap'
 import Selector from './three/Selector'
+import LightingGui from './three/LightingGui'
+import RenderDemand from './three/renderDemand'
 import ThreeContext from './three/ThreeContext'
 import {occurrencePathKey} from '../utils/occurrencePaths'
 import {isCollected} from '../utils/gc.fixture'
@@ -1073,6 +1075,119 @@ describe('viewer/ShareViewer#attach across viewer rebuilds', () => {
     expect(Object.values(root._listeners).map((listeners) => listeners.length)).toEqual([1, 1, 1, 1, 1])
     expect(scene.children.filter((child) => child === root)).toHaveLength(1)
     expect(viewer.context.getModelRoot() === root).toBe(true)
+  })
+})
+
+
+// open-t200 slice 2c (layering.md §7 "2c–2e"): with one viewer for the page
+// a theme change sets the theme's colours on the live viewer, where it used to
+// build a new one (Containers/viewerTheme.js#applyThemeInPlace). Each test
+// here is one thing the rebuild re-derived from the theme, or the look it
+// rebuilt and the theme does not own.
+describe('viewer/ShareViewer theme in place (slice 2c)', () => {
+  let clock
+  let demand
+
+  beforeEach(() => {
+    clock = 10_000
+    demand = new RenderDemand({now: () => clock})
+    demand.startSession()
+    expect(demand.shouldRender()).toBe(true)
+    demand.rendered(1)
+    clock += 16
+    expect(demand.shouldRender()).toBe(false)
+  })
+
+  afterEach(() => {
+    demand.dispose()
+  })
+
+  /** @return {boolean} whether the next frame paints */
+  function nextFramePaints() {
+    clock += 16
+    return demand.shouldRender()
+  }
+
+  /**
+   * @param {Scene} scene
+   * @return {ShareViewer} a viewer over just that scene
+   */
+  function viewerOver(scene) {
+    const viewer = Object.create(ShareViewer.prototype)
+    viewer.context = {getScene: () => scene}
+    return viewer
+  }
+
+  it('sets the background on the scene\'s own Color, and asks for a paint', () => {
+    const scene = new Scene()
+    scene.background = new Color('#ffffff')
+    const color = scene.background
+    viewerOver(scene).setBackground('#000000')
+    expect(scene.background).toBe(color)
+    expect(scene.background.getHexString()).toBe('000000')
+    expect(nextFramePaints()).toBe(true)
+  })
+
+  it('gives a scene with no background colour one', () => {
+    const scene = new Scene()
+    viewerOver(scene).setBackground('#123456')
+    expect(scene.background.isColor).toBe(true)
+    expect(scene.background.getHexString()).toBe('123456')
+  })
+
+  it('drops the hover overlay\'s cached frame, which holds the old colour', () => {
+    const viewer = viewerOver(new Scene())
+    viewer.highlighter = {hoverOverlay: {invalidate: jest.fn()}}
+    viewer.setBackground('#000000')
+    expect(viewer.highlighter.hoverOverlay.invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the new colour in the Render panel\'s background control', () => {
+    const scene = new Scene()
+    scene.background = new Color('#ffffff')
+    const viewer = viewerOver(scene)
+    const host = document.createElement('div')
+    viewer._lookGui = new LightingGui(viewer, host)
+    try {
+      const swatch = () => host.querySelector('input[type="color"]').value
+      expect(swatch()).toBe('#ffffff')
+      viewer.setBackground('#336699')
+      expect(swatch()).toBe('#336699')
+    } finally {
+      viewer._lookGui.dispose()
+    }
+  })
+
+  it('keeps the look: the environment, the post processor and its AO, the current look and the lights', () => {
+    const scene = new Scene()
+    scene.background = new Color('#ffffff')
+    const environment = {isTexture: true}
+    scene.environment = environment
+    scene.environmentIntensity = 0.75
+    const viewer = viewerOver(scene)
+    viewer.postProcessor = {setToneMappingForLook: jest.fn(), setAOEnabled: jest.fn()}
+    viewer._currentLook = 'flat'
+    viewer._envType = 'none'
+    const buildEnvironment = jest.spyOn(viewer, '_buildEnvironment')
+    viewer.setBackground('#000000')
+    expect(scene.environment).toBe(environment)
+    expect(scene.environmentIntensity).toBe(0.75)
+    expect(buildEnvironment).not.toHaveBeenCalled()
+    expect(viewer.postProcessor.setToneMappingForLook).not.toHaveBeenCalled()
+    expect(viewer.postProcessor.setAOEnabled).not.toHaveBeenCalled()
+    expect(viewer._currentLook).toBe('flat')
+    expect(viewer._envType).toBe('none')
+  })
+
+  it('sets the highlight on the selection and hover materials already given out, and asks for a paint', () => {
+    const viewer = viewerOver(new Scene())
+    const selection = new MeshBasicMaterial({color: '#ff0000'})
+    const hover = new MeshBasicMaterial({color: '#ff0000'})
+    viewer.selector = new Selector({selection: {material: selection}, preselection: {material: hover}})
+    viewer.setHighlightColor('#00f0ff')
+    expect(selection.color.getHexString()).toBe('00f0ff')
+    expect(hover.color.getHexString()).toBe('00f0ff')
+    expect(nextFramePaints()).toBe(true)
   })
 })
 

@@ -98,6 +98,10 @@ const legacyContextMock = {
   ifcCamera: {
     cameraControls: {
       addEventListener: jest.fn(),
+      // Paired with the add: a model's engagement count stops listening at
+      // its session's close (Containers/modelOpenEvents.js), which warned
+      // "a closer failed" for every finished load in CadView.test.jsx.
+      removeEventListener: jest.fn(),
       setPosition: jest.fn((x, y, z) => {
         return {}
       }),
