@@ -63,7 +63,7 @@
     "@babel/plugin-syntax-import-assertions": "7.18.6",
     "@babel/preset-env": "7.18.10",
     "@babel/preset-react": "7.18.6",
-    "@bldrs-ai/conway": "1.1670.2421-g84cc6253",
+    "@bldrs-ai/conway": "1.1674.818-g744fbf69",
     "@bldrs-ai/ifclib": "6.0.0",
     "@emotion/react": "11.10.0",
     "@emotion/styled": "11.10.0",
