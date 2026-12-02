@@ -77,6 +77,23 @@ function speck() {
 
 describe('viewer/three/context/camera/controls/orbit-control', () => {
   describe('fitCameraLimitsToModel', () => {
+    // Share#2421: the grid overlay is a scene-root sibling added after the
+    // session root, and a grid can reach far past the building; framing
+    // takes the root, never it.
+    it('never frames the grid overlay appended beside the session root', () => {
+      const scene = sceneWithCube(1)
+      const overlay = new Mesh(new BoxGeometry(MODEL_SIZE, MODEL_SIZE, MODEL_SIZE), new MeshBasicMaterial())
+      overlay.userData.isGridOverlay = true
+      scene.add(overlay)
+      const {control} = makeControl(scene)
+
+      const sphere = control.fitCameraLimitsToModel()
+
+      // Sized to the unit cube (its padded sphere, ~1.3), not the
+      // 1000-unit overlay's (~866 before padding).
+      expect(sphere.radius).toBeLessThan(10)
+    })
+
     // Regression for #1652: a permalink with a `#c:` camera hash skips
     // fitModelToFrame, and the un-sized far plane cut the model in half
     // while maxDistance = 300 yanked the camera in on first input.

@@ -318,3 +318,32 @@ describe('the volume terms', () => {
     expect(location.hash).toBe('#d:vw=1_2,hide=e5')
   })
 })
+
+
+describe('the grid term', () => {
+  it('writes nothing for the grid on, its default', () => {
+    expect(modelDisplayParams(appearance({grid: true}))).toEqual({})
+    expect(modelDisplayParams(appearance({}))).toEqual({})
+  })
+
+  it('writes grid=0 for the grid off, after the volume terms and before hide', () => {
+    expect(modelDisplayParams(appearance({grid: false}))).toEqual({grid: '0'})
+    const location = loc('#d:hide=e5')
+    writeModelDisplayHash(location, appearance({color: SOURCE, grid: false}))
+    expect(location.hash).toBe('#d:color=src,grid=0,hide=e5')
+  })
+
+  it('round-trips off, and drops the term when it goes back on', () => {
+    const location = loc()
+    writeModelDisplayHash(location, appearance({grid: false}))
+    expect(readModelDisplayHash(location)).toEqual({grid: false})
+    writeModelDisplayHash(location, appearance({grid: true}))
+    expect(location.hash).not.toContain('grid')
+  })
+
+  it('still reads a grid=1 written before the default flipped, and ignores anything else', () => {
+    expect(readModelDisplayHash(loc('#d:grid=1'))).toEqual({grid: true})
+    expect(readModelDisplayHash(loc('#d:grid=yes'))).toEqual({})
+    expect(readModelDisplayHash(loc('#d:grid'))).toEqual({})
+  })
+})

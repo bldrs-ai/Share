@@ -20,6 +20,7 @@ import {
   motionResidencyOrDefault,
 } from '../../viewer/display/motionResidencyMode'
 import {VOLUME_DEFAULT, volumeOrDefault} from '../../viewer/display/volumeMode'
+import {gridOrDefault} from '../../viewer/display/gridMode'
 import {MotionResidencyMode} from '../../viewer/residency/MotionResidency'
 import {ResidencyMetric} from '../../model/ResidencyController'
 
@@ -42,6 +43,8 @@ import {ResidencyMetric} from '../../model/ResidencyController'
  *   #d:mres=auto.memory    Auto while moving, memory-budget priority
  *   #d:vw=150_900          a volume's window, in its own units (HU for CT)
  *   #d:vo=60               a volume at 60% of its default density
+ *   #d:grid=0              the model's IfcGrid axes hidden (gridMode.js;
+ *                          on is the default; a `grid=1` still reads)
  *
  * `res` follows §6.1's `res=<pct>[.<metric>]`: the metric is appended only
  * when it isn't the default, and spelled out (`memory`, not `m`) so parsing
@@ -87,10 +90,10 @@ export const HASH_PREFIX_DISPLAY = 'd'
 
 // The order terms are written in, so a token reads the same whichever writer
 // touched it last. Keys a newer writer added follow these, as found.
-const TERM_ORDER = ['color', 'wire', 'res', 'mres', 'vw', 'vo', 'hide', 'show', 'iso']
+const TERM_ORDER = ['color', 'wire', 'res', 'mres', 'vw', 'vo', 'grid', 'hide', 'show', 'iso']
 
 // The keys `writeModelDisplayHash` owns.
-const MODEL_DISPLAY_KEYS = ['color', 'wire', 'res', 'mres', 'vw', 'vo']
+const MODEL_DISPLAY_KEYS = ['color', 'wire', 'res', 'mres', 'vw', 'vo', 'grid']
 
 // Joins a volume window's two ends in `vw`.
 const WINDOW_SEP = '_'
@@ -196,6 +199,10 @@ export function modelDisplayParams(appearance = {}) {
   }
   if (volume.opacity !== VOLUME_DEFAULT.opacity) {
     params.vo = `${Math.round(volume.opacity)}`
+  }
+  // On is the default (gridMode.js), so only `grid=0` is ever written.
+  if (!gridOrDefault(appearance.grid)) {
+    params.grid = '0'
   }
   return params
 }
@@ -318,6 +325,14 @@ export function readModelDisplayHash(location) {
   const volume = readVolume(obj)
   if (volume) {
     appearance.volume = volume
+  }
+  // Both values read: `grid=0` is what is written (off; on is the default),
+  // and `grid=1` is what links written before the default flipped carry.
+  // Anything else leaves the axis unset.
+  if (obj.grid === '1') {
+    appearance.grid = true
+  } else if (obj.grid === '0') {
+    appearance.grid = false
   }
   return appearance
 }

@@ -46,6 +46,7 @@ import {localCacheKey} from '../loader/sourceCacheKey'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
 import {createModelRoot} from '../model/loadEvents'
 import {leaseOf} from './engineLease.fixture'
+import {gridFrameOf, gridLinePositions, validGridRecords} from '../viewer/display/gridMode'
 
 
 const mockWriteGlbBytesToOPFS = jest.fn()
@@ -419,4 +420,109 @@ describe('engine/contract: the batch count is not compared', () => {
     expect(collapseBatches([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH]))
       .toEqual([EngineEvent.BATCH, EngineEvent.PREVIEW, EngineEvent.BATCH])
   })
+})
+
+
+// Share#2421: the Display menu's grid, read from the engine on demand. Both
+// engines answer conway's `GetGridAxes` for the parsed model, and the lines
+// they give land in the same place once the parse's frame stamp places them.
+describe('engine/contract on grid-axes.ifc: the model\'s grid axes', () => {
+  const GRID_FIXTURE = path.resolve(__dirname,
+    '../tests/fixtures/github/bldrs-ai/test-models/main/ifc/misc/grid-axes.ifc')
+  // Three segments of two xyz points.
+  const GRID_LINE_FLOATS = 18
+
+  /**
+   * Parse the grid fixture on `make`'s engine, as a load does.
+   *
+   * @param {function(): Promise<object>} make
+   * @param {function(string): string} [edit] a change to the file's text
+   * @return {Promise<object>} `{engine, model}`
+   */
+  async function parseGrid(make, edit = (text) => text) {
+    const engine = await make()
+    const scene = new Scene()
+    const loader = new ShareIfcLoader({ifc: {
+      ifcLastError: null,
+      addIfcModel: (added) => scene.add(added),
+      context: {items: {ifcModels: []}, getScene: () => scene, ifcCamera: {}},
+    }})
+    loader.type = 'ifc'
+    const port = {acquire: () => Promise.resolve(leaseOf(engine))}
+    const text = edit(fs.readFileSync(GRID_FIXTURE, 'latin1'))
+    const model = await loader.parse(new Uint8Array(Buffer.from(text, 'latin1')), () => null, (e) => {
+      throw e
+    }, {engine: port})
+    return {engine, model}
+  }
+
+  it('both engines serve the same grid, and it lands in the same place', async () => {
+    const logs = ['log', 'info', 'warn'].map((level) => jest.spyOn(console, level).mockImplementation(() => undefined))
+    try {
+      const answers = []
+      for (const make of [conwayEngine, workerEngine]) {
+        const {engine, model} = await parseGrid(make)
+        expect(engine.capabilities.gridAxes).toBe(true)
+        const records = await engine.gridAxes()
+        answers.push({
+          records,
+          positions: Array.from(gridLinePositions(validGridRecords(records), gridFrameOf(model))),
+        })
+        await engine.close()
+      }
+      // One grid of three two-point axes (A and B in U, 1 in V), in the
+      // file's own coordinates: the grid has no placement of its own.
+      const [onPage, onWorker] = answers
+      expect(onPage.records).toHaveLength(1)
+      expect(onPage.records[0].axes.map((axis) => [axis.tag, axis.family, axis.points])).toEqual([
+        ['A', 'U', [0, -1, 0, 0, 2, 0]],
+        ['B', 'U', [0, 2, 0, 2, 0, 0]],
+        ['1', 'V', [-1, 0, 0, 2, 0, 0]],
+      ])
+      // Placed: three segments, six points, in the rendered (Y-up) frame.
+      expect(onPage.positions).toHaveLength(GRID_LINE_FLOATS)
+      expect(onWorker).toEqual(onPage)
+    } finally {
+      logs.forEach((spy) => spy.mockRestore())
+    }
+  }, TIMEOUT_MS)
+
+  // Review of #2424: parity alone would pass a transform both engines apply
+  // twice. Here the box and the grid share a placement 2600 km out, so conway
+  // recentres (A carries a translation, not just the Y-up turn and the unit
+  // scale) and the expected rendered points are known: the recentre snaps to
+  // the whole kilometre the box sits on, leaving each grid point (x, y, 0)
+  // at (x, 0, -y). Composing A twice, or not at all, lands millions of
+  // metres away.
+  it('places the grid at its expected rendered points under a recentring frame', async () => {
+    const logs = ['log', 'info', 'warn'].map((level) => jest.spyOn(console, level).mockImplementation(() => undefined))
+    // The easting the box and grid are placed at, and the rounding the
+    // comparison allows (float32 positions).
+    const EASTING = 2600000
+    const MICRO = 1e6
+    try {
+      const georeferenced = (text) => text
+        .replace('#1000=IFCBUILDINGELEMENTPROXY(\'UUID-Proxy\',$,\'P-1\',\'sample proxy\',$,$,#1010,$,$);',
+          '#1000=IFCBUILDINGELEMENTPROXY(\'UUID-Proxy\',$,\'P-1\',\'sample proxy\',$,#2000,#1010,$,$);\n' +
+              '#2000=IFCLOCALPLACEMENT($,#2001);\n#2001=IFCAXIS2PLACEMENT3D(#2002,$,$);\n' +
+              '#2002=IFCCARTESIANPOINT((2600000.,1200000.,0.));')
+        .replace('#9010=IFCGRID(\'UUID-Grid\',$,\'Grid\',$,$,$,', '#9010=IFCGRID(\'UUID-Grid\',$,\'Grid\',$,$,#2000,')
+      expect(georeferenced(fs.readFileSync(GRID_FIXTURE, 'latin1'))).toContain('#9010=IFCGRID(\'UUID-Grid\',$,\'Grid\',$,$,#2000,')
+      for (const make of [conwayEngine, workerEngine]) {
+        const {engine, model} = await parseGrid(make, georeferenced)
+        const frame = gridFrameOf(model)
+        // A really recentred: its translation is the -2600 km easting.
+        expect(frame.applied[12]).toBe(-EASTING)
+        const positions = Array.from(gridLinePositions(validGridRecords(await engine.gridAxes()), frame))
+        expect(positions.map((v) => (Math.round(v * MICRO) / MICRO) + 0)).toEqual([
+          0, 0, 1, 0, 0, -2,
+          0, 0, -2, 2, 0, 0,
+          -1, 0, 0, 2, 0, 0,
+        ])
+        await engine.close()
+      }
+    } finally {
+      logs.forEach((spy) => spy.mockRestore())
+    }
+  }, TIMEOUT_MS)
 })

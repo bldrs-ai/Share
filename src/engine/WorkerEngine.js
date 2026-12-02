@@ -561,6 +561,17 @@ export class WorkerEngine {
 
 
   /**
+   * The model's IfcGrid axes, as polylines in authored world space
+   * (conway's `GetGridAxes`). Only when `capabilities.gridAxes`.
+   *
+   * @return {Promise<Array<object>>} conway `GridAxes` records
+   */
+  gridAxes() {
+    return this.request(Op.GRID_AXES, {})
+  }
+
+
+  /**
    * Sync, and local: conway's static type table, not an engine call
    * (§2.1 row 37).
    *
