@@ -718,6 +718,21 @@ describe('ResidencyControl grid section', () => {
     expect(window.location.hash).not.toContain('grid')
   })
 
+  it('takes the grid out of the scene when the model is switched (the control remounts per model)', async () => {
+    const {viewer} = await renderGrid(gridModel())
+    await settleFetch()
+    const overlay = gridOverlayIn(viewer.scene)
+    expect(overlay).toBeDefined()
+    const dispose = jest.spyOn(overlay.geometry, 'dispose')
+    // An in-app switch: the store's model becomes another object.
+    await act(() => {
+      useStore.getState().setModel(gridModel([]))
+    })
+    await settleFetch()
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
+    expect(dispose).toHaveBeenCalled()
+  })
+
   it('never reads before the model is ready, so the load never waits on it', async () => {
     const model = gridModel()
     await renderGrid(model, {ready: false})

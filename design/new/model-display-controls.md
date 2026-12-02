@@ -441,6 +441,13 @@ default.
     scene child.
   - The camera frames the viewer's session root (`context.modelRoot`,
     #1561), which the grid is not in.
+
+  The overlay stays outside the load's session root (#2423) on purpose.
+  Under it, the grid would be in the root's framing (`robustBoundsFor(root)`)
+  and in every walker of the root. The overlay doesn't need the root's
+  teardown either: the Display menu remounts per model and removes and frees
+  it in an effect cleanup. The same happens on a viewer change, so an in-app
+  switch takes it out too (tested).
 - **When the switch shows.** The switch shows only for a model whose engine
   has at least one axis to draw. While the read is out, the section holds
   its place with the switch disabled, so the open menu doesn't grow under
