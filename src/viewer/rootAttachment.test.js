@@ -142,6 +142,20 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     }
   })
 
+  it('attaching a filled root with no view state binds its model and paints its selection from the state', async () => {
+    const {viewer, scene} = makeViewer()
+    const {model, tree} = makeModel()
+    const root = createModelRoot()
+    addModelToRoot(root, model)
+    useStore.setState({rootElement: tree, selectedElements: ['101', '103']})
+
+    await viewer.attach(root, {statePort: storeStatePort})
+
+    expect(scene.children.includes(root)).toBe(true)
+    expect(viewer.isolator.ifcModel).toBe(model)
+    expect(viewer.getSelectedIds()).toEqual([101, 103])
+  })
+
   it('registers a model the load hands over while the root is shown, and lets it go at detach', async () => {
     const {viewer} = makeViewer()
     const root = createModelRoot()
