@@ -72,8 +72,14 @@ export default function WalkSession() {
   // Another model, or none: walking stops (#2429). The single viewer
   // outlives a model switch (in-app-model-switch.md §5.2a), so the viewer
   // effect above doesn't see it.
+  //
+  // The left model is also forgotten here, not when the next one is ready:
+  // under `singleViewer` this component outlives the switch, and a ref
+  // still naming A while B loads keeps A's whole model reachable
+  // (singleViewer.spec.ts, "A is collected while B is still loading").
   useEffect(() => {
     return () => {
+      appliedForRef.current = null
       useStore.getState().walkController?.exit()
     }
   }, [model])
