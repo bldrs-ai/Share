@@ -51,6 +51,10 @@ import {captureRenderedFrame, homepageSetup, setIsReturningUser} from '../tests/
  */
 const LOADS_TIMEOUT_MS = 90_000
 const WORKER_CLOSE_TIMEOUT_MS = 10_000
+// One capture waits for two matching frames (utils.ts#captureRenderedFrame,
+// up to 20 s), and on a loaded runner with the look on, one alone can outlast
+// expect.poll's 5 s default: the full local pass failed that way once.
+const BACKGROUND_TIMEOUT_MS = 30_000
 const DAY_BACKGROUND = [255, 255, 255]
 const NIGHT_BACKGROUND = [0, 0, 0]
 
@@ -126,7 +130,7 @@ function viewerState(page: Page): Promise<ViewerState> {
  */
 async function expectBackground(page: Page, rgb: number[]) {
   await expect.poll(async () => (await captureRenderedFrame(page)).rgb.slice(0, 3), {
-    message: 'the clear colour is the theme\'s',
+    message: 'the clear colour is the theme\'s', timeout: BACKGROUND_TIMEOUT_MS,
   }).toEqual(rgb)
 }
 
@@ -205,6 +209,9 @@ describeMobileAndDesktop('open-t200 2c: a theme change sets the background in pl
         await toggleTheme(page)
         await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
         await waitForModelReady(page, LOADS_TIMEOUT_MS)
+        // Past the deferred BVH builds and the GLB writer, whose frames keep
+        // a capture from finding two that match.
+        await waitForModelSettled(page)
         await expectBackground(page, NIGHT_BACKGROUND)
 
         const state = await viewerState(page)
