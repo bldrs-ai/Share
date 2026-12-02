@@ -12,8 +12,8 @@
 // instead of `this.context` / `this.addIfcModel` (which were
 // previously fork.IFC properties).
 //
-// Why a class instead of more hot-patching: the parse method needs the
-// viewer's engine, the scene, `addIfcModel`, and `items.ifcModels`. Pre-5d.1
+// Why a class instead of more hot-patching: the parse method needs
+// `addIfcModel` and `items.ifcModels`. Pre-5d.1
 // those were fields on the fork's IFCManager because parse was
 // attached to it. Now we own the loader so we hold direct refs.
 //
@@ -37,8 +37,6 @@ import {flatMeshToInstancedModel} from '../model/flatMeshToInstancedModel'
 import {payloadToPreviewMesh} from '../model/parsePreviewMesh'
 import {isOutOfMemoryError, markIfOutOfMemory} from '../utils/oom'
 import {LoadAbortedError, isAborted, isLoadAbortedError, throwIfLoadAborted} from '../utils/loadAbort'
-import {hasParams} from '../utils/location'
-import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {isFeatureEnabled} from '../FeatureFlags'
 import {createEngineModelLoad, engineFormatOf} from '../engine/engineModelLoad'
 import {MainThreadReason, mainThreadEngineNote, mainThreadEngineReason} from '../engine/engineRoute'
@@ -366,27 +364,28 @@ const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
  * stays on the main-thread engine instead (the kill switch, the rollback).
  *
  * @param {string|undefined} loaderType `loader.type` (Loader.js#findLoader)
- * @param {object|null} scene
+ * @param {object|null} root what the load streams under (`ctx.root`), or
+ *   null for a load that streams nowhere
  * @return {boolean}
  */
-export function isEngineWorkerLoad(loaderType, scene) {
-  return isEngineWorkerCandidate(loaderType, scene) && mainThreadEngineReason() === null
+export function isEngineWorkerLoad(loaderType, root) {
+  return isEngineWorkerCandidate(loaderType, root) && mainThreadEngineReason() === null
 }
 
 
 /**
- * Could this parse run in a worker at all: a Conway format, streamed into a
- * scene? Only such a load gets an `Engine: main thread (…)` report line when
+ * Could this parse run in a worker at all: a Conway format, streamed under a
+ * root? Only such a load gets an `Engine: main thread (…)` report line when
  * the route keeps it on the main thread; a mesh format or a non-streamed load
  * never had an engine worker to give up.
  *
  * @param {string|undefined} loaderType
- * @param {object|null} scene
+ * @param {object|null} root
  * @return {boolean}
  */
-function isEngineWorkerCandidate(loaderType, scene) {
+function isEngineWorkerCandidate(loaderType, root) {
   return isFeatureEnabled('demandGeometry') &&
-    scene !== null &&
+    root !== null &&
     engineFormatOf(loaderType) !== null
 }
 
@@ -398,9 +397,10 @@ export default class ShareIfcLoader {
   /**
    * @param {object} args
    * @param {object} args.ifc The IFC namespace (`viewer.IFC`) — used
-   *   to reach `context.items.ifcModels` (model registry) +
-   *   `addIfcModel(model)` (scene-graph install) + the context's
-   *   `getScene()` / `fitToFrame()` from inside `parse(...)`.
+   *   to reach `context.items.ifcModels` (model registry) and
+   *   `addIfcModel(model)` (registration for picking) from inside
+   *   `parse(...)`. What the load adds to a scene goes under its root
+   *   (`options.root`), never through the viewer.
    */
   constructor({ifc}) {
     if (!ifc) {
@@ -458,12 +458,17 @@ export default class ShareIfcLoader {
    *   over the page's engine host
    * @param {string|null} [options.entryHint] the OPFS path prefix the source
    *   was staged at, for the host's entry gate (layering.md §4.7)
+   * @param {object|null} [options.root] the load's root (layering.md §4.3,
+   *   `ctx.root`; model/loadEvents.js): the preview group, the streaming
+   *   batches and the model go under it, and the load's events are sent on
+   *   it. None in a bare parse: nothing previews or streams, and the model is
+   *   returned in no scene
    * @return {Promise<object|null>} the loaded IfcModel, or null on
    *   handled error (re-throws on OOM so the caller can show a
    *   tailored UX message).
    */
   async parse(buffer, onProgress, onError, {
-    onIndexed, onFirstMesh, signal, report = null, engine: enginePort = null, entryHint = null,
+    onIndexed, onFirstMesh, signal, report = null, engine: enginePort = null, entryHint = null, root = null,
   } = {}) {
     const ifc = this._ifc
     // Clear any error stashed by a prior load on this shared IFC namespace.
@@ -478,32 +483,15 @@ export default class ShareIfcLoader {
     }
     throwIfLoadAborted(signal)
     // The progressive-load session owns the format-neutral load
-    // instrumentation — demand-preview lifecycle, strict-fit camera
-    // follow, and progress/summary reporting. IFC and STEP both route
+    // instrumentation — the demand-preview lifecycle, the load's events on
+    // its root, and progress/summary reporting. IFC and STEP both route
     // through this parse, so both trigger the same session; format
-    // knowledge stays below (payload/batch → mesh conversion).
-    const scene = typeof ifc.context?.getScene === 'function' ?
-      ifc.context.getScene() : null
-    // A `#c:` permalink pins the camera to an exact pose — the user asked
-    // for THAT view, not an auto-frame. Suppress the load-time camera
-    // follow so streaming geometry can't drag the camera off the pinned
-    // pose (the follow's last portrait fit was overriding the permalink on
-    // uncached mobile loads, where a desktop cache-hit — which runs no
-    // progressive session — showed the permalink correctly). The preview
-    // meshes still render; only the camera stays put.
-    const frameCamera = !hasParams(HASH_PREFIX_CAMERA)
+    // knowledge stays below (payload/batch → mesh conversion). The camera
+    // follow, the paints and the `#c:` pin are the viewer's, from those
+    // events (viewer/loadFollow.js; layering.md §7 "2a").
     const session = new ProgressiveLoadSession({
-      scene: scene !== null && isFeatureEnabled('demandGeometry') ? scene : null,
-      getControls: () => ifc.context?.ifcCamera?.cameraControls,
-      getCamera: () => ifc.context?.ifcCamera?.perspectiveCamera,
-      frameCamera,
+      root: isFeatureEnabled('demandGeometry') ? root : null,
       onProgress,
-      // open-205 #2043: paint on demand while the model streams in, so the
-      // render loop doesn't compete with the parse and the pump for the main
-      // thread now that the canvas is live from the first preview mesh.
-      // `ifc.context` is the legacy IfcContext, which owns the RenderDemand
-      // (three/renderDemand.js).
-      renderDemand: ifc.context?.renderDemand ?? null,
       onFirstMesh,
       report,
     })
@@ -517,7 +505,7 @@ export default class ShareIfcLoader {
     // 3, 6 and 9: the default), or a ConwayEngine of its own when the route
     // keeps loads on the main thread (the kill switch, the rollback), or when
     // there is no streamed build for a worker's batches to feed
-    // (`demandGeometry` off, no scene: `isStreamed`). Its own, on either
+    // (`demandGeometry` off, no root: `isStreamed`). Its own, on either
     // route, because a failed or given-up load closes its engine (ConwayEngine.js
     // says why close is terminal). The port is the session's, so closing the
     // session, or its next run (a theme change, the authed retry), releases
@@ -525,8 +513,8 @@ export default class ShareIfcLoader {
     // code for both: `reads` is the load's web-ifc-shaped reads of the
     // engine (engine/engineModelLoad.js), and IFC and STEP alike, STEP's
     // occurrence paths arriving on the same placements the builder reads.
-    const onWorker = isEngineWorkerLoad(this.type, scene)
-    const isStreamed = isEngineWorkerCandidate(this.type, scene)
+    const onWorker = isEngineWorkerLoad(this.type, root)
+    const isStreamed = isEngineWorkerCandidate(this.type, root)
     const port = enginePort ?? getEngineHost().portFor({owner: 'unowned'})
     const engineLoad = createEngineModelLoad({
       format: engineFormatOf(this.type),
@@ -540,7 +528,7 @@ export default class ShareIfcLoader {
     if (abortEngineLoad !== null) {
       signal.addEventListener('abort', abortEngineLoad, {once: true})
     }
-    if (!onWorker && isEngineWorkerCandidate(this.type, scene)) {
+    if (!onWorker && isStreamed) {
       // Say in the report and the console why this load runs on the slower
       // main-thread engine, so a kill-switched or rolled-back session reads
       // as deliberate rather than as a lost worker.
@@ -555,7 +543,7 @@ export default class ShareIfcLoader {
     // Selections made while this load streams are kept for its builder
     // (streamingBatchPick.js#LOAD_SELECTION_KEY), and dropped in the
     // `finally` below however the load ends.
-    beginLoadSelection(scene)
+    beginLoadSelection(root, session)
     try {
       session.report('Opening model...')
       // The builders take it as their GeometrySource (engine/Engine.js).
@@ -638,8 +626,9 @@ export default class ShareIfcLoader {
             builder = new IncrementalBatchedBuilder(reads, batchModelID, {
               onBounds: (box) => session.notifyBounds(box),
               coordination,
+              loadSelectionOwner: session,
             })
-            scene.add(builder.root)
+            root.add(builder.root)
           }
           // Before appendBatch: the builder sizes its BatchedMesh buffers
           // from how far through the model the pump is, and the batch
@@ -698,16 +687,19 @@ export default class ShareIfcLoader {
       // decoration — the group already on screen becomes the durable
       // model. Fallback on any error: remove the partial group and run
       // the end-of-load builds below off `recapture()` as before.
+      // The model builders' `scene` is the parent a subset falls back to
+      // while its source mesh has none: the load's root, like everything
+      // else the load adds.
       if (builder !== null && builder.hasContent()) {
         try {
           const incremental = builder.finalize()
           ifcModel = assembleBatchedModel(
-            incremental.batches, modelID, {scene, root: builder.root, engine, onDepthCap: report?.onLateDepthCap})
+            incremental.batches, modelID, {scene: root, root: builder.root, engine, onDepthCap: report?.onLateDepthCap})
           buildStats = incremental.stats
         } catch (e) {
           debug(WARN).warn('incremental assembly failed; end-of-load fallback:', e)
           try {
-            scene.remove(builder.root)
+            builder.root.removeFromParent()
           } catch {
             // best-effort
           }
@@ -724,7 +716,7 @@ export default class ShareIfcLoader {
 
       if (ifcModel === undefined && !canRecapture && batchError !== null) {
         // A load whose builder never got a batch in (its constructor,
-        // scene.add or appendBatch failed every time) and whose engine cannot
+        // root.add or appendBatch failed every time) and whose engine cannot
         // recapture has nothing to rebuild from either: fail with that error,
         // not recapture()'s (review on #2058).
         throw new Error(`engine worker load: incremental build failed: ${batchError?.message ?? batchError}`,
@@ -738,7 +730,7 @@ export default class ShareIfcLoader {
         try {
           const batched =
             buildBatchedConwayModel(await recapture(), reads, modelID,
-              {scene, coordination, engine, onDepthCap: report?.onLateDepthCap})
+              {scene: root, coordination, engine, onDepthCap: report?.onLateDepthCap})
           ifcModel = batched.model
           buildStats = batched.stats
         } catch (e) {
@@ -750,11 +742,11 @@ export default class ShareIfcLoader {
           buildConwayIfcModel(await recapture(), reads, modelID, {coordination})
         ifcModel = merged.mesh
         buildStats = merged.stats
-        decorateConwayDirectIfcModel(ifcModel, engine, modelID, {scene, onDepthCap: report?.onDepthCap})
+        decorateConwayDirectIfcModel(ifcModel, engine, modelID, {scene: root, onDepthCap: report?.onDepthCap})
       }
 
       // Drop parse-time imposters before the durable model installs.
-      // finish() also scene-walks leftover aabb wire cubes.
+      // finish() also root-walks leftover aabb wire cubes.
       clearAabbImposters(aabbRing, session)
       session.finish()
 
@@ -771,6 +763,10 @@ export default class ShareIfcLoader {
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)
+      // Under the load's root, then registered for picking: addIfcModel puts
+      // nothing in a scene (layering.md §7 "2a"). Re-adding the incremental
+      // path's root, already under it, only moves it to the end.
+      root?.add(ifcModel)
       ifc.addIfcModel(ifcModel)
 
       // eslint-disable-next-line new-cap
@@ -796,7 +792,7 @@ export default class ShareIfcLoader {
       }
 
       // Framing the freshly loaded model is the cross-format caller's job
-      // (CadView, right after it adds the model to the scene): it applies a
+      // (CadView, once the model is in its root): it applies a
       // `#c:` permalink pose when the URL carries one, and only auto-frames
       // otherwise. A loader-local `fitToFrame()` here fought that — it ran
       // unconditionally, so on the IFC/STEP path a permalink camera got
@@ -1019,7 +1015,7 @@ export default class ShareIfcLoader {
       }
       return null
     } finally {
-      endLoadSelection(scene)
+      endLoadSelection(root, session)
       if (abortEngineLoad !== null) {
         signal.removeEventListener('abort', abortEngineLoad)
       }

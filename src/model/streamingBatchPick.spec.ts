@@ -137,8 +137,9 @@ async function expectStillPumping(page: Page) {
   await expect(page.getByTestId('cadview-dropzone')).toHaveAttribute('data-model-ready', 'false')
   const rows = await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
-    const scene = (window as any).store.getState().viewer.context.getScene()
-    const roots = scene.children.filter((c: any) => c.userData?.streamingBatches !== undefined)
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = (window as any).store.getState().viewer.context.getModelRoot() ?? {children: []}
+    const roots = sessionRoot.children.filter((c: any) => c.userData?.streamingBatches !== undefined)
     return roots.reduce((n: number, root: any) => {
       const b = root.userData.streamingBatches
       return n + (b.opaque?.cursor ?? 0) + (b.transparent?.cursor ?? 0)
@@ -160,7 +161,8 @@ async function rowTargets(page: Page, spread = true): Promise<RowTarget[]> {
   return await page.evaluate((isSpread) => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const scene = viewer.context.getScene()
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = viewer.context.getModelRoot() ?? {children: []}
     const camera = viewer.context.getCamera()
     const rect = (document.querySelector('canvas') as HTMLCanvasElement).getBoundingClientRect()
     // A point ON the instance, not its box centre, which for a letter of the
@@ -185,7 +187,7 @@ async function rowTargets(page: Page, spread = true): Promise<RowTarget[]> {
     }
     const canvas = document.querySelector('canvas')
     const previewed = new Set<number>()
-    for (const group of scene.children.filter((c: any) => c.userData?.isLoadPreview)) {
+    for (const group of sessionRoot.children.filter((c: any) => c.userData?.isLoadPreview)) {
       for (const mesh of group.children) {
         if (mesh.userData?.previewExpressID !== undefined) {
           previewed.add(mesh.userData.previewExpressID)
@@ -195,7 +197,7 @@ async function rowTargets(page: Page, spread = true): Promise<RowTarget[]> {
     const ON_SCREEN = 0.9
     const SPREAD = 12
     const out: any[] = []
-    for (const root of scene.children.filter((c: any) => c.userData?.streamingBatches !== undefined)) {
+    for (const root of sessionRoot.children.filter((c: any) => c.userData?.streamingBatches !== undefined)) {
       root.updateMatrixWorld(true)
       const builder = root.userData.streamingBatches
       for (const state of [builder.opaque, builder.transparent]) {
@@ -252,8 +254,9 @@ async function pickAt(page: Page, x: number, y: number): Promise<number | 'previ
   return await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const viewer = (window as any).store.getState().viewer
-    const scene = viewer.context.getScene()
-    const targets = scene.children.filter((c: any) =>
+    // What the load streams is under its session's root (layering.md §7 "2a").
+    const sessionRoot = viewer.context.getModelRoot() ?? {children: []}
+    const targets = sessionRoot.children.filter((c: any) =>
       c.userData?.isLoadPreview || c.userData?.streamingBatches !== undefined)
     targets.forEach((t: any) => t.updateMatrixWorld(true))
     for (const hit of viewer.context.castRay(targets)) {
@@ -308,7 +311,7 @@ async function doubleClickSelectsARow(page: Page): Promise<RowTarget> {
       if (instances.length !== 1) {
         return null
       }
-      for (const root of s.viewer.context.getScene().children) {
+      for (const root of (s.viewer.context.getModelRoot()?.children ?? [])) {
         const builder = root.userData?.streamingBatches
         for (const state of [builder?.opaque, builder?.transparent]) {
           for (let batchId = 0; batchId < (state?.cursor ?? 0); batchId++) {
@@ -343,7 +346,7 @@ function selectionState(page: Page, instance: number) {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const s = (window as any).store.getState()
     let streamingPainted = 0
-    for (const root of s.viewer.context.getScene().children) {
+    for (const root of (s.viewer.context.getModelRoot()?.children ?? [])) {
       for (const rows of root.userData?.streamingBatches?.paintedRows?.values?.() ?? []) {
         streamingPainted += rows.size
       }
@@ -626,7 +629,7 @@ function rowsUnder(page: Page, pathKey: string): Promise<{rows: number, painted:
     const prefix = key.split('/').map(Number)
     let rows = 0
     let painted = 0
-    for (const root of (window as any).store.getState().viewer.context.getScene().children) {
+    for (const root of ((window as any).store.getState().viewer.context.getModelRoot()?.children ?? [])) {
       const builder = root.userData?.streamingBatches
       for (const state of [builder?.opaque, builder?.transparent]) {
         for (let batchId = 0; batchId < (state?.cursor ?? 0); batchId++) {
@@ -660,7 +663,7 @@ function partlyStreamedAssembly(page: Page): Promise<string | null> {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const s = (window as any).store.getState()
     const written: string[] = []
-    for (const root of s.viewer.context.getScene().children) {
+    for (const root of (s.viewer.context.getModelRoot()?.children ?? [])) {
       const builder = root.userData?.streamingBatches
       for (const state of [builder?.opaque, builder?.transparent]) {
         for (let batchId = 0; batchId < (state?.cursor ?? 0); batchId++) {
@@ -803,7 +806,7 @@ function rowsOf(page: Page, owner: number): Promise<{rows: number, painted: numb
     /* eslint-disable @typescript-eslint/no-explicit-any */
     let rows = 0
     let painted = 0
-    for (const root of (window as any).store.getState().viewer.context.getScene().children) {
+    for (const root of ((window as any).store.getState().viewer.context.getModelRoot()?.children ?? [])) {
       const builder = root.userData?.streamingBatches
       for (const state of [builder?.opaque, builder?.transparent]) {
         for (let batchId = 0; batchId < (state?.cursor ?? 0); batchId++) {

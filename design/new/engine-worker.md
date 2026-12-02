@@ -971,8 +971,9 @@ What a session needs that is not the host's:
   1. the load reporter: `loader/loadProgress.js`'s `activeReporter` and
      `loadSerial` (`:80, 83`), the report lines, and the stall watchdog;
   2. the artifact generation: `loader/glbArtifactPublish.js`'s `generation`;
-  3. the streaming selection: `model/streamingBatchPick.js`, one per scene,
-     kept on the viewer's `scene.userData`;
+  3. the streaming selection: `model/streamingBatchPick.js`, one per load,
+     kept on its session root's `userData` since slice 2a (#2423; on the
+     viewer's `scene.userData` before it);
   4. the GLB writer's in-flight owner: `Loader.js#cacheWriteOwner`;
   5. the loading UI's owner and the page's host: `modelSession.js`'s
      `loadingUiOwner` and `pageHost`.

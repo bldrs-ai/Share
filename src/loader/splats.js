@@ -142,6 +142,16 @@ export default function splatsToThree(mesh, viewer) {
 
 
 /**
+ * The SparkRenderer's name. It is the one thing a load adds to the viewer's
+ * scene outside its session's root: a renderer helper, not model content,
+ * and it stays where it is until slice 2b moves it onto the root's
+ * `userData.view` (layering.md §7 "2a"). The test that pins the rule allows
+ * it by this name (sessionRoot.fixture.js).
+ */
+export const SPARK_RENDERER_NAME = 'bldrsSparkRenderer'
+
+
+/**
  * Add a SparkRenderer to the viewer's scene if it doesn't already have
  * one. SparkRenderer is the scene object that actually accumulates and
  * draws every SplatMesh each frame (SplatMesh alone renders nothing);
@@ -160,7 +170,9 @@ function ensureSparkRenderer(viewer) {
   if (scene.children.some((child) => child instanceof spark.SparkRenderer)) {
     return
   }
-  scene.add(new spark.SparkRenderer({renderer, onDirty: requestPaint}))
+  const sparkRenderer = new spark.SparkRenderer({renderer, onDirty: requestPaint})
+  sparkRenderer.name = SPARK_RENDERER_NAME
+  scene.add(sparkRenderer)
   // Under `?feature=renderOnDemand`, Spark sorts splats in its own worker
   // and shows each sort on a later frame, a change no call of ours can ask
   // for: a viewer with splats keeps painting every frame, as before

@@ -2723,17 +2723,17 @@ describe('CadView', () => {
     describe('picks on the preview during the parse (open-205 #2043)', () => {
       let releaseIndex
       let castRaySpy
-      let originalGetScene
+      let modelRootSpy
       let previewPaintSpy
 
       beforeEach(() => {
         releaseIndex = undefined
-        const legacy = getHarness().IFC.context
-        originalGetScene = legacy.getScene
-        // The scene during the parse: the progressive session's preview
-        // group, marked the way ProgressiveLoadSession marks it.
+        // The session root during the parse (layering.md §7 "2a"): the
+        // progressive session's preview group, marked the way
+        // ProgressiveLoadSession marks it.
         const previewGroup = {userData: {isLoadPreview: true}, children: [], updateMatrixWorld: jest.fn()}
-        legacy.getScene = jest.fn(() => ({children: [previewGroup], add: jest.fn(), remove: jest.fn()}))
+        modelRootSpy = jest.spyOn(ThreeContext.prototype, 'getModelRoot')
+          .mockReturnValue({children: [previewGroup], userData: {}})
         castRaySpy = jest.spyOn(Picker.prototype, 'castRay')
         previewPaintSpy = jest.spyOn(ShareViewer.prototype, 'setPreviewSelection')
         // The harness automocks the isolator; nothing is hidden here.
@@ -2742,7 +2742,7 @@ describe('CadView', () => {
 
       afterEach(() => {
         IfcIsolator.prototype.canBePickedInScene.mockReset()
-        getHarness().IFC.context.getScene = originalGetScene
+        modelRootSpy.mockRestore()
         castRaySpy.mockRestore()
         previewPaintSpy.mockRestore()
       })

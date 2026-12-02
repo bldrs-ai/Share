@@ -374,6 +374,9 @@ until 3a removes entry 20.
 **Measured after R** (#2322), on its branch: `tools/lint/layerAllowlist.json`
 holds 12 pairs, from 18 on `main` after V: entries 1–6 below are gone.
 
+**Measured after 2a** (#2423), on its branch: 9 pairs, from 11 on `main`
+after 1b and N (entry 7 went with 1a): entries 8 and 9 are gone.
+
 **After the mechanical move** (§7): **55 in 31 files** after M1, **19 in
 15 files** after M2. The 19 are the allowlist the plan works off.
 `src/workspace/` and #2346's `session/edit/` add nothing to either
@@ -391,8 +394,8 @@ makes its store imports upward.
 | 5 | base → loader | `OPFS/reportOpfsSourceCondition.js` → `loadCaptureContext.js` | R (removed, #2322) |
 | 6 | loader → ui | `loadProgress.js` → `store/useStore.js` | R (removed, #2322) |
 | 7 | model → loader | `buildBatchedConwayModel.js` → `conwayDirectIfcLoader.js` | 1a |
-| 8 | loader → viewer | `ProgressiveLoadSession.js` → `three/cameraLimits.js` | 2a |
-| 9 | loader → ui | `ShareIfcLoader.js` → `Components/Camera/hashState.js` | 2a |
+| 8 | loader → viewer | `ProgressiveLoadSession.js` → `three/cameraLimits.js` | 2a (removed, #2423) |
+| 9 | loader → ui | `ShareIfcLoader.js` → `Components/Camera/hashState.js` | 2a (removed, #2423) |
 | 10 | viewer → ui | `three/IfcIsolator.js` → `store/useStore.js` | 2b |
 | 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a |
 | 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a |
@@ -1304,9 +1307,24 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
 
   | Event on the root | From | The viewer does |
   |---|---|---|
-  | `loadbounds` `{box}` | `ProgressiveLoadSession`, as previews and batches arrive | the camera follow, unless a `#c:` pose pins the camera or the user took it (`cameraLimits.js`, `USER_CAMERA_EVENT`) |
-  | `firstmesh` | the same | paints at once |
-  | `loadstart` / `loadend` | the loader | `RenderDemand#begin` and its `end`: the load's frame budget |
+  | `loadbounds` `{load, box, elements, reframe}` | `ProgressiveLoadSession`, as previews and batches arrive, and when the preview's frame is stamped (`reframe`) | the camera follow, unless a `#c:` pose pins the camera or the user took it (`cameraLimits.js`, `USER_CAMERA_EVENT`); a background paint after the first mesh |
+  | `firstmesh` `{load}` | the same, after the first geometry's `loadbounds` | paints at once |
+  | `loadstart` / `loadend` `{load}` | the same, at its start and once at its finish or abort | `RenderDemand#begin` and its `end`: the load's frame budget |
+
+  `load` names the load that sent the event. A root outlives its runs (a
+  theme change, the authed retry), and a run given up can still be
+  unwinding after the next one started, so a viewer takes `loadbounds`,
+  `firstmesh` and `loadend` only from the load whose `loadstart` it is
+  following. 2b's attach and detach keep that rule. The streaming
+  selection on the root is owned the same way: a load ends only the
+  selection it began (`streamingBatchPick.js#LOAD_SELECTION_OWNER_KEY`).
+
+  `elements` are the load's per-element box stores (`robustBounds.js`
+  `ElementBoxes`), which the follow frames by the same robust criterion
+  as the end-of-load fit; the load owns them and the follow only reads
+  them. As built in 2a (#2423): `viewer/loadFollow.js#LoadFollower`, one
+  per shown root, bound by `ShareViewer#addModelRoot` and disposed with
+  the viewer; the `#c:` test is the UI's, handed in as `isCameraPinned`.
 
   A detached root has no listener, so a background or headless load
   follows no camera and paints nothing. That is why the load context

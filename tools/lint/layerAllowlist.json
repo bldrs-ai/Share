@@ -3,12 +3,6 @@
     "src/connections/persistence.ts",
     "src/store/useStore.js"
   ],
-  "src/loader/ProgressiveLoadSession.js": [
-    "src/viewer/three/cameraLimits.js"
-  ],
-  "src/loader/ShareIfcLoader.js": [
-    "src/Components/Camera/hashState.js"
-  ],
   "src/loader/bldrsElementProperties.js": [
     "src/store/useStore.js"
   ],

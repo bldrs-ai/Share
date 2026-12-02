@@ -4,6 +4,7 @@
 // Harness as in ShareIfcLoader.coordination.test.js.
 
 import ShareIfcLoader from './ShareIfcLoader'
+import {createModelRoot} from '../model/loadEvents'
 import {assembleBatchedModel} from '../model/buildBatchedConwayModel'
 import {buildConwayIfcModel} from '../model/buildConwayIfcModel'
 import {flatMeshToBufferGeometry} from '../model/flatMeshToBufferGeometry'
@@ -97,12 +98,12 @@ describe('loader/ShareIfcLoader skipped preview units', () => {
       addIfcModel: jest.fn(),
       context: {
         items: {ifcModels: []},
-        getScene: () => ({add: jest.fn(), remove: jest.fn()}),
         ifcCamera: {cameraControls: null, perspectiveCamera: null},
       },
     }
     createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({reads, play}))
-    return await new ShareIfcLoader({engine: makeFakeEngine(), ifc}).parse(new ArrayBuffer(4), jest.fn(), jest.fn())
+    return await new ShareIfcLoader({engine: makeFakeEngine(), ifc})
+      .parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {root: createModelRoot()})
   }
 
   it('counts a skipped parse preview mesh', async () => {

@@ -4,10 +4,10 @@ import {robustBoundsFor} from '../model/robustBounds'
 
 
 /**
- * Put a loaded model into the viewer's scene and frame it (moved out of
- * CadView#loadModel unchanged, Share#2247). Today the scene is the viewer's
- * and a viewer is built per open; Phase 1b's single-viewer step attaches a
- * session's scene root instead, and this is where that attach goes
+ * Frame a loaded model and finish its placement (moved out of
+ * CadView#loadModel, Share#2247). The model is already in the scene: the load
+ * put it under its session's root, which the viewer showed at the load's
+ * start (layering.md §7 "2a"). The single-viewer step's attach goes here
  * (design/new/in-app-model-switch.md §4.10).
  *
  * @param {object} viewer the ShareViewer the load streamed into
@@ -19,7 +19,6 @@ import {robustBoundsFor} from '../model/robustBounds'
  * @param {object} options.report the load's reporter (loader/loadProgress.js#LoadReporter)
  */
 export function placeModelInScene(viewer, loadedModel, {location, isCameraTakenDuringLoad, report}) {
-  viewer.context.getScene().add(loadedModel)
   // First geometry in the scene, for formats with no progressive preview
   // (and GLB cache hits): their one-shot arrival is their first mesh. A
   // no-op when ProgressiveLoadSession already recorded an earlier one.
@@ -41,8 +40,8 @@ export function placeModelInScene(viewer, loadedModel, {location, isCameraTakenD
   // limits above are still sized, so the model draws and dollies right.
   // design/new/in-app-model-switch.md §4.2a.
   if (!isCamHashSet && !isCameraTakenDuringLoad) {
-    // Framing target passed explicitly: the no-arg fallback frames the
-    // last scene child, which is the model only by luck of ordering.
+    // Framing target passed explicitly: the no-arg fallback frames the whole
+    // root, which can hold more than the model (a merged model's subsets).
     viewer.context.fitModelToFrame(loadedModel)
   }
 
