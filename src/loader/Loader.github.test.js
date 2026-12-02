@@ -17,12 +17,13 @@ jest.mock('../connections/persistence', () => ({
 
 jest.mock('./urls', () => ({
   dereferenceAndProxyDownloadContents: jest.fn(),
+  gitHubFileCommit: jest.fn(() => Promise.resolve(null)),
 }))
 
 
 import * as OPFSUtils from '../OPFS/utils'
 import {updateRecentFileLastModified} from '../connections/persistence'
-import {dereferenceAndProxyDownloadContents} from './urls'
+import {dereferenceAndProxyDownloadContents, gitHubFileCommit} from './urls'
 
 
 const EPOCH_MS = 1663842627000
@@ -122,7 +123,7 @@ describe('Loader GitHub lastModifiedGithub integration', () => {
 
     // downloadModel calls onLastModifiedGithub synchronously then resolves
     OPFSUtils.downloadModel.mockImplementation(
-      (_url, _sha, _fp, _token, _owner, _repo, _branch, _setFile, _onProgress, onLastModifiedGithub) => {
+      (_url, _sha, _fp, _commit, _owner, _repo, _branch, _setFile, _onProgress, onLastModifiedGithub) => {
         if (onLastModifiedGithub) {
           onLastModifiedGithub(EPOCH_MS)
         }
@@ -156,9 +157,26 @@ describe('Loader GitHub lastModifiedGithub integration', () => {
     )
   })
 
+  it('hands the OPFS worker the commit the page asked for, so the worker asks GitHub nothing', async () => {
+    const commit = {hash: 'commit123', date: EPOCH_MS}
+    gitHubFileCommit.mockResolvedValue(commit)
+    await load(
+      'https://github.com/owner/repo/main/model.ifc',
+      mockViewer,
+      jest.fn(),
+      true,
+      jest.fn(),
+      'token123',
+    )
+
+    // The question useGithubLastModified asks too (net/github/keptReads.js).
+    expect(gitHubFileCommit).toHaveBeenCalledWith('owner', 'repo', 'main', 'model.ifc', 'token123')
+    expect(OPFSUtils.downloadModel.mock.calls[0][3]).toBe(commit)
+  })
+
   it('does not call updateRecentFileLastModified when onLastModifiedGithub is not fired', async () => {
     OPFSUtils.downloadModel.mockImplementation(
-      (_url, _sha, _fp, _token, _owner, _repo, _branch, _setFile, _onProgress, _onLastModifiedGithub) =>
+      (_url, _sha, _fp, _commit, _owner, _repo, _branch, _setFile, _onProgress, _onLastModifiedGithub) =>
         Promise.resolve(
           Object.assign(
             new Blob(['not-part-21'], {type: 'application/octet-stream'}),

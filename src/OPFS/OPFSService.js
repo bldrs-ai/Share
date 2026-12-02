@@ -1,5 +1,4 @@
 import debug from '../utils/debug'
-import {GITHUB_BASE_URL_AUTHED, GITHUB_BASE_URL_UNAUTHED} from '../net/github/OctokitExport'
 
 
 let workerRef = null
@@ -51,13 +50,11 @@ export function initializeWorker() {
       import.meta.url,
     )
     const opts = supportsModuleWorkers ? {type: 'module'} : {}
+    // No GitHub API base for the worker: it asks GitHub nothing. The page
+    // asks for the commit an entry is named by and passes it in
+    // (loader/urls.js#gitHubFileCommit), so the worker's ask can't duplicate
+    // the page's (net/github/keptReads.js).
     workerRef = new Worker(workerUrl, opts)
-
-    workerRef.postMessage({
-      command: 'initializeWorker',
-      GITHUB_BASE_URL_AUTHED: GITHUB_BASE_URL_AUTHED,
-      GITHUB_BASE_URL_UNAUTHED: GITHUB_BASE_URL_UNAUTHED,
-    })
   }
 
   return workerRef
@@ -274,11 +271,14 @@ export function opfsDownloadToOPFS(objectUrl, commitHash, originalFilePath, owne
  * @param {string} owner The owner of the repository
  * @param {string} repo The name of the repository
  * @param {string} branch The branch name where the file will be stored
- * @param {string} accessToken GitHub access token
+ * @param {{hash: string, date: number}|null} commit the latest commit that
+ *   touched the file on the branch, asked by the page (loader/urls.js
+ *   #gitHubFileCommit), or null when it couldn't be had. It names the
+ *   entry by it and asks GitHub nothing itself.
  * @param {Function} onProgress A callback function to track the progress of the download
  * @param {string} [requestId] Correlates the worker's replies with this request.
  */
-export function opfsDownloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, onProgress, requestId) {
+export function opfsDownloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, commit, onProgress, requestId) {
   if (!workerRef) {
     debug().error('Worker not initialized')
     return
@@ -291,7 +291,7 @@ export function opfsDownloadModel(objectUrl, shaHash, originalFilePath, owner, r
     owner: owner,
     repo: repo,
     branch: branch,
-    accessToken: accessToken,
+    commit: commit,
     onProgress: onProgress,
     requestId: requestId,
   })
@@ -311,10 +311,13 @@ export function opfsDownloadModel(objectUrl, shaHash, originalFilePath, owner, r
  * @param {string} owner The owner of the repository
  * @param {string} repo The name of the repository
  * @param {string} branch The branch name where the file will be stored
- * @param {string} accessToken GitHub access token
+ * @param {{hash: string, date: number}|null} commit the latest commit that
+ *   touched the file on the branch, asked by the page (loader/urls.js
+ *   #gitHubFileCommit), or null when it couldn't be had. It names the
+ *   entry by it and asks GitHub nothing itself.
  * @param {string} [requestId] Correlates the worker's replies with this request.
  */
-export function opfsWriteBase64Model(content, shaHash, originalFilePath, owner, repo, branch, accessToken, requestId) {
+export function opfsWriteBase64Model(content, shaHash, originalFilePath, owner, repo, branch, commit, requestId) {
   if (!workerRef) {
     debug().error('Worker not initialized')
     return
@@ -327,7 +330,7 @@ export function opfsWriteBase64Model(content, shaHash, originalFilePath, owner, 
     owner: owner,
     repo: repo,
     branch: branch,
-    accessToken: accessToken,
+    commit: commit,
     requestId: requestId,
   })
 }

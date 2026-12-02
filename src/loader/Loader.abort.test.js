@@ -32,6 +32,7 @@ jest.mock('../OPFS/utils', () => ({
 
 jest.mock('./urls', () => ({
   dereferenceAndProxyDownloadContents: jest.fn(),
+  gitHubFileCommit: jest.fn(() => Promise.resolve(null)),
 }))
 
 jest.mock('./glbExport', () => ({

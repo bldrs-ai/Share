@@ -1,3 +1,4 @@
+import {getLatestCommitForFile} from '../net/github/Commits'
 import {getPathContents} from '../net/github/Files'
 import {parseGitHubRepositoryUrl} from '../net/github/utils'
 import {HTTP_NOT_FOUND} from '../net/http'
@@ -168,4 +169,30 @@ async function getGitHubPathContents(urlStr, accessToken, useCache) {
   }
   const {content, sha, isCacheHit, isBase64} = result
   return [content, sha, isCacheHit, isBase64]
+}
+
+
+/**
+ * The latest commit that touched a GitHub file on a ref, for the OPFS entry
+ * name (`<file>.<blob sha>.<commit>`) and the recents list's last-modified
+ * date. Asked from the page, not the OPFS worker, so it is the same kept
+ * request useGithubLastModified asks (net/github/keptReads.js): one per file
+ * and ref for the page, however many opens and hooks want it.
+ *
+ * Never rejects: commit-pinning is optional, and a load without it still
+ * completes (OPFS.worker.js#postFinalDownloadEventAfterRename).
+ *
+ * @param {string} owner
+ * @param {string} repo
+ * @param {string} ref
+ * @param {string} filePath
+ * @param {string} accessToken
+ * @return {Promise<{hash: string, date: number}|null>}
+ */
+export async function gitHubFileCommit(owner, repo, ref, filePath, accessToken) {
+  try {
+    return await getLatestCommitForFile({orgName: owner, name: repo}, filePath, ref, accessToken || '')
+  } catch {
+    return null
+  }
 }

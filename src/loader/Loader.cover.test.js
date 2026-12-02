@@ -53,6 +53,7 @@ jest.mock('../OPFS/utils', () => ({
 // parseUrl's real MSW expectations).
 jest.mock('./urls', () => ({
   dereferenceAndProxyDownloadContents: jest.fn(),
+  gitHubFileCommit: jest.fn(() => Promise.resolve(null)),
 }))
 
 

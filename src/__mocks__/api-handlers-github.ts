@@ -3,6 +3,7 @@ import {
   HTTP_AUTHORIZATION_REQUIRED,
   HTTP_BAD_REQUEST,
   HTTP_CREATED,
+  HTTP_FORBIDDEN,
   HTTP_NOT_FOUND,
   HTTP_NO_CONTENT,
   HTTP_OK,
@@ -25,6 +26,16 @@ interface Defines {
 
 let commentDeleted = false
 
+// The owner whose every read GitHub refuses as rate-limited, the way it
+// answers a signed-out caller past its hourly budget: 403 with
+// `x-ratelimit-remaining: 0` and the reset as epoch seconds
+// (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+// The body is GitHub's, but with a documentation-range IP where GitHub puts
+// the caller's.
+export const RATE_LIMITED_OWNER = 'ratelimitedowner'
+const RATE_LIMIT_RESET_IN_S = 900
+const MS_PER_S = 1000
+
 
 /**
  * Static stubs GitHub orgs, repos, issues.
@@ -37,6 +48,24 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
   const GH_BASE_AUTHED = defines.GITHUB_BASE_URL
   const GH_BASE_UNAUTHED = defines.GITHUB_BASE_URL_UNAUTHENTICATED
   return [
+    http.get(`${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/${RATE_LIMITED_OWNER}/*`, () => {
+      const reset = Math.floor(Date.now() / MS_PER_S) + RATE_LIMIT_RESET_IN_S
+      return Response.json({
+        message: 'API rate limit exceeded for 203.0.113.7. (But here\'s the good news: Authenticated requests ' +
+          'get a higher rate limit. Check out the documentation for more details.)',
+        documentation_url: 'https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting',
+      }, {
+        status: HTTP_FORBIDDEN,
+        headers: {
+          'x-ratelimit-limit': '60',
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-used': '60',
+          'x-ratelimit-reset': String(reset),
+          'x-ratelimit-resource': 'core',
+        },
+      })
+    }),
+
     http.get<{org: string, repo: string}>(`${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/:org/:repo/issues`, ({params}) => {
       const {org, repo} = params
       const createdIssues = createMockIssues(org, repo,
@@ -54,6 +83,13 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
       `${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/:org/:repo/issues/:issueNumber/comments`,
       ({params}) => {
         const {org, repo, issueNumber} = params
+
+        if (org === 'bldrs-ai' && repo === 'test-models' && issueNumber) {
+          // test-models' one note (testModelsIssues) has no comments. An
+          // answer, not a 404: a failed read isn't kept, so a 404 here would
+          // be asked again on every selection (net/github/keptReads.js).
+          return Response.json([])
+        }
 
         if (org !== 'pablo-mayrgundter' || repo !== 'Share' || !issueNumber) {
           return new Response(null, {status: HTTP_NOT_FOUND})
@@ -303,6 +339,13 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
       `${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/:org/:repo/issues/:issueNumber/comments`,
       ({params}) => {
         const {org, repo, issueNumber} = params
+
+        if (org === 'bldrs-ai' && repo === 'test-models' && issueNumber) {
+          // test-models' one note (testModelsIssues) has no comments. An
+          // answer, not a 404: a failed read isn't kept, so a 404 here would
+          // be asked again on every selection (net/github/keptReads.js).
+          return Response.json([])
+        }
 
         if (org !== 'pablo-mayrgundter' || repo !== 'Share' || !issueNumber) {
           return new Response(null, {status: HTTP_NOT_FOUND})

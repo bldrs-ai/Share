@@ -1398,66 +1398,20 @@ describe('OPFS writes that fail without throwing (#2042)', () => {
 
 
 // ------------------------------------------------------------
-// fetchLatestCommitHash tests
-// ------------------------------------------------------------
-
-test('fetchLatestCommitHash returns hash and date on success', async () => {
-  const ISO_DATE = '2022-09-22T10:30:27Z'
-  const commits = [{sha: 'abc123', commit: {author: {date: ISO_DATE}}}]
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    json: jest.fn().mockResolvedValue(commits),
-  })
-
-  const result = await worker.fetchLatestCommitHash(
-    'https://api.github.com', 'owner', 'repo', 'model.ifc', '', 'main',
-  )
-
-  expect(result.hash).toBe('abc123')
-  expect(result.date).toBe(new Date(ISO_DATE).getTime())
-})
-
-test('fetchLatestCommitHash throws when response is not ok', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: false,
-    statusText: 'Not Found',
-    json: jest.fn().mockResolvedValue([]),
-  })
-
-  await expect(
-    worker.fetchLatestCommitHash('https://api.github.com', 'owner', 'repo', 'model.ifc', '', 'main'),
-  ).rejects.toThrow('Failed to fetch commits')
-})
-
-test('fetchLatestCommitHash throws when no commits returned', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    json: jest.fn().mockResolvedValue([]),
-  })
-
-  await expect(
-    worker.fetchLatestCommitHash('https://api.github.com', 'owner', 'repo', 'model.ifc', '', 'main'),
-  ).rejects.toThrow('No commits found')
-})
-
-
-// ------------------------------------------------------------
 // postFinalDownloadEventAfterRename tests
 //
 // Helper underlies the Safari rename-race fix: rename the OPFS entry BEFORE
 // posting the File so the caller's `.arrayBuffer()` doesn't fault on an
-// invalidated blob backing. Three paths to cover: rename success, commits-
-// API failure (fallback to original handle), and rename failure (same
-// fallback, different cause).
+// invalidated blob backing. Three paths to cover: rename success, no commit
+// from the page (fallback to original handle), and rename failure (same
+// fallback, different cause). The worker asks GitHub nothing: the page passes
+// the commit in (loader/urls.js#gitHubFileCommit).
 // ------------------------------------------------------------
 
 test('postFinalDownloadEventAfterRename posts `renamed` with the post-rename file on success', async () => {
   const ISO_DATE = '2022-09-22T10:30:27Z'
   const EPOCH_MS = new Date(ISO_DATE).getTime()
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    json: jest.fn().mockResolvedValue([{sha: 'commit123', commit: {author: {date: ISO_DATE}}}]),
-  })
+  global.fetch = jest.fn()
 
   const fileHandle = await rootDir.getFileHandle('model.ifc.sha1.temporary', {create: true})
   fileHandle.data = new Uint8Array(Buffer.from('hello'))
@@ -1465,9 +1419,10 @@ test('postFinalDownloadEventAfterRename posts `renamed` with the post-rename fil
   await worker.postFinalDownloadEventAfterRename(
     rootDir, fileHandle,
     'model.ifc', 'sha1', 'cacheKey',
-    'owner', 'repo', 'main', '', null,
+    'owner', 'repo', 'main', {hash: 'commit123', date: EPOCH_MS}, null,
   )
 
+  expect(global.fetch).not.toHaveBeenCalled()
   // The point of the helper: hand back the POST-rename File, with the commit
   // date attached. Pre-fix we posted the pre-rename File which Safari then
   // invalidated on the rename.
@@ -1480,12 +1435,8 @@ test('postFinalDownloadEventAfterRename posts `renamed` with the post-rename fil
   expect(msg.lastModifiedGithub).toBe(EPOCH_MS)
 })
 
-test('postFinalDownloadEventAfterRename falls back to `download` with the original file when commits API fails', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: false,
-    statusText: 'Forbidden',
-    json: jest.fn().mockResolvedValue([]),
-  })
+test('postFinalDownloadEventAfterRename falls back to `download` with the original file when the page had no commit', async () => {
+  global.fetch = jest.fn()
 
   const fileHandle = await rootDir.getFileHandle('model.ifc.sha1.temporary', {create: true})
   fileHandle.data = new Uint8Array(Buffer.from('hello'))
@@ -1494,8 +1445,10 @@ test('postFinalDownloadEventAfterRename falls back to `download` with the origin
   await worker.postFinalDownloadEventAfterRename(
     rootDir, fileHandle,
     'model.ifc', 'sha1', 'cacheKey',
-    'owner', 'repo', 'main', '', FALLBACK_MS,
+    'owner', 'repo', 'main', null, FALLBACK_MS,
   )
+
+  expect(global.fetch).not.toHaveBeenCalled()
 
   // We resolve with the un-renamed file so the load completes; user just
   // doesn't get commit-pinning on this load. The lastModified falls back to
@@ -1511,10 +1464,6 @@ test('postFinalDownloadEventAfterRename falls back to `download` with the origin
 
 test('postFinalDownloadEventAfterRename falls back to `download` when rename throws', async () => {
   const ISO_DATE = '2022-09-22T10:30:27Z'
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    json: jest.fn().mockResolvedValue([{sha: 'commit123', commit: {author: {date: ISO_DATE}}}]),
-  })
 
   const fileHandle = await rootDir.getFileHandle('model.ifc.sha1.temporary', {create: true})
   fileHandle.data = new Uint8Array(Buffer.from('hello'))
@@ -1536,7 +1485,7 @@ test('postFinalDownloadEventAfterRename falls back to `download` when rename thr
   await worker.postFinalDownloadEventAfterRename(
     rootDir, fileHandle,
     'model.ifc', 'sha1', 'cacheKey',
-    'owner', 'repo', 'main', '', null,
+    'owner', 'repo', 'main', {hash: 'commit123', date: new Date(ISO_DATE).getTime()}, null,
   )
 
   expect(self.postMessage).toHaveBeenCalledTimes(1)

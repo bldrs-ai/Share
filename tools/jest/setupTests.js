@@ -5,6 +5,8 @@
 import '@testing-library/jest-dom'
 // Needed for async test
 import 'regenerator-runtime/runtime'
+import {forgetAllKeptReads} from '../../src/net/github/keptReads'
+import {forgetRateLimits} from '../../src/net/github/rateLimit'
 import {disableDebug} from '../../src/utils/debug'
 import {getAndExportEnvVars} from './vars.jest'
 import {installGlbLogCapture, clearGlbLogs} from './glbLogCapture'
@@ -42,6 +44,11 @@ beforeAll(() => {
 beforeEach(() => {
   clearGlbLogs()
   clearConwayDirectLogs()
+  // The GitHub answers a page keeps for its life (net/github/keptReads.js),
+  // and a spent rate limit, are module state: a test must not be answered
+  // from an earlier test's requests.
+  forgetAllKeptReads()
+  forgetRateLimits()
   if (typeof document !== 'undefined') {
     document.cookie = 'consentLevel=1.functional; path=/'
   }

@@ -1,5 +1,5 @@
 import {useEffect} from 'react'
-import {getCommitsForFile} from '../net/github/Commits'
+import {getLatestCommitForFile} from '../net/github/Commits'
 import useStore from '../store/useStore'
 import {navigateBaseOnModelPath} from '../utils/location'
 import {updateRecentFileLastModified} from './persistence'
@@ -7,7 +7,10 @@ import {updateRecentFileLastModified} from './persistence'
 
 /**
  * Back-fills the lastModifiedUtc of a GitHub recent file entry from the
- * latest commit date.  Runs once whenever the GitHub model path changes.
+ * latest commit date on the route's branch. The effect re-runs whenever the
+ * route's objects change identity, several times an open; the question is
+ * the loader's own (loader/urls.js#gitHubFileCommit) and kept for the page
+ * (net/github/keptReads.js), so it reaches GitHub once per file and branch.
  *
  * @param {object|null} modelPath
  * @param {string} branch Current branch or ref
@@ -35,10 +38,10 @@ export default function useGithubLastModified(modelPath, branch) {
 
     const backfill = async () => {
       try {
-        const commits = await getCommitsForFile(repository, modelPath.filepath, accessToken)
-        if (commits && commits.length > 0) {
+        const latest = await getLatestCommitForFile(repository, modelPath.filepath, branch, accessToken)
+        if (latest) {
           const sharePath = navigateBaseOnModelPath(modelPath.org, modelPath.repo, branch, `/${modelPath.filepath}`)
-          updateRecentFileLastModified(sharePath, new Date(commits[0].commit.author.date).getTime())
+          updateRecentFileLastModified(sharePath, latest.date)
         }
       } catch {
         // Non-critical — silently ignore network errors

@@ -2,6 +2,7 @@ import {assertDefined} from '../../utils/assert'
 import {HTTP_CREATED, HTTP_NOT_MODIFIED, HTTP_NOT_FOUND} from '../http'
 import {checkCache, updateCache} from './Cache'
 import {getGitHub, getGitHubResource} from './Http'
+import {forgetKeptReads, keepAnswer, keptRead, keptReadKey} from './keptReads'
 import {isLfsPointerBase64, lfsMediaUrl} from './lfs'
 import {octokit} from './OctokitExport'
 
@@ -26,7 +27,30 @@ import {octokit} from './OctokitExport'
  */
 export async function commitFile(owner, repo, path, file, message, branch, accessToken) {
   assertDefined(...arguments)
+  try {
+    return await commitFileUnkept(owner, repo, path, file, message, branch, accessToken)
+  } finally {
+    // A commit moves the branch: the file's contents and history the page
+    // kept are stale now (keptReads.js), also after a failure that may have
+    // landed anyway.
+    forgetKeptReads(owner, repo, ['contents', 'commits'])
+  }
+}
 
+
+/**
+ * {@link commitFile}'s body.
+ *
+ * @param {string} owner
+ * @param {string} repo
+ * @param {string} path
+ * @param {Blob|File} file
+ * @param {string} message
+ * @param {string} branch
+ * @param {string} accessToken
+ * @return {Promise<string>} the new commit SHA
+ */
+async function commitFileUnkept(owner, repo, path, file, message, branch, accessToken) {
   // Create a new FileReader object
   const reader = new FileReader()
 
@@ -220,7 +244,26 @@ export async function commitFile(owner, repo, path, file, message, branch, acces
  */
 export async function deleteFile(owner, repo, path, message, branch, accessToken) {
   assertDefined(...arguments)
+  try {
+    return await deleteFileUnkept(owner, repo, path, message, branch, accessToken)
+  } finally {
+    forgetKeptReads(owner, repo, ['contents', 'commits'])
+  }
+}
 
+
+/**
+ * {@link deleteFile}'s body.
+ *
+ * @param {string} owner
+ * @param {string} repo
+ * @param {string} path
+ * @param {string} message
+ * @param {string} branch
+ * @param {string} accessToken
+ * @return {string} newCommitSha
+ */
+async function deleteFileUnkept(owner, repo, path, message, branch, accessToken) {
   // Set the authorization headers for each octokit request
   const headers = {
     authorization: `Bearer ${accessToken}`,
@@ -312,15 +355,43 @@ export async function getDownloadUrl(repository, path, ref = '', accessToken = '
 /**
  * Gets the file or directory contents at the given repository's path.
  *
+ * Asked once per page (keptReads.js): every later open of the same file at
+ * the same ref is answered from what the first got. `useCache` false is the
+ * loader's re-ask when OPFS no longer has a file it was told is cached: it
+ * goes to GitHub, and its answer replaces the kept one.
+ *
  * @param {string} repository
  * @param {string} path
  * @param {boolean} useCache
  * @param {string} ref
  * @param {string} accessToken
- * @return {Array<string>} [downloadUrl, sha, isCacheHit]
+ * @return {Promise<{content: string, sha: string, isCacheHit: boolean, isBase64: boolean}>}
  */
-export async function getPathContents(repository, path, useCache, ref = '', accessToken = '') {
+export function getPathContents(repository, path, useCache, ref = '', accessToken = '') {
   assertDefined(...arguments)
+  const q = keptReadKey({
+    owner: repository.orgName, repo: repository.name, route: 'contents', args: {path, ref}, accessToken})
+  if (useCache) {
+    return keptRead(q, () => askPathContents(repository, path, useCache, ref, accessToken))
+  }
+  return askPathContents(repository, path, useCache, ref, accessToken).then((result) => {
+    keepAnswer(q, result)
+    return result
+  })
+}
+
+
+/**
+ * {@link getPathContents}' request.
+ *
+ * @param {string} repository
+ * @param {string} path
+ * @param {boolean} useCache
+ * @param {string} ref
+ * @param {string} accessToken
+ * @return {Promise<object>}
+ */
+async function askPathContents(repository, path, useCache, ref, accessToken) {
   const args = {path, ref}
 
   const {response, isCacheHit} = await getGitHubResource(
