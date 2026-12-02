@@ -68,7 +68,13 @@ is locked or drives the look, so nothing is being pointed at.
 **Where you stand** (owner, #2433). IFC: a drop lands on the model's surface,
 or the ground plane off it. Other formats: always the ground plane. The ground
 plane is y=0 where the model spans it, else the model's lowest point (where the
-viewer draws its ground). IFC is walked at human size, since Conway scales it
+viewer draws its ground). It is a floor only where the model has nothing below:
+a downward ray looks all the way to the model's lowest point, and only if it
+meets nothing does the plane count. So over the model's footprint you follow
+its own surfaces, down a ramp or stair into a basement under y=0, and off it
+you walk the site at y=0. (A first version stopped every downward ray at the
+plane, which held the owner at street level over a basement ramp, head into
+the ceiling.) IFC is walked at human size, since Conway scales it
 to metres. A non-IFC model under 10 units across has no reliable unit and is
 often one part, so it's walked by a walker scaled to it, as if it were 10 m
 across.
@@ -90,15 +96,25 @@ page load.
 **Doors.** A door is an element the NavTree's types (`elementTypesMap`) name
 Door (IFC4 `IfcDoor`, IFC2x3 `IfcDoorStandardCase`). Every 150 ms a ray from
 the walker's chest looks 1.5 m ahead. Facing a door shows "E: open door". An
-open door is passable but still drawn. It closes on E, or once the walker is
-4 m from where it was opened.
+open door is hidden, the way H hides an element (`IfcIsolator#hideElementsById`),
+so it's plainly passable and every raycast skips it (owner, on the preview: a
+passable door still drawn didn't read as open). A hidden door isn't hit by the
+probe, so near one E closes the nearest open door. A door closes on E, once
+the walker is 4 m from where it was opened, and on leaving walk mode. During
+isolation, whose subset owns visibility, an open door stays drawn and is only
+made passable.
+
+**The hint.** One line at the top in glass chrome and the theme's text colour,
+so it reads on Day and Night. It fades after 5 s and comes back when there's
+something new: the mode or door hint changes, or the mouse is captured or
+released.
 
 ## Left for later
 
 - A capsule against the BVH, if rays let the walker clip a thin post between
   probes.
-- Showing an open door as open: ghosted, or swung from `IfcDoor`'s operation
-  type. Today it stays drawn and the walker passes through it.
+- Swinging an open door from `IfcDoor`'s operation type, rather than hiding it.
+  An opened door shows in the hidden elements (Show all brings it back).
 - Instances that budgeted residency evicted are not collided with (they aren't
   shown).
 - Delete removes the clipper's plane but not the cut plane menu's `#cp:` term.

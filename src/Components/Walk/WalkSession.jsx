@@ -1,5 +1,6 @@
-import React, {ReactElement, useEffect, useRef} from 'react'
-import {Box, Stack, Typography} from '@mui/material'
+import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import {Box, Fade, Typography} from '@mui/material'
+import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import debug from '../../utils/debug'
 import WalkController from '../../viewer/walk/WalkController'
@@ -43,6 +44,20 @@ export default function WalkSession() {
         isIfc: () => useStore.getState().model?.format === 'ifc',
         resolveElement: (hit) => viewer.getPickedItemId(hit),
         isDoor: (id) => doorIdsOf(useStore.getState().elementTypesMap).has(id),
+        // An open door is hidden the way H hides an element. Not during
+        // isolation, whose subset owns visibility: there the door stays
+        // drawn and is passable while open.
+        setDoorShown: (id, isShown) => {
+          const isolator = viewer.isolator
+          if (!isolator || isolator.tempIsolationModeOn) {
+            return
+          }
+          if (isShown) {
+            isolator.unHideElementsById([id])
+          } else {
+            isolator.hideElementsById([id])
+          }
+        },
         onChange: (state) => {
           onModeChange(state.mode, walk, termRef)
           setWalkState(state)
@@ -147,7 +162,11 @@ function onModeChange(mode, walk, termRef) {
 
 
 /**
- * One line at the top of the canvas saying what the keys do.
+ * One line at the top of the canvas saying what the keys do. Glass chrome in
+ * the theme's colours, so it reads on Day and Night. It fades out after
+ * HINT_SHOW_MS, and comes back whenever there's something new to say: the
+ * mode or the door hint changes, or the mouse is captured or released
+ * (pointer lock: Esc releases it, a click on the canvas takes it back).
  *
  * @property {string} mode 'placing' or 'walking'
  * @property {string|null} doorHint what E does at a door in reach, if any
@@ -155,43 +174,72 @@ function onModeChange(mode, walk, termRef) {
  */
 function WalkHint({mode, doorHint}) {
   const isTouch = useIsTouchLayout()
+  const theme = useTheme()
+  const [isLocked, setIsLocked] = useState(() => isPointerLocked())
+  // Counts lock changes, so each capture or release shows the hint again.
+  const [lockChanges, setLockChanges] = useState(0)
+  const [isShown, setIsShown] = useState(true)
+
+  useEffect(() => {
+    const onLockChange = () => {
+      setIsLocked(isPointerLocked())
+      setLockChanges((n) => n + 1)
+    }
+    document.addEventListener('pointerlockchange', onLockChange)
+    return () => document.removeEventListener('pointerlockchange', onLockChange)
+  }, [])
+
+  useEffect(() => {
+    setIsShown(true)
+    const timer = setTimeout(() => setIsShown(false), HINT_SHOW_MS)
+    return () => clearTimeout(timer)
+  }, [mode, doorHint, lockChanges])
+
   let text
   if (mode === 'placing') {
     text = isTouch ? 'Tap where to stand' : 'Click where to stand. Esc cancels'
   } else if (doorHint) {
     text = isTouch ? `Tap the door button to ${doorHint} the door` : `E: ${doorHint} door`
+  } else if (isTouch) {
+    text = 'Drag to look, use the stick to walk'
+  } else if (isLocked) {
+    text = 'WASD to walk, mouse to look, Space to jump, Shift to run. Esc releases the mouse'
   } else {
-    text = isTouch ?
-      'Drag to look, use the stick to walk' :
-      'WASD to walk, mouse to look, Space to jump, Shift to run. Esc releases the mouse'
+    text = 'WASD to walk, drag to look, Space to jump. Click the model to capture the mouse'
   }
   return (
-    <Box
-      sx={{
-        position: 'fixed',
-        top: TOP_OFFSET_PX,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        pointerEvents: 'none',
-        zIndex: 1,
-        maxWidth: 'calc(100% - 32px)',
-      }}
-    >
-      <Stack
+    <Fade in={isShown} timeout={HINT_FADE_MS}>
+      <Box
         sx={{
+          position: 'fixed',
+          top: TOP_OFFSET_PX,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          pointerEvents: 'none',
+          zIndex: 1,
+          maxWidth: 'calc(100% - 32px)',
           px: 2,
           py: 1,
           borderRadius: '10px',
-          backgroundColor: 'background.paper',
-          opacity: HINT_OPACITY,
+          backgroundColor: theme.palette.secondary.backgroundColor,
+          backdropFilter: theme.palette.secondary.backdropFilter,
+          color: 'text.primary',
         }}
       >
-        <Typography variant='body2' data-testid='walk-hint'>{text}</Typography>
-      </Stack>
-    </Box>
+        <Typography variant='body2' color='text.primary' data-testid='walk-hint'>{text}</Typography>
+      </Box>
+    </Fade>
   )
 }
 
 
+/** @return {boolean} whether the mouse is captured by some element */
+function isPointerLocked() {
+  return typeof document !== 'undefined' && Boolean(document.pointerLockElement)
+}
+
+
 const TOP_OFFSET_PX = 72
-const HINT_OPACITY = 0.85
+// How long the hint stays before fading, and the fade itself.
+const HINT_SHOW_MS = 5000
+const HINT_FADE_MS = 400

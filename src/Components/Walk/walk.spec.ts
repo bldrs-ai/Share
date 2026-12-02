@@ -43,8 +43,8 @@ const WALKER_RADIUS = 0.3
 const STEP_HEIGHT = 0.3
 const LOW_BLOCK_HEIGHT = 0.5
 const WALK_MS = 2500
-// 1.6 m/s for 1.4 s from x 2: about x 4.2, on the step.
-const STEP_WALK_MS = 1400
+// Pose polls while walking: often enough that 1.6 m/s can't overshoot much.
+const POLL_MS = 50
 
 
 type Pose = {x: number, y: number, z: number, yaw: number, pitch: number}
@@ -184,12 +184,20 @@ async function holdKey(page: Page, code: string, ms: number) {
 
 
 /**
- * Push the on-screen stick up (forward) for `ms`.
+ * Start walking forward: W down on a keyboard, the stick pushed up on a
+ * phone (pointer events, as a finger on the stick sends them).
  *
  * @param page
- * @param ms
+ * @param isMobile
+ * @return stops walking
  */
-async function pushStickForward(page: Page, ms: number) {
+async function startForward(page: Page, isMobile: boolean): Promise<() => Promise<void>> {
+  if (!isMobile) {
+    await page.keyboard.down('KeyW')
+    return async () => {
+      await page.keyboard.up('KeyW')
+    }
+  }
   const stick = page.getByTestId('walk-stick')
   const box = await stick.boundingBox()
   if (!box) {
@@ -197,28 +205,57 @@ async function pushStickForward(page: Page, ms: number) {
   }
   const cx = box.x + (box.width / 2)
   const cy = box.y + (box.height / 2)
-  // Pointer events, as a finger on the stick sends them (touch emulation
-  // turns a touch into pointer events with pointerType touch).
-  await stick.dispatchEvent('pointerdown', {pointerId: 7, clientX: cx, clientY: cy, isPrimary: true, pointerType: 'touch'})
-  await stick.dispatchEvent('pointermove', {pointerId: 7, clientX: cx, clientY: box.y, isPrimary: true, pointerType: 'touch'})
-  await page.waitForTimeout(ms)
-  await stick.dispatchEvent('pointerup', {pointerId: 7, clientX: cx, clientY: box.y, isPrimary: true, pointerType: 'touch'})
+  const init = {pointerId: 7, isPrimary: true, pointerType: 'touch'}
+  await stick.dispatchEvent('pointerdown', {...init, clientX: cx, clientY: cy})
+  await stick.dispatchEvent('pointermove', {...init, clientX: cx, clientY: box.y})
+  return async () => {
+    await stick.dispatchEvent('pointerup', {...init, clientX: cx, clientY: box.y})
+  }
 }
 
 
 /**
- * Walk forward for `ms`: W on a keyboard, the stick on a phone.
+ * Walk forward until `until` holds for the walker's pose, then stop. Waits on
+ * the pose, not a fixed time: a slow frame (a loaded CI runner) covers less
+ * ground, as the walker's frame step is capped.
+ *
+ * @param page
+ * @param isMobile
+ * @param until
+ * @param timeoutMs
+ * @return the first pose seen that met `until`
+ */
+async function walkUntil(
+  page: Page, isMobile: boolean, until: (pose: Pose) => boolean, timeoutMs = SETTLE_TIMEOUT_MS,
+): Promise<Pose> {
+  const stop = await startForward(page, isMobile)
+  let met: Pose | null = null
+  try {
+    await expect.poll(async () => {
+      const pose = (await walkState(page)).pose as Pose
+      if (until(pose)) {
+        met = pose
+      }
+      return met !== null
+    }, {timeout: timeoutMs, intervals: [POLL_MS]}).toBe(true)
+  } finally {
+    await stop()
+  }
+  return met as unknown as Pose
+}
+
+
+/**
+ * Walk forward for `ms` more.
  *
  * @param page
  * @param isMobile
  * @param ms
  */
-async function walkForward(page: Page, isMobile: boolean, ms: number) {
-  if (isMobile) {
-    await pushStickForward(page, ms)
-  } else {
-    await holdKey(page, 'KeyW', ms)
-  }
+async function walkFor(page: Page, isMobile: boolean, ms: number) {
+  const stop = await startForward(page, isMobile)
+  await page.waitForTimeout(ms)
+  await stop()
 }
 
 
@@ -297,6 +334,25 @@ describeMobileAndDesktop('Walk: drop a person into the model and return to my vi
     await expect.poll(() => new URL(page.url()).hash).not.toContain('w:')
   })
 
+  test('the hint reads on Night, fades after 5 s and comes back when the mouse is captured or released', async ({page}) => {
+    // Night through the System theme, as a dark-mode OS picks it.
+    await page.emulateMedia({colorScheme: 'dark'})
+    await openSite(page)
+    await page.getByTestId('control-button-walk').click()
+    const hint = page.getByTestId('walk-hint')
+    await expect(hint).toBeVisible()
+    const luminance = await hint.evaluate((el) => {
+      const [r, g, b] = (getComputedStyle(el).color.match(/\d+/g) ?? []).map(Number)
+      return ((0.2126 * r) + (0.7152 * g) + (0.0722 * b)) / 255
+    })
+    // Light text on the dark glass.
+    expect(luminance).toBeGreaterThan(0.6)
+    await expect(hint).toBeHidden({timeout: 8000})
+    // A capture or release of the mouse (what the browser sends either way).
+    await page.evaluate(() => document.dispatchEvent(new Event('pointerlockchange')))
+    await expect(hint).toBeVisible()
+  })
+
   test('on a STEP part the drop lands on the ground plane', async ({page}) => {
     test.setTimeout(TEST_TIMEOUT_MS)
     await homepageSetup(page)
@@ -327,44 +383,48 @@ describeMobileAndDesktop('Walk: drop a person into the model and return to my vi
 
 describeMobileAndDesktop('Walk: walk in first person', (ff) => {
   test('walks forward, stops at a wall, climbs a step, jumps onto a low block and looks round', async ({page}) => {
-    // Facing the wall (yaw 0 looks down -z) from z 0.
+    // Facing the wall (yaw 0 looks down -z) from z 0: walk to it, and keep
+    // pushing; it holds a radius off the wall.
     await openSite(page, '#w:2,0,0,0,0')
     await expect.poll(async () => (await walkState(page)).mode, {timeout: SETTLE_TIMEOUT_MS}).toBe('walking')
     await focusCanvas(page)
-    await walkForward(page, ff.isMobile, WALK_MS * 2)
-    let pose = (await walkState(page)).pose as Pose
-    // Walked most of the way, and stopped a radius short of the wall.
-    expect(pose.z).toBeLessThan(WALL_FACE_Z + WALKER_RADIUS + 0.2)
-    expect(pose.z).toBeGreaterThanOrEqual(WALL_FACE_Z + WALKER_RADIUS - 0.01)
+    const nearWall = WALL_FACE_Z + WALKER_RADIUS
+    await walkUntil(page, ff.isMobile, (pose) => pose.z < nearWall + 0.2)
+    await walkFor(page, ff.isMobile, WALK_MS)
+    expect(((await walkState(page)).pose as Pose).z).toBeGreaterThanOrEqual(nearWall - 0.01)
 
-    // Up the step: from x 2, facing +x (yaw -90°).
+    // Up the step (x 3..5): from x 2, facing +x (yaw -90°).
     await reopenAt(page, '#w:2,0,0,-90,0')
     await expect.poll(async () => (await walkState(page)).pose?.yaw ?? 0).toBeCloseTo(-Math.PI / 2, 2)
     await focusCanvas(page)
-    // Far enough onto the 2 m step (from x 3), not off its far side (x 5).
-    await walkForward(page, ff.isMobile, STEP_WALK_MS)
-    pose = (await walkState(page)).pose as Pose
-    expect(pose.x).toBeGreaterThan(3.2)
+    // Judged on the first pose seen past x 3.5: polling can lag a loaded
+    // runner, and the walker would walk on off the step's far side (x 5).
+    let pose = await walkUntil(page, ff.isMobile, (p) => p.x > 3.5)
     expect(pose.x).toBeLessThan(5)
     expect(pose.y).toBeCloseTo(STEP_HEIGHT, 2)
 
-    // Onto the low block, which a step won't climb: from x -2.2 facing -x.
+    // Onto the low block (x -5..-3), which a step won't climb: from x -2.2
+    // facing -x, walk until it stops the walker, then jump while walking.
     await reopenAt(page, '#w:-2.2,0,0,90,0')
     await expect.poll(async () => (await walkState(page)).pose?.yaw ?? 0).toBeCloseTo(Math.PI / 2, 2)
     await focusCanvas(page)
-    await walkForward(page, ff.isMobile, WALK_MS / 2)
-    expect(((await walkState(page)).pose as Pose).y).toBeCloseTo(0, 3)
+    await walkUntil(page, ff.isMobile, (p) => p.x < -2.6)
+    await walkFor(page, ff.isMobile, WALK_MS / 2)
+    pose = (await walkState(page)).pose as Pose
+    expect(pose.x).toBeGreaterThan(-3 + WALKER_RADIUS - 0.01)
+    expect(pose.y).toBeCloseTo(0, 3)
+    const stop = await startForward(page, ff.isMobile)
     if (ff.isMobile) {
       await page.getByTestId('walk-jump').click()
-      await walkForward(page, ff.isMobile, WALK_MS / 2)
     } else {
-      await page.keyboard.down('KeyW')
       await page.keyboard.press('Space')
-      await page.waitForTimeout(WALK_MS / 2)
-      await page.keyboard.up('KeyW')
     }
-    await expect.poll(async () => ((await walkState(page)).pose as Pose).y, {timeout: SETTLE_TIMEOUT_MS})
-      .toBeCloseTo(LOW_BLOCK_HEIGHT, 2)
+    try {
+      await expect.poll(async () => ((await walkState(page)).pose as Pose).y, {timeout: SETTLE_TIMEOUT_MS})
+        .toBeCloseTo(LOW_BLOCK_HEIGHT, 2)
+    } finally {
+      await stop()
+    }
 
     // Look: a drag on the canvas turns the walker (on desktop too, where the
     // pointer isn't locked in a headless browser).
@@ -449,6 +509,18 @@ describeMobileAndDesktop('Walk: move the orbit camera with WASD', (ff) => {
 })
 
 
+/**
+ * @param page
+ * @return whether the fixture's door (#3000) is hidden
+ */
+function isDoorHidden(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (window as any).store.getState().hiddenElements?.[3000] === true
+  })
+}
+
+
 describeMobileAndDesktop('Walk: walk through doors in an IFC model', (ff) => {
   test('a closed door stops the walker; opened it lets them through', async ({page}) => {
     // In front of the door (x -0.5..0.5 on the wall at z -4), facing it.
@@ -458,9 +530,10 @@ describeMobileAndDesktop('Walk: walk through doors in an IFC model', (ff) => {
     await expect(page.getByTestId('walk-hint')).toContainText('open')
     await focusCanvas(page)
 
-    // Closed: blocked.
-    await walkForward(page, ff.isMobile, WALK_MS)
-    expect(((await walkState(page)).pose as Pose).z).toBeGreaterThan(-4)
+    // Closed: blocked, a radius off the door's face (z -3.975).
+    await walkUntil(page, ff.isMobile, (pose) => pose.z < -3.5)
+    await walkFor(page, ff.isMobile, WALK_MS / 2)
+    expect(((await walkState(page)).pose as Pose).z).toBeGreaterThan(-3.975 + WALKER_RADIUS - 0.01)
 
     // Open it, close it, open it again: E, or the door button on a phone.
     const toggle = async () => {
@@ -476,7 +549,11 @@ describeMobileAndDesktop('Walk: walk through doors in an IFC model', (ff) => {
     await expect.poll(async () => (await walkState(page)).doorHint).toBe('open')
     await toggle()
     await expect.poll(async () => (await walkState(page)).doorHint).toBe('close')
-    await walkForward(page, ff.isMobile, WALK_MS)
-    expect(((await walkState(page)).pose as Pose).z).toBeLessThan(-4.4)
+    // Open is hidden, as H hides an element, so it reads as passable.
+    await expect.poll(() => isDoorHidden(page)).toBe(true)
+    await walkUntil(page, ff.isMobile, (pose) => pose.z < -4.6)
+    // Walked away and back to orbit: every door the walk opened is shown again.
+    await page.getByTestId('control-button-walk').click()
+    await expect.poll(() => isDoorHidden(page)).toBe(false)
   })
 })

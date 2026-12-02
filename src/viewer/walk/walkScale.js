@@ -51,3 +51,12 @@ export function groundYFor(box) {
   }
   return box.min.y
 }
+
+
+/**
+ * @param {object|null} box a three Box3
+ * @return {number|null} the model's lowest point, or null without a model
+ */
+export function bottomYFor(box) {
+  return box && !box.isEmpty() ? box.min.y : null
+}

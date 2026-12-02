@@ -187,6 +187,36 @@ describe('viewer/walk/walkPhysics', () => {
     expect(state.position.z).toBeCloseTo(-WALKER.walkSpeed * half / 2, 2)
   })
 
+  it('walks down a ramp below the ground plane, with geometry under it', () => {
+    // A ramp from y 0 at z 0 down to y -1.5 at z -6 (14°), then a basement
+    // floor; the ground plane at y 0 above both (owner on #2435's preview).
+    const group = new Group()
+    const length = Math.hypot(6, 1.5)
+    const ramp = new Mesh(new BoxGeometry(2, 0.2, length), new MeshBasicMaterial())
+    ramp.rotation.x = -Math.atan2(1.5, 6)
+    // Its top face's centre at (0, -0.75, -3).
+    ramp.position.set(0, -0.75 - (0.1 * Math.cos(Math.atan2(1.5, 6))), -3)
+    group.add(ramp)
+    group.add(box([-1, -1.7, -12], [1, -1.5, -6], 'basement'))
+    group.updateMatrixWorld(true)
+    const world = createWalkWorld({getObjects: () => [group], groundY: 0, bottomY: -1.7})
+    const state = createWalkerState(new Vector3(0, 0, -0.3))
+    expect(settleOnGround(state, world)).toBe(true)
+    run(state, {forward: 1, right: 0}, FRAMES_PER_SECOND * 5, world)
+    expect(state.position.z).toBeLessThan(-6.5)
+    expect(state.position.y).toBeCloseTo(-1.5, 2)
+  })
+
+  it('stands on the ground plane where the model has nothing below', () => {
+    const group = new Group()
+    group.add(box([-1, -1.7, -12], [1, -1.5, -6], 'basement'))
+    group.updateMatrixWorld(true)
+    const world = createWalkWorld({getObjects: () => [group], groundY: 0, bottomY: -1.7})
+    const state = createWalkerState(new Vector3(5, 0, 0))
+    expect(settleOnGround(state, world)).toBe(true)
+    expect(state.position.y).toBeCloseTo(0, 6)
+  })
+
   it('walks through what the world says is passable', () => {
     const {world} = site({isPassable: (hit) => hit.object.name === 'wall'})
     const state = createWalkerState(new Vector3(0, 0, 0))

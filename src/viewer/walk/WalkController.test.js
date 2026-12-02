@@ -98,15 +98,17 @@ function setup() {
   }
   const onChange = jest.fn()
   const setHoverSuspended = jest.fn()
+  const setDoorShown = jest.fn()
   const walk = new WalkController({
     context,
     isIfc: () => true,
     resolveElement: (hit) => hit.object.userData.id ?? null,
     isDoor: (id) => id === 3000,
+    setDoorShown,
     onChange,
     setHoverSuspended,
   })
-  return {walk, context, camera, controls, canvas, scene, onChange, setHoverSuspended, frame: (dt) => frame?.(dt)}
+  return {walk, context, camera, controls, canvas, scene, onChange, setHoverSuspended, setDoorShown, frame: (dt) => frame?.(dt)}
 }
 
 
@@ -263,11 +265,30 @@ describe('viewer/walk/WalkController', () => {
     key(t.canvas, 'keyup', 'KeyW')
     key(t.canvas, 'keydown', 'KeyE')
     expect(t.walk.doorHint).toBe('close')
+    expect(t.setDoorShown).toHaveBeenLastCalledWith(3000, false)
     key(t.canvas, 'keydown', 'KeyW')
     for (let i = 0; i < 40; i++) {
       t.frame(0.05)
     }
     expect(t.walk.getPose().z).toBeLessThan(-3.5)
+    // Leaving walk mode shows it again.
+    t.walk.exit()
+    expect(t.setDoorShown).toHaveBeenLastCalledWith(3000, true)
+  })
+
+  it('E closes the nearest open door, which the probe no longer hits', () => {
+    t.walk.enter({x: 0, y: 0, z: -1.8, yaw: 0, pitch: 0}, {isSettled: true})
+    t.frame(0.016)
+    key(t.canvas, 'keydown', 'KeyE')
+    key(t.canvas, 'keyup', 'KeyE')
+    // Hidden for real: the probe now passes through it.
+    t.scene.getObjectByName('door').visible = false
+    t.walk.lastDoorProbeMs = 0
+    t.frame(0.016)
+    expect(t.walk.doorHint).toBe('close')
+    key(t.canvas, 'keydown', 'KeyE')
+    expect(t.setDoorShown).toHaveBeenLastCalledWith(3000, true)
+    expect(t.walk.doorHint).toBe('open')
   })
 
   it('stops listening once disposed', () => {

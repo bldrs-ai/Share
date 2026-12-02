@@ -14,7 +14,7 @@ import {
 import {robustBoundsFor} from '../../model/robustBounds'
 import {noteUserCamera, requestPaint} from '../three/renderDemand'
 import {WALKER, createWalkerState, forwardOf, settleOnGround, stepWalker} from './walkPhysics'
-import {groundYFor, walkScaleFor} from './walkScale'
+import {bottomYFor, groundYFor, walkScaleFor} from './walkScale'
 import {createWalkWorld} from './walkWorld'
 
 
@@ -60,6 +60,9 @@ export default class WalkController {
    *   element id a raycast hit is on (ShareViewer#getPickedItemId)
    * @param {function(number): boolean} [options.isDoor] whether an element
    *   is a door (an IfcDoor)
+   * @param {function(number, boolean): void} [options.setDoorShown] hides an
+   *   opened door and shows it again when closed (IfcIsolator's hide, so a
+   *   hidden door is skipped by every raycast, the walker's included)
    * @param {function(object): void} [options.onChange] called with
    *   `{mode, doorHint}` when either changes
    * @param {function(): void} [options.onPoseChange] called after each frame
@@ -72,6 +75,7 @@ export default class WalkController {
     isIfc = () => false,
     resolveElement = () => null,
     isDoor = () => false,
+    setDoorShown = () => undefined,
     onChange = () => undefined,
     onPoseChange = () => undefined,
     setHoverSuspended = () => undefined,
@@ -80,6 +84,7 @@ export default class WalkController {
     this.isIfc = isIfc
     this.resolveElement = resolveElement
     this.isDoor = isDoor
+    this.setDoorShown = setDoorShown
     this.onChange = onChange
     this.onPoseChange = onPoseChange
     this.setHoverSuspended = setHoverSuspended
@@ -241,10 +246,10 @@ export default class WalkController {
       }
       noteUserCamera(controls)
     }
+    this.closeAllDoors()
     this.walker = null
     this.savedOrbit = null
     this.savedNear = null
-    this.openDoors.clear()
     this.facedDoorId = null
     this.keys.clear()
     this.stickInput = {forward: 0, right: 0}
@@ -287,16 +292,22 @@ export default class WalkController {
   }
 
 
-  /** Open or close the door in front (E, or the on-screen door button). */
+  /**
+   * Open or close the door in front (E, or the on-screen door button). An
+   * open door is hidden (owner, #2432: walking through a door still drawn
+   * didn't read as possible), so once open it's no longer hit by the probe:
+   * the open door nearest the walker is the one E closes.
+   */
   toggleDoor() {
     if (this.mode !== 'walking' || this.facedDoorId === null) {
       return
     }
     const id = this.facedDoorId
     if (this.openDoors.has(id)) {
-      this.openDoors.delete(id)
+      this.closeDoor(id)
     } else {
       this.openDoors.set(id, this.walker.position.clone())
+      this.safeSetDoorShown(id, false)
     }
     this.setDoorHint(this.openDoors.has(id) ? 'close' : 'open')
   }
@@ -600,6 +611,7 @@ export default class WalkController {
       getObjects: () => this.context.getPickableModels?.() ?? [],
       getClippingPlanes: () => this.context.getClippingPlanes?.() ?? [],
       groundY: this.groundY,
+      bottomY: bottomYFor(box),
       isPassable: (hit) => this.isPassable(hit),
     })
     this.marker.scale.setScalar(this.scale)
@@ -769,7 +781,8 @@ export default class WalkController {
     } catch {
       isDoor = false
     }
-    this.setFacedDoor(isDoor ? id : null)
+    // A hidden (open) door isn't hit: offer to close the nearest one.
+    this.setFacedDoor(isDoor ? id : this.nearestOpenDoor())
   }
 
 
@@ -790,10 +803,57 @@ export default class WalkController {
       return
     }
     const far = DOOR_CLOSE_DISTANCE * this.scale
-    for (const [id, openedAt] of this.openDoors) {
+    for (const [id, openedAt] of [...this.openDoors]) {
       if (openedAt.distanceTo(this.walker.position) > far && id !== this.facedDoorId) {
-        this.openDoors.delete(id)
+        this.closeDoor(id)
       }
+    }
+  }
+
+
+  /** @param {number} id an open door: show it, and it blocks again */
+  closeDoor(id) {
+    this.openDoors.delete(id)
+    this.safeSetDoorShown(id, true)
+  }
+
+
+  /** Close every open door: on leaving walk mode. */
+  closeAllDoors() {
+    for (const id of [...this.openDoors.keys()]) {
+      this.closeDoor(id)
+    }
+    this.facedDoorId = null
+  }
+
+
+  /**
+   * @return {number|null} the open door opened nearest where the walker
+   *   stands now, within reach
+   */
+  nearestOpenDoor() {
+    let best = null
+    let bestDistance = DOOR_OPEN_NEAR * this.scale
+    for (const [id, openedAt] of this.openDoors) {
+      const d = openedAt.distanceTo(this.walker.position)
+      if (d <= bestDistance) {
+        best = id
+        bestDistance = d
+      }
+    }
+    return best
+  }
+
+
+  /**
+   * @param {number} id
+   * @param {boolean} isShown
+   */
+  safeSetDoorShown(id, isShown) {
+    try {
+      this.setDoorShown(id, isShown)
+    } catch {
+      // The door stays drawn; it is still passable while open (isPassable).
     }
   }
 
@@ -873,6 +933,8 @@ const DOOR_REACH = 1.5
 const DOOR_PROBE_MS = 150
 const DOOR_PROBE_FRACTION = 0.6
 const DOOR_CLOSE_DISTANCE = 4
+// While an open door is within this of where it was opened from, E closes it.
+const DOOR_OPEN_NEAR = 2.5
 
 
 /**
