@@ -1,20 +1,5 @@
 import {isVisibleInitially} from '../Components/NavTree/hashState'
-
-
-/**
- * The NavTree's per-model state: its expansion is a set of one model's
- * element ids and type names (open-205 #2019; see IFCSlice#ifcModelState).
- *
- * @return {object} fresh defaults
- */
-export function navTreeModelState() {
-  return {
-    defaultExpandedElements: [],
-    defaultExpandedTypes: [],
-    expandedElements: [],
-    expandedTypes: [],
-  }
-}
+import {navTreeModelState} from '../session/modelStateFields'
 
 
 /**

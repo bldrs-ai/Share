@@ -1,6 +1,7 @@
 import modelIdentity from './modelIdentity'
 import {processExternalUrl, processFile} from './routes'
 import processGithubParams from './github'
+import {modelPathFromPathname} from '../workspace/modelPath'
 
 
 /**
@@ -46,5 +47,63 @@ describe('routes/modelIdentity', () => {
   it('falls back to the path fields for a bare model path', () => {
     expect(modelIdentity({filepath: '/index.ifc'}, '/')).toBe('//index.ifc')
     expect(modelIdentity({gitpath: 'https://github.com/o/r/b/f.ifc'})).toBe('https://github.com/o/r/b/f.ifc')
+  })
+})
+
+
+/**
+ * The tripwire (design/tracks/open-t200/layering.md §4.5a; slice 3a): the
+ * page's model sessions are keyed by `modelIdentity`, and a selection appends
+ * element segments to the route, so a selection must never mint a key of its
+ * own, a phantom model (the drawer bug `workspace/modelPath.ts` describes).
+ * Each leg is checked on the route with the segments, as the app parses it,
+ * and on the route `modelPathFromPathname` gives back, as CadView records it.
+ */
+describe('routes/modelIdentity: a selection keeps the model\'s key', () => {
+  const ORIGIN = 'https://bldrs.ai'
+  const SELECTION = '/88/111/199961'
+
+  /**
+   * The app's parse of a `/share/v/gh/…` pathname (routes/github.ts), as the
+   * route's own params give it.
+   *
+   * @param pathname e.g. '/share/v/gh/o/r/main/file.ifc/88/111'
+   * @return the route's key
+   */
+  function githubKey(pathname: string): string {
+    const [org, repo, branch, ...rest] = pathname.replace('/share/v/gh/', '').split('/')
+    const file = rest.join('/')
+    return modelIdentity(processGithubParams(new URL(`${ORIGIN}${pathname}`), file,
+      {'org': org, 'repo': repo, 'branch': branch, '*': file}))
+  }
+
+  /**
+   * The app's parse of a file pathname (routes/routes.ts#processFile).
+   *
+   * @param routePrefix e.g. '/share/v/local-only'
+   * @param file the file's path under it, with any segments
+   * @return the route's key
+   */
+  function fileKey(routePrefix: string, file: string): string {
+    return modelIdentity(processFile(new URL(`${ORIGIN}${routePrefix}/${file}`), `/${file}`))
+  }
+
+  it('on GitHub', () => {
+    const route = '/share/v/gh/o/r/main/file.ifc'
+    expect(githubKey(`${route}${SELECTION}`)).toBe(githubKey(route))
+    expect(githubKey(modelPathFromPathname(`${route}${SELECTION}`))).toBe(githubKey(route))
+  })
+
+  it('for a local-only upload', () => {
+    const upload = '12345678-1234-4abc-9def-123456789abc.ifc'
+    const prefix = '/share/v/local-only'
+    expect(fileKey(prefix, `${upload}${SELECTION}`)).toBe(fileKey(prefix, upload))
+    expect(modelPathFromPathname(`${prefix}/${upload}${SELECTION}`)).toBe(`${prefix}/${upload}`)
+    expect(fileKey(prefix, upload)).toBe(`${ORIGIN}/${upload}`)
+  })
+
+  it('for a bare filepath, whose segments only modelPathFromPathname strips', () => {
+    expect(modelIdentity({filepath: modelPathFromPathname(`/index.ifc${SELECTION}`)}, '/share'))
+      .toBe(modelIdentity({filepath: '/index.ifc'}, '/share'))
   })
 })

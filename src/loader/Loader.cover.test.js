@@ -22,8 +22,8 @@ import {addModelToRoot, createModelRoot} from '../model/loadEvents'
 import {Group} from 'three'
 import {ConwayEngine} from '../engine/ConwayEngine'
 import {installTestEngineHost} from '../engine/engineHost.fixture'
-import useStore from '../store/useStore'
-import {constructUploadedBlobPath, load, NotFoundError} from './Loader'
+import {constructUploadedBlobPath, NotFoundError} from './Loader'
+import {loadForTest, makeTestState} from './load.fixture'
 import {dereferenceAndProxyDownloadContents} from './urls'
 import {gtagEvent} from '../privacy/analytics'
 
@@ -337,7 +337,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     // four bytes aren't a real STL), so we just assert that axios was
     // called with the dereferenced URL and responseType:'arraybuffer'.
     await expect(
-      load('https://example.com/cube.stl', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/cube.stl', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow()
 
     expect(axios.get).toHaveBeenCalledTimes(1)
@@ -360,7 +360,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     // responseType:'text'. The load itself may succeed or fail depending
     // on downstream parsing — either way is acceptable for this branch.
     try {
-      await load('https://example.com/model.obj', viewer, onProgress, false, setOpfsFile, '')
+      await loadForTest('https://example.com/model.obj', viewer, onProgress, false, setOpfsFile, '')
     } catch (_) {
       // ignore
     }
@@ -381,7 +381,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     })
 
     await expect(
-      load('https://example.com/missing.obj', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/missing.obj', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toBeInstanceOf(NotFoundError)
   })
 
@@ -398,7 +398,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     })
 
     await expect(
-      load('https://example.com/boom.obj', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/boom.obj', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow(/status\(500\)/)
   })
 
@@ -413,7 +413,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     axios.get.mockRejectedValue({request: {}}) // no response field
 
     await expect(
-      load('https://example.com/dead.obj', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/dead.obj', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow(/No response received/)
   })
 
@@ -428,7 +428,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     axios.get.mockRejectedValue(new Error('cold'))
 
     await expect(
-      load('https://example.com/weird.obj', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/weird.obj', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow(/Failed to fetch/)
   })
 
@@ -447,7 +447,7 @@ describe('load() with isOpfsAvailable=false (axios path)', () => {
     })
 
     await expect(
-      load('https://example.com/cube.stl', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('https://example.com/cube.stl', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow() // readModel will still fail on junk bytes
 
     // "2.50 MB" is the megabyte-formatted progress message.
@@ -483,11 +483,12 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // the PREVIOUS model's artifact behind, or the dialog offers a download
     // of a model the user has navigated away from
     // (design/new/glb-export-premium.md §1.2).
-    useStore.getState().setGlbArtifact({
+    const state = makeTestState()
+    state.set({glbArtifact: {
       cacheKeyArgs: {ns1: 'gh-old', ns2: 'repo', ns3: 'main', sourcePath: 'old.ifc', sourceHash: 'sha'},
       schemaVer: '0.0.0',
       writtenAt: 1,
-    })
+    }})
     dereferenceAndProxyDownloadContents.mockResolvedValue([
       'http:// bad.ifc',
       '',
@@ -496,10 +497,10 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load('http:// bad.ifc', viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest('http:// bad.ifc', viewer, onProgress, true, setOpfsFile, '', {state}),
     ).rejects.toThrow()
 
-    expect(useStore.getState().glbArtifact).toBeNull()
+    expect(state.get('glbArtifact')).toBeNull()
   })
 
 
@@ -515,7 +516,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load('http:// bad.ifc', viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest('http:// bad.ifc', viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow(/Invalid URL path/)
   })
 
@@ -532,7 +533,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // Will still fail inside readModel — we just want to hit the branch
     // and assert the downloadToOPFS args.
     await expect(
-      load('https://example.com/cube.stl', viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest('https://example.com/cube.stl', viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow()
 
     expect(downloadToOPFS).toHaveBeenCalledTimes(1)
@@ -549,7 +550,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     axios.get.mockRejectedValue(new Error('no fixture needed'))
 
     await expect(
-      load('/index.obj', viewer, onProgress, false, setOpfsFile, ''),
+      loadForTest('/index.obj', viewer, onProgress, false, setOpfsFile, ''),
     ).rejects.toThrow()
 
     expect(dereferenceAndProxyDownloadContents).not.toHaveBeenCalled()
@@ -577,7 +578,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // readModel will still fail on junk bytes; we're asserting the
     // download attempt fell through to axios, not that the model parsed.
     await expect(
-      load('https://github.com/owner/repo/blob/main/model.ifc',
+      loadForTest('https://github.com/owner/repo/blob/main/model.ifc',
         viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow()
 
@@ -604,7 +605,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     axios.get.mockResolvedValue({data: new ArrayBuffer(64)})
 
     await expect(
-      load('https://github.com/owner/repo/blob/main/Arty_Z7.stp',
+      loadForTest('https://github.com/owner/repo/blob/main/Arty_Z7.stp',
         viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow()
 
@@ -626,7 +627,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     doesFileExistInOPFS.mockResolvedValue(true)
     downloadModel.mockResolvedValue(obj)
 
-    await load('https://github.com/owner/repo/blob/main/model.obj',
+    await loadForTest('https://github.com/owner/repo/blob/main/model.obj',
       viewer, onProgress, true, setOpfsFile, '')
 
     expect(deleteFileFromOPFS).not.toHaveBeenCalled()
@@ -651,7 +652,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
       downloadToOPFS.mockResolvedValue(new MockFile(''))
       axios.get.mockResolvedValue({data: objText})
 
-      const model = await load(url, viewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
       expect(model).toBeDefined()
       expect(deleteFileFromOPFS).toHaveBeenCalledTimes(1)
@@ -674,7 +675,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
 
       // The re-fetched junk still fails to parse; what matters is the
       // eviction and that the bytes came from the network, not OPFS.
-      await expect(load(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
+      await expect(loadForTest(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
 
       expect(deleteFileFromOPFS).toHaveBeenCalledWith(
         '/index.ifc', 'example.com', 'BldrsLocalStorage', 'V1', 'Projects')
@@ -686,7 +687,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
       downloadToOPFS.mockResolvedValue(new MockFile(''))
       axios.get.mockResolvedValue({data: objText})
 
-      await load('/index.obj', viewer, onProgress, true, setOpfsFile, '')
+      await loadForTest('/index.obj', viewer, onProgress, true, setOpfsFile, '')
 
       expect(deleteFileFromOPFS).toHaveBeenCalledWith(
         '/index.obj', 'bldrs-ai', 'BldrsLocalStorage', 'V1', 'Projects')
@@ -709,7 +710,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         axios.get.mockResolvedValue({data: objText})
         gtagEvent.mockClear()
 
-        await load(url, viewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
         const opfsEvents = gtagEvent.mock.calls.filter(([name]) => name.startsWith('opfs_'))
         expect(opfsEvents).toEqual([['opfs_source_evicted', {kind: 'external', condition: 'evicted'}]])
@@ -721,7 +722,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockRejectedValue(downloadError('http-error', 404))
         axios.get.mockResolvedValue({data: objText})
 
-        await load(url, viewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
         expect(captureMessage).toHaveBeenCalledTimes(1)
         const [, context] = captureMessage.mock.calls[0]
@@ -737,7 +738,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockRejectedValue(downloadError('http-error', 404))
         axios.get.mockRejectedValue({response: {status: 404}})
 
-        await expect(load(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(NotFoundError)
+        await expect(loadForTest(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(NotFoundError)
 
         // CadView's captureException owns this load; a message here would be
         // a second event for one failure.
@@ -748,7 +749,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockResolvedValue(new MockFile(''))
         axios.get.mockRejectedValue({response: {status: 404}})
 
-        await expect(load(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(NotFoundError)
+        await expect(loadForTest(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(NotFoundError)
 
         expect(captureMessage).not.toHaveBeenCalled()
       })
@@ -762,7 +763,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockResolvedValue(new MockFile(''))
         axios.get.mockResolvedValue({data: new ArrayBuffer(64)})
 
-        await expect(load(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
+        await expect(loadForTest(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
 
         expect(axios.get).toHaveBeenCalledTimes(1)
         expect(captureMessage).not.toHaveBeenCalled()
@@ -772,7 +773,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockRejectedValue(downloadError('http-error', 404))
         axios.get.mockResolvedValue({data: 'version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12345\n'})
 
-        await expect(load(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(/Git LFS/)
+        await expect(loadForTest(url, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow(/Git LFS/)
 
         expect(captureMessage).not.toHaveBeenCalled()
       })
@@ -783,7 +784,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockResolvedValue(file)
         gtagEvent.mockClear()
 
-        await load(url, viewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
         expect(gtagEvent.mock.calls.filter(([name]) => name === 'opfs_not_cached'))
           .toEqual([['opfs_not_cached', {kind: 'external', condition: 'move-unavailable'}]])
@@ -801,7 +802,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockResolvedValue(file)
         gtagEvent.mockClear()
 
-        await expect(load(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
+        await expect(loadForTest(ifcUrl, viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
 
         expect(deleteFileFromOPFS).not.toHaveBeenCalled()
         expect(gtagEvent.mock.calls.filter(([name]) => name === 'opfs_not_cached')).toEqual([])
@@ -811,7 +812,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         downloadToOPFS.mockRejectedValue(new Error('Error getting file handle for /x: boom'))
         axios.get.mockResolvedValue({data: objText})
 
-        await load(url, viewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
         expect(captureMessage).not.toHaveBeenCalled()
       })
@@ -820,7 +821,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     it('does not evict an external OBJ whose header mentions ISO-10303-21', async () => {
       downloadToOPFS.mockResolvedValue(new MockFile(`# exported from ISO-10303-21 STEP\n${objText}`))
 
-      await load(url, viewer, onProgress, true, setOpfsFile, '')
+      await loadForTest(url, viewer, onProgress, true, setOpfsFile, '')
 
       expect(deleteFileFromOPFS).not.toHaveBeenCalled()
       expect(axios.get).not.toHaveBeenCalled()
@@ -833,7 +834,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
         'blob:http://localhost/uuid.obj', '', false, false,
       ])
 
-      await expect(load('12345678-1234-4abc-9def-123456789abc.obj',
+      await expect(loadForTest('12345678-1234-4abc-9def-123456789abc.obj',
         viewer, onProgress, true, setOpfsFile, '')).rejects.toThrow()
 
       expect(deleteFileFromOPFS).not.toHaveBeenCalled()
@@ -855,7 +856,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     const uuidPath = '12345678-1234-4abc-9def-123456789abc.stl'
 
     await expect(
-      load(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow(/OPFS read failed/)
 
     expect(axios.get).not.toHaveBeenCalled()
@@ -884,7 +885,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
 
     it('throws UploadNotInBrowserError when OPFS confirms the upload is absent', async () => {
       doesUploadExistInOPFS.mockResolvedValue(false)
-      const err = await load(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
+      const err = await loadForTest(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
         .catch((e) => e)
       expect(err).toBeInstanceOf(UploadNotInBrowserError)
       expect(err.storageId).toBe(storageId)
@@ -897,14 +898,14 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // OPFS defect, which must keep its own error so it still reaches Sentry.
     it('keeps the original error when the upload is present', async () => {
       doesUploadExistInOPFS.mockResolvedValue(true)
-      const err = await load(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
+      const err = await loadForTest(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
         .catch((e) => e)
       expect(err).toBe(workerError)
     })
 
     it('keeps the original error when the probe itself cannot look', async () => {
       doesUploadExistInOPFS.mockRejectedValue(new DOMException('denied', 'SecurityError'))
-      const err = await load(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
+      const err = await loadForTest(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '', uploadRoute)
         .catch((e) => e)
       expect(err).toBe(workerError)
     })
@@ -916,7 +917,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // re-labelled "not in this browser" (codex review on #1956).
     it('does not reclassify a hosted UUID-named file the route did not mark as an upload', async () => {
       doesUploadExistInOPFS.mockResolvedValue(false)
-      const err = await load(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '')
+      const err = await loadForTest(routeDownloadUrl, viewer, onProgress, true, setOpfsFile, '')
         .catch((e) => e)
       expect(err).toBe(workerError)
       expect(doesUploadExistInOPFS).not.toHaveBeenCalled()
@@ -947,7 +948,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     const uuidPath = '12345678-1234-4abc-9def-123456789abc.stl'
 
     await expect(
-      load(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow() // readModel still fails on junk bytes
 
     expect(getModelFromOPFS).toHaveBeenCalledTimes(1)
@@ -972,7 +973,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     const uuidPath = '12345678-1234-4abc-9def-123456789abc.stl'
 
     await expect(
-      load(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
+      loadForTest(uuidPath, viewer, onProgress, true, setOpfsFile, ''),
     ).rejects.toThrow()
 
     expect(spy).toHaveBeenCalledTimes(1)
@@ -993,7 +994,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load(
+      loadForTest(
         '12345678-1234-4abc-9def-123456789abc.ifc',
         makeIfcViewer({streamOpen: true}),
         onProgress, true, setOpfsFile, ''),
@@ -1029,7 +1030,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load(
+      loadForTest(
         '12345678-1234-4abc-9def-123456789abc.stp',
         makeIfcViewer({streamOpen: true}),
         onProgress, true, setOpfsFile, ''),
@@ -1061,7 +1062,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load(
+      loadForTest(
         '12345678-1234-4abc-9def-123456789abc.step',
         makeIfcViewer({streamOpen: true}),
         onProgress, true, setOpfsFile, ''),
@@ -1096,7 +1097,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load(
+      loadForTest(
         '12345678-1234-4abc-9def-123456789abc.ifc',
         makeIfcViewer({streamOpen: true}),
         onProgress, true, setOpfsFile, ''),
@@ -1122,7 +1123,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     ])
 
     await expect(
-      load(
+      loadForTest(
         '12345678-1234-4abc-9def-123456789abc.ifc',
         makeIfcViewer({streamOpen: false}),
         onProgress, true, setOpfsFile, ''),
@@ -1207,7 +1208,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     downloadToOPFS.mockResolvedValue(new MockFile('ISO-10303-21;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'))
 
     try {
-      await load('https://example.com/model.ifc', ifcViewer, onProgress, true, setOpfsFile, '')
+      await loadForTest('https://example.com/model.ifc', ifcViewer, onProgress, true, setOpfsFile, '')
       throw new Error('expected load() to reject')
     } catch (err) {
       expect(err.isOutOfMemory).toBe(true)
@@ -1275,7 +1276,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // then the outer null-check throws again. We only need one of those
     // rejections to reach us.
     await expect(
-      load('https://example.com/model.ifc', primedViewer, onProgress, true, setOpfsFile, '', {root}),
+      loadForTest('https://example.com/model.ifc', primedViewer, onProgress, true, setOpfsFile, '', {root}),
     ).rejects.toThrow(/Model cannot be loaded|already present/)
   })
 
@@ -1304,7 +1305,7 @@ describe('load() error/edge paths with OPFS enabled', () => {
     // load() will go through the fallback, resolve to 'obj', and
     // succeed (or fail downstream — we only care that guessType fired).
     try {
-      await load('https://example.com/file', viewer, onProgress, true, setOpfsFile, '')
+      await loadForTest('https://example.com/file', viewer, onProgress, true, setOpfsFile, '')
     } catch (_) {
       // ignore — downstream parse may still fail
     }

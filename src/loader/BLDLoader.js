@@ -2,12 +2,14 @@ import {Object3D} from 'three'
 import {assertDefined} from '../utils/assert'
 import debug from '../utils/debug'
 import {load} from './Loader'
+import {makeLoadContext} from './loadContext'
 
 
 /** Similar to https://github.com/mrdoob/three.js/wiki/JSON-Object-Scene-format-4 */
 export default class BLDLoader {
   /**
-   * @param {object} viewer
+   * @param {object} viewer the viewer the assembly's load was given; its
+   *   nested loads take it from the load's context (`ctx.child`)
    */
   constructor(viewer) {
     this.viewer = viewer
@@ -18,21 +20,20 @@ export default class BLDLoader {
    * @param {string|Buffer} data
    * @param {string} basePath
    * @param {object} [options]
-   * @param {object} [options.report] the assembly's load reporter
-   *   (loadProgress.js#LoadReporter): each nested load's lines (its source,
-   *   its model line) go to it, as they did when one reporter served the
-   *   page. Their progress events do not, as before.
-   * @param {object} [options.engine] the assembly's engine port (layering.md
-   *   §4.3): each object acquires through its `child`, under a model key of
-   *   its own, so the session holds one lease per object and closing it
-   *   releases them all (before slice 1b only the viewer's dispose found
-   *   them), and siblings do not supersede each other
-   * @param {object} [options.root] the assembly's load root (layering.md
-   *   §4.3, `ctx.root`): each object loads under it, as it loaded into the
-   *   viewer's scene before slice 2a, and is then moved into the assembly
+   * @param {object} [options.ctx] the assembly's load context (layering.md
+   *   §4.3). Each object loads with its `child` (loadContext.js): the
+   *   assembly's reporter, which takes each nested load's lines (its source,
+   *   its model line) but not its progress events, as before; an engine port
+   *   under a model key of the object's own, so the session holds one lease
+   *   per object and closing it releases them all, and siblings do not
+   *   supersede each other; the assembly's root, which each object loads
+   *   under before it is moved into the assembly; and a state writer that
+   *   drops everything, so an object never clears or publishes the
+   *   assembly's GLB artifact (loader/glbArtifactPublish.js)
    * @return {Object3D}
    */
-  async parse(data, basePath, {report = null, engine = null, root: loadRoot = null} = {}) {
+  async parse(data, basePath, {ctx = null} = {}) {
+    const loadCtx = ctx ?? makeLoadContext({viewer: this.viewer})
     assertDefined(data)
     const model = JSON.parse(data)
     const root = new Object3D
@@ -55,15 +56,11 @@ export default class BLDLoader {
       const subUrlStr = subUrl.toString()
       debug().log('subUrlStr', subUrlStr, 'should be from these:', objRef.href, basePath)
       // A NESTED load: this object renders into the assembly the caller is
-      // loading, so it must not touch the page-level `glbArtifact` slot —
-      // neither clearing it (which the generation bump at the top of `load`
-      // does) nor publishing its own file, or "Download GLB" on a two-object
-      // .bld hands the user whichever object finished last
-      // (loader/glbArtifactPublish.js).
-      // eslint-disable-next-line no-empty-function
-      const subModel = await load(subUrlStr, this.viewer, () => {}, () => {}, () => {}, '', {
-        isNestedLoad: true, report, engine: engine?.child?.(subUrlStr) ?? null, root: loadRoot,
-      })
+      // loading, so its context's state writer drops what it writes: neither
+      // clearing the `glbArtifact` slot (which the top of `load` does) nor
+      // publishing its own file, or "Download GLB" on a two-object .bld
+      // would hand the user whichever object finished last.
+      const subModel = await load({url: subUrlStr}, loadCtx.child({root: loadCtx.root, modelKey: subUrlStr}))
       debug().log('adding submodel:', subModel)
       root.add(subModel)
 

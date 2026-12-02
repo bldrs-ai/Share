@@ -91,6 +91,7 @@ import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 import {placeModelInScene, reapplyHiddenElements} from './modelPlacement'
 import useModelSessionHost from './useModelSessionHost'
+import {modelPathFromPathname} from '../workspace/modelPath'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
 import {isWebGLUnavailableError} from '../viewer/webglUnavailable'
 import WebglUnavailable from '../Components/WebglUnavailable'
@@ -632,7 +633,8 @@ export default function CadView({
     // load starts as soon as this one unwinds. With the kill switch on it
     // runs to its end, its writes dropped once it is not current, and a
     // switch waits behind it, as before.
-    const job = sessionHost.open(modelKey).beginLoad({isAbortable: isSpaModelNav})
+    const job = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
+      .beginLoad({isAbortable: isSpaModelNav})
     try {
       await onViewerInternal(job)
     } finally {
@@ -690,9 +692,14 @@ export default function CadView({
    *
    * @param {object} options
    * @param {boolean} options.isSwitch
+   * @param {object|null} [options.left] the session left at a switch
+   *   (ModelSessionHost#open), null on the first open and on a restart
    */
-  function forgetLoadedModel({isSwitch}) {
-    const wasIndexed = useStore.getState().indexedModel !== null
+  function forgetLoadedModel({isSwitch, left = null}) {
+    // At a switch the store already shows the next session (open-t200 slice
+    // 3a, store/modelProjection.js), so whether the left model was up at its
+    // index is read off the left session's own state.
+    const wasIndexed = (left !== null ? left.state.get('indexedModel') : useStore.getState().indexedModel) !== null
     const wasPickedInPreview = previewPickedRef.current
     if (isSwitch) {
       // A different model starts a new open, so its failures count again
@@ -1151,10 +1158,6 @@ export default function CadView({
    */
   async function loadModel(routeResult, {onIndexed, onFirstMesh, job}) {
     const signal = job.signal
-    // The OPFS file the Loader read the model from is the model's state: a
-    // load the user has left must not publish its file over the next one's
-    // (the Loader also quiets it at an abort, Loader.js#load).
-    const publishOpfsFile = (file) => job.set({opfsFile: file})
     const isGoogleResult = routeResult.kind === 'provider' && routeResult.provider === 'google'
     const filepath = isGoogleResult ? routeResult.downloadUrl : (routeResult.downloadUrl || routeResult.filepath)
     const gitpath = routeResult.gitpath
@@ -1193,14 +1196,17 @@ export default function CadView({
       },
     })
 
-    const onProgress = (progressMsg) => report.progress(progressMsg)
-    // The run's engine port (ctx.engine, layering.md §4.3): every engine this
-    // load parses into is a lease the session records and releases
-    // (modelSession.js), never the viewer's.
-    const engine = job.enginePort()
-    // The run's root (ctx.root, layering.md §4.3), shown since the run began
-    // (bindRoot in onViewerInternal).
-    const root = job.session.root
+    // This attempt's load context (layering.md §4.3), from its run: the run's
+    // signal and engine port (every engine this load parses into is a lease
+    // the session records and releases, never the viewer's), the session's
+    // root (shown since the run began, bindRoot in onViewerInternal), the run
+    // as the state writer (the OPFS file the model was read from, its GLB
+    // artifact and its report are the model's state, which a load the user
+    // has left writes nowhere), and the page's environment. Its progress goes
+    // to `report`.
+    const loadContext = (isOpfsAvailableForLoad) => job.loadContext({
+      report, viewer, hooks: {onIndexed, onFirstMesh}, env: {isOpfsAvailable: isOpfsAvailableForLoad},
+    })
     let loadedModel
     // Captured in the catch so the finally can tell the report's end whether
     // the load succeeded (success grace line) or failed (error grace line),
@@ -1231,8 +1237,7 @@ export default function CadView({
           const download = await raceLoadAbort(browser.getFileDownload(connection, null, routeResult.fileId), signal)
           const blobUrl = URL.createObjectURL(download.blob)
           try {
-            loadedModel = await load(blobUrl, viewer, onProgress, false, publishOpfsFile, '',
-              {onIndexed, onFirstMesh, signal, report, engine, root})
+            loadedModel = await load({url: blobUrl}, loadContext(false))
           } finally {
             // The URL pins the whole download for the life of the page, and
             // each load mints a new one (a theme toggle reloads the model).
@@ -1246,8 +1251,7 @@ export default function CadView({
           // connection. Only a file shared "Anyone with the link" (or
           // published) downloads this way, which is why the quota meter
           // treats a Drive file loaded here as public.
-          loadedModel = await load(routeResult.downloadUrl, viewer, onProgress, false, publishOpfsFile, '',
-            {onIndexed, onFirstMesh, signal, report, engine, root})
+          loadedModel = await load({url: routeResult.downloadUrl}, loadContext(false))
         }
       } else {
         // Read the token at call time, not from the render closure — the
@@ -1255,11 +1259,13 @@ export default function CadView({
         // mid-flight, and the closure would still hold the pre-resolution
         // (usually empty) value.
         const tokenNow = useStore.getState().accessToken
-        loadedModel = await load(filepath, viewer, onProgress,
-          (gitpath && gitpath === 'external') ? false : isOpfsAvailable, publishOpfsFile, tokenNow,
+        loadedModel = await load({
+          url: filepath,
+          accessToken: tokenNow,
           // Route provenance, which the loader can't recover from `filepath`
           // alone: /v/local-only/<id> and /v/p/<id> give the same URL (#1956).
-          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report, engine, root})
+          isUploadedRoute: routeResult.isUploadedFile === true,
+        }, loadContext((gitpath && gitpath === 'external') ? false : isOpfsAvailable))
       }
     } catch (error) {
       loadError = error
@@ -2783,7 +2789,9 @@ export default function CadView({
     // The model's session. A different model closes the active one (step 1:
     // a switch is a close; its load is aborted under the in-app switch) and
     // forgets its state before anything renders with it (forgetLoadedModel).
-    sessionHost.open(modelIdentity(modelPath, installPrefix))
+    // The route it was opened from is recorded on a new session, for the
+    // drawer's list (layering.md §4.5a): the key cannot give it back.
+    sessionHost.open(modelIdentity(modelPath, installPrefix), {path: modelPathFromPathname(location.pathname)})
     onModelPath()
   }, [modelPath])
 

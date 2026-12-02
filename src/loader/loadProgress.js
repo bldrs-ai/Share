@@ -1304,6 +1304,20 @@ export class LoadReporter {
   }
 
   /**
+   * Tell the user something about this load in the page's alert dialog: a
+   * condition found while reading the model that is not a failure (a cached
+   * artifact whose properties payload this version no longer reads,
+   * bldrsElementProperties.js). Through the sink, the run's state writer, so
+   * only the run the view shows puts one up, and a run the user has left puts
+   * up none (open-t200 slice 3a: the loader writes no store).
+   *
+   * @param {string} message
+   */
+  alert(message) {
+    this.sink.set({alert: message})
+  }
+
+  /**
    * Report the engine identity (log line 2), e.g. "Conway v1.377.1188" from
    * the engine's `info.conwayVersion`.
    *

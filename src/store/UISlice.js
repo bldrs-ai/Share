@@ -2,6 +2,7 @@ import {isVisibleInitially as aboutIsVisibleInitially} from '../Components/About
 import {isVisibleInitially as helpIsVisibleInitially} from '../Components/Help/hashState'
 import {isVisibleInitially as loginIsVisibleInitially} from '../Components/Profile/hashState'
 import {isVisibleInitially as shareIsVisibleInitially} from '../Components/Share/hashState'
+import {loadingModelState} from '../session/modelStateFields'
 
 
 const isThemeEnabled = process.env.THEME_IS_ENABLED
@@ -72,7 +73,9 @@ export default function createUISlice(set, get) {
     levelInstance: null,
     setLevelInstance: (planeHeightBottom) => set(() => ({levelInstance: planeHeightBottom})),
 
-    snackMessage: null,
+    // Per-model since open-t200 slice 3a (session/modelStateFields.js
+    // #loadingModelState): a load's "Loading …" line is its session's.
+    snackMessage: loadingModelState().snackMessage,
     setSnackMessage: (msg) => set(() => ({snackMessage: msg})),
 
     viewer: null,

@@ -1,7 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import {browserModelState} from './BrowserSlice'
-import {ifcModelState} from './IFCSlice'
+import {browserModelState, ifcModelState} from '../session/modelStateFields'
 import {forgetModelState, modelStateDefaults, resetModelState} from './modelState'
 import useStore from './useStore'
 

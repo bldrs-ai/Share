@@ -1,4 +1,3 @@
-import {loadAllRecentFiles} from '../connections/persistence'
 import {getInMemoryUpload} from './inMemoryUploads'
 
 
@@ -49,9 +48,13 @@ export function fileNameFromPath(path) {
  *
  * @param {string} uploadPath the pre-blob-rewrite path whose trailing
  *   segment is the upload's storage id (`<uuid>.<type>`)
+ * @param {object|null} recents the page's recents ledger, `{loadAll()}`
+ *   (loader/loadContext.js#LoadEnv; connections/persistence.ts's
+ *   `loadAllRecentFiles` in the page), injected so the loader imports no UI
+ *   (open-t200 slice 3a); null reads no entry
  * @return {string|null}
  */
-export function uploadedDisplayFileName(uploadPath) {
+export function uploadedDisplayFileName(uploadPath, recents) {
   const storageId = fileNameFromPath(uploadPath)
   if (storageId === null) {
     return null
@@ -63,7 +66,7 @@ export function uploadedDisplayFileName(uploadPath) {
     return inMemoryName
   }
   try {
-    const entry = loadAllRecentFiles().find((f) => f.id === storageId)
+    const entry = (recents?.loadAll() ?? []).find((f) => f.id === storageId)
     if (entry && typeof entry.name === 'string' && entry.name !== '') {
       return entry.name
     }

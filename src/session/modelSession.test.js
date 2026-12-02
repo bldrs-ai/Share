@@ -1,8 +1,9 @@
 import useStore from '../store/useStore'
+import {storeProjection, unbindSession} from '../store/modelProjection'
 import {LoadAbortedError} from '../utils/loadAbort'
 import {HANG_TIMEOUT_MS, LoadReporter, loadFailureInfoOf} from '../loader/loadProgress'
 import {consoleTeeHolder} from '../loader/consoleTee'
-import {LoadState, ModelSessionHost} from './modelSession'
+import {LoadState, ModelSession, ModelSessionHost} from './modelSession'
 import {EngineHost} from '../engine/EngineHost'
 import {createEngineModelLoad} from '../engine/engineModelLoad'
 import {BufferGeometry, Mesh, MeshBasicMaterial} from 'three'
@@ -10,8 +11,9 @@ import {addModelToRoot, modelsOfRoot} from '../model/loadEvents'
 
 
 // open-205 #2019 (Phase 1b step 1): a model session owns its load job, and
-// only the active session's current job writes the model's state. These pin
-// the structural half: a write from a session the view is no longer bound to
+// only a session's current job writes its state; the store shows the active
+// session's (open-t200 slice 3a, store/modelProjection.js). These pin the
+// structural half: a write from a session the view is no longer bound to
 // never reaches the store, whatever the load does (CadView.test.jsx drives
 // the same through a real load).
 describe('session/modelSession', () => {
@@ -42,8 +44,12 @@ describe('session/modelSession', () => {
       spawnWorker: () => Promise.resolve(makeFakeEngine('worker')),
       installGate: false,
     })
-    host = new ModelSessionHost({onForget: forget, makeReport: (options) => new LoadReporter(options), engineHost})
-    useStore.setState({model: null, rootElement: null, isModelReady: false})
+    host = new ModelSessionHost({
+      onForget: forget, makeReport: (options) => new LoadReporter(options), engineHost, projection: storeProjection,
+    })
+    // The projection is the store's, one for the page: drop whatever an
+    // earlier test bound, and start from the defaults.
+    unbindSession()
   })
 
   afterEach(() => {
@@ -101,10 +107,44 @@ describe('session/modelSession', () => {
   })
 
   it('forgets the model\'s state on every switch, the first open included', () => {
-    host.open('A')
-    expect(forget).toHaveBeenLastCalledWith({isSwitch: true})
+    const sessionA = host.open('A')
+    expect(forget).toHaveBeenLastCalledWith({isSwitch: true, left: null})
     host.open('B')
     expect(forget).toHaveBeenCalledTimes(2)
+    // The store shows B by then, so the view reads what A had up off A.
+    expect(forget).toHaveBeenLastCalledWith({isSwitch: true, left: sessionA})
+  })
+
+  // open-t200 slice 3a (layering.md §4.5): a session's run writes its own
+  // state, and only the active session's reaches the store. Red with the
+  // write going through the projection whether or not the session is active.
+  it('a background session\'s run writes its own state, and not the store', () => {
+    host.open('A')
+    const background = new ModelSession(host, 'B')
+    const job = background.beginLoad({isAbortable: true})
+    const model = {name: 'B'}
+
+    expect(job.set({model, isModelReady: true})).toBe(true)
+    expect(background.state.get('model')).toBe(model)
+    expect(useStore.getState().model).toBeNull()
+    expect(useStore.getState().isModelReady).toBe(false)
+  })
+
+  // §4.5a: the key cannot give the route back, so the session records it
+  // for the drawer's list (slice 3b). Red with `path` not passed through.
+  it('records the path it was opened from, and keeps it through a selection\'s reopen', () => {
+    const key = 'https://github.com/o/r/main/file.ifc'
+    const session = host.open(key, {path: '/share/v/gh/o/r/main/file.ifc'})
+    expect(session.path).toBe('/share/v/gh/o/r/main/file.ifc')
+    // A selection adds element segments to the route, and the key is the
+    // same (routes/modelIdentity.test.ts): the same session, which keeps the
+    // path it was opened with.
+    expect(host.open(key, {path: '/share/v/gh/o/r/main/file.ifc/88/111'})).toBe(session)
+    expect(session.path).toBe('/share/v/gh/o/r/main/file.ifc')
+  })
+
+  it('records no path for an open that gives none (headless)', () => {
+    expect(host.open('A').path).toBeNull()
   })
 
   it('keeps the session for the same model (a theme or view-settings rebuild)', () => {
@@ -123,6 +163,19 @@ describe('session/modelSession', () => {
     expect(second.isCurrent()).toBe(true)
     expect(first.set({model: {name: 'first run'}})).toBe(false)
     expect(useStore.getState().model).toBeNull()
+  })
+
+  // #2019's page-wide owner cleared this before slice 3a. A superseded run's
+  // writer can no longer clear it through its dropped state writer, so
+  // without the reset "Caching for next load…" stays up over a cache hit.
+  it('starts a new run of the session with no cache write in flight', () => {
+    const session = host.open('A')
+    const first = session.beginLoad({isAbortable: true})
+    first.set({isCacheWriteInFlight: true})
+    session.beginLoad({isAbortable: true})
+    expect(first.set({isCacheWriteInFlight: false})).toBe(false)
+    expect(session.state.get('isCacheWriteInFlight')).toBe(false)
+    expect(useStore.getState().isCacheWriteInFlight).toBe(false)
   })
 
   it('forgets what a run given up mid-load brought up before the next run starts', () => {
@@ -280,12 +333,14 @@ describe('session/modelSession', () => {
     })
 
     it('a left run unwinding after the next view\'s run began leaves that run\'s overlay and snackbar', () => {
-      // Two views, as after a remount across route families: each its own host.
+      // Two views, as after a remount across route families: one page host,
+      // and the next view's open leaves A (layering.md §4.5, "The session host
+      // is the page's"). The loading UI is per model since slice 3a, so A's
+      // late writes go to A's state, never to B's on screen.
       const jobOfA = host.open('A').beginLoad({isAbortable: true})
       jobOfA.showLoading('Loading A')
-      host.closeActive()
-      const nextView = new ModelSessionHost({onForget: () => null})
-      const jobOfB = nextView.open('B').beginLoad({isAbortable: true})
+      host.bindView(() => null)
+      const jobOfB = host.open('B').beginLoad({isAbortable: true})
       jobOfB.showLoading('Loading B')
 
       jobOfA.hideLoading()
@@ -300,15 +355,29 @@ describe('session/modelSession', () => {
     })
 
     it('the left view\'s run stops being current as soon as the next view opens its session', () => {
+      const leftView = host.bindView(() => null)
       const jobOfA = host.open('A').beginLoad({isAbortable: true})
-      // The next view mounts and opens B before the left view's unmount close
+      // The next view mounts and opens B before the left view's unmount leave
       // (a microtask later) has run.
-      const nextView = new ModelSessionHost({onForget: () => null})
-      nextView.open('B').beginLoad({isAbortable: true})
+      host.bindView(() => null)
+      const sessionB = host.open('B')
+      sessionB.beginLoad({isAbortable: true})
 
       expect(jobOfA.isCurrent()).toBe(false)
       expect(jobOfA.set({model: {name: 'A'}})).toBe(false)
       expect(useStore.getState().model).toBeNull()
+      // The left view's unmount then leaves nothing: B is the next view's.
+      host.leaveIfBound(leftView)
+      expect(host.active).toBe(sessionB)
+      expect(sessionB.isClosed).toBe(false)
+    })
+
+    it('an unmount with no view bound since leaves the active session', () => {
+      const view = host.bindView(() => null)
+      const jobOfA = host.open('A').beginLoad({isAbortable: true})
+      host.leaveIfBound(view)
+      expect(host.active).toBeNull()
+      expect(jobOfA.signal.aborted).toBe(true)
     })
 
     it('a run given up with no run after it still takes its own down', () => {
@@ -324,9 +393,26 @@ describe('session/modelSession', () => {
     })
 
     it('a run the user has already left never puts it up', () => {
-      const jobOfA = host.open('A').beginLoad({isAbortable: true})
-      host.open('B')
+      const sessionA = host.open('A')
+      const jobOfA = sessionA.beginLoad({isAbortable: true})
+      jobOfA.endLoading()
+      host.open('B').state.set({isModelLoading: false})
       jobOfA.showLoading('Loading A')
+      expect(useStore.getState().isModelLoading).toBe(false)
+      expect(useStore.getState().snackMessage).toBeNull()
+      expect(sessionA.state.get('isModelLoading')).toBe(false)
+    })
+
+    // A session is opened to load its model, so its overlay is up from the
+    // bind, before its first run begins: a switch whose left run has to
+    // unwind first is covered, as the left run's page-wide overlay covered
+    // it before slice 3a. Red with a session starting from the defaults.
+    it('a new session starts with its overlay up, and its first run\'s end takes it down', () => {
+      const session = host.open('A')
+      expect(useStore.getState().isModelLoading).toBe(true)
+      const job = session.beginLoad({isAbortable: true})
+      job.showLoading('Loading A')
+      job.endLoading()
       expect(useStore.getState().isModelLoading).toBe(false)
       expect(useStore.getState().snackMessage).toBeNull()
     })
@@ -363,12 +449,12 @@ describe('session/modelSession', () => {
     // The remount of #2247: the left view's run unwinds after the next
     // view's has begun. Red with one reporter shared by the page, as
     // `activeReporter` was: A's late line lands in B's report and A's end
-    // ends it.
+    // ends it. Since slice 3a both views share the page's host, so B's open
+    // leaves A and A's reporter is ended by then.
     it('two runs at once keep their lines apart, and each ends only itself', () => {
       const jobOfA = host.open('A').beginLoad({isAbortable: true})
       const reportOfA = jobOfA.beginReport({fileInfo: 'a.ifc'})
-      const nextView = new ModelSessionHost({onForget: () => null, makeReport: host.makeReport})
-      const jobOfB = nextView.open('B').beginLoad({isAbortable: true})
+      const jobOfB = host.open('B').beginLoad({isAbortable: true})
       const reportOfB = jobOfB.beginReport({fileInfo: 'b.ifc'})
       reportOfB.line('Source: B')
       reportOfB.progress({phase: 'geometry', completed: 1, total: 4, elapsedMs: 10})
@@ -377,7 +463,7 @@ describe('session/modelSession', () => {
       reportOfA.end(new Error('A failed after the user left'))
 
       expect(reportOfA).not.toBe(reportOfB)
-      expect(reportOfA.lines).toContain('Source: A, late')
+      expect(reportOfA.ended).toBe(true)
       expect(reportOfB.lines).not.toContain('Source: A, late')
       expect(reportOfB.ended).toBe(false)
       // What the user sees is B's report alone: A's writes went nowhere.
