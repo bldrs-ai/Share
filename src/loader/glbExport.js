@@ -41,6 +41,7 @@ import {
   validAppliedCoordination,
   validCoordinationOffset,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY, validEarthFrame} from '../model/earthFrame'
 import {modelHasPostLoadEdits} from '../model/batchedEdit'
 import {eachBatch} from '../model/batchedModel'
 import {
@@ -411,6 +412,10 @@ export async function exportAndCacheGlb({
     // worse than none: it is wrong rather than absent, and silently so.
     const coordinationOffsetForExtras =
       validCoordinationOffset(model?.userData?.[COORDINATION_OFFSET_KEY])
+    // The model's place on Earth (model/earthFrame.js, Share#2412), beside
+    // the frame it composes with, so a cache hit can be placed without the
+    // IFC. Validated for the same reason.
+    const earthFrameForExtras = validEarthFrame(model?.userData?.[EARTH_FRAME_KEY])
     // Yield to the event loop between major phases so hover-pick /
     // camera-controls can interleave with the writer. Each `yieldToBrowser`
     // is a single macrotask boundary; the cost is one event-loop turn,
@@ -634,6 +639,7 @@ export async function exportAndCacheGlb({
       [BLDRS_TITLE_EXTRAS_KEY]: titleForExtras,
       [APPLIED_COORDINATION_KEY]: appliedCoordinationForExtras,
       [COORDINATION_OFFSET_KEY]: coordinationOffsetForExtras,
+      [EARTH_FRAME_KEY]: earthFrameForExtras ? {...earthFrameForExtras} : null,
       [BLDRS_SOURCE_BYTES_EXTRAS_KEY]: validSourceBytes(sourceBytes),
     }
     const sceneExtrasPairs =

@@ -3,7 +3,7 @@ import {formFactor} from '../privacy/clientCapabilities'
 import {UTM_MEDIUMS, UTM_SOURCES, parsePageVisitReport} from '../privacy/pageVisitReport'
 import {viewRouteKind} from '../routes/localOnly'
 import {processExternalUrl} from '../routes/routes'
-import {pageSession} from './modelOpenCount'
+import {pageSession, withVisitorId} from './modelOpenCount'
 
 
 /**
@@ -199,11 +199,13 @@ let sentThisPage = false
  * (index.jsx, beside setupGa).
  *
  * Needs no consent for model_open_count's reasons
- * (design/new/model-open-counts.md): enums only, nothing stored on the
- * device (the session id is in page memory), one fixed GA client id, and the
- * request to GA comes from the function, so the visitor's IP never reaches
- * Google. The country is the function's, from Netlify's geolocation; the page
- * never works one out.
+ * (design/new/model-open-counts.md): enums only, the session id in page
+ * memory, and the request to GA comes from the function, so the visitor's IP
+ * never reaches Google. The one thing kept on the device is the first-party
+ * visitor id, under CNIL's audience-measurement exemption (owner, 2026-12-01;
+ * privacy/visitorId.js); without one the report goes under the fixed id. The
+ * country is the function's, from Netlify's geolocation; the page never
+ * works one out.
  *
  * Only where GA itself would have loaded (index/ga.js#shouldInitGa's host
  * rule: production, or a bldrs deploy preview with
@@ -233,13 +235,13 @@ export function reportPageVisit(env = {}) {
       return false
     }
     sentThisPage = true
-    const body = JSON.stringify(pageVisitReport(env))
+    const nav = env.nav ?? globalThis.navigator
+    const body = JSON.stringify(withVisitorId(pageVisitReport(env), {...env, nav}))
     // The function's own check, run here too: a report it would refuse is
     // never sent, whatever a later change to the builders does.
-    if (!parsePageVisitReport(body)) {
+    if (!parsePageVisitReport(body, env.nowMs)) {
       return false
     }
-    const nav = env.nav ?? globalThis.navigator
     if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(PAGE_VISIT_PATH, body)) {
       return true
     }

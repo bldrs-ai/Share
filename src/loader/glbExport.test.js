@@ -62,6 +62,7 @@ import {
   APPLIED_COORDINATION_KEY,
   COORDINATION_OFFSET_KEY,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY} from '../model/earthFrame'
 import {parseGlb, serializeGlb} from './injectGlbExtensions'
 import {gitHubCacheKey} from './sourceCacheKey'
 import {deleteBatchedInstance, setBatchedInstanceMatrix} from '../model/batchedEdit'
@@ -994,6 +995,42 @@ describe('loader/glbExport', () => {
       expect(json.scenes[0].extras[APPLIED_COORDINATION_KEY]).toEqual(FRAME)
       expect(json.scenes[0].extras[COORDINATION_OFFSET_KEY]).toEqual(OFFSET)
       expect(injectResult.stats.addedSceneExtras).toBe(3)
+    })
+
+    // The model's place on Earth (Share#2412) rides beside the frame it
+    // composes with, so a cache hit is placed without the IFC.
+    const EARTH = {lat: 46.9, lon: 8.25, height: 432, trueNorth: [0, 1], source: 'ifcSite'}
+
+    it('carries the model\'s place on Earth beside the frame', async () => {
+      const actual = jest.requireActual('./injectGlbExtensions')
+      mockInjectGlbExtensions.mockImplementation(actual.injectGlbExtensions)
+      const validGlb = makeValidEmptyGlb()
+      mockExporterParse.mockImplementation((_input, onDone) => onDone(validGlb.buffer))
+
+      const ok = await exportAndCacheGlb({
+        model: modelWith({[APPLIED_COORDINATION_KEY]: FRAME, [EARTH_FRAME_KEY]: EARTH}),
+        ...ctx,
+      })
+      expect(ok).toBe(true)
+
+      const injectResult = mockInjectGlbExtensions.mock.results[0].value
+      const {json} = parseGlb(injectResult.bytes)
+      expect(json.scenes[0].extras[EARTH_FRAME_KEY]).toEqual(EARTH)
+    })
+
+    it('refuses to cache a place on Earth that is not one', async () => {
+      const validGlb = makeValidEmptyGlb()
+      mockExporterParse.mockImplementation((_input, onDone) => onDone(validGlb.buffer))
+
+      const ok = await exportAndCacheGlb({
+        model: modelWith({[APPLIED_COORDINATION_KEY]: FRAME, [EARTH_FRAME_KEY]: {...EARTH, lat: 123}}),
+        ...ctx,
+      })
+      expect(ok).toBe(true)
+
+      const [, , sceneExtrasArg] = mockInjectGlbExtensions.mock.calls[0]
+      expect(EARTH_FRAME_KEY in sceneExtrasArg).toBe(false)
+      expect(sceneExtrasArg[APPLIED_COORDINATION_KEY]).toEqual(FRAME)
     })
   })
 })

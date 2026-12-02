@@ -34,7 +34,7 @@ import {instanceMapFromOrderedPlacedRanges} from './IfcInstanceMap'
  * @param {Array} capturedFlatMeshes FlatMeshes captured during the
  *   live web-ifc-three parse via the `ifcItemsMapParity` capture
  *   wrapper (or anything that produces the same shape)
- * @param {object} api Conway-compatible IfcAPI
+ * @param {object} geometry a GeometrySource (engine/Engine.js): where shapes are read
  * @param {number} modelID
  * @param {object} [opts]
  * @param {object} [opts.material] override material — single material
@@ -45,9 +45,9 @@ import {instanceMapFromOrderedPlacedRanges} from './IfcInstanceMap'
  *   instanceCount, parentCount, skippedFlatMeshes,
  *   skippedPlacedGeometries.
  */
-export function buildConwayIfcModel(capturedFlatMeshes, api, modelID, opts = {}) {
+export function buildConwayIfcModel(capturedFlatMeshes, geometry, modelID, opts = {}) {
   const assembled =
-    flatMeshToBufferGeometry(capturedFlatMeshes, api, modelID, {coordination: opts.coordination})
+    flatMeshToBufferGeometry(capturedFlatMeshes, geometry, modelID, {coordination: opts.coordination})
   const instanceMap = instanceMapFromOrderedPlacedRanges(
     assembled.ranges, {geometry: assembled.geometry})
   // Multi-material rendering by default — one MeshLambertMaterial per

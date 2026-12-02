@@ -8,14 +8,18 @@
  * without an identifier.
  *
  * Every field is a closed enum, or the in-memory page session id that
- * model_open_count also carries, so a visit and its loads join. Nothing here
+ * model_open_count also carries, so a visit and its loads join, or the
+ * optional first-party visitor id (privacy/visitorId.js; owner, 2026-12-01),
+ * which the function sends as GA's client id. Nothing here
  * can carry a path, a URL, the referrer or a campaign string: the function
  * rejects any report with a key or value it doesn't know. `country` is not a
  * page field at all: the function adds it from Netlify's own geolocation, and
  * refuses a body that tries to send one.
  *
- * Browser-safe and Node-safe: no imports, no globals.
+ * Browser-safe and Node-safe: no globals, and its one import is a base leaf.
  */
+
+import {VISITOR_ID_FIELD, isValidVisitorId, isVisitorIdShape} from './visitorId.js'
 
 
 /** The GA event the function sends for a report. */
@@ -88,10 +92,13 @@ export const COUNTRY_UNKNOWN = 'unknown'
  * A report as the function will accept it, or null.
  *
  * @param {string} text the request body
- * @return {?object} every PAGE_VISIT_FIELDS key with a known value and
- *   `session_id`; nothing else (a `country` from the page is refused)
+ * @param {number} [nowMs] the clock a visitor id's age is read against
+ * @return {?object} every PAGE_VISIT_FIELDS key with a known value,
+ *   `session_id`, and `visitor_id` if sent; nothing else (a `country` from the
+ *   page is refused, and so is a malformed visitor id; one out of date is
+ *   left out)
  */
-export function parsePageVisitReport(text) {
+export function parsePageVisitReport(text, nowMs = Date.now()) {
   if (typeof text !== 'string' || text.length === 0 || text.length > MAX_VISIT_BYTES) {
     return null
   }
@@ -105,9 +112,10 @@ export function parsePageVisitReport(text) {
     return null
   }
   const fields = Object.keys(PAGE_VISIT_FIELDS)
-  // Exactly the page's fields and the session id: an extra key, `country`
-  // included, refuses the whole report.
-  if (Object.keys(value).length !== fields.length + 1) {
+  const hasVisitor = Object.prototype.hasOwnProperty.call(value, VISITOR_ID_FIELD)
+  // Exactly the page's fields, the session id and an optional visitor id: an
+  // extra key, `country` included, refuses the whole report.
+  if (Object.keys(value).length !== fields.length + 1 + (hasVisitor ? 1 : 0)) {
     return null
   }
   const report = {}
@@ -121,6 +129,16 @@ export function parsePageVisitReport(text) {
     return null
   }
   report.session_id = value.session_id
+  if (hasVisitor) {
+    // Malformed: refused whole. Well formed but past 13 months or ahead of
+    // the clock: the count is kept and goes under the fixed id.
+    if (!isVisitorIdShape(value[VISITOR_ID_FIELD])) {
+      return null
+    }
+    if (isValidVisitorId(value[VISITOR_ID_FIELD], nowMs)) {
+      report[VISITOR_ID_FIELD] = value[VISITOR_ID_FIELD]
+    }
+  }
   return report
 }
 

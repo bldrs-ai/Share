@@ -2,7 +2,7 @@
 import React from 'react'
 import {render, screen} from '@testing-library/react'
 import {decodeIFCString as ifclibDecodeIFCString, deref} from '@bldrs-ai/ifclib'
-import {EngineSession} from './EngineSession'
+import {WorkerEngine} from './WorkerEngine'
 import {createEngineHandler} from './engineHandler'
 import {ENGINE_PROTOCOL_VERSION, Op} from './protocol'
 import {makeInProcessTransport} from './transports'
@@ -146,7 +146,7 @@ function engineReads(lines) {
 
 /**
  * The main-thread engine's model: conway's `properties.*` and the model
- * methods conwayDirectIfcLoader.js#attachConwayDirectModelMethods puts over
+ * methods model/engineModelReads.js#attachEngineReads puts over
  * them.
  *
  * @param {object} lines
@@ -154,10 +154,10 @@ function engineReads(lines) {
  */
 function mainThreadModel(lines) {
   const {getItemProperties} = engineReads(lines)
-  const ifcAPI = {properties: {getItemProperties, getIfcType: (code) => schemaTypeName(code)}}
+  const propertiesApi = {getItemProperties, getIfcType: (code) => schemaTypeName(code)}
   return {
-    getItemProperties: (id, recursive = false) => ifcAPI.properties.getItemProperties(0, id, recursive),
-    ifcManager: {ifcAPI},
+    getItemProperties: (id, recursive = false) => propertiesApi.getItemProperties(0, id, recursive),
+    engine: {propertiesApi},
   }
 }
 
@@ -165,7 +165,7 @@ function mainThreadModel(lines) {
 /**
  * The same model with its engine in a session (in process: the same handler
  * the worker runs, over the same structured clone), presented as the engine
- * worker's facade presents it (engineModelLoad.js#makeEngineIfcApi).
+ * worker's facade presents it (engineModelLoad.js#makeLoadReads).
  *
  * @param {object} lines
  * @return {Promise<object>} `{model, session, sent}`; `sent` lists the ops
@@ -197,14 +197,14 @@ async function sessionModel(lines) {
     sent.push(msg.op)
     realPost(msg, transfer)
   }
-  const session = new EngineSession(transport)
+  const session = new WorkerEngine(transport)
   await session.init()
   await session.open({bytes: new Uint8Array(4)})
   sent.length = 0
   const facade = {properties: session.propertiesApi}
   const model = {
     getItemProperties: (id, recursive = false) => facade.properties.getItemProperties(0, id, recursive),
-    ifcManager: {ifcAPI: facade},
+    engine: {propertiesApi: session.propertiesApi},
   }
   return {model, session, sent}
 }
@@ -383,8 +383,8 @@ describe('Properties on a GLB cache hit (Share#2066)', () => {
    * A cache-hit model: `getItemProperties(id)` answers from the cached
    * records (shallow: references stay `{type: 5, value}`), returning the
    * SAME object every time, as bldrsElementProperties.js's LRU block cache
-   * does; and `ifcManager.ifcAPI` is the viewer's engine, which has no
-   * model open and so answers every read with undefined.
+   * does. It has no `model.engine` (the viewer's engine has no model open),
+   * so nothing but its own records can answer a read.
    *
    * @param {object} records
    * @return {object}
@@ -392,7 +392,6 @@ describe('Properties on a GLB cache hit (Share#2066)', () => {
   function cacheHitModel(records) {
     return {
       getItemProperties: async (id) => records[id],
-      ifcManager: {ifcAPI: {properties: {getItemProperties: async () => undefined}}},
     }
   }
 

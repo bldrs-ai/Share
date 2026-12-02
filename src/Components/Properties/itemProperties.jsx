@@ -50,12 +50,13 @@ export async function createPropertyTables(model, entries) {
 
 
 /**
- * Resolve tables where the model's reads are. A model whose engine is an
- * engine session (`?feature=engineWorker`, EngineSession.js#propertiesApi)
- * offers `properties.resolvePropertyTables`, which runs propertyTable.js next
- * to the engine: one round trip, instead of one per reference (Share#2070).
- * Every other model is resolved here, by the same code over the model's own
- * reads.
+ * Resolve tables where the model's reads are. A model with an engine
+ * (`model.engine`, engine/Engine.js#makePropertiesApi) offers
+ * `properties.resolvePropertyTables`, which runs propertyTable.js next to the
+ * engine: for a worker, one round trip instead of one per reference
+ * (Share#2070); for the page's engine, the same code with no trip at all.
+ * Every other model (a GLB cache hit) is resolved here, by the same code over
+ * the model's own reads.
  *
  * A record that will not cross to the worker (a DataCloneError, thrown by
  * postMessage before anything is sent) is resolved here instead, through the
@@ -70,7 +71,7 @@ async function resolveTables(model, entries) {
   if (entries.length === 0) {
     return []
   }
-  const remote = webIfcFor(model)?.properties?.resolvePropertyTables
+  const remote = propertiesApiFor(model)?.resolvePropertyTables
   if (typeof remote === 'function') {
     try {
       return await remote(0, entries)
@@ -92,12 +93,12 @@ async function resolveTables(model, entries) {
  *
  * The model's own `getItemProperties` first, for references too. Every live
  * model has one that takes `recursive` and reads the model's own engine
- * (conwayDirectIfcLoader.js#attachConwayDirectModelMethods). A GLB cache
+ * (model/engineModelReads.js#attachEngineReads). A GLB cache
  * hit's answers from its BLDRS_element_properties records, and is the only
- * thing that can: its `ifcManager.ifcAPI` is the viewer's engine, which has
- * no model open, so resolving through it gave `null` for every reference
- * (Share#2066). The engine API is the fallback for a model with no read of
- * its own.
+ * thing that can: its `ifcManager` is the viewer's, whose engine has no
+ * model open, so resolving through it gave `null` for every reference
+ * (Share#2066). The model's own engine is the fallback for a model with no
+ * read of its own.
  *
  * @param {object} model
  * @return {object} a propertyTable.js PropertyReader
@@ -107,7 +108,7 @@ function readerFor(model) {
   return {
     read: hasOwnRead ?
       (id, recursive) => model.getItemProperties(id, recursive) :
-      (id, recursive) => webIfcFor(model).properties.getItemProperties(0, id, recursive),
+      (id, recursive) => propertiesApiFor(model).getItemProperties(0, id, recursive),
     readMember: hasOwnRead ? (id) => model.getItemProperties(id) : null,
     typeLookups: typeLookupsFor(model),
   }
@@ -127,7 +128,7 @@ function readerFor(model) {
 function typeLookupsFor(model) {
   return [
     (code) => model?.ifcManager?.getIfcType?.(0, code),
-    (code) => model?.ifcManager?.ifcAPI?.properties?.getIfcType?.(code),
+    (code) => model?.engine?.propertiesApi?.getIfcType?.(code),
   ]
 }
 
@@ -146,15 +147,16 @@ export function entityTypeName(model, ifcProps) {
 
 
 /**
- * The model's engine API: where an engine session's `resolvePropertyTables`
- * is found, and readerFor's fallback read.
+ * The web-ifc-shaped `properties` calls over the model's own engine: where an
+ * engine session's `resolvePropertyTables` is found, and readerFor's fallback
+ * read.
  *
  * @param {object} model IFC model
- * @return {object} web-ifc-shaped API, falling back to the model so
- *   backends that already expose `properties` keep working.
+ * @return {object|undefined} the engine's `propertiesApi`, falling back to the
+ *   model's own `properties` so backends that already expose it keep working.
  */
-function webIfcFor(model) {
-  return model?.ifcManager?.ifcAPI ?? model
+function propertiesApiFor(model) {
+  return model?.engine?.propertiesApi ?? model?.properties
 }
 
 

@@ -22,6 +22,9 @@ import {
   writeBase64Model,
 } from '../OPFS/utils'
 import {UploadNotInBrowserError} from '../OPFS/messages'
+import {modelEntryKey} from '../OPFS/entryGate'
+import {getEngineHost} from '../engine/EngineHost'
+import {engineName} from '../engine/Engine'
 import {getInMemoryUpload} from './inMemoryUploads'
 import {fileNameFromPath, uploadedDisplayFileName} from './uploadedFileName'
 import {HTTP_NOT_FOUND} from '../net/http'
@@ -69,8 +72,8 @@ import {
   validAppliedCoordination,
   validCoordinationOffset,
 } from '../model/appliedCoordination'
+import {EARTH_FRAME_KEY, validEarthFrame} from '../model/earthFrame'
 import {hydrateBatchedModelFromInstancedGlb} from '../model/instancedGlbToBatchedModel'
-import {spillModelSource} from '../engine/opfsSourceByteStore'
 import {EvictedOpfsSourceError, isUnusableOpfsSource} from './opfsSourceHealth'
 import {PART21_LOADER_TYPES, engineFormatOf} from '../engine/part21Formats'
 import {reportEngineSourceBuffered, reportEngineSourceFallback, reportPreviewUnitsSkipped} from './reportLoadDiagnostics'
@@ -210,8 +213,10 @@ export async function canOpenFromStore(viewer, loaderType, file) {
   if (!PART21_LOADER_TYPES.has(loaderType) || isFeatureEnabled('disableStreamOpen')) {
     return false
   }
-  const ifcAPI = viewer?.IFC?.loader?.ifcManager?.ifcAPI
-  if (typeof ifcAPI?.OpenModelStream !== 'function') {
+  // The viewer's engine answers for the engine the load will get: the
+  // windowed store open is a Conway call both engines have or lack together,
+  // since a worker runs the page's own conway build.
+  if (viewer?.IFC?.engine?.capabilities?.openStream !== true) {
     return false
   }
   if (file === null || file === undefined || typeof file.slice !== 'function') {
@@ -285,9 +290,12 @@ function fallbackSourceKind(path, isInMemory, isLocallyHosted) {
  */
 function reportLoadDiagnostics(model, {format, kind, bufferedReason, sourceBytes}) {
   reportPreviewUnitsSkipped({format, kind, skipped: model?.previewUnitsSkipped})
-  const ifcAPI = model?.ifcManager?.ifcAPI
-  if (ifcAPI?.engineSession && ifcAPI.summary) {
-    const {source, sourceMode} = ifcAPI.summary
+  // Only for an engine that runs the source policy (engine/sourcePolicy.js):
+  // the page's engine has none, so it has nothing to report a fallback from,
+  // and its loads report as they always did (nothing).
+  const summary = model?.engine?.summary
+  if (model?.engine?.capabilities?.sourcePolicy === true && summary) {
+    const {source, sourceMode} = summary
     if (sourceMode?.reason === SourceModeReason.BUFFERED_FAILED) {
       reportEngineSourceFallback({
         format: sourceMode.format, storeKind: sourceMode.storeKind, failure: sourceMode.failure,
@@ -318,6 +326,35 @@ function probeLfsBytes(data) {
     return null
   }
   return data
+}
+
+
+/**
+ * The load context (design/tracks/open-t200/layering.md §4.3), built from
+ * `load()`'s present arguments on its first line: the adapter that lets the
+ * body move onto `ctx.*` one field per slice without a rewrite. Slice R
+ * supplied `report`; slice 1b supplies `engine` for real. `root` (2a),
+ * `state` and `env` (3a) are still read the old way, and the signature flips
+ * to `load(source, ctx)` last (3a).
+ *
+ * @param {object} options load()'s options
+ * @param {AbortSignal} [options.signal]
+ * @param {object|null} [options.report]
+ * @param {object|null} [options.engine] the caller's engine port
+ * @param {Function} [options.onIndexed]
+ * @param {Function} [options.onFirstMesh]
+ * @return {{signal: (AbortSignal|undefined), report: (object|null), engine: object, hooks: object}}
+ */
+export function legacyLoadContext({signal, report = null, engine = null, onIndexed, onFirstMesh}) {
+  return {
+    signal,
+    report,
+    // A caller with no session (a bare load in a test or a tool) acquires
+    // under an owner of its own, and nothing releases its lease: every load
+    // the page makes passes its session's port (CadView, BLDLoader's child).
+    engine: engine ?? getEngineHost().portFor({owner: 'unowned'}),
+    hooks: {onIndexed, onFirstMesh},
+  }
 }
 
 
@@ -364,8 +401,14 @@ function probeLfsBytes(data) {
  *   the engine's lines and the BVH depth cap. The caller's `onProgress`
  *   normally feeds the same reporter. Without one, nothing is reported. A
  *   nested load gets its parent's (BLDLoader), as before slice R, when the
- *   one page-wide reporter took the child's lines too. Becomes `ctx.report`
- *   with slice 1b's load context (layering.md §4.3).
+ *   one page-wide reporter took the child's lines too. `ctx.report` in the
+ *   load context (legacyLoadContext).
+ * @param {object} [options.engine] this load's engine port (layering.md
+ *   §4.3, `ctx.engine`; engine/EngineHost.js#portFor): what an IFC/STEP
+ *   parse acquires its engine lease through. CadView passes its run's
+ *   (modelSession.js#enginePort), whose session records and releases every
+ *   lease; a nested load gets its parent's port's `child`. Without one the
+ *   parse takes an unowned port over the page's engine host.
  * @return {object} The model or undefined
  */
 export async function load(
@@ -376,9 +419,10 @@ export async function load(
   setOpfsFile,
   accessToken = '',
   {isNestedLoad = false, isUploadedRoute = false, onIndexed = undefined, onFirstMesh = undefined,
-    signal = undefined, report = null} = {},
+    signal = undefined, report = null, engine: enginePort = null} = {},
 ) {
   assertDefined(path, viewer, onProgress, isOpfsAvailable, setOpfsFile, accessToken)
+  const ctx = legacyLoadContext({signal, report, engine: enginePort, onIndexed, onFirstMesh})
   // Each is the identity without a signal (utils/loadAbort.js).
   onProgress = unlessLoadAborted(onProgress, signal)
   setOpfsFile = unlessLoadAborted(setOpfsFile, signal)
@@ -489,6 +533,11 @@ export async function load(
   // GA diagnostics reported with the OPFS conditions below
   // (reportLoadDiagnostics.js). Kind stays null until the OPFS path names it.
   let sourceKind = null
+  // The OPFS path prefix the source is staged at (OPFS/entryGate.js#modelEntryKey),
+  // handed to the parse as its lease's entry hint: the engine host's entry gate
+  // matches a lease still opening on it (layering.md §4.7). Null for an upload
+  // and anything not staged, which the gate then treats as any entry.
+  let opfsEntryHint = null
   let bufferedReason = 'unknown'
   if (inMemoryFile !== undefined) {
     bufferedReason = 'in-memory'
@@ -509,7 +558,7 @@ export async function load(
   // only source size a hit has.
   let cachedSourceBytes = null
   // Not for a hosted `.ifczip`: every handle the cache path keeps is the
-  // source file, which here is the zip — `spillModelSource` would back
+  // source file, which here is the zip — `engine.spill` would back
   // conway's later reads of the IFC with it. It still opens, uncached. An
   // UPLOADED `.ifczip` is stored as the `.ifc` inside it and caches as one.
   const wantGlb = isFeatureEnabled('glb') && isIfc && !ARCHIVE_LOADER_TYPES.has(loader.type)
@@ -550,6 +599,7 @@ export async function load(
         kindLabel = 'local'
         debug().log('Loader#load: local file:', path)
         evictOpfsSource = () => deleteFileFromOPFS(path, 'bldrs-ai', 'BldrsLocalStorage', 'V1', 'Projects')
+        opfsEntryHint = modelEntryKey('BldrsLocalStorage', 'V1', 'Projects', path)
         file = await untilAborted(downloadToOPFS(
           path,
           path,
@@ -579,6 +629,7 @@ export async function load(
           // shaHash — the key must match the one the OPFS lookup uses.
           opfsEntryKey = {filePath, shaHash, owner, repo, branch}
           evictOpfsSource = () => deleteFileFromOPFS(filePath, shaHash, owner, repo, branch)
+          opfsEntryHint = modelEntryKey(owner, repo, branch, filePath)
 
           // GitHub gives us a stable upstream sha *before* we download — so
           // the GLB cache lookup can happen pre-download (fastest hit path).
@@ -631,6 +682,7 @@ export async function load(
           // BldrsLocalStorage/V1/Projects.
           evictOpfsSource = () =>
             deleteFileFromOPFS(opfsFilename, pathUrl.host, 'BldrsLocalStorage', 'V1', 'Projects')
+          opfsEntryHint = modelEntryKey('BldrsLocalStorage', 'V1', 'Projects', opfsFilename)
           debug().log(`Loader#load: downloadToOPFS with opfsFilename:`, opfsFilename)
           file = await untilAborted(downloadToOPFS(
             path,
@@ -972,7 +1024,7 @@ export async function load(
       innerType = inner.type
       // A zip under a model's name (a renamed `.ifczip` at `x.ifc`) got past
       // `wantGlb`, which went by the name: the export's source handle is the
-      // zip, which `spillModelSource` must never back conway's reads with. It
+      // zip, which `engine.spill` must never back conway's reads with. It
       // opens uncached, as a `.ifczip` route does.
       glbExportContext = null
     } else if (ARCHIVE_LOADER_TYPES.has(loader.type)) {
@@ -1033,11 +1085,6 @@ export async function load(
   // for IFC loads, or a generic error otherwise), so `model` is always
   // truthy past this point — no post-call null check is needed here.
   let model
-  // The engine of a model parsed after the load was given up; nothing else
-  // would close it if the viewer outlived the abort.
-  const closeEngineOf = (parsed) => {
-    parsed?.ifcManager?.ifcAPI?.engineSession?.close?.()
-  }
   try {
     // Before the parse: the stretch since the last raced await (hashing, the
     // cache lookup, buffering, the gzip and archive envelopes) is not.
@@ -1045,29 +1092,20 @@ export async function load(
     // An IFC/STEP parse takes the signal itself (ShareIfcLoader#parse). The
     // mesh loaders cannot be stopped: their parse runs on and its model is
     // dropped, never registered with the viewer (below).
-    const reading = readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
-      onProgress, {onIndexed, onFirstMesh, signal, report})
-    try {
-      model = await untilAborted(reading)
-    } catch (e) {
-      if (isAborted(signal)) {
-        reading.then(closeEngineOf, () => null)
-      }
-      throw e
-    }
+    // An engine a parse given up on still holds is a lease of the load's
+    // port, so the session that holds it releases it (when it closes, or
+    // begins its next run): nothing here closes an engine (layering.md §4.3).
+    model = await untilAborted(readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
+      onProgress, {...ctx.hooks, signal: ctx.signal, report: ctx.report, engine: ctx.engine, entryHint: opfsEntryHint}))
   } catch (e) {
     // The OPFS condition is dropped, unreported: this load failed, so
     // CadView's captureException already covers it, and a message as well
     // would make one failure two events (Share#2103 review).
     throw markIfOutOfMemory(e)
   }
-  if (isAborted(signal)) {
-    // Parsed, but given up before it could be used. An IFC/STEP model is
-    // registered with the viewer, whose dispose closes its engine too; close
-    // it now so a viewer that outlives the abort doesn't keep it.
-    closeEngineOf(model)
-    throwIfLoadAborted(signal)
-  }
+  // Parsed, but given up before it could be used: its engine's lease is the
+  // session's to release.
+  throwIfLoadAborted(signal)
   // "Recovered" means the fallback actually produced a model: the direct
   // fetch succeeded AND its bytes passed the LFS, gzip/archive and readModel
   // steps above. Only then is the OPFS condition a degraded-but-working load
@@ -1089,23 +1127,22 @@ export async function load(
     bufferedReason,
     sourceBytes,
   })
-  // The session of the worker engine that parsed this model
-  // (`?feature=engineWorker`), or null for a main-thread parse. No engine on
-  // the page holds a worker load's model, so the GLB writer below reaches the
-  // worker instead of `viewer.IFC.loader.ifcManager`: its engine captures run
-  // there as one `capture` job, and its source spill as a `spill` request
-  // (engine-worker.md §7 step 5).
-  const engineSession = model?.ifcManager?.ifcAPI?.engineSession ?? null
-  if (engineSession) {
-    // Free the worker's native geometry now, once the scene is built: the
+  // The engine that parsed this model (engine/Engine.js: a worker's, or the
+  // page's on the kill-switch route), or null for a mesh format or a GLB
+  // cache hit. The GLB writer below reaches the model's engine through it,
+  // whichever it is: its engine captures run there as one `capture` job, and
+  // its source spill as a `spill` (engine-worker.md §7 step 5).
+  const engine = model?.engine ?? null
+  if (engine) {
+    // Free the engine's native geometry now, once the scene is built: the
     // writer reads the SCENE for geometry and the engine only for
-    // properties, so nothing reads it again (§2.1 row 30). A main-thread load
-    // frees it in the writer's `finally` (below), later than it needs to;
-    // here it would otherwise sit in the worker's heap through the idle wait
-    // before the writer runs.
+    // properties, so nothing reads it again (§2.1 row 30). Otherwise it
+    // would sit in the engine's heap through the idle wait before the writer
+    // runs. Burn-in gated with the demand path, as it always was.
     if (isFeatureEnabled('demandGeometry')) {
-      // eslint-disable-next-line new-cap
-      model.ifcManager.ifcAPI.ReleaseModelGeometry?.(model.modelID)
+      // Fire and forget, as the load's reads did before slice N: a failed
+      // release only leaves the heap as it was.
+      engine.release?.({geometry: true})?.catch?.(() => null)
     }
   }
 
@@ -1329,14 +1366,10 @@ export async function load(
   // is the source of truth.
   if (glbExportContext) {
     glbVerbose('writer: scheduling export, kind =', glbExportContext.kindLabel)
-    // The engine THIS load parsed into, bound now, at the load's end, not
-    // read off the viewer when the writer finally runs (open-205 #2019): by
-    // then the user may have left the model, and a viewer re-created
-    // meanwhile (a theme change) carries the next load's engine. A worker
-    // load's engine is its `engineSession` (above); a main-thread load's is
-    // the viewer's shared IFC manager as it stands now.
-    const writerIfcManager = engineSession ? null : (viewer?.IFC?.loader?.ifcManager ?? null)
-    const writerIfcAPI = writerIfcManager?.ifcAPI
+    // The engine THIS load parsed into (`engine`, above), bound at the load's
+    // end, never read off the viewer when the writer finally runs (open-205
+    // #2019): by then the user may have left the model, and a viewer
+    // re-created meanwhile (a theme change) carries the next load's engine.
     const writer = {}
     beginCacheWrite(writer)
     const runWriter = () => {
@@ -1351,11 +1384,10 @@ export async function load(
         model,
         kindLabel: glbExportContext.kindLabel,
         cacheKeyArgs: glbExportContext.cacheKeyArgs,
-        ifcManager: writerIfcManager,
-        capture: engineSession ? (opts) => engineSession.capture(opts).then((captured) => {
+        capture: engine ? (opts) => engine.capture(opts).then((captured) => {
           // Page-side, so a spec can tell where the captures ran: the
           // worker's own `[glb]` lines print in the worker's console.
-          glbVerbose(`writer: engine captures ran in the ${engineSession.kind} engine ` +
+          glbVerbose(`writer: engine captures ran in the ${engineName(engine)} engine ` +
             `in ${Math.round(captured.captureMs)}ms`)
           return captured
         }) : null,
@@ -1369,48 +1401,25 @@ export async function load(
         sourceBytes,
       }).finally(() => {
         endCacheWrite(writer)
-        if (engineSession) {
-          // The same safe point as below, in the worker: the capture is done.
-          // A windowed open already reads through its store and answers
-          // `windowed`; a buffered one (every STEP) is released to windows
-          // over the OPFS File. Its geometry went at load end (above).
-          // Returned, so the writer settles only once the spill has; a close
-          // meanwhile waits for the spill's reply itself
-          // (EngineSession#closePolitely).
-          return spillEngineSource(engineSession, glbExportContext.sourceFile)
+        if (engine) {
+          // The writer's property/tree captures were the LAST load-time
+          // sweeps that read the parsed source synchronously — from here on,
+          // everything (Properties panel, psets, on-demand subtree props)
+          // goes through Conway's async APIs, which page ranges in on demand.
+          // So this is the one safe point to release a resident copy of the
+          // raw source (100s of MB on large models) to windows over the OPFS
+          // File the model was parsed from. A windowed open already reads
+          // through its store; a buffered one (every STEP) is released.
+          // Its geometry went at load end (above). Returned, so the writer
+          // settles only once the spill has; a worker's close meanwhile waits
+          // for the spill's reply itself (WorkerEngine#closePolitely).
+          return spillEngineSource(engine, glbExportContext.sourceFile)
         }
-        // The writer's property/tree captures were the LAST load-time
-        // sweeps that read the parsed source synchronously — from here
-        // on, everything (Properties panel, psets, on-demand subtree
-        // props) goes through Conway's async APIs, which page ranges
-        // in on demand. So this is the one safe point to release
-        // Conway's resident copy of the raw source (100s of MB on
-        // large models) and back later reads with the OPFS File the
-        // model was parsed from. Cache-hit GLB loads never get here
-        // (no writer is scheduled) — nothing to spill. Fail-soft: any
-        // guard failure keeps the resident buffer (pre-spill behavior).
-        spillModelSource(writerIfcAPI, engineModelID, glbExportContext.sourceFile)
-        // Same safe point, wasm-side twin of the source spill: the
-        // scene is built and the GLB written, so nothing reads conway's
-        // native geometry again — free it (per-model) so repeated loads
-        // in one tab reuse the wasm pages instead of stacking whole
-        // model scenes until the tab crashes. Feature-detected;
-        // burn-in gated with the demand path.
-        try {
-          const releaseAPI = writerIfcAPI
-          if (isFeatureEnabled('demandGeometry') &&
-              typeof releaseAPI?.ReleaseModelGeometry === 'function') {
-            // eslint-disable-next-line new-cap
-            const released = releaseAPI.ReleaseModelGeometry(engineModelID)
-            glbVerbose('writer: native geometry released =', released)
-          }
-        } catch (e) {
-          glbVerbose('writer: native geometry release failed (kept):', e)
-        }
+        return undefined
       })
     }
     scheduleIdleWork(runWriter)
-  } else if (engineSession) {
+  } else if (engine) {
     // No writer follows, so the writer's spill (above) never comes: a GLB
     // cache lookup that failed (a hash or OPFS error, which leaves no cache
     // key), a GitHub source with no upstream sha, the `glb` flag off. On a
@@ -1423,7 +1432,7 @@ export async function load(
     // since no writer was scheduled. The same request as the writer's, with
     // no file: a windowed store answers `released`, a buffered open
     // `unsupported` (kept resident, as it was).
-    spillEngineSource(engineSession, null)
+    spillEngineSource(engine, null)
   }
 
   return model
@@ -1431,28 +1440,27 @@ export async function load(
 
 
 /**
- * The worker-engine twin of `opfsSourceByteStore.js#spillModelSource`: ask
- * the session's engine to release its resident source to windows over the
- * OPFS File the model was parsed from. Fire-and-forget and fail-soft, like
- * the main-thread spill: a refusal or a closed session keeps the source
- * resident, which is the pre-spill behaviour.
+ * Ask the model's engine to release its resident source to windows over the
+ * OPFS File the model was parsed from (Engine.js `spill`). Fire-and-forget
+ * and fail-soft: a refusal or a closed engine keeps the source resident,
+ * which is the pre-spill behaviour.
  *
- * The one release path for a worker load's source, called once per load:
+ * The one release path for a load's source, called once per load:
  * by the GLB writer once its capture is done, or straight after the parse
  * when no writer was scheduled (`load`, below the writer). With no
  * `sourceFile` it still asks: a windowed Blob-store open lets its whole-file
  * copy go (`released`) without one, and a buffered open answers
  * `unsupported`, keeping its source resident.
  *
- * @param {object} engineSession
+ * @param {object} engine
  * @param {Blob|null|undefined} sourceFile
  * @return {Promise<void>} settles with the spill, never rejects
  */
-function spillEngineSource(engineSession, sourceFile) {
-  return engineSession.spill(sourceFile ?? null).then((result) => {
+function spillEngineSource(engine, sourceFile) {
+  return engine.spill(sourceFile ?? null).then((result) => {
     if (result?.spilled) {
       glbInfo(
-        `source spill (engine worker): released resident source buffer (${sourceFile?.size}B); ` +
+        `source spill (${engineName(engine)} engine): released resident source buffer (${sourceFile?.size}B); ` +
         `property reads now page windows through ${result.source?.kind ?? 'a store'}`)
     } else if (result?.released) {
       // A windowed open on the Blob store, which held the whole file for the
@@ -1460,13 +1468,13 @@ function spillEngineSource(engineSession, sourceFile) {
       // is the store's own count, there being no File on the no-writer path.
       const bytes = result.source?.residentBytes ?? sourceFile?.size
       glbInfo(
-        `source spill (engine worker): released the Blob store's whole-file copy (${bytes}B); ` +
+        `source spill (${engineName(engine)} engine): released the Blob store's whole-file copy (${bytes}B); ` +
         'property reads now page windows from the File')
     } else {
-      glbVerbose(`source spill (engine worker): kept resident (${result?.reason ?? 'no reason given'})`)
+      glbVerbose(`source spill (${engineName(engine)} engine): kept resident (${result?.reason ?? 'no reason given'})`)
     }
   }).catch((e) => {
-    glbVerbose('source spill (engine worker): failed (kept resident):', e?.message ?? e)
+    glbVerbose(`source spill (${engineName(engine)} engine): failed (kept resident):`, e?.message ?? e)
   })
 }
 
@@ -2112,6 +2120,12 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
   for (const [key, validate] of [
     [APPLIED_COORDINATION_KEY, validAppliedCoordination],
     [COORDINATION_OFFSET_KEY, validCoordinationOffset],
+    // The model's place on Earth rides with them (Share#2412); a frozen
+    // frame is copied so the model's userData stays a plain object.
+    [EARTH_FRAME_KEY, (v) => {
+      const frame = validEarthFrame(v)
+      return frame ? {...frame} : null
+    }],
   ]) {
     if (!model.userData || !(key in model.userData)) {
       continue
@@ -2351,7 +2365,8 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
  * @param {Function} [onProgress] progress callback for IFC loading
  * @param {object} [parseOptions] passed to an IFC/STEP loader's `parse` as
  *   its options (`ShareIfcLoader#parse`: `onIndexed`, `onFirstMesh`,
- *   `signal`, `report`); a BLDLoader takes its `report`
+ *   `signal`, `report`, `engine`, `entryHint`); a BLDLoader takes its
+ *   `report` and `engine`
  * @return {object}
  */
 export async function readModel(
@@ -2392,10 +2407,11 @@ export async function readModel(
       if (onProgress) {
         onProgress('Parsing model data...')
       }
-      // A `.bld` assembly's nested loads report into this load's report
-      // (BLDLoader#parse); no other async loader takes options.
+      // A `.bld` assembly's nested loads report into this load's report and
+      // acquire through this load's engine port (BLDLoader#parse); no other
+      // async loader takes options.
       model = await (loader instanceof BLDLoader ?
-        loader.parse(modelData, basePath, {report: parseOptions.report}) :
+        loader.parse(modelData, basePath, {report: parseOptions.report, engine: parseOptions.engine}) :
         loader.parse(modelData, basePath))
     }
   } else {

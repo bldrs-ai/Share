@@ -2,6 +2,7 @@ import {Color} from 'three'
 import {getMeshMaterials} from '../model/ShareModel'
 import {ShareViewer} from '../viewer/ShareViewer'
 import {isFeatureEnabled} from '../FeatureFlags'
+import {getEngineHost} from '../engine/EngineHost'
 import {createFrameHoverPicker, createTimerHoverPicker} from '../viewer/hoverPick'
 
 
@@ -14,6 +15,8 @@ let mouseUpHandler = null
 let mouseMoveHandler = null
 let hoverPicker = null
 let stopHoverFrame = null
+// The current viewer build's idle-engine lease (initViewer).
+let viewerEngineLease = null
 
 
 // Texture map slots that may exist on a Three.js material; iterated by
@@ -117,6 +120,11 @@ export function disposeViewer() {
     currentViewer = null
   } catch (e) {
     console.warn('Error disposing viewer:', e)
+  } finally {
+    // The viewer build's own engine goes with it (initViewer); the models'
+    // engines are their sessions' to release.
+    viewerEngineLease?.release()
+    viewerEngineLease = null
   }
 }
 
@@ -136,14 +144,30 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
 
   // Clear any existing scene.
   container.textContent = ''
-  const viewer = new ShareViewer({
-    container,
-    backgroundColor: new Color(backgroundColorStr),
-  })
-
   // Serving directory of Conway's conway-geom wasm + glue, which
-  // `build-share-copy-wasm-conway-MT` copies into docs/static/js.
-  viewer.IFC.setWasmPath('./static/js/')
+  // `build-share-copy-wasm-conway-MT` copies into docs/static/js, for every
+  // main-thread engine the host makes (this build's, and a kill-switch load's).
+  const host = getEngineHost()
+  host.setWasmPath('./static/js/')
+  // The viewer build's idle ConwayEngine: a `mainThread` lease, held here and
+  // released by disposeViewer, one per viewer build as ShareIfc's own engine
+  // was (design/tracks/open-t200/layering.md §4.1, "The main-thread lease").
+  // Until slice 2d it is what Loader.js#canOpenFromStore probes and the
+  // manager a GLB cache hit and a mesh model share.
+  const engineLease = host.acquireMainThread('viewer')
+  let viewer
+  try {
+    viewer = new ShareViewer({
+      container,
+      backgroundColor: new Color(backgroundColorStr),
+      engine: engineLease.engine,
+    })
+  } catch (e) {
+    // No viewer to dispose (WebGL unavailable), so nothing else would.
+    engineLease.release()
+    throw e
+  }
+  viewerEngineLease = engineLease
   viewer.clipper.active = true
   viewer.clipper.orthogonalY = false
 

@@ -5,6 +5,8 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {unzipSync, zipSync} from 'three/examples/jsm/libs/fflate.module.js'
 import {getConwayDirectLogs} from '../../tools/jest/conwayDirectLogCapture'
 import ShareIfcLoader from './ShareIfcLoader'
+import {ConwayEngine} from '../engine/ConwayEngine'
+import {installTestEngineHost} from '../engine/engineHost.fixture'
 import * as contentHash from '../utils/contentHash'
 import {dicomSeriesToNrrd, groupSeries, parseDicomSlice} from './dicom'
 import {load, readModel} from './Loader'
@@ -43,6 +45,24 @@ jest.mock('@sparkjsdev/spark', () => {
 
 let mathRandomSpy
 let mockViewer
+
+/**
+ * The loader's arguments, with a real ConwayEngine wrapping `ifcAPI` (a stub)
+ * on the viewer's IFC namespace, as Containers/viewer.js gives ShareIfc its
+ * own, so Loader.js#canOpenFromStore sees it; and an engine host that makes
+ * every load's engine over the same stub (installTestEngineHost), since the
+ * host makes each load's engine (open-t200 slice 1b).
+ *
+ * @param {object} ifc the `viewer.IFC` stub
+ * @param {object} ifcAPI the Conway IfcAPI stub
+ * @return {object} `{ifc}`
+ */
+function withViewerEngine(ifc, ifcAPI) {
+  ifc.engine = new ConwayEngine({ifcAPI})
+  installTestEngineHost({ifcAPI})
+  return {ifc}
+}
+
 describe('Loader', () => {
   // three.js generates random UUIDs for loaded geometry and material
   // and also references them later, so it's not trivial to freeze or
@@ -125,10 +145,7 @@ describe('Loader', () => {
     // so we install a real ShareIfcLoader here so the IFC `case`
     // arm in `findLoader` finds it and `loader.parse` runs the
     // Conway-direct flow against the mock ifcAPI.
-    mockViewer.ifcLoader = new ShareIfcLoader({
-      ifcAPI: mockViewer.IFC.loader.ifcManager.ifcAPI,
-      ifc: mockViewer.IFC,
-    })
+    mockViewer.ifcLoader = new ShareIfcLoader(withViewerEngine(mockViewer.IFC, mockViewer.IFC.loader.ifcManager.ifcAPI))
   })
   afterEach(() => mathRandomSpy.mockRestore())
 

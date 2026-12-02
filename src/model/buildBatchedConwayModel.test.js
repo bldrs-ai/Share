@@ -97,7 +97,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
   it('repaints a fully-grey two-product model when autoColorParts is on', () => {
     mockIsFeatureEnabled.mockImplementation((name) => name === 'autoColorParts')
     const batches = twoProductBatches(GREY, GREY)
-    const mesh = assembleBatchedModel(batches, unitTriApi(), 0)
+    const mesh = assembleBatchedModel(batches, 0)
 
     // Live color buffer no longer grey, and the two products differ.
     // (getColorAt round-trips through float32, so compare approximately.)
@@ -128,7 +128,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
       {expressID: 40, geometries: [{geometryExpressID: 999, flatTransformation: IDENTITY_MAT, color: GREY}]},
     ]
     const batches = flatMeshToBatchedModel(flatMeshes, unitTriApi(), 0).batches
-    const mesh = assembleBatchedModel(batches, unitTriApi(), 0)
+    const mesh = assembleBatchedModel(batches, 0)
 
     const blade = (id) => mesh.instanceColors[mesh.instanceParents.indexOf(id)]
     expect(blade(31)).toEqual(blade(32))
@@ -138,7 +138,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
 
   it('leaves colors untouched when autoColorParts is off', () => {
     mockIsFeatureEnabled.mockReturnValue(false)
-    const mesh = assembleBatchedModel(twoProductBatches(GREY, GREY), unitTriApi(), 0)
+    const mesh = assembleBatchedModel(twoProductBatches(GREY, GREY), 0)
     expect(isDefaultColor(rgbAt(mesh, 0))).toBe(true)
     expect(isDefaultColor(rgbAt(mesh, 1))).toBe(true)
   })
@@ -146,7 +146,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
   it('honors a real color: a mixed model keeps its grey sibling grey', () => {
     mockIsFeatureEnabled.mockImplementation((name) => name === 'autoColorParts')
     const batches = twoProductBatches(GREY, ORANGE)
-    const mesh = assembleBatchedModel(batches, unitTriApi(), 0)
+    const mesh = assembleBatchedModel(batches, 0)
     const grey = rgbAt(mesh, mesh.instanceParents.indexOf(100))
     expect(isDefaultColor(grey)).toBe(true)
   })
@@ -156,7 +156,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
   // See design/new/model-display-controls.md §1.1.
   it('snapshots the pre-palette colors so the repaint can be undone', () => {
     mockIsFeatureEnabled.mockImplementation((name) => name === 'autoColorParts')
-    const mesh = assembleBatchedModel(twoProductBatches(GREY, GREY), unitTriApi(), 0)
+    const mesh = assembleBatchedModel(twoProductBatches(GREY, GREY), 0)
 
     expect(mesh.instanceSourceColors).toHaveLength(mesh.instanceColors.length)
     for (const source of mesh.instanceSourceColors) {
@@ -168,7 +168,7 @@ describe('viewer/ifc/assembleBatchedModel colorless palette', () => {
 
   it('snapshots even when the palette never fires, so the table always exists', () => {
     mockIsFeatureEnabled.mockReturnValue(false)
-    const mesh = assembleBatchedModel(twoProductBatches(GREY, ORANGE), unitTriApi(), 0)
+    const mesh = assembleBatchedModel(twoProductBatches(GREY, ORANGE), 0)
 
     expect(mesh.instanceSourceColors).toEqual(mesh.instanceColors)
   })

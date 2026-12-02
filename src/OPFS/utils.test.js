@@ -800,19 +800,24 @@ describe('OPFS Test Suite', () => {
         'objectUrl', 'shaHash', 'model.ifc', 'accessToken',
         'owner', 'repo', 'main', setOpfsFile, onProgress)
       const otherWrite = writeGlbBytesToOPFS(new Uint8Array([1]), 'other.ifc', 'sha2', 'owner', 'repo', 'main')
+      // The download is posted once the entry gate lets it (OPFS/entryGate.js),
+      // a microtask later, so it takes its request id after the ungated write.
+      await flushMicrotasks()
+      const writeId = requestIdAt(0)
+      const downloadId = requestIdAt(1)
 
-      sharedWorker.deliver({requestId: requestIdAt(1), progressEvent: true, contentLength: 100, receivedLength: 50})
+      sharedWorker.deliver({requestId: writeId, progressEvent: true, contentLength: 100, receivedLength: 50})
       await flushMicrotasks()
 
       expect(onProgress).not.toHaveBeenCalled()
 
-      sharedWorker.deliver({requestId: requestIdAt(0), progressEvent: true, contentLength: 100, receivedLength: 50})
+      sharedWorker.deliver({requestId: downloadId, progressEvent: true, contentLength: 100, receivedLength: 50})
       expect(onProgress).toHaveBeenCalledTimes(1)
 
       // Settle both so neither promise outlives the test.
       const file = new File(['x'], 'model.ifc')
-      sharedWorker.deliver({requestId: requestIdAt(0), completed: true, event: 'renamed', file: file})
-      sharedWorker.deliver({requestId: requestIdAt(1), completed: true, event: 'wrote', commitHash: 'sha2'})
+      sharedWorker.deliver({requestId: downloadId, completed: true, event: 'renamed', file: file})
+      sharedWorker.deliver({requestId: writeId, completed: true, event: 'wrote', commitHash: 'sha2'})
       await Promise.all([download, otherWrite])
     })
 

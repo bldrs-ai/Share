@@ -21,6 +21,7 @@ import {hasNodeChain, loadGlbInThree, validateGlb} from '../../tests/e2e/live/gl
 import {
   HTTP_OK,
   LIVE_MODEL_PATH,
+  CACHE_HIT_AFTER_READY_MS,
   LIVE_TEST_TIMEOUT_MS,
   PRO_MODULE_URL,
   RECORD_EXPORT_URL,
@@ -29,6 +30,7 @@ import {
   loginWithPassword,
   noteUnverified,
   openLiveModel,
+  reloadLiveModel,
   requireLive,
   sceneHighlightCount,
   setReturningVisitor,
@@ -234,9 +236,8 @@ test.describe('Live smoke: Pro', () => {
     const before = await exportOnce()
 
     resetGlbLogs(glbLogs)
-    await page.reload({waitUntil: 'domcontentloaded'})
-    await waitForModelReady(page, LIVE_TEST_TIMEOUT_MS)
-    await waitForGlbLog(glbLogs, 'cache HIT', LIVE_TEST_TIMEOUT_MS)
+    await reloadLiveModel(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_HIT_AFTER_READY_MS)
     // Enabled without a writer pass: a cache hit publishes the artifact.
     await openExportTab(page)
     await expect(page.getByTestId('export-glb-button')).toBeEnabled({timeout: 10_000})

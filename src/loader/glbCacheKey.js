@@ -20,6 +20,13 @@
  * it (`BLDRS_GLB_BATCHED_SCHEMA_VERSION` below) — deliberately, since that
  * is the slot most users actually read. Nothing extra to do here; the note
  * exists so the coupling is visible from where the bump gets written.
+ * 0.26.0 — retires artifacts written before a model's place on Earth
+ *         (`earthFrame`, Share#2412) rode in `scenes[0].extras` beside
+ *         `appliedCoordination`. A cache hit skips the IFC parse that stamps
+ *         it, so an older artifact would leave a georeferenced model
+ *         unplaced for as long as the artifact lives. Older 0.25.0
+ *         artifacts read as miss; the next load re-parses, stamps the frame
+ *         and rewrites.
  * 0.25.0 — retires artifacts whose `BLDRS_element_properties` and
  *         `BLDRS_spatial_tree` were captured from a WINDOWED source and
  *         lost every record that was not resident at the time (#2038).
@@ -331,7 +338,7 @@
  * 0.2.0 — generalised cache key from GitHub-only (owner/repo/branch) to a
  *         per-source-kind 3-level namespace (ns1/ns2/ns3).
  */
-export const BLDRS_GLB_SCHEMA_VERSION = '0.25.0'
+export const BLDRS_GLB_SCHEMA_VERSION = '0.26.0'
 
 
 /**

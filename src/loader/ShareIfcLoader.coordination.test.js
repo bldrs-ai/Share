@@ -6,7 +6,7 @@
 // — which after conway#680 is every one of them, and none of which populate
 // Share's own `userData.coordinationOffset` backstop.
 //
-// Why these are unit tests over a mocked IfcAPI rather than a fixture load:
+// Why these are unit tests over a mocked engine reads rather than a fixture load:
 // no jest test in this repo instantiates the conway wasm engine (the whole
 // `viewer/ifc` suite mocks the boundary), so a georeferenced fixture load is
 // not available here. What CAN be pinned without wasm is the part Share owns
@@ -21,14 +21,19 @@ import ShareIfcLoader from './ShareIfcLoader'
 import {assembleBatchedModel, buildBatchedConwayModel} from '../model/buildBatchedConwayModel'
 import {buildConwayIfcModel} from '../model/buildConwayIfcModel'
 import {IncrementalBatchedBuilder} from '../model/incrementalBatchedBuilder'
-import {parseIfcWithConway} from './conwayDirectIfcLoader'
+import {createEngineModelLoad} from '../engine/engineModelLoad'
+import {makeFakeEngine, makeFakeEngineLoad} from './engineLoad.fixture'
 import {isFeatureEnabled} from '../FeatureFlags'
 import {getConwayDirectLogs} from '../../tools/jest/conwayDirectLogCapture'
 
 
-jest.mock('./conwayDirectIfcLoader', () => ({
-  parseIfcWithConway: jest.fn(),
+jest.mock('../engine/engineModelLoad', () => ({
+  createEngineModelLoad: jest.fn(),
+  engineFormatOf: jest.requireActual('../engine/engineModelLoad').engineFormatOf,
+}))
+jest.mock('../model/engineModelReads', () => ({
   decorateConwayDirectIfcModel: jest.fn(),
+  makeIndexedModelHandle: jest.requireActual('../model/engineModelReads').makeIndexedModelHandle,
 }))
 jest.mock('../model/buildBatchedConwayModel', () => ({
   buildBatchedConwayModel: jest.fn(),
@@ -161,9 +166,9 @@ function makeModel(tag, userData = {}) {
 /**
  * @param {?Array<number>} appliedMatrix what `GetAppliedCoordinationMatrix`
  *   answers, or null to stand in for an engine pin predating conway#702
- * @return {object} Conway IfcAPI stub for the post-build tail of `parse`
+ * @return {object} Conway engine-reads stub for the post-build tail of `parse`
  */
-function makeIfcAPI(appliedMatrix) {
+function makeReads(appliedMatrix) {
   const api = {
     GetCoordinationMatrix: jest.fn().mockResolvedValue(IDENTITY),
     OpenModel: jest.fn(),
@@ -192,21 +197,22 @@ function makeIfcNamespace() {
 
 
 describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
+  // The engine's part of the load (engineLoad.fixture.js), set per test.
+  let play
+
   beforeEach(() => {
     jest.clearAllMocks()
     // `demandGeometry` on is what gives the session a preview group, which is
     // what gives `parse` an `onMeshBatch`, which is what puts the load on the
     // incremental path — the production path for every real model.
     isFeatureEnabled.mockImplementation((name) => name === 'demandGeometry')
-    parseIfcWithConway.mockImplementation(
+    play = ({onMeshBatch}) => {
+      if (onMeshBatch) {
+        onMeshBatch(PUMPED, 7, {done: 1, total: 1})
+      }
       // eslint-disable-next-line require-await
-      async (buffer, api, settings, onProgress, onMeshBatch) => {
-        if (onMeshBatch) {
-          onMeshBatch(PUMPED, 7, {done: 1, total: 1})
-        }
-        // eslint-disable-next-line require-await
-        return {modelID: 7, captured: [], recapture: async () => PUMPED}
-      })
+      return {modelID: 7, recapture: async () => PUMPED}
+    }
     IncrementalBatchedBuilder.mockImplementation(() => ({
       root: {parent: null},
       appendBatch: jest.fn(),
@@ -220,22 +226,23 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
   })
 
   /**
-   * @param {object} ifcAPI
+   * @param {object} reads
    * @return {Promise<object>} the model `parse` resolved with
    */
-  async function parseWith(ifcAPI) {
-    const loader = new ShareIfcLoader({ifcAPI, ifc: makeIfcNamespace()})
+  async function parseWith(reads) {
+    createEngineModelLoad.mockImplementation(() => makeFakeEngineLoad({reads, play}))
+    const loader = new ShareIfcLoader({engine: makeFakeEngine(), ifc: makeIfcNamespace()})
     return await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn())
   }
 
   it('stamps the frame the engine reports, as its own copy', async () => {
     const frame = appliedFrame(LV95_ANCHOR_MM)
     const reported = Array.from(frame.elements)
-    const ifcAPI = makeIfcAPI(reported)
+    const reads = makeReads(reported)
 
-    const model = await parseWith(ifcAPI)
+    const model = await parseWith(reads)
 
-    expect(ifcAPI.GetAppliedCoordinationMatrix).toHaveBeenCalledWith(7)
+    expect(reads.GetAppliedCoordinationMatrix).toHaveBeenCalledWith(7)
     expect(model.userData.appliedCoordination).toEqual(reported)
     // A COPY, not the engine's array: conway documents the return as "a fresh
     // array the caller owns", but a future passthrough handing back a live
@@ -260,7 +267,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
     expect(rendered.length()).toBeLessThan(100)
     expect(authored.length()).toBeGreaterThan(1e9)
 
-    const model = await parseWith(makeIfcAPI(Array.from(frame.elements)))
+    const model = await parseWith(makeReads(Array.from(frame.elements)))
 
     // Read the frame back OFF THE MODEL — the stamp is what is under test,
     // not `Matrix4#invert`.
@@ -277,7 +284,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
     // the stamp on a zero translation would strand such a model Z-up and in
     // the wrong units.
     const frame = appliedFrame([0, 0, 0])
-    const model = await parseWith(makeIfcAPI(Array.from(frame.elements)))
+    const model = await parseWith(makeReads(Array.from(frame.elements)))
 
     const stamped = model.userData.appliedCoordination
     expect([stamped[12], stamped[13], stamped[14]]).toEqual([0, 0, 0])
@@ -302,7 +309,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
       throw new Error('builder construction failed')
     })
     const frame = appliedFrame(LV95_ANCHOR_MM)
-    const model = await parseWith(makeIfcAPI(Array.from(frame.elements)))
+    const model = await parseWith(makeReads(Array.from(frame.elements)))
 
     expect(model.tag).toBe('merged')
     expect(model.userData.appliedCoordination).toEqual(Array.from(frame.elements))
@@ -319,7 +326,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
       makeModel('incremental', {coordinationOffset: backstop}))
     const frame = appliedFrame(LV95_ANCHOR_MM)
 
-    const model = await parseWith(makeIfcAPI(Array.from(frame.elements)))
+    const model = await parseWith(makeReads(Array.from(frame.elements)))
 
     expect(model.userData.coordinationOffset).toEqual(backstop)
     expect(model.userData.appliedCoordination).toEqual(Array.from(frame.elements))
@@ -329,7 +336,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
     // Feature-detect, as conway's doc comment instructs: any pin before
     // conway#702 has no such method, and a missing diagnostic must never
     // cost a load.
-    const model = await parseWith(makeIfcAPI(null))
+    const model = await parseWith(makeReads(null))
 
     expect(model.tag).toBe('incremental')
     expect(model.userData.appliedCoordination).toBeUndefined()
@@ -348,7 +355,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
     // rules live in `../model/appliedCoordination`; this pins that the ENGINE
     // boundary actually applies them.
     const bad = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, NaN, 0, 1]
-    const model = await parseWith(makeIfcAPI(bad))
+    const model = await parseWith(makeReads(bad))
 
     expect(model.tag).toBe('incremental')
     expect(model.userData.appliedCoordination).toBeUndefined()
@@ -361,7 +368,7 @@ describe('loader/ShareIfcLoader engine coordination stamp (Share#1634)', () => {
     // consumer (`fromArray` reads 16 slots regardless), so the reply is
     // shape-checked and the model is left with no frame at all — which
     // consumers can detect — instead of a wrong one, which they cannot.
-    const model = await parseWith(makeIfcAPI([1, 0, 0, 0, 1, 0, 0, 0, 1]))
+    const model = await parseWith(makeReads([1, 0, 0, 0, 1, 0, 0, 0, 1]))
 
     expect(model.tag).toBe('incremental')
     expect(model.userData.appliedCoordination).toBeUndefined()

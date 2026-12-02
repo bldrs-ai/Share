@@ -30,12 +30,12 @@ import {
  * line comparison. Diagnostic only — pure observation; the caller
  * drops both maps on the floor.
  *
- * @param {object} ifcAPI Conway-compatible IfcAPI
+ * @param {object} geometrySource a GeometrySource (engine/Engine.js): where shapes are read
  * @param {object} ifcModel freshly-parsed Conway-direct Mesh
  * @param {Array} capturedFlatMeshes FlatMeshes captured during the
  *   live parse via `installFlatMeshCapture`
  */
-export function runIfcItemsMapParityCheck(ifcAPI, ifcModel, capturedFlatMeshes) {
+export function runIfcItemsMapParityCheck(geometrySource, ifcModel, capturedFlatMeshes) {
   try {
     const modelID = ifcModel.modelID
     const geom = ifcModel.geometry
@@ -54,7 +54,7 @@ export function runIfcItemsMapParityCheck(ifcAPI, ifcModel, capturedFlatMeshes) 
       return
     }
     const conway = itemsMapFromFlatMeshes(
-      capturedFlatMeshes, ifcAPI, modelID, {geometry: geom})
+      capturedFlatMeshes, geometrySource, modelID, {geometry: geom})
     const cmp = compareItemsMaps(perVertex, conway)
     // Conway-level shape: how many PlacedGeometries fit under how
     // many FlatMeshes? `placedCount > flatMeshCount` means some

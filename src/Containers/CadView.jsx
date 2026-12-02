@@ -21,6 +21,7 @@ import {installEngineDevHook} from '../app/engineDevHook'
 import modelIdentity from '../routes/modelIdentity'
 import useExistInFeature from '../hooks/useExistInFeature'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
+import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
 import useStore from '../store/useStore'
 import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
@@ -355,6 +356,16 @@ export default function CadView({
         reportClientCapability('webgl_unavailable')
         setViewer(null)
         setIsWebglUnavailable(true)
+        // initViewer disposed the viewer the active session's model was in,
+        // and no next run will begin (beginLoad is what releases the previous
+        // run's engines), so release them here: the viewer owns no engine
+        // since open-t200 slice 1b, and nothing else would free the model's
+        // worker while the page shows this notice (Codex on #2417). The run is
+        // left first, so a lease its acquire is still waiting on (a run that
+        // is not abortable, under the kill switch) is released as it lands
+        // instead of being recorded (review of #2417, round 2).
+        sessionHost.active?.job?.leave()
+        sessionHost.active?.releaseLeases()
         return
       }
       // Apply the persisted §6e render look (profile-menu toggle). Runs on
@@ -646,8 +657,14 @@ export default function CadView({
     // there is nothing to decide; the API-key path is public files only.
     const needsDriveAuth = modelPath.kind === 'provider' && modelPath.provider === 'google' &&
       connections.some((c) => c.providerId === 'google-drive')
+    // A remote model (GitHub, Drive, a URL) is metered for a signed-out
+    // visitor (quota/anonMeter.js, design/new/quotas.md §"Anonymous
+    // metering"), so it waits for sign-in to settle too: a signed-in user
+    // read as signed out in Auth0's first moment must not be metered, or
+    // gated, as anonymous.
+    const needsAnonMeter = isAnonMeteringEnabled() && mayBeAnonRemoteLoad(modelPath)
     let isAuthSettledBeforeLoad = true
-    if (needsGithubAuth || needsDriveAuth) {
+    if (needsGithubAuth || needsDriveAuth || needsAnonMeter) {
       try {
         isAuthSettledBeforeLoad = await raceLoadAbort(waitForAuthSettled(AUTH_SETTLE_GRACE_MS), loadSignal)
       } catch (e) {
@@ -655,6 +672,29 @@ export default function CadView({
         endAbortedLoad(job, {isInAuthWait: true})
         return
       }
+    }
+
+    // The anonymous remote-load gate, before anything is downloaded: a
+    // refused model doesn't open, and the sign-in gate shows over the empty
+    // viewer. Only once sign-in has settled signed out; an unsettled one
+    // (past the grace) loads unmetered, as every meter here fails open.
+    let lastFreeNotice = null
+    if (needsAnonMeter && isAuthSettledBeforeLoad && !isAuthenticatedRef.current) {
+      let decision
+      try {
+        decision = await raceLoadAbort(gateAnonRemoteLoad(modelPath, appPrefix), loadSignal)
+      } catch (e) {
+        // Only the abort rejects here (gateAnonRemoteLoad never does).
+        endAbortedLoad(job)
+        return
+      }
+      if (!decision.open) {
+        job.endLoading()
+        useStore.getState().setAnonMeterGate(decision.gate)
+        return
+      }
+      // Shown once the model is on screen (below), not over the loading view.
+      lastFreeNotice = decision.notice ? {periodEnd: decision.periodEnd ?? null} : null
     }
 
     // Hidden state belongs to one model: a different path drops it, a viewer
@@ -666,8 +706,8 @@ export default function CadView({
     // open-205 #2029: bring the tree, properties and search up from the
     // model's index, while geometry still streams, instead of after the last
     // mesh. The loader calls onIndexed between the deferred open and the
-    // geometry pump and does NOT wait for it (conwayDirectIfcLoader.js
-    // #parseIfcWithConway says why): the tree walk runs beside the pump and
+    // geometry pump and does NOT wait for it (engine/engineModelLoad.js
+    // #parse says why): the tree walk runs beside the pump and
     // its tree installs whenever the walk finishes, which on a small or
     // resident model can be after the geometry. Only for Conway (IFC/STEP)
     // cache misses on the streaming path; every other load brings the tree up
@@ -870,6 +910,13 @@ export default function CadView({
     setIsViewerLoaded(true)
     job.set({isModelReady: true})
     job.markReady()
+    if (lastFreeNotice && job.isCurrent()) {
+      // The anonymous meter's non-blocking notice: this open was the
+      // period's last free remote model (quota/anonMeter.js). Its own
+      // snackbar (AnonLastFreeNotice), since the shared one is the load
+      // report's for the next few seconds.
+      useStore.getState().setAnonMeterNotice(lastFreeNotice)
+    }
     // After the model is on screen, never before: a direct link is metered
     // but not gated (quota/useDirectLinkQuota.js). The Open dialog already
     // recorded what it opened, which the hook sees as alreadyCounted. For
@@ -1013,6 +1060,10 @@ export default function CadView({
     })
 
     const onProgress = (progressMsg) => report.progress(progressMsg)
+    // The run's engine port (ctx.engine, layering.md §4.3): every engine this
+    // load parses into is a lease the session records and releases
+    // (modelSession.js), never the viewer's.
+    const engine = job.enginePort()
     let loadedModel
     // Captured in the catch so the finally can tell the report's end whether
     // the load succeeded (success grace line) or failed (error grace line),
@@ -1044,7 +1095,7 @@ export default function CadView({
           const blobUrl = URL.createObjectURL(download.blob)
           try {
             loadedModel = await load(blobUrl, viewer, onProgress, false, publishOpfsFile, '',
-              {onIndexed, onFirstMesh, signal, report})
+              {onIndexed, onFirstMesh, signal, report, engine})
           } finally {
             // The URL pins the whole download for the life of the page, and
             // each load mints a new one (a theme toggle reloads the model).
@@ -1059,7 +1110,7 @@ export default function CadView({
           // published) downloads this way, which is why the quota meter
           // treats a Drive file loaded here as public.
           loadedModel = await load(routeResult.downloadUrl, viewer, onProgress, false, publishOpfsFile, '',
-            {onIndexed, onFirstMesh, signal, report})
+            {onIndexed, onFirstMesh, signal, report, engine})
         }
       } else {
         // Read the token at call time, not from the render closure — the
@@ -1071,7 +1122,7 @@ export default function CadView({
           (gitpath && gitpath === 'external') ? false : isOpfsAvailable, publishOpfsFile, tokenNow,
           // Route provenance, which the loader can't recover from `filepath`
           // alone: /v/local-only/<id> and /v/p/<id> give the same URL (#1956).
-          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report})
+          {isUploadedRoute: routeResult.isUploadedFile === true, onIndexed, onFirstMesh, signal, report, engine})
       }
     } catch (error) {
       loadError = error
@@ -1120,9 +1171,6 @@ export default function CadView({
       // every load, so the next model gets it back.
       isPropertiesEnabled: !isVolumeModel(loadedModel),
     })
-    // The session owns the engine its model was parsed into: closing the
-    // session (a switch) closes it, and drops the session's hold on it.
-    job.session.bindEngine(loadedModel)
     // For App API.  TODO(pablo): doublecheck this method still works with this
     // arg.. expected a url
     updateLoadedFileInfo(job)
@@ -1201,17 +1249,15 @@ export default function CadView({
     // next property access (Properties panel, GLB cache writer), so this
     // only bounds memory. Conway extension — optional-chained so older
     // conway versions no-op. The IsModelOpen gate keeps cache-hit GLB
-    // loads silent: they share the live conway ifcAPI via
-    // `viewer.IFC.loader.ifcManager` without ever opening model 0, and
-    // an ungated release would log a spurious model-undefined error.
+    // loads silent: they carry no `model.engine` (they share the viewer's
+    // `viewer.IFC.loader.ifcManager`, which never opens model 0), and an
+    // ungated release would log a spurious model-undefined error.
     // Released here at the load's end even when the tree came up at the
     // index: the walk's entities are what the tree's first property reads
     // hit while the geometry streamed.
-    const conwayApi = m.ifcManager?.ifcAPI
-    // eslint-disable-next-line new-cap
-    if (conwayApi?.ReleaseEntityCache && conwayApi.IsModelOpen?.(0)) {
-      // eslint-disable-next-line new-cap
-      conwayApi.ReleaseEntityCache(0)
+    const engine = m.engine
+    if (engine && !engine.closed) {
+      engine.release?.({entityCache: true})?.catch?.(() => null)
     }
   }
 
@@ -1247,7 +1293,7 @@ export default function CadView({
       // Three sources, in preference order:
       //   1. Model's own `getSpatialStructure` (instance method) — attached
       //      by `decorateConwayDirectIfcModel` on cache-miss Conway-direct
-      //      parses (routes to `ifcAPI.properties.getSpatialStructure`),
+      //      parses (routes to `engine.tree`),
       //      by `makeIndexedModelHandle` on the same parses at their index,
       //      or by `convertToShareModel` on cache-hit GLBs that carry the
       //      `BLDRS_spatial_tree` extension (closure returning the cached

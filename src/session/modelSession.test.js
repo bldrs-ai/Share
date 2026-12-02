@@ -3,6 +3,8 @@ import {LoadAbortedError} from '../utils/loadAbort'
 import {HANG_TIMEOUT_MS, LoadReporter, loadFailureInfoOf} from '../loader/loadProgress'
 import {consoleTeeHolder} from '../loader/consoleTee'
 import {LoadState, ModelSessionHost} from './modelSession'
+import {EngineHost} from '../engine/EngineHost'
+import {createEngineModelLoad} from '../engine/engineModelLoad'
 
 
 // open-205 #2019 (Phase 1b step 1): a model session owns its load job, and
@@ -13,10 +15,32 @@ import {LoadState, ModelSessionHost} from './modelSession'
 describe('session/modelSession', () => {
   let forget
   let host
+  let engineHost
+
+  /**
+   * @param {string} kind
+   * @return {object} an Engine double whose close is counted
+   */
+  function makeFakeEngine(kind) {
+    const engine = {kind, closed: false}
+    engine.close = jest.fn(() => {
+      engine.closed = true
+      return Promise.resolve()
+    })
+    return engine
+  }
+
+  /** @return {Array<object>} the engine host's rows for a counted engine */
+  const workerRows = () => engineHost.snapshot().filter((row) => row.kind === 'worker')
 
   beforeEach(() => {
     forget = jest.fn()
-    host = new ModelSessionHost({onForget: forget, makeReport: (options) => new LoadReporter(options)})
+    engineHost = new EngineHost({
+      makeConwayEngine: () => makeFakeEngine('mainThread'),
+      spawnWorker: () => Promise.resolve(makeFakeEngine('worker')),
+      installGate: false,
+    })
+    host = new ModelSessionHost({onForget: forget, makeReport: (options) => new LoadReporter(options), engineHost})
     useStore.setState({model: null, rootElement: null, isModelReady: false})
   })
 
@@ -121,10 +145,10 @@ describe('session/modelSession', () => {
     expect(forget).not.toHaveBeenCalled()
   })
 
-  it('closing a session unbinds its window handlers, closes its engine and drops it', () => {
+  it('closing a session unbinds its window handlers, releases its engine lease and drops it', async () => {
     const sessionA = host.open('A')
-    const close = jest.fn()
-    sessionA.bindEngine({ifcManager: {ifcAPI: {engineSession: {close}}}})
+    const lease = await sessionA.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+    const engine = lease.engine
     const ondblclick = () => null
     sessionA.bindWindowHandler('ondblclick', ondblclick)
     expect(window.ondblclick).toBe(ondblclick)
@@ -132,9 +156,80 @@ describe('session/modelSession', () => {
     host.open('B')
 
     expect(window.ondblclick).toBeNull()
-    expect(close).toHaveBeenCalledTimes(1)
-    expect(sessionA.engine).toBeNull()
+    expect(engine.close).toHaveBeenCalledTimes(1)
+    expect(lease.engine).toBeNull()
+    expect(sessionA.leases.size).toBe(0)
+    expect(engineHost.snapshot()).toEqual([])
     expect(sessionA.loadState).toBe(LoadState.CLOSED)
+  })
+
+  // layering.md §4.2: a theme change and the authed retry run again in the
+  // SAME session, and the viewer whose dispose used to free the previous
+  // run's engine holds none any more, so beginLoad releases it.
+  it('a second beginLoad releases the first run\'s lease before the second acquires', async () => {
+    const session = host.open('A')
+    const first = await session.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+    expect(workerRows()).toHaveLength(1)
+    const second = session.beginLoad({isAbortable: true})
+    // Released at the run's start: the next run's acquire has not happened.
+    expect(first.engine).toBeNull()
+    expect(workerRows()).toEqual([])
+    await second.enginePort().acquire({format: 'ifc'})
+    expect(workerRows()).toHaveLength(1)
+    expect(session.leases.size).toBe(1)
+  })
+
+  // Review of #2417, N1, the reviewer's repro: a run that is not abortable
+  // (the kill switch's) and is superseded while its spawn is in flight got
+  // its lease back released, and the load then read `on` off a null engine.
+  it('a load whose lease lands after its run was superseded gives up as aborted', async () => {
+    let land
+    engineHost.spawnWorker = () => new Promise((resolve) => {
+      land = resolve
+    })
+    const session = host.open('A')
+    const job = session.beginLoad({isAbortable: false})
+    const load = createEngineModelLoad({format: 'ifc', acquire: (meta) => job.enginePort().acquire(meta)})
+    const parsing = load.parse(new Uint8Array(8), {})
+    await Promise.resolve()
+    session.beginLoad({isAbortable: false})
+    const late = makeFakeEngine('worker')
+    land(late)
+    await expect(parsing).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(late.close).toHaveBeenCalledTimes(1)
+    expect(session.leases.size).toBe(0)
+  })
+
+  // Review of #2417, round 2 (N-a): CadView's WebGL-failure branch leaves the
+  // run and releases the session's leases; a non-abortable run's acquire
+  // still in flight then lands, and must be released, not recorded.
+  it('a lease that lands after its run was left is released at once, even for a run that is not abortable', async () => {
+    let land
+    engineHost.spawnWorker = () => new Promise((resolve) => {
+      land = resolve
+    })
+    const session = host.open('A')
+    const job = session.beginLoad({isAbortable: false})
+    const acquiring = job.enginePort().acquire({format: 'ifc'})
+    await Promise.resolve()
+    job.leave()
+    session.releaseLeases()
+    const late = makeFakeEngine('worker')
+    land(late)
+    await expect(acquiring).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(late.close).toHaveBeenCalledTimes(1)
+    expect(session.leases.size).toBe(0)
+  })
+
+  it('a lease that lands after its run was superseded is released at once, never recorded', async () => {
+    const session = host.open('A')
+    const firstPort = session.beginLoad({isAbortable: true}).enginePort()
+    const acquiring = firstPort.acquire({format: 'ifc'})
+    session.beginLoad({isAbortable: true})
+    // Released as it landed, and the port says so as an abort.
+    await expect(acquiring).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(session.leases.size).toBe(0)
+    expect(workerRows()).toEqual([])
   })
 
   it('tells sessions apart by id, and tracks a run\'s state (engine-worker.md §5.2)', () => {

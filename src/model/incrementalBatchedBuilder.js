@@ -185,8 +185,8 @@ const MAX_BAD_RECORD_WARNINGS = 5
  */
 export class IncrementalBatchedBuilder {
   /**
-   * @param {object} api Conway-compatible IfcAPI (`GetGeometry`,
-   *   `GetVertexArray`, `GetIndexArray`).
+   * @param {object} geometry a GeometrySource (engine/Engine.js): where each new shape
+   *   is read: `GetGeometry`, `GetVertexArray`, `GetIndexArray`.
    * @param {number} modelID
    * @param {object} [opts]
    * @param {Function} [opts.onBounds] called with a world-space `Box3`
@@ -205,8 +205,8 @@ export class IncrementalBatchedBuilder {
    *   or V8-sized ceiling can be pinned without running on that engine.
    *   Ignored for whichever of the two thresholds is given explicitly.
    */
-  constructor(api, modelID, opts = {}) {
-    this.api = api
+  constructor(geometry, modelID, opts = {}) {
+    this.geometry = geometry
     this.modelID = modelID
     this.onBounds = opts.onBounds ?? null
     this.initialInstances = opts.initialInstances ?? INITIAL_INSTANCES
@@ -467,7 +467,7 @@ export class IncrementalBatchedBuilder {
   /**
    * Record how far the demand pump has got through the model's products,
    * in the pump's own units (`geometryDone` / `geometryTotal` from
-   * `conwayDirectIfcLoader`'s loop — products extracted, not FlatMeshes
+   * engine/ConwayEngine.js's pump loop — products extracted, not FlatMeshes
    * delivered, which is a smaller number because not every product yields
    * geometry). This is the only signal that lets a builder assembling one
    * batch at a time size the batch for the WHOLE model instead of
@@ -497,7 +497,7 @@ export class IncrementalBatchedBuilder {
    *
    * Both loop bodies below are guarded individually rather than once
    * around the whole method: conway's GEOMETRY_BUDGET eviction
-   * (conwayDirectIfcLoader.js, conway#535) can free a native asset
+   * (engine/ConwayEngine.js, conway#535) can free a native asset
    * between delivery and our reading it, and embind then throws
    * "Cannot pass deleted object as a pointer of type IfcGeometry" from
    * whichever wrapper touches it next — a FlatMesh's own accessors, or
@@ -844,7 +844,7 @@ export class IncrementalBatchedBuilder {
     let rawIndices
     try {
       // eslint-disable-next-line new-cap
-      geom = this.api.GetGeometry(this.modelID, geomExpressID)
+      geom = this.geometry.GetGeometry(this.modelID, geomExpressID)
       if (!geom) {
         this.badGeometry.add(geomExpressID)
         return null
@@ -859,11 +859,11 @@ export class IncrementalBatchedBuilder {
       }
       vertCount = (vertSize / VERT_STRIDE) | 0
       // eslint-disable-next-line new-cap
-      rawVerts = this.api.GetVertexArray(geom.GetVertexData(), vertCount * VERT_STRIDE)
+      rawVerts = this.geometry.GetVertexArray(geom.GetVertexData(), vertCount * VERT_STRIDE)
       // eslint-disable-next-line new-cap
-      rawIndices = this.api.GetIndexArray(geom.GetIndexData(), indexSize)
+      rawIndices = this.geometry.GetIndexArray(geom.GetIndexData(), indexSize)
     } catch (e) {
-      // conway's GEOMETRY_BUDGET_MB (conwayDirectIfcLoader.js) evicts the
+      // conway's GEOMETRY_BUDGET_MB (engine/engineHandler.js) evicts the
       // least-recently-used native geometry at each pump batch (conway#535).
       // If eviction lands between the demand pump delivering this id and
       // our copying it out here, embind throws "Cannot pass deleted object

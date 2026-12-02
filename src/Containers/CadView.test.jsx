@@ -45,6 +45,7 @@ import * as viewerModule from './viewer'
 import {LoadReporter} from '../loader/loadProgress'
 import {GITHUB_NOT_FOUND_MESSAGE, NotFoundError} from '../loader/notFoundError'
 import * as clientCapabilities from '../privacy/clientCapabilities'
+import {EngineHost, setEngineHostForTests} from '../engine/EngineHost'
 import {WEBGL_UNAVAILABLE_TITLE} from '../viewer/webglUnavailable'
 
 
@@ -60,8 +61,9 @@ jest.mock('@bldrs-ai/ifclib')
 jest.mock('../Filetype')
 jest.mock('../search/SearchIndex')
 // Slice 5b of design/new/viewer-replacement.md: the IFC parse path
-// goes through `parseIfcWithConway` + `buildConwayIfcModel` instead
-// of wit-three's `IFCLoader.parse`. The ShareViewer test harness
+// goes through the viewer's engine (a real ConwayEngine over the harness's
+// IfcAPI stub, which opens model 0 and streams nothing) + `buildConwayIfcModel`
+// instead of wit-three's `IFCLoader.parse`. The ShareViewer test harness
 // auto-mocks `three`, which leaves `BufferGeometry` + `Mesh` without
 // their real methods — production `buildConwayIfcModel` produces a
 // broken Mesh under that mock. We short-circuit the Conway-direct
@@ -87,11 +89,9 @@ jest.mock('../search/SearchIndex')
 // double below ignores its argument entirely and hands back the harness
 // singleton. What guards that call site is
 // `ShareIfcLoader.degraded.test.js`, whose builder doubles assert on the
-// meshes they receive. This double is here to stop a fixture from
-// contradicting the contract it stands in for, not to catch a regression.
-jest.mock('../loader/conwayDirectIfcLoader', () => ({
-  // eslint-disable-next-line require-await
-  parseIfcWithConway: () => ({modelID: 0, captured: [], recapture: async () => []}),
+// meshes they receive.
+jest.mock('../model/engineModelReads', () => ({
+  ...jest.requireActual('../model/engineModelReads'),
   decorateConwayDirectIfcModel: () => {},
 }))
 jest.mock('../model/buildConwayIfcModel', () => ({
@@ -339,6 +339,63 @@ describe('CadView', () => {
       initViewer.mockRestore()
       report.mockRestore()
       loadSpy.mockRestore()
+    }
+  })
+
+
+  // Codex on #2417: a viewer recreated for the SAME model (a theme change,
+  // an identity re-run) disposes the old viewer first. Before open-t200 slice
+  // 1b that dispose closed the model's engine; now the engine is the
+  // session's lease. When the recreation's WebGL init fails, no next load runs
+  // (no beginLoad), so CadView itself must release the session's leases.
+  it('releases the model\'s engine lease when recreating its viewer fails for want of WebGL', async () => {
+    const engine = {kind: 'worker', closed: false, init: () => Promise.resolve({}), close: jest.fn(() => {
+      engine.closed = true
+      return Promise.resolve()
+    })}
+    // Whichever route the load takes here, its engine is this one.
+    const host = new EngineHost({
+      spawnWorker: () => Promise.resolve(engine),
+      makeConwayEngine: () => engine,
+      installGate: false,
+    })
+    const modelLeases = () => host.snapshot().filter((row) => row.owner !== 'viewer')
+    const previousHost = setEngineHostForTests(host)
+    const report = jest.spyOn(clientCapabilities, 'reportClientCapability').mockResolvedValue(true)
+    const harness = require('../../__mocks__/shareViewerTestHarness').__getShareViewerMockSingleton
+    const loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
+      const options = args[6]
+      await options.engine.acquire({format: 'ifc'})
+      return harness()._loadedModel
+    })
+    const initViewer = jest.spyOn(viewerModule, 'initViewer')
+    const {result} = renderHook(() => useStore((state) => state))
+    const LOAD_WAIT_MS = 10_000
+    try {
+      useStore.setState({alert: null, isModelReady: false, isAuthResolved: false})
+      await act(() => result.current.setIsOpfsAvailable(false))
+      await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+      render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+      await actAsyncFlush()
+      await waitFor(() => expect(result.current.isModelReady).toBe(true), {timeout: LOAD_WAIT_MS})
+      expect(loadSpy).toHaveBeenCalledTimes(1)
+      expect(modelLeases()).toHaveLength(1)
+
+      initViewer.mockImplementation(() => {
+        throw new Error('THREE.WebGLRenderer: Error creating WebGL context.')
+      })
+      // The same model again: its session is kept, and its viewer recreated.
+      await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+      await actAsyncFlush()
+      await waitFor(() => expect(screen.getByTestId('webgl-unavailable')).toBeInTheDocument())
+
+      expect(engine.close).toHaveBeenCalledTimes(1)
+      expect(modelLeases()).toEqual([])
+    } finally {
+      initViewer.mockRestore()
+      loadSpy.mockRestore()
+      report.mockRestore()
+      setEngineHostForTests(previousHost)
     }
   })
 
@@ -643,7 +700,10 @@ describe('CadView', () => {
     expect(setCameraPosMock).toHaveBeenLastCalledWith(1, 2, 3, true)
     const setCameraTargetMock = viewer.IFC.context.ifcCamera.cameraControls.setTarget
     expect(setCameraTargetMock).toHaveBeenLastCalledWith(4, 5, 6, true)
-    expect(createPlaneSpy).toHaveBeenCalled()
+    // The plane is cut once the model is in, which takes a task, not only
+    // microtasks: the engine starts its pump on the next task
+    // (ConwayEngine#runPump_), so the open's caller is at the index first.
+    await waitFor(() => expect(createPlaneSpy).toHaveBeenCalled())
     await actAsyncFlush()
   })
 

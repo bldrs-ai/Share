@@ -9,6 +9,16 @@ performance are measured without anything that needs consent:
 
 Sentry error monitoring stays on.
 
+**Revised 2026-12-01 (owner): a first-party visitor id, under the CNIL
+audience-measurement exemption, one policy in every region.** Removing the
+cross-visit id took away the funnel from first arrival to upgrade: GA
+counted events but not people, and nothing connected a visit to a later
+one. The owner judged that a first-party id kept to the exemption's
+conditions is what that funnel needs, and that it is not the cross-site
+tracking or ad targeting consent rules exist for. So the reports now carry
+a visitor id, with no prompt and an opt-out, everywhere
+(§"The visitor id"). Everything else below still holds.
+
 ## Where the line is
 
 Under the EU cookie rule (ePrivacy Art. 5(3)) and GDPR, what triggers consent
@@ -30,7 +40,7 @@ identifier or depends on device storage:
 | Errors and failures (Sentry); browsers that can't run part of the app (`client-capabilities`) | No | Always on, legitimate interest |
 | Signed-in usage, keyed by account (in progress, `claude/account-usage`) | The account, not the device; sign-in storage is already strictly necessary | Legitimate interest, disclosed, with a Profile opt-out |
 | Free-use limits: account quotas, and the anonymous metering token (AI chat today; `claude/metering-periods` widens it) | Storage strictly necessary for the free allowance the user is using, kept only for the metering period | Necessary for the service. **Limit data is used for limits only**, plus statistics about the limits themselves |
-| Anonymous retention, per-visitor funnels across visits, `engaged_use` / `return_visit` | Yes | Needs opt-in consent. Not built; see "Later" |
+| Visits and model loads, linked per browser by the visitor id (§"The visitor id") | Yes: a random first-party id in `localStorage`, at most 13 months, never extended | CNIL audience-measurement exemption: first party, our statistics only, never shared or combined, opt-out honored, Global Privacy Control respected. Owner's decision, 2026-12-01, for every region |
 
 Google is not the line, but it adds two things:
 - France's CNIL exempts first-party, aggregate audience measurement from
@@ -39,7 +49,78 @@ Google is not the line, but it adds two things:
   some regulators say that needs consent too.
 
 That's why the always-on reports go to our own server, which forwards them
-to GA4 under one fixed client id, so the bizdev dashboard keeps working.
+to GA4: under the visitor id since 2026-12-01 (§"The visitor id"), and
+under one fixed client id for a report without one.
+
+## The visitor id
+
+**What it is.** A random id, `<uint32>.<unix seconds>` (GA's web client-id
+shape: a random word and the second it was drawn), kept in `localStorage`
+under `bldrs.visitor` by `src/privacy/visitorId.js`. It is drawn the first
+time a report is sent, and only on bldrs.ai ("One origin" below), so dev,
+deploy previews, unit tests and E2E store nothing.
+
+**What it's for, and nothing else.** The page puts it in the body of the
+cookieless reports (`page_visit`, `model_open_count`). The function takes it
+out of the parameters and uses it as the Measurement Protocol `client_id`
+in place of the fixed id, so GA counts users, returning visitors and funnels
+again. It is not a GA event parameter.
+
+**The exemption's conditions, and how each is met.** CNIL lets audience
+measurement run without consent when it is strictly limited. We apply
+those limits in every region:
+
+- **First party, our statistics only.** The id is written by our page on
+  our origin and read by our functions. It never goes into a third-party
+  cookie or script.
+- **Never combined with other processing.** It is never sent with an
+  account. The account-usage reports, record-load, metering and Sentry
+  don't carry it, and no store keeps it beside an account key. The reports
+  that carry it are anonymous: enums and buckets only
+  (model-open-counts.md).
+- **Not shared for anyone else's purposes.** GA receives it only from our
+  server. That request carries no cookie of Google's, no visitor IP and no
+  user agent, so Google can't join it to anything of its own. The GA
+  property is set so Google processes it for us only: data sharing settings
+  off, Google signals off, the Data Processing Terms accepted, event data
+  retention 14 months. Those settings live in GA's admin; the owner sets
+  them.
+- **Lifetime at most 13 months, never extended.** The draw time is part of
+  the id. From the 13-month calendar anniversary of its draw
+  (`visitorId.js#visitorIdExpiryS`, in UTC; a 31st ends on the shorter
+  month's last day), it is replaced with a fresh one, which isn't linked
+  to the old one, and the functions drop it. A visit doesn't extend it.
+- **Data kept at most 25 months.** GA's retention is set to 14.
+- **An opt-out that works, and is easy to find.** "Count my visits" in the
+  Profile menu, signed in or not (`ProfileControl.jsx`). Turning it off deletes the id and stores `off` in its place,
+  which is strictly necessary to remember the choice. Reports then go
+  under the fixed id again, still counted but linked to nothing.
+- **One origin.** `localStorage` is per origin, so an opt-out on bldrs.ai
+  couldn't reach www.bldrs.ai or a deploy preview, both of which the report
+  senders accept. The id is kept on bldrs.ai only
+  (`visitorId.js#VISITOR_ID_HOSTNAMES`). Anywhere else any held one is
+  deleted and reports go under the fixed id, so the opt-out there covers
+  every place an id can exist.
+- **Global Privacy Control is an opt-out.** With
+  `navigator.globalPrivacyControl === true`, no id is drawn and any held id
+  is deleted.
+
+If storage is unavailable or throws (a private window, blocked site data),
+no id is kept and reports go under the fixed id, as before 2026-12-01.
+
+**Why GA and not our own store.** The functional result is the same; GA
+already holds the history and the dashboard reads it. The difference
+regulators care about is what Google may do with the data. Their rulings
+against GA concerned the browser tag: Google's own cookies, the visitor's
+IP and user agent, joins to Google accounts, and reuse for Google's
+purposes. None of those reach Google here. That is the owner's judgment, on
+2026-12-01, and the reason the property settings above are part of the
+design, not optional.
+
+**What it doesn't do yet.** The session id stays in page memory, so GA
+starts a new session at each reload. Sign-in, the limit dialog, checkout
+and a new subscription don't carry the visitor id yet, so GA's funnel
+reaches "opened a model". The anonymous funnel steps come next.
 
 ## What runs
 
@@ -70,8 +151,11 @@ to GA4 under one fixed client id, so the bizdev dashboard keeps working.
     timings, complexity, error counts, and a page-memory `session_id`;
   - no file name, path, URL or content id; only our own samples may carry
     a sample id;
-  - the function forwards it to GA4 by Measurement Protocol under a fixed
-    client id.
+  - the function forwards it to GA4 by Measurement Protocol under the
+    report's visitor id, or a fixed client id without one.
+- **The visitor id** (`privacy/visitorId.js`, §"The visitor id") on
+  `model_open_count` and `page_visit`, with "Count my visits" in the
+  Profile menu as its opt-out.
 - **Sentry** is always on, as before.
 
 ## The About dialog
@@ -79,8 +163,9 @@ to GA4 under one fixed client id, so the bizdev dashboard keeps working.
 About opens on its own for a first-time visitor and from `#about:` links
 (`About/hashState.js`), with one OK. Under the format list it says "Your
 models stay on your device." and links the privacy policy
-(`AboutDialog#PRIVACY_POLICY_HREF`, `/privacy/`, in a new tab). No choice
-is offered, because there is nothing to choose.
+(`AboutDialog#PRIVACY_POLICY_HREF`, `/privacy/`, in a new tab). It offers
+no choice: the one setting, "Count my visits", is in the Profile menu, for
+everyone, beside the signed-in "Use my usage to improve Bldrs".
 
 ## History: what was tried, and why it went
 
@@ -107,20 +192,26 @@ The three-level slider and Global Privacy Control preset that came before
 
 ## Later (owner's call, when the question matters)
 
-- **Anonymous retention** (does a visitor who never signs in come back?)
-  needs a cross-visit ID, which needs one of:
-  - **an opt-in:** a "Help improve Bldrs" toggle in About, perhaps a
-    one-time inline prompt after a few model opens, off by default, with
-    no cost to saying no;
-  - **a CNIL-style first-party ID:** first-party, statistics only, never
-    shared, at most 13 months; exempt in France, and needs counsel for
-    elsewhere.
-
-  Either would turn `IS_BROWSER_GA_ON` back on, or feed a first-party store.
-- **A region split** (ask only in the EU, UK and Switzerland) would apply
-  to that opt-in, if it comes.
+- **Anonymous retention** was the open question here. The owner chose the
+  CNIL-style first-party id on 2026-12-01 (§"The visitor id"), in every
+  region, so no opt-in and no region split. `IS_BROWSER_GA_ON` stays off:
+  the id travels through our server, not a GA tag.
 
 ## Tests
+
+- `src/privacy/visitorId.test.js`: the draw and its shape, reuse without
+  re-stamping, replacement after 13 months, off, Global Privacy Control
+  deleting a held id, storage that throws, the switch.
+- `src/app/modelOpenCount.test.js`, `src/app/pageVisit.test.js`: the visitor
+  id is the only storage write and the report carries it; none with
+  counting off or under GPC; the session id is never stored.
+- `netlify/functions/_tests/model-open-count.test.js`, `page-visit.test.js`:
+  the visitor id is the client id and never a parameter; past 13 months it's
+  left out and the count kept; a malformed one refuses the report.
+- `Components/Profile/ProfileControl.test.jsx` and
+  `Components/Profile/visitCounting.spec.ts` (desktop + mobile): "Count my
+  visits" is offered signed out, off is remembered across a reload, on
+  forgets it, and GPC holds it off.
 
 - `src/index/ga.test.js`:
   - with the switch off, even a consenting visitor on prod gets no loader,

@@ -5,9 +5,8 @@
 //   - `navigateToModel` (app/navigate.js), which picks the switch or the
 //     page load;
 //   - CadView's load ownership (`loadAbortRef`, `forgetLoadedModelState`,
-//     the viewer-replaced reload; Containers/CadView.jsx, step A);
-//   - `ShareIfc#dispose`, which aborts the engine loads still parsing into
-//     the viewer it disposes (viewer/ifc/ShareIfc.js).
+//     the viewer-replaced reload; Containers/CadView.jsx, step A), whose
+//     abort releases the load's engine lease (session/modelSession.js).
 //
 // On by default since step F (design/new/in-app-model-switch.md §4.8). The
 // switches mirror the engine worker's (engine/engineRoute.js, engine-worker.md

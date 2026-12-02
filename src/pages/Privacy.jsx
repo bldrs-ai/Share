@@ -11,7 +11,7 @@ export default function Privacy() {
           spacing. Same rule as the marketing copy (marketing/src/app/privacy). */}
       <Box sx={{'display': 'grid', '& p.MuiTypography-body1': {mb: 2}}}>
         <Typography variant='body1'><strong>Effective Date:</strong> January 1, 2022</Typography>
-        <Typography variant='body1'><strong>Last Updated:</strong> November 25, 2026</Typography>
+        <Typography variant='body1'><strong>Last Updated:</strong> December 1, 2026</Typography>
 
         <Typography variant='body1'>
           Bldrs Share (“we,” “us,” “our”) provides open-source, browser-first tools for viewing and
@@ -51,24 +51,37 @@ export default function Privacy() {
           our legitimate interest in keeping Bldrs Share secure and working.
         </Typography>
         <Typography variant='body1'>
-          <strong>How models load.</strong> There is no Google Analytics or other tracking code in the app: no
-          analytics cookies, and no identifier that follows your browser between visits. To learn how Bldrs
-          Share is used and how it performs, the app reports each model you open to our server: the kind of
-          file, its size range, where it came from (your computer, GitHub, Google Drive or a web address),
-          whether it was the first model on the page, how long it took to load, how complex it was, roughly how
-          many errors and warnings it raised, whether it loaded or failed and at what stage, and whether you’re
-          on a phone or a computer. A report never includes a model’s name, path, web address or contents; the
-          only model it names is one of our own sample models, if that’s what you opened. It carries one random
-          ID that lives only while the page is open, so the models opened in one visit can be counted together;
-          it is never stored, and a reload starts a new one. The app also reports each time you open a page:
-          what kind of page it was (the home page, or the viewer and where its model comes from), what kind of
-          site you came from (a search engine, a social network, our own site, another site, or none), a
-          campaign name only if it is one we know, and whether you’re on a phone or a computer. It never
-          includes the page’s address or the site you came from, and it carries the same random ID, so a visit
-          can be counted with the models opened in it. Our server adds your country, as its hosting provider
-          locates the request, and keeps it nowhere. Our server passes these reports on to Google
-          Analytics under one shared ID, so Google never sees your browser or network address. They are always
-          on, on the basis of our legitimate interest in running and improving the service.
+          <strong>How models load.</strong> There is no Google Analytics tag or other third-party analytics code
+          in the app, and no analytics cookies. To learn how Bldrs Share is used and how it performs, the app reports each model
+          you open to our server: the kind of file, its size range, where it came from (your computer, GitHub,
+          Google Drive or a web address), whether it was the first model on the page, how long it took to load,
+          how complex it was, roughly how many errors and warnings it raised, whether it loaded or failed and at
+          what stage, and whether you’re on a phone or a computer. A report never includes a model’s name, path,
+          web address or contents; the only model it names is one of our own sample models, if that’s what you
+          opened. It carries one random ID that lives only while the page is open, so the models opened in one
+          visit can be counted together; it is never stored, and a reload starts a new one. The app also reports
+          each time you open a page: what kind of page it was (the home page, or the viewer and where its model
+          comes from), what kind of site you came from (a search engine, a social network, our own site, another
+          site, or none), a campaign name only if it is one we know, and whether you’re on a phone or a
+          computer. It never includes the page’s address or the site you came from, and it carries the same
+          random ID, so a visit can be counted with the models opened in it. Our server adds your country, as
+          its hosting provider locates the request, and keeps it nowhere. Our server passes these reports on to
+          Google Analytics, so Google never sees your browser or network address. They are always on, on the
+          basis of our legitimate interest in running and improving the service.
+        </Typography>
+        <Typography variant='body1'>
+          <strong>Counting visits.</strong> So that we can count how many people use Bldrs Share and whether
+          they come back, the model and page reports also carry a visitor ID: a random number this site keeps in
+          your browser, with the date it was made. It is used only for our own statistics about how the site is
+          used. It is never sent with your account, never combined with other information about you, and never
+          used for advertising. Our server passes it on to Google Analytics, which keeps these statistics for us
+          and is not allowed to use them for its own purposes; Google never receives your browser’s cookies or
+          network address. The ID is replaced with a new, unrelated one after 13 months, and the statistics are
+          kept for 14 months. To turn it off, use “Count my visits” in the Profile menu, which deletes the ID;
+          if your browser sends Global Privacy Control, no ID is kept. Without one, your visits are still
+          counted, but not linked to each other. This needs no consent, on the basis of our legitimate interest
+          in measuring how the service is used, within the limits data protection authorities set for audience
+          measurement: first party, our statistics only, and easy to turn off.
         </Typography>
         <Typography variant='body1'>
           <strong>Your account’s usage.</strong> If you’re signed in, the report of each model you open is also kept
@@ -85,13 +98,19 @@ export default function Privacy() {
           those notes too.
         </Typography>
         <Typography variant='body1'>
-          <strong>Free-use limits.</strong> Some features have a free allowance. If you’re signed in, your
-          account keeps a record of the private models you’ve opened (which model, and when) for as long as the
-          current limit window needs it, to apply your plan’s limits; if you subscribe, it also lists the models
-          you’ve exported so you can find them again. If you use the AI assistant without signing in, your
-          browser keeps a random ID our server issued, which expires after 24 hours, and our server keeps a
-          keyed hash of your network address for the day, never the address itself. Both are used only to apply
-          the free allowance and to stop abuse.
+          <strong>Free-use limits.</strong> Some features have a free allowance, counted in a 30-day period of your own
+          that starts the first time you use one. If you’re signed in, your account keeps a record of the
+          private models you’ve opened (which model, and when) for as long as the current period needs it, to
+          apply your plan’s limits; if you subscribe, it also lists the models you’ve exported so you can find
+          them again. If you open models from GitHub, Google Drive or a web address, or use the AI assistant,
+          without signing in, your browser keeps a random ID our server issued the first time you did. It lasts
+          one 30-day period and is then replaced by a new, unrelated one. For that ID our server keeps how many
+          of those models you’ve opened and how much of the assistant you’ve used this period, and a keyed
+          fingerprint of each model so that opening it again is free, never its name, path or web address; it
+          also keeps a keyed hash of your network address for the day, never the address itself. These records
+          are used only to apply the free allowance and to stop abuse, never for analytics about you. They are
+          deleted 30 days after the period ends, leaving only totals with no ID. If you sign in, the current
+          period’s usage carries over to your account, so signing in or out doesn’t reset it.
         </Typography>
 
         <Typography variant='h1'>2. Open-Source and Self-Hosted Use</Typography>

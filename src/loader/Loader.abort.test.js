@@ -94,8 +94,8 @@ function makeEngineSession() {
 
 
 /**
- * A viewer whose IFC loader returns a parsed model carrying `engineSession`,
- * the shape engineModelLoad.js gives a worker load (`ifcAPI.engineSession`).
+ * A viewer whose IFC loader returns a parsed model carrying its engine
+ * (`model.engine`, model/engineModelReads.js).
  *
  * @param {object} engineSession
  * @return {object}
@@ -107,7 +107,7 @@ function makeViewer(engineSession) {
       ifcLastError: null,
       addIfcModel: jest.fn(),
       loader: {
-        ifcManager: {state: {models: []}, ifcAPI: {}},
+        ifcManager: {state: {models: []}},
       },
       context: {items: {ifcModels: []}, fitToFrame: jest.fn()},
     },
@@ -118,7 +118,8 @@ function makeViewer(engineSession) {
       const model = new Group()
       model.add(new Mesh(new BufferGeometry()))
       model.modelID = 0
-      model.ifcManager = {ifcAPI: {engineSession}}
+      model.engine = engineSession
+      model.ifcManager = {}
       return model
     }),
   }
@@ -237,7 +238,7 @@ describe('Loader#load given up by its caller', () => {
     expect(exportAndCacheGlb).not.toHaveBeenCalled()
   })
 
-  it('drops a parse that settles after the abort, closing its engine', async () => {
+  it('drops a parse that settles after the abort, and leaves its engine to the lease\'s holder', async () => {
     const session = {...makeEngineSession(), close: jest.fn()}
     const viewer = makeViewer(session)
     const controller = new AbortController()
@@ -252,7 +253,11 @@ describe('Loader#load given up by its caller', () => {
 
     await expect(loadThroughOpfs(viewer, controller.signal)).rejects.toBeInstanceOf(LoadAbortedError)
     await flushScheduledWork()
-    expect(session.close).toHaveBeenCalled()
+    // The engine is a lease of the load's port, which the session that holds
+    // it releases (modelSession.js, open-t200 slice 1b): the loader closes no
+    // engine itself. Before 1b it closed this one, since only the viewer's
+    // dispose would have otherwise.
+    expect(session.close).not.toHaveBeenCalled()
     expect(exportAndCacheGlb).not.toHaveBeenCalled()
   })
 

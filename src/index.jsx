@@ -8,6 +8,7 @@ import Auth0ProviderWithHistory from './Auth0/Auth0ProviderWithHistory'
 import BaseRoutes from './BaseRoutes'
 import ApplicationError from './Components/ApplicationError'
 import {reportPageVisit} from './app/pageVisit'
+import {forgetVisitorIdUnderGpc} from './privacy/visitorId'
 import {forgetLegacyKey} from './Components/Bot/legacyKey'
 import Auth0BridgeRegistrar from './connections/Auth0BridgeRegistrar'
 import {flags, isFeatureEnabled} from './FeatureFlags'
@@ -44,6 +45,10 @@ setupGa()
 // there is no GA tag in the browser. Under GA's own host rule, so dev and E2E
 // send nothing.
 reportPageVisit()
+// Global Privacy Control deletes a held visitor id on every load, whatever the
+// host, not only where a report is sent (design/new/analytics-consent.md
+// §"The visitor id").
+forgetVisitorIdUnderGpc()
 setupMSW()
 setupEsbuildWatch()
 // The old bot chat's plaintext OpenRouter key, deleted on every start

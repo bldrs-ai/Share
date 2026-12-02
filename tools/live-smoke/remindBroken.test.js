@@ -1,3 +1,6 @@
+import {mkdtempSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {ISSUE_TITLE, LABEL, OWNER, failureText, readRun, remind} from './remindBroken.mjs'
 
 
@@ -105,6 +108,35 @@ describe('live-smoke/remindBroken', () => {
     const run = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_JSON: results}))
     expect(run.failures).toEqual([{project: 'chromium', title: 'x'.repeat(300)}])
     expect(failureText(run, '2026-12-01')).not.toContain('x'.repeat(301))
+  })
+
+  // The workflow hands the results over as a file: GitHub's masker dropped
+  // every job output carrying them (the accounts secret's `}` line is a mask,
+  // and so is its base64 form `fQ==`). A payload whose length is 1 mod 3 is
+  // the one whose base64 ends in `fQ==`.
+  it('reads the results file, so a failing day names its tests instead of blaming the runner', () => {
+    const padded = (n) => JSON.stringify({counts: {passed: 1, failed: 1, skipped: 0},
+      failures: [{project: 'chromium', title: `t${'x'.repeat(n)}`}]})
+    const text = [0, 1, 2].map(padded).find((t) => Buffer.byteLength(t) % 3 === 1)
+    // The shape the masker hid: as base64, this payload ends in a masked value.
+    expect(Buffer.from(text).toString('base64').endsWith('fQ==')).toBe(true)
+    const dir = mkdtempSync(join(tmpdir(), 'remind-'))
+    const file = join(dir, 'live-smoke-results.json')
+    writeFileSync(file, text)
+    const run = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_FILE: file}))
+    expect(run.failures.length).toBeGreaterThan(0)
+    expect(run.isInfra).toBe(false)
+    expect(failureText(run, '2026-12-01')).not.toContain('runner infrastructure')
+    // A missing file (the smoke never wrote one) reads as no results.
+    expect(readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_FILE: join(dir, 'absent.json')})).isInfra).toBe(true)
+  })
+
+  it('says when the runner\'s own probes of the target failed, and stays quiet when none did', () => {
+    const failing = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_JSON: FAILED_RESULTS, NETWORK_WATCH: '6 468'}))
+    expect(failureText(failing, '2026-12-01')).toContain('6 of the runner\'s own 468 probes')
+    const clean = readRun(env({SMOKE_OUTCOME: 'failure', RESULTS_JSON: FAILED_RESULTS, NETWORK_WATCH: '0 340'}))
+    expect(failureText(clean, '2026-12-01')).not.toContain('dropping connections')
+    expect(readRun(env({NETWORK_WATCH: '{"x":1}'})).network).toBeNull()
   })
 
   it('refuses a malformed repository name before any call', async () => {

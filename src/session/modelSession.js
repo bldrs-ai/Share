@@ -2,8 +2,9 @@
 // design/new/in-app-model-switch.md §4.9).
 //
 // A model session is the unit that owns one open model: its load job (the
-// run's abort controller and the store writes it may make), the engine its
-// load parsed into, and the window handlers bound for it. The view binds to
+// run's abort controller and the store writes it may make), the engine
+// LEASES its loads acquired (engine/EngineHost.js, design/tracks/open-t200/
+// layering.md §4.2), and the window handlers bound for it. The view binds to
 // the ACTIVE session, a pointer on the host; only a load job of the active
 // session, and only the session's current job, writes the model's state.
 // That is what makes a load the user has left harmless whatever it does
@@ -19,9 +20,11 @@
 // current, and a session's state goes with it when it is closed.
 //
 // Naming: not the workspace's "session" (a conversation over models,
-// design/new/workspace-sessions.md §2) and not `EngineSession` (one model's
-// engine worker, engine/EngineSession.js). A model session holds at most one
-// of the latter.
+// design/new/workspace-sessions.md §2) and not `WorkerEngine` (one model's
+// engine worker, engine/WorkerEngine.js). A model session holds leases on
+// engines, usually zero (a mesh format, a GLB cache hit) or one (an IFC or a
+// STEP), and more for a `.bld` assembly, whose objects each parse in their
+// own; the engine host owns the engines themselves.
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
 import {modelLoadingState} from '../store/IFCSlice'
 import useStore from '../store/useStore'
@@ -85,6 +88,9 @@ export class LoadJob {
     // its first: what a failure or an abort of the run reads its phase from.
     /** @type {object|null} a loader/loadProgress.js#LoadReporter */
     this.report = null
+    // Set once the run is left (leave): a lease that lands for it after that
+    // is released at once (ModelSession#recordLease), abortable or not.
+    this.hasLeft = false
   }
 
   /** @return {AbortSignal|undefined} handed down the load (utils/loadAbort.js) */
@@ -135,6 +141,29 @@ export class LoadJob {
    */
   get(key) {
     return useStore.getState()[key]
+  }
+
+  /**
+   * The engine port this run's load acquires through (layering.md §4.3,
+   * `ctx.engine`): leases under the session's id and model key, each recorded
+   * on the session as it lands, so closing the session, or beginning its next
+   * run, releases it whatever the load was doing. A lease that lands after
+   * this run stopped being the session's (a theme change mid-acquire, the
+   * session closed) is released at once: the run it was for writes nothing
+   * any more.
+   *
+   * @return {object} an EnginePort (EngineHost#portFor)
+   */
+  enginePort() {
+    if (this.port === undefined) {
+      const session = this.session
+      this.port = session.host.engineHost.portFor({
+        owner: session.id,
+        modelKey: session.modelKey,
+        onLease: (lease) => session.recordLease(lease, this),
+      })
+    }
+    return this.port
   }
 
   /**
@@ -263,6 +292,7 @@ export class LoadJob {
    * for the abort's GA event.
    */
   leave() {
+    this.hasLeft = true
     this.abort()
     this.report?.dispose()
   }
@@ -283,13 +313,11 @@ export class ModelSession {
     this.job = null
     this.isClosed = false
     this.loadState = LoadState.LOADING
-    // The `EngineSession` (engine/EngineSession.js) the session's model was
-    // parsed into, or null: a mesh format, a GLB cache hit, or the
-    // main-thread engine (`?feature=disableEngineWorker`), which has nothing
-    // to close (dropping it is what frees it, in-app-model-switch.md §2.3).
-    // Set once a load has put its model in the store; null again once
-    // closed.
-    this.engine = null
+    // The engine leases this session's runs hold (engine/EngineHost.js):
+    // recorded by each run's engine port as they land, released by the next
+    // run's beginLoad and by close. The viewer holds none (layering.md §4.2).
+    /** @type {Set<object>} EngineLeases */
+    this.leases = new Set()
     // The window handlers bound for this session, so closing it unbinds them
     // rather than leaving them on the next model's page until it binds its own.
     this.windowHandlers = {}
@@ -319,6 +347,11 @@ export class ModelSession {
     const job = new LoadJob(this, {isAbortable})
     this.job = job
     this.loadState = LoadState.LOADING
+    // The previous run's engines go before this one acquires: a theme change
+    // and the authed retry run again in the same session, and the viewer that
+    // used to free the old run's engine at its dispose holds none any more
+    // (layering.md §4.2, "A new run supersedes the last one's engine").
+    this.releaseLeases()
     if (previous !== null) {
       const wasGivenUp = isAborted(previous.signal) && !previous.isComplete
       previous.leave()
@@ -340,14 +373,35 @@ export class ModelSession {
   }
 
   /**
-   * Bind the engine a run's model was parsed into (see `engine`). A previous
-   * binding is the model of an earlier run of this session, which the viewer
-   * it was loaded into closes when it is disposed; dropped here.
+   * Record a lease a run's engine port acquired (LoadJob#enginePort), or
+   * release it at once if that run is no longer this session's current one,
+   * has been left, or the session is closed.
    *
-   * @param {object} model the loaded model
+   * @param {object} lease an EngineLease
+   * @param {LoadJob} job the run it was acquired for
    */
-  bindEngine(model) {
-    this.engine = model?.ifcManager?.ifcAPI?.engineSession ?? null
+  recordLease(lease, job) {
+    if (this.isClosed || this.job !== job || job.hasLeft) {
+      lease.release()
+      return
+    }
+    this.leases.add(lease)
+  }
+
+  /**
+   * Release every lease the session holds, not awaited: `release()` settles
+   * once an engine has let go of its OPFS entry, and what must wait for that
+   * (an OPFS write of the entry) waits in the host's entry gate.
+   */
+  releaseLeases() {
+    for (const lease of this.leases) {
+      try {
+        lease.release()
+      } catch (e) {
+        console.warn('ModelSession: lease release failed:', e)
+      }
+    }
+    this.leases.clear()
   }
 
   /**
@@ -375,9 +429,9 @@ export class ModelSession {
   }
 
   /**
-   * Close the session: give its run up, unbind what it bound, close its
-   * engine and drop every reference it holds, so nothing reachable from the
-   * session keeps the model. Idempotent.
+   * Close the session: give its run up, unbind what it bound, release its
+   * engine leases and drop every reference it holds, so nothing reachable from
+   * the session keeps the model. Idempotent.
    */
   close() {
     if (this.isClosed) {
@@ -400,14 +454,10 @@ export class ModelSession {
       }
     }
     this.closers = []
-    // The worker is terminated here; the viewer the model was loaded into
-    // closes it too when disposed, and `EngineSession#close` is idempotent.
-    try {
-      this.engine?.close?.()
-    } catch (e) {
-      console.warn('ModelSession#close: engine close failed:', e)
-    }
-    this.engine = null
+    // A worker is terminated; a main-thread engine closes its model and
+    // drops its Conway object, which lets its heap be collected once nothing
+    // else holds the model.
+    this.releaseLeases()
   }
 }
 
@@ -429,10 +479,14 @@ export class ModelSessionHost {
    *   run makes its reporter (LoadJob#beginReport):
    *   `new loader/loadProgress.js#LoadReporter(options)`, passed in by the
    *   view (useModelSessionHost.js) so this layer imports no Sentry SDK
+   * @param {object} options.engineHost the page's engine host
+   *   (engine/EngineHost.js#getEngineHost), injected like `makeReport`: a run's
+   *   engine port acquires from it (LoadJob#enginePort)
    */
-  constructor({onForget, makeReport}) {
+  constructor({onForget, makeReport, engineHost}) {
     this.onForget = onForget
     this.makeReport = makeReport
+    this.engineHost = engineHost
     /** @type {ModelSession|null} the session the view is bound to */
     this.active = null
   }

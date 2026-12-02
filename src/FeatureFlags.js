@@ -72,11 +72,19 @@ export const flags = [
   // reports unlimited capacity and record() is a no-op, so no load is
   // ever counted or blocked and the QuotaBadge stays hidden. ON since
   // Share#1970, which made the pricing page's limits the enforced ones
-  // (local files unmetered, free accounts 2 private models per rolling 7
-  // days since 2026-10-26, 30 before). `?feature=` can only turn flags ON, so flipping this back to
-  // false is the prod-wide off switch.
+  // (local files unmetered, free accounts 2 private models per 30-day
+  // metering period since 2026-11-25; a rolling 7 days before, 30 before
+  // that). `?feature=` can only turn flags ON, so flipping this back to
+  // false is the prod-wide off switch. It turns the anonymous remote-load
+  // meter off too.
   // See design/new/quotas.md.
   {name: 'quotas', isActive: true},
+  // Kill switch for the anonymous remote-load meter alone (2026-11-25,
+  // design/new/quotas.md §"Anonymous metering"): a signed-out visitor's 2
+  // remote models per period, the last-free notice and the sign-in gate.
+  // `?feature=disableAnonymousMetering` turns it off for one session;
+  // `isActive: true` is the prod rollback, leaving account quotas as they are.
+  {name: 'disableAnonymousMetering', isActive: false},
   // Puts local files (`/v/local-only/`, legacy `/v/new/`) back in the quota
   // meter. Off: viewing a local file is free and unmetered (Share#1966, the
   // owner's 2026-10-22 decision, and what the pricing page promises). This
@@ -211,11 +219,20 @@ export const flags = [
   // OFF-switch for the engine worker above, same inverted shape and reason as
   // `disableStreamOpen`: `?feature=` can only turn flags ON, so
   // `?feature=disableEngineWorker` is the per-session way back to the
-  // main-thread engine (parseIfcWithConway), for one A/B or one bad model.
+  // main-thread engine (engine/ConwayEngine.js), for one A/B or one bad model.
   // Setting it `isActive: true` here is the PROD ROLLBACK: engineRoute.js
   // reads the static value before any URL flag, so no link can opt back into
   // the worker (engine-worker.md §7.2, "Rolling back").
   {name: 'disableEngineWorker', isActive: false},
+  // OFF-switch for background model sessions (open-205 #2031 decision 6;
+  // engine-worker.md §5.2 "The cap: one predicate"): under `?feature=workspace`
+  // a switch will keep the left model's engine and scene alive (slice 3b of
+  // design/tracks/open-t200/layering.md). `?feature=disableBackgroundSessions`
+  // forces one live model again for this session, and `isActive: true` here is
+  // the PROD ROLLBACK: utils/backgroundSessionsMode.js reads the static value
+  // before any URL flag, so a `?feature=workspace` link cannot widen the cap.
+  // Declared in slice 1b, before anything widens the cap.
+  {name: 'disableBackgroundSessions', isActive: false},
   // Render on demand for the whole session (open-205 story #2055,
   // design/new/offscreen-rendering.md §7.1): between loads as well as during
   // them (#2043), the viewer paints only when something changed, so an idle

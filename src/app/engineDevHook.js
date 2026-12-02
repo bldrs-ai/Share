@@ -1,4 +1,4 @@
-import {spawnEngineSession} from '../engine/spawnEngine'
+import {getEngineHost} from '../engine/EngineHost'
 
 
 /**
@@ -7,9 +7,13 @@ import {spawnEngineSession} from '../engine/spawnEngine'
  * step 2). CadView installs it only when the URL names `?feature=engineWorker`
  * (the flag itself is on by default since §7 step 9).
  *
- * Sessions stay in this module, keyed by a small integer handle, because a
- * session object cannot cross `page.evaluate`; every result here is plain
- * data.
+ * Its engines are leases of the page's engine host, the one owner of every
+ * engine (design/tracks/open-t200/layering.md slice 1b), acquired as owner
+ * `devHook` with `isUncounted`, a test-only flag that keeps them out of the
+ * count and the budget, so a spec's extra engine does not evict the model on
+ * screen at cap 1. The leases stay in this module, keyed by a small integer
+ * handle, because a lease cannot cross `page.evaluate`; every result here is
+ * plain data.
  *
  *   spawn({inProcess})           → {handle, kind, conwayVersion, capabilities, wasmBytes}
  *   open(handle, url)            → {modelID, windowed, openMs}  (fetched as a Blob,
@@ -21,13 +25,16 @@ import {spawnEngineSession} from '../engine/spawnEngine'
  *   close(handle)                → true
  *
  * @param {object} [target] where to install (the window)
- * @return {Function} uninstall, which also closes every open session
+ * @param {object} [host] the engine host (engine/EngineHost.js)
+ * @return {Function} uninstall, which also releases every lease
  */
-export function installEngineDevHook(target = window) {
+export function installEngineDevHook(target = window, host = getEngineHost()) {
+  // handle → {lease, engine}: the engine kept beside its lease, so a read
+  // after `close` meets the closed engine's own rejection (see close below).
   const sessions = new Map()
   let nextHandle = 1
   const sessionFor = (handle) => {
-    const session = sessions.get(handle)
+    const session = sessions.get(handle)?.engine
     if (!session) {
       throw new Error(`__bldrsEngine: no session ${handle}`)
     }
@@ -35,9 +42,10 @@ export function installEngineDevHook(target = window) {
   }
   target.__bldrsEngine = {
     async spawn({inProcess = false} = {}) {
-      const session = await spawnEngineSession({inProcess})
       const handle = nextHandle++
-      sessions.set(handle, session)
+      const lease = await host.acquire({owner: 'devHook', modelKey: `devHook:${handle}`, isUncounted: true, inProcess})
+      const session = lease.engine
+      sessions.set(handle, {lease, engine: session})
       const stats = await session.stats()
       return {
         handle,
@@ -62,13 +70,14 @@ export function installEngineDevHook(target = window) {
       // consumer's would (`engine session closed`), which is what a test of
       // close wants to see, rather than with this hook's own lookup error.
       // A closed session holds no engine.
-      sessionFor(handle).close()
+      sessionFor(handle)
+      sessions.get(handle).lease.release()
       return true
     },
   }
   return () => {
-    for (const session of sessions.values()) {
-      session.close()
+    for (const {lease} of sessions.values()) {
+      lease.release()
     }
     sessions.clear()
     delete target.__bldrsEngine

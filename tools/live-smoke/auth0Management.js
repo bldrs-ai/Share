@@ -1,7 +1,9 @@
 /**
  * A small Auth0 Management API client for the live smoke harness: the reset
  * script (`resetAccounts.mjs`) and the specs that read or set a test
- * account's `app_metadata` (`src/tests/e2e/live/liveEnv.ts`).
+ * account's `app_metadata` (`src/tests/e2e/live/liveEnv.ts`). Also the
+ * client of the one-time slot-row prune (`tools/quota/pruneLegacySlotRows.mjs`),
+ * which wants the same 429 handling with the deploy's own credentials.
  *
  * Deliberately not `netlify/functions/_lib/auth0.js`. That module reads the
  * DEPLOY's credentials from `process.env` (`AUTH0_DOMAIN`,
@@ -41,7 +43,9 @@ const DEFAULT_MAX_RETRIES = 3
  * @typedef {{
  *   findUserByEmail: function(string, string): Promise<Auth0User>,
  *   getUser: function(string): Promise<Auth0User>,
- *   patchAppMetadata: function(string, {[key: string]: *}): Promise<Auth0User>
+ *   patchAppMetadata: function(string, {[key: string]: *}): Promise<Auth0User>,
+ *   searchUsers: function({q: string, page: number, perPage: number, fields?: Array<string>}):
+ *     Promise<{users: Array<Auth0User>, total: number}>
  * }} Auth0Admin
  */
 
@@ -224,6 +228,39 @@ export function createAuth0Admin(config, {fetchImpl, sleep, maxRetries = DEFAULT
     async patchAppMetadata(userId, patch) {
       return await request('PATCH', `/api/v2/users/${encodeURIComponent(userId)}`, 'users/{id}',
         {app_metadata: patch}, await token())
+    },
+
+    /**
+     * One page of a user search (search engine v3), with the match count.
+     * Auth0 serves at most 1000 results of one query however it is paged,
+     * so a caller walking a whole tenant narrows the query until `total`
+     * fits (`tools/quota/pruneLegacySlotRows.mjs` splits by `created_at`).
+     * An empty `q` matches every user.
+     *
+     * @param {object} args
+     * @param {string} args.q Lucene query, or '' for all users
+     * @param {number} args.page 0-based
+     * @param {number} args.perPage at most 100
+     * @param {Array<string>} [args.fields] only these user fields
+     * @return {Promise<{users: Array<Auth0User>, total: number}>}
+     */
+    async searchUsers({q, page, perPage, fields}) {
+      const params = new URLSearchParams({
+        search_engine: 'v3',
+        include_totals: 'true',
+        page: String(page),
+        per_page: String(perPage),
+      })
+      if (q) {
+        params.set('q', q)
+      }
+      if (fields && fields.length > 0) {
+        params.set('fields', fields.join(','))
+        params.set('include_fields', 'true')
+      }
+      const body = await request('GET', `/api/v2/users?${params}`, 'users search', null, await token())
+      const users = Array.isArray(body?.users) ? body.users : []
+      return {users, total: Number.isFinite(body?.total) ? body.total : users.length}
     },
   }
 }

@@ -2,6 +2,7 @@
 import {createEngineModelLoad} from './engineModelLoad'
 import {Ev} from './protocol'
 import {LoadAbortedError} from '../utils/loadAbort'
+import {acquireFrom} from './engineLease.fixture'
 
 
 // open-205 #2011 step A: a worker load given up mid-parse terminates its
@@ -12,9 +13,9 @@ import {LoadAbortedError} from '../utils/loadAbort'
 
 
 /**
- * The EngineSession surface `createEngineModelLoad#parse` uses. `open`
+ * The WorkerEngine surface `createEngineModelLoad#parse` uses. `open`
  * waits for `resolveOpen`; `close` rejects what is pending and ends the
- * stream with `failed {kind: 'closed'}`, as EngineSession#fail does.
+ * stream with `failed {kind: 'closed'}`, as WorkerEngine#fail does.
  */
 class StandInSession {
   /** */
@@ -91,7 +92,7 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
 
   it('terminates the engine and rejects as aborted when given up mid-open', async () => {
     const session = new StandInSession()
-    const load = createEngineModelLoad({format: 'ifc', spawn: async () => session})
+    const load = createEngineModelLoad({format: 'ifc', acquire: acquireFrom(async () => session)})
     const parsing = load.parse(new Uint8Array(8))
     await settle()
     expect(session.opening).not.toBeNull()
@@ -105,7 +106,7 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
 
   it('rejects as aborted when given up while the geometry streams', async () => {
     const session = new StandInSession()
-    const load = createEngineModelLoad({format: 'step', spawn: async () => session})
+    const load = createEngineModelLoad({format: 'step', acquire: acquireFrom(async () => session)})
     const onIndexed = jest.fn()
     const parsing = load.parse(new Uint8Array(8), {onIndexed})
     await settle()
@@ -125,9 +126,9 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
     let resolveSpawn
     const load = createEngineModelLoad({
       format: 'ifc',
-      spawn: () => new Promise((resolve) => {
+      acquire: acquireFrom(() => new Promise((resolve) => {
         resolveSpawn = resolve
-      }),
+      })),
     })
     const parsing = load.parse(new Uint8Array(8))
     await settle()
@@ -145,7 +146,7 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
   it('does not stay suspended on a test hold that never lets go', async () => {
     globalThis.__bldrsTestHoldGeometryPump = () => new Promise(() => {})
     const session = new StandInSession()
-    const load = createEngineModelLoad({format: 'ifc', spawn: async () => session})
+    const load = createEngineModelLoad({format: 'ifc', acquire: acquireFrom(async () => session)})
     const parsing = load.parse(new Uint8Array(8))
     await settle()
     session.resolveOpen()
@@ -159,7 +160,7 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
 
   it('reports a session closed under it WITHOUT an abort as the failure it is', async () => {
     const session = new StandInSession()
-    const load = createEngineModelLoad({format: 'ifc', spawn: async () => session})
+    const load = createEngineModelLoad({format: 'ifc', acquire: acquireFrom(async () => session)})
     const parsing = load.parse(new Uint8Array(8))
     await settle()
     session.resolveOpen()
@@ -175,7 +176,7 @@ describe('engine/engineModelLoad abort (open-205 #2011 step A)', () => {
 
   it('is idempotent', async () => {
     const session = new StandInSession()
-    const load = createEngineModelLoad({format: 'ifc', spawn: async () => session})
+    const load = createEngineModelLoad({format: 'ifc', acquire: acquireFrom(async () => session)})
     const parsing = load.parse(new Uint8Array(8))
     await settle()
     load.abort()

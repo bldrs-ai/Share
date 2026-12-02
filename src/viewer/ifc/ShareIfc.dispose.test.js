@@ -1,16 +1,13 @@
-// ShareIfc#dispose, the engine's close path (open-205 #2011 step A, #2031):
-// a registered model's engine session is closed, and under the in-app switch
-// (on by default since step F, utils/spaModelNavMode.js) so is the engine of a
-// load still parsing into the viewer, which has no model registered yet. With
-// the kill switch or the rollback on, that load is left running, as before.
+// ShareIfc owns no engine (open-t200 slice 1b, design/tracks/open-t200/
+// layering.md §4.2): the viewer build's idle ConwayEngine is a lease
+// Containers/viewer.js holds, and each model's engine is a lease its session
+// holds. Before 1b, ShareIfc#dispose closed every registered model's engine and
+// its own, and aborted the loads still parsing into it (`engineLoads`); those
+// were the viewer-owns-engines fault this slice removes. The static half of
+// the rule (no engine constructed or closed in the source) is
+// engine/EngineHost.guards.test.js.
 import ShareIfc from './ShareIfc'
-import {isSpaModelNavOn} from '../../utils/spaModelNavMode'
-
-
-jest.mock('@bldrs-ai/conway/web-ifc', () => ({
-  IfcAPI: jest.fn().mockImplementation(() => ({models: new Map(), CloseModel: jest.fn()})),
-}))
-jest.mock('../../utils/spaModelNavMode', () => ({isSpaModelNavOn: jest.fn()}))
+import ShareIfcManager from '../../engine/ShareIfcManager'
 
 
 /** @return {object} the context surface ShareIfc reads */
@@ -19,62 +16,43 @@ function makeContext() {
 }
 
 
-describe('viewer/ifc/ShareIfc#dispose', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
+/** @return {object} an engine double that records closes */
+function makeEngine() {
+  const ifcAPI = {properties: {}}
+  return {
+    kind: 'mainThread',
+    ifcAPI,
+    // As ConwayEngine#makeManager: the viewer never names the Conway object.
+    makeManager: () => new ShareIfcManager(ifcAPI),
+    close: jest.fn(() => Promise.resolve()),
+  }
+}
+
+
+describe('viewer/ifc/ShareIfc', () => {
+  it('reads through the engine it is handed, and its manager over that engine\'s Conway object', () => {
+    const engine = makeEngine()
+    const ifc = new ShareIfc(makeContext(), {engine})
+    expect(ifc.engine).toBe(engine)
+    expect(ifc.loader.ifcManager.ifcAPI).toBe(engine.ifcAPI)
   })
 
-  it('closes the engine of every registered model', () => {
-    isSpaModelNavOn.mockReturnValue(false)
-    const ifc = new ShareIfc(makeContext())
-    const close = jest.fn()
-    ifc.addIfcModel({ifcManager: {ifcAPI: {engineSession: {close}}}})
+  it('dispose closes no engine: neither a registered model\'s nor the one it was handed', () => {
+    const engine = makeEngine()
+    const modelEngine = makeEngine()
+    const ifc = new ShareIfc(makeContext(), {engine})
+    ifc.addIfcModel({engine: modelEngine})
     ifc.dispose()
-    expect(close).toHaveBeenCalledTimes(1)
+    expect(modelEngine.close).not.toHaveBeenCalled()
+    expect(engine.close).not.toHaveBeenCalled()
+    // It lets go of what it held, so a disposed viewer keeps nothing alive.
+    expect(ifc.engine).toBeNull()
+    expect(ifc.loader).toBeNull()
   })
 
-  it('under the in-app switch, also gives up an engine still parsing, which has no model yet', () => {
-    isSpaModelNavOn.mockReturnValue(true)
-    const ifc = new ShareIfc(makeContext())
-    const parsing = {abort: jest.fn()}
-    const finished = {abort: jest.fn()}
-    ifc.trackEngineLoad(parsing)
-    const untrack = ifc.trackEngineLoad(finished)
-    // A parse that settled has untracked itself.
-    untrack()
-
-    ifc.dispose()
-
-    expect(parsing.abort).toHaveBeenCalledTimes(1)
-    expect(finished.abort).not.toHaveBeenCalled()
-    expect(ifc.engineLoads.size).toBe(0)
-  })
-
-  it('with the kill switch on, leaves an engine still parsing alone, as before', () => {
-    isSpaModelNavOn.mockReturnValue(false)
-    const ifc = new ShareIfc(makeContext())
-    const parsing = {abort: jest.fn()}
-    ifc.trackEngineLoad(parsing)
-    ifc.dispose()
-    expect(parsing.abort).not.toHaveBeenCalled()
-  })
-
-  it('one load whose abort throws does not stop the others', () => {
-    isSpaModelNavOn.mockReturnValue(true)
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const ifc = new ShareIfc(makeContext())
-      const broken = {abort: jest.fn(() => {
-        throw new Error('boom')
-      })}
-      const other = {abort: jest.fn()}
-      ifc.trackEngineLoad(broken)
-      ifc.trackEngineLoad(other)
-      ifc.dispose()
-      expect(other.abort).toHaveBeenCalledTimes(1)
-      expect(warn).toHaveBeenCalledWith('ShareIfc.dispose: engine load abort failed:', expect.any(Error))
-    } finally {
-      warn.mockRestore()
-    }
+  it('tracks no load in flight: a load\'s engine is its session\'s lease', () => {
+    const ifc = new ShareIfc(makeContext(), {engine: makeEngine()})
+    expect(ifc.trackEngineLoad).toBeUndefined()
+    expect(ifc.engineLoads).toBeUndefined()
   })
 })

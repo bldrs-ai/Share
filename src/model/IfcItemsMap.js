@@ -265,7 +265,7 @@ export function itemsMapFromOrderedRanges(ranges, opts = {}) {
  *   - `size()` + `get(i)` (Conway's Vector<FlatMesh>), or
  *   - a `length` + numeric index (plain Array, test fixtures).
  *
- * Triangle counts are read via `api.GetGeometry(modelID, geomExpressID).GetIndexDataSize() / 3`.
+ * Triangle counts are read via `geometry.GetGeometry(modelID, geomExpressID).GetIndexDataSize() / 3`.
  * Conway emits one PlacedGeometry per visible instance with the
  * placing element's `FlatMesh.expressID` — so the resulting items
  * map is per-instance even when the underlying geometry is shared
@@ -284,7 +284,7 @@ export function itemsMapFromOrderedRanges(ranges, opts = {}) {
  * is no prior walk to collide with.
  *
  * conway#657 closes this at the source for models opened with
- * `STREAMING_CONSUMER` (which `conwayDirectIfcLoader` declares on every
+ * `STREAMING_CONSUMER` (which engine/ConwayEngine.js declares on every
  * deferred open, and which this pin now carries): there is no cache for the
  * walk to re-push into, so conway's own re-walk clears and rebuilds instead
  * of appending and the second call returns what the first did. Doubling
@@ -293,14 +293,14 @@ export function itemsMapFromOrderedRanges(ranges, opts = {}) {
  * bug rather than the documented behaviour.
  *
  * @param {object|Array} flatMeshes FlatMesh source (size()/get(i) or Array)
- * @param {object} api Conway-compatible IfcAPI (needs GetGeometry)
+ * @param {object} geometry a GeometrySource (engine/Engine.js): needs `GetGeometry`
  * @param {number} modelID
  * @param {object} [opts]
  * @param {BufferGeometry} [opts.geometry] destination geometry to
  *   attach to the IfcItemsMap (for subset attribute sharing)
  * @return {IfcItemsMap}
  */
-export function itemsMapFromFlatMeshes(flatMeshes, api, modelID, opts = {}) {
+export function itemsMapFromFlatMeshes(flatMeshes, geometry, modelID, opts = {}) {
   const ranges = []
   const size = typeof flatMeshes?.size === 'function' ?
     flatMeshes.size() : (flatMeshes?.length ?? 0)
@@ -317,7 +317,7 @@ export function itemsMapFromFlatMeshes(flatMeshes, api, modelID, opts = {}) {
       const placed = typeof placedVec.get === 'function' ?
         placedVec.get(j) : placedVec[j]
       // eslint-disable-next-line new-cap
-      const geom = api.GetGeometry(modelID, placed.geometryExpressID)
+      const geom = geometry.GetGeometry(modelID, placed.geometryExpressID)
       if (!geom) {
         continue
       }
@@ -347,7 +347,9 @@ export function itemsMapFromFlatMeshes(flatMeshes, api, modelID, opts = {}) {
  * mutation note on `itemsMapFromFlatMeshes`. Use that function with
  * the cached `vectorFlatMesh` instead.
  *
- * @param {object} api Conway-compatible IfcAPI
+ * @param {object} api a Conway-compatible object with `StreamAllMeshes` and
+ *   the GeometrySource calls (not a GeometrySource itself: no engine serves
+ *   `StreamAllMeshes` through `geometry`, and only tests call this)
  * @param {number} modelID
  * @param {object} [opts]
  * @param {BufferGeometry} [opts.geometry] destination geometry
