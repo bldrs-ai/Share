@@ -340,13 +340,6 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
       ({params}) => {
         const {org, repo, issueNumber} = params
 
-        if (org === 'bldrs-ai' && repo === 'test-models' && issueNumber) {
-          // test-models' one note (testModelsIssues) has no comments. An
-          // answer, not a 404: a failed read isn't kept, so a 404 here would
-          // be asked again on every selection (net/github/keptReads.js).
-          return Response.json([])
-        }
-
         if (org !== 'pablo-mayrgundter' || repo !== 'Share' || !issueNumber) {
           return new Response(null, {status: HTTP_NOT_FOUND})
         }
