@@ -684,9 +684,7 @@ export default function CadView({
       run = rejoinSession(job)
     } else {
       job = session.beginLoad({isAbortable: isSpaModelNav})
-      run = onViewerInternal(job, {isReturn: returnKind === ReturnKind.RELOAD})
-      job.viewRun = run
-      run.finally(() => closeIfFinishAbandoned(job)).catch(() => undefined)
+      run = job.runView((viewJob) => onViewerInternal(viewJob, {isReturn: returnKind === ReturnKind.RELOAD}))
     }
     const left = session.whenLeftView().then(() => (session.isClosed ? run : undefined))
     try {
@@ -739,25 +737,7 @@ export default function CadView({
     await job.viewRun
     if (job.isCurrent() && !job.isComplete && session.loadState === LoadState.LOADING) {
       const next = session.beginLoad({isAbortable: isSpaModelNavOn()})
-      next.viewRun = onViewerInternal(next)
-      await next.viewRun
-    }
-  }
-
-
-  /**
-   * A run's view code has ended while its session, kept in the background,
-   * had not loaded its model (it failed, or unwound at an auth wait): no run
-   * will finish it, so close it, and a return loads the model in a new
-   * session, where a failure is the shown model's and is reported.
-   *
-   * @param {object} job
-   */
-  function closeIfFinishAbandoned(job) {
-    const session = job.session
-    if (!session.isClosed && !session.isActive() && session.job === job && !job.isLoaded &&
-      session.loadState === LoadState.LOADING) {
-      sessionHost.close(session.modelKey)
+      await next.runView(onViewerInternal)
     }
   }
 
@@ -1171,7 +1151,7 @@ export default function CadView({
         // alert, no load_failed, no Sentry; the store's per-model state was
         // forgotten when the user left (forgetLoadedModel). A session kept in
         // the background that rested meanwhile ends here too, quietly
-        // (endUnshownRun); one that failed is closed (closeIfFinishAbandoned)
+        // (endUnshownRun); one that failed is closed (LoadJob#runView)
         // and a return loads it again in the open.
         pendingPreviewPickRef.current = null
         endUnshownRun(job)

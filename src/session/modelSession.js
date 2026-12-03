@@ -47,6 +47,11 @@ import {ModelState} from './modelState'
 import {loadedModelState, modelLoadingState} from './modelStateFields'
 
 
+// The longest a background session waits for an idle page before it rests
+// anyway (`whenPageIdle`): a page busy for that long still gets the memory
+// back.
+const REST_IDLE_TIMEOUT_MS = 2000
+
 /**
  * `ModelSession#loadState`, the shape engine-worker.md §5.2's `EngineHost`
  * reads for its LRU tiers.
@@ -196,6 +201,27 @@ export class LoadJob {
   }
 
   /**
+   * Run the view's code for this run (CadView's onViewerInternal), as
+   * `viewRun`, the promise a rejoin waits on. Every view run starts here, the
+   * first and a rejoin's fallback alike (codex on #2446, round 2), so each
+   * gets the same end: should it end while its session is kept in the
+   * background with no model loaded (it failed, or unwound at an auth
+   * wait), no run will finish the session, so it is closed rather than
+   * left LOADING with its lease and a partial scene, offered as rejoinable.
+   * A return then loads the model in a new session, whose failure is the
+   * shown model's and is reported.
+   *
+   * @param {Function} start `(job) => Promise`, the view code
+   * @return {Promise} the view run
+   */
+  runView(start) {
+    const run = start(this)
+    this.viewRun = run
+    run.finally(() => this.session.closeIfAbandoned_(this)).catch(() => undefined)
+    return run
+  }
+
+  /**
    * The loader has handed the run its model (CadView's loadModel, as `load`
    * resolves), whether or not the session is shown: a session in the
    * background rests from here once its GLB writer is done (decision 12).
@@ -203,6 +229,7 @@ export class LoadJob {
   markLoaded() {
     if (this.isRunCurrent()) {
       this.isLoaded = true
+      this.session.noteStage_()
       this.session.scheduleRest_()
     }
   }
@@ -480,6 +507,7 @@ export class ModelSession {
     this.state.subscribe((changed) => {
       if ('isCacheWriteInFlight' in changed || 'glbArtifact' in changed) {
         this.syncLeases_()
+        this.noteStage_()
         this.scheduleRest_()
       }
     })
@@ -489,6 +517,8 @@ export class ModelSession {
     // Behind the `loadState` accessors, which tell the host's subscribers
     // (the drawer's list) and the leases (their LRU tier) of each change.
     this.loadState_ = LoadState.LOADING
+    // `stage()` as the host's subscribers were last told it (`noteStage_`).
+    this.lastStage_ = LoadState.LOADING
     // When the session was last made active (`ModelSessionHost#activate_`):
     // the scene count's LRU, as `lastForegroundAt` is the engine host's.
     this.lastForegroundAt = 0
@@ -571,9 +601,40 @@ export class ModelSession {
       return
     }
     this.loadState_ = loadState
+    this.lastStage_ = this.stage()
     this.syncLeases_()
     this.scheduleRest_()
     this.host.notify_()
+  }
+
+  /**
+   * `job`'s view run has ended (`LoadJob#runView`): close the session if it
+   * is kept in the background, `job` is still its run, and no model was
+   * loaded.
+   *
+   * @param {LoadJob} job
+   * @private
+   */
+  closeIfAbandoned_(job) {
+    if (!this.isClosed && !this.isActive() && this.job === job && !job.isLoaded &&
+      this.loadState === LoadState.LOADING) {
+      this.host.close(this.modelKey)
+    }
+  }
+
+  /**
+   * Tell the host's subscribers (the drawer) when `stage()` changed without
+   * a load state change: the run loaded (`LoadJob#markLoaded`), or its GLB
+   * writer started or ended (codex on #2446, round 2).
+   *
+   * @private
+   */
+  noteStage_() {
+    const stage = this.stage()
+    if (stage !== this.lastStage_) {
+      this.lastStage_ = stage
+      this.host.notify_()
+    }
   }
 
   /**
@@ -694,10 +755,15 @@ export class ModelSession {
   }
 
   /**
-   * Rest once the conditions hold (`mayRest_`), on a microtask: the GLB
-   * writer that clears its in-flight flag is still in its `finally` when the
-   * flag's change is told, and its source spill there should not meet an
-   * engine already let go.
+   * Rest once the conditions hold (`mayRest_`), but not before the model on
+   * screen is up and the page is idle (`ModelSessionHost#whenForegroundSettled_`):
+   * the rest disposes the scene and terminates the worker, a main-thread
+   * cost that, run at the leave, landed on the start of the next model's
+   * load (~150 ms of its ready on the Momentum A/B, the same as a close at
+   * the switch; review on #2446). Waiting also lets the GLB writer that
+   * clears its in-flight flag leave its `finally`, whose source spill must
+   * not meet an engine already let go. The conditions are read again when
+   * it runs: a return in between keeps the session as it is.
    *
    * @private
    */
@@ -706,7 +772,7 @@ export class ModelSession {
       return
     }
     this.isRestScheduled_ = true
-    queueMicrotask(() => {
+    this.host.whenForegroundSettled_(() => {
       this.isRestScheduled_ = false
       if (this.mayRest_()) {
         this.rest_()
@@ -953,6 +1019,9 @@ export class ModelSession {
     const job = new LoadJob(this, {isAbortable})
     this.job = job
     this.loadState = LoadState.LOADING
+    // A run of a session already loading (a theme change, the authed retry):
+    // its new run has not loaded yet.
+    this.noteStage_()
     // The previous run's engines go before this one acquires: a theme change
     // and the authed retry run again in the same session, and the viewer that
     // used to free the old run's engine at its dispose holds none any more
@@ -1228,7 +1297,34 @@ export class ModelSessionHost {
     /** @type {Set<Function>} `subscribe`'s */
     this.listeners = new Set()
     this.now = options.now ?? (() => Date.now())
+    // `(fn) => void`: run `fn` once the page is idle (a background rest,
+    // `whenForegroundSettled_`); tests inject their own.
+    this.whenIdle = options.whenIdle ?? whenPageIdle
     this.configure(options)
+  }
+
+  /**
+   * Run `fn` once the session on screen is not loading (none, or its load
+   * ended either way) and then the page is idle: when a background session
+   * may rest without its dispose landing on the shown model's load
+   * (`ModelSession#scheduleRest_`).
+   *
+   * @param {Function} fn
+   * @private
+   */
+  whenForegroundSettled_(fn) {
+    const isSettled = () => this.active === null || this.active.loadState !== LoadState.LOADING
+    if (isSettled()) {
+      this.whenIdle(fn)
+      return
+    }
+    const listener = () => {
+      if (isSettled()) {
+        this.listeners.delete(listener)
+        this.whenIdle(fn)
+      }
+    }
+    this.listeners.add(listener)
   }
 
   /**
@@ -1399,6 +1495,14 @@ export class ModelSessionHost {
    */
   holdSceneCount_(incoming) {
     const maxScenes = this.engineHost?.limits?.().maxScenes ?? 1
+    // A session waiting to rest (`scheduleRest_` defers it while the model on
+    // screen loads) rests now rather than counting: its state is kept, where
+    // a close below would drop it.
+    for (const session of [...this.held.values()]) {
+      if (session !== incoming && session.mayRest_()) {
+        session.rest_()
+      }
+    }
     for (;;) {
       // A session at rest or evicted holds no scene (slice 3b-ii).
       const sessions = [...this.held.values()].filter((session) => session === incoming || hasSceneOrRun(session))
@@ -1626,4 +1730,20 @@ export function getModelSessionHost() {
  */
 export function resetModelSessionHostForTest() {
   pageSessionHost = null
+}
+
+
+/**
+ * The host's default `whenIdle`: `requestIdleCallback`, bounded so a busy
+ * page still rests its background sessions, or a macrotask where there is
+ * none (Safari before 18, jsdom).
+ *
+ * @param {Function} fn
+ */
+function whenPageIdle(fn) {
+  if (typeof globalThis.requestIdleCallback === 'function') {
+    globalThis.requestIdleCallback(() => fn(), {timeout: REST_IDLE_TIMEOUT_MS})
+    return
+  }
+  setTimeout(fn, 0)
 }

@@ -2813,7 +2813,12 @@ one session; the drawer UI is theirs. With it, the drawer's
     loaded; once the session is in the background, loaded, its GLB
     writer done (`isCacheWriteInFlight` down) with an artifact
     (`glbArtifact`), and no edit applied (an edited model writes no
-    artifact of its edits), `ModelSession#rest_` runs on a microtask:
+    artifact of its edits), `ModelSession#rest_` runs once the model
+    on screen is not loading and the page is idle
+    (`ModelSessionHost#whenForegroundSettled_`, `requestIdleCallback`
+    with a 2 s timeout; at the leave, its dispose cost the next model's
+    ready ~150 ms on the A/B, as a close at the switch does), or at
+    once when the scene count would otherwise close it:
     the run left (a parked view finish unwinds quietly,
     `endUnshownRun`), the leases released (a worker terminated), the
     scene freed, the closers run, and `loadedModelState()` reset. The
@@ -2846,14 +2851,18 @@ one session; the drawer UI is theirs. With it, the drawer's
     reopened, as in 3b-i.
   - *Failure in the background.* A run that fails, or unwinds before
     its model is loaded, while its session is kept is closed
-    (`closeIfFinishAbandoned`); the return is a new session whose load
+    (`LoadJob#runView`, which every view run starts through, a rejoin's
+    fallback included: review of #2446, round 2, with a static guard,
+    `Containers/viewRunGuard.test.js`); the return is a new session whose load
     reports its failure as the shown model's. Nothing is reported for
     the background failure itself (one failure, one event).
   - *The scene count* skips sessions at rest or evicted
     (`hasSceneOrRun`), and counts a RELOAD return again before it
     builds its scene.
   - *The drawer's stages.* `sessions()` gains `stage`: loading →
-    caching → cached → evicted, and ready or failed. A mesh model
+    caching → cached → evicted, and ready or failed. A subscriber is
+    told when the stage changes without a load state change (the run
+    loaded, its writer started or ended: `ModelSession#noteStage_`). A mesh model
     writes no artifact, so it never rests: kept ready, its returns
     are resumes.
   - *Lost at rest, kept by the link:* the isolation (part of

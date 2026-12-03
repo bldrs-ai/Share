@@ -209,6 +209,107 @@ describe('session/ModelSessionHost', () => {
       expect(reports[0].toForeground).toHaveBeenCalledTimes(1)
     })
 
+    // The rest's dispose and worker terminate are main-thread work: at the
+    // leave they landed on the next model's load (review on #2446). Red with
+    // the rest on a microtask, as it first was: A rests while B still loads.
+    // The drawer reads `stage` off `sessions()` when told of a change (codex
+    // on #2446, round 2). Red without `noteStage_`: neither the run loading
+    // nor its writer starting or ending tells the subscriber.
+    it('tells a subscriber when the stage changes without a load state change', async () => {
+      host.whenIdle = () => undefined
+      const {job} = await openLoading('A')
+      openReady('B', {})
+      const changes = jest.fn()
+      host.subscribe(changes)
+      const stageOfA = () => host.sessions()[0].stage
+      job.set({isCacheWriteInFlight: true})
+      expect(changes, 'still loading: no change').toHaveBeenCalledTimes(0)
+      job.markLoaded()
+      expect(changes).toHaveBeenCalledTimes(1)
+      expect(stageOfA()).toBe('caching')
+      job.set({isCacheWriteInFlight: false})
+      expect(changes).toHaveBeenCalledTimes(2)
+      expect(stageOfA()).toBe(LoadState.LOADING)
+      // A ready session's writer: ready → caching → ready.
+      const b = host.active
+      b.job.set({isCacheWriteInFlight: true})
+      expect(changes).toHaveBeenCalledTimes(3)
+      expect(host.sessions()[1].stage).toBe('caching')
+      b.job.set({isCacheWriteInFlight: false})
+      expect(changes).toHaveBeenCalledTimes(4)
+      expect(host.sessions()[1].stage).toBe(LoadState.READY)
+    })
+
+    // Every view run starts through runView (Containers/viewRunGuard.test.js),
+    // a rejoin's fallback included (codex on #2446, round 2). Red without its
+    // end: the session stays LOADING, offered as rejoinable, its lease held.
+    it('a view run that ends with no model loaded closes its session kept in the background', async () => {
+      const {session: a, job, lease} = await openLoading('A')
+      let fail
+      const run = job.runView(() => new Promise((resolve, reject) => {
+        fail = reject
+      }))
+      expect(job.viewRun).toBe(run)
+      openReady('B')
+      fail(new Error('a load that failed in the background'))
+      await flushMicrotasks()
+      expect(a.isClosed).toBe(true)
+      expect(lease.state).toBe(LeaseState.RELEASED)
+      expect(host.sessions().map((row) => row.modelKey)).toEqual(['B'])
+    })
+
+    it('a view run that ends with its model loaded, or on screen, leaves its session open', async () => {
+      const {session: a, job} = await openLoading('A')
+      job.runView(() => Promise.resolve())
+      await flushMicrotasks()
+      expect(a.isClosed, 'on screen').toBe(false)
+      const {session: c, job: jobOfC} = await openLoading('C')
+      jobOfC.markLoaded()
+      let end
+      jobOfC.runView(() => new Promise((resolve) => {
+        end = resolve
+      }))
+      openReady('B')
+      end()
+      await flushMicrotasks()
+      expect(c.isClosed, 'loaded: it finishes in the background').toBe(false)
+    })
+
+    it('rests only once the model on screen is up and the page is idle', async () => {
+      const idle = []
+      host.whenIdle = (fn) => idle.push(fn)
+      const {session: a, job} = await openLoading('A')
+      const b = host.open('B', {path: '/share/v/p/B.ifc'})
+      const jobOfB = b.beginLoad({isAbortable: true})
+      job.markLoaded()
+      job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false})
+      await flushMicrotasks()
+      expect(a.loadState, 'not while B loads').toBe(LoadState.LOADING)
+      expect(idle, 'not even asked for an idle slot').toHaveLength(0)
+      jobOfB.set({isModelReady: true})
+      jobOfB.markReady()
+      await flushMicrotasks()
+      expect(a.loadState, 'B up, the page not idle yet').toBe(LoadState.LOADING)
+      expect(idle).toHaveLength(1)
+      idle.shift()()
+      expect(a.loadState).toBe(LoadState.CACHED)
+    })
+
+    it('a session waiting to rest rests, state kept, rather than being closed by the scene count', async () => {
+      engineHost.setLimitsOverride({maxScenes: 2})
+      host.whenIdle = () => undefined
+      const {session: a, job} = await openLoading('A')
+      job.set({selectedElements: ['7']})
+      const b = host.open('B', {path: '/share/v/p/B.ifc'})
+      b.beginLoad({isAbortable: true})
+      job.markLoaded()
+      job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false})
+      host.open('C', {path: '/share/v/p/C.ifc'})
+      expect(a.isClosed, 'kept').toBe(false)
+      expect(a.loadState).toBe(LoadState.CACHED)
+      expect(a.state.get('selectedElements')).toEqual(['7'])
+    })
+
     it('rests once its load and its GLB write are done: engine released, scene freed, state kept but the load\'s', async () => {
       const {session: a, job, lease} = await openLoading('A')
       job.set({selectedElements: ['7'], displayOverrides: {model: {scope: {kind: 'model'}, appearance: {shading: 'wireframe'}}}})
