@@ -1314,19 +1314,25 @@ export class ModelSessionHost {
    * may rest without its dispose landing on the shown model's load
    * (`ModelSession#scheduleRest_`).
    *
+   * Asked again once idle: a session that may rest already when it is left
+   * asks from inside `leave`, where no session is active yet, so the next
+   * model's load begins after the first ask; without the second, the rest
+   * ran under that load.
+   *
    * @param {Function} fn
    * @private
    */
   whenForegroundSettled_(fn) {
     const isSettled = () => this.active === null || this.active.loadState !== LoadState.LOADING
+    const onIdle = () => (isSettled() ? fn() : this.whenForegroundSettled_(fn))
     if (isSettled()) {
-      this.whenIdle(fn)
+      this.whenIdle(onIdle)
       return
     }
     const listener = () => {
       if (isSettled()) {
         this.listeners.delete(listener)
-        this.whenIdle(fn)
+        this.whenIdle(onIdle)
       }
     }
     this.listeners.add(listener)
@@ -1500,19 +1506,21 @@ export class ModelSessionHost {
    */
   holdSceneCount_(incoming) {
     const maxScenes = this.engineHost?.limits?.().maxScenes ?? 1
-    // A session waiting to rest (`scheduleRest_` defers it while the model on
-    // screen loads) rests now rather than counting: its state is kept, where
-    // a close below would drop it.
-    for (const session of [...this.held.values()]) {
-      if (session !== incoming && session.mayRest_()) {
-        session.rest_()
-      }
-    }
     for (;;) {
       // A session at rest or evicted holds no scene (slice 3b-ii).
       const sessions = [...this.held.values()].filter((session) => session === incoming || hasSceneOrRun(session))
       if (sessions.length <= maxScenes) {
         return
+      }
+      // Over the count, a session waiting to rest (`scheduleRest_` defers it
+      // while the model on screen loads) rests now rather than being closed:
+      // its state is kept, where the close below would drop it. Only when
+      // over: under the count its rest waits, and does not land on the start
+      // of `incoming`'s load.
+      const waiting = sessions.find((session) => session !== incoming && session.mayRest_())
+      if (waiting !== undefined) {
+        waiting.rest_()
+        continue
       }
       let victim = null
       for (const session of sessions) {
