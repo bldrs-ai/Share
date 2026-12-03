@@ -1,4 +1,6 @@
+import {captureException} from '@sentry/react'
 import {reportModelOpenFailure} from '../app/modelOpenCount'
+import {GITHUB_RATE_LIMIT_ALERT, GitHubRateLimitError} from '../net/github/rateLimit'
 import {resetModelOpenReportForTest} from '../utils/reportModelOpen'
 import {reportLoadFailure} from './loadFailure'
 
@@ -75,5 +77,23 @@ describe('Containers/loadFailure model_open_count', () => {
   it('does not report the bundled demo failing', () => {
     reportLoadFailure(new Error('x'), context({kind: 'file', isUploadedFile: false, filepath: 'index.ifc'}))
     expect(reportModelOpenFailure).not.toHaveBeenCalled()
+  })
+
+  // GitHub's hourly limit: expected and self-healing, so the first-party
+  // report counts it (reason_class github_rate_limit) and Sentry gets nothing.
+  it('says what GitHub\'s rate limit is, counts it, and keeps it out of Sentry', () => {
+    const route = githubRoute()
+    const tenMinutesMs = 10 * 60 * 1000 // eslint-disable-line no-magic-numbers
+    const error = new GitHubRateLimitError({resetAtMs: Date.now() + tenMinutesMs, limit: 60, isSignedIn: false})
+    const ctx = context(route)
+    captureException.mockClear()
+    reportLoadFailure(error, ctx)
+    expect(ctx.setAlert).toHaveBeenCalledWith({
+      type: GITHUB_RATE_LIMIT_ALERT,
+      message: expect.stringMatching(/^GitHub's hourly limit for signed-out requests .* resets at .* Sign in with GitHub/),
+    })
+    expect(captureException).not.toHaveBeenCalled()
+    expect(reportModelOpenFailure).toHaveBeenCalledWith(route, expect.objectContaining({error}))
+    expect(gtagFunnelEvent).toHaveBeenCalledWith('load_failed', expect.objectContaining({reason_class: 'github_rate_limit'}))
   })
 })

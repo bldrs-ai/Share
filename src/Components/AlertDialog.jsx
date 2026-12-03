@@ -8,6 +8,7 @@ import {NotFoundError} from '../loader/Loader'
 import {UNRECOGNIZED_FORMAT_ALERT_EVENT, unrecognizedFormatGaParams} from '../loader/unrecognizedFormat'
 import {UNSUPPORTED_SCHEMA_ALERT_EVENT} from '../engine/unsupportedSchema'
 import {getProvider} from '../connections/registry'
+import {GITHUB_RATE_LIMIT_ALERT} from '../net/github/rateLimit'
 import {CACHE_CLEAR_SKIPPED} from '../OPFS/messages'
 import useStore from '../store/useStore'
 import {gtagEventWithCid, LOCAL_LINK_EVENTS} from '../privacy/analytics'
@@ -97,6 +98,12 @@ export default function AlertDialog({onClose}) {
       // never counted. `dropRefused` is a drop with no file in it, or several
       // (app/dragAndDrop.js#handleFileDrop); its two messages are constants.
       trackAlertEvent(alert.message)
+    } else if (alert.type === GITHUB_RATE_LIMIT_ALERT) {
+      // GitHub's hourly limit (net/github/rateLimit.js): expected and
+      // self-healing, so GA only, and as the constant type, since the
+      // message carries the reset time. The load itself is counted in the
+      // first-party report (loadFailure.js, reason_class github_rate_limit).
+      trackAlertEvent(GITHUB_RATE_LIMIT_ALERT)
     } else if (alert.type === 'unrecognizedFormat') {
       // Also an expected outcome, GA only: the constant, since the picker's
       // message names the user's file, with the extension and entry as
@@ -148,6 +155,7 @@ export default function AlertDialog({onClose}) {
   const isNoGeometry = alert && typeof alert === 'object' && alert.type === 'noGeometry'
   const isEntryChoice = alert && typeof alert === 'object' && alert.type === ARCHIVE_ENTRY_CHOICE
   const isCacheClearSkipped = alert && typeof alert === 'object' && alert.type === CACHE_CLEAR_SKIPPED
+  const isGitHubRateLimit = alert && typeof alert === 'object' && alert.type === GITHUB_RATE_LIMIT_ALERT
   // A rejected file whose extension we can say something useful about: a
   // Revit project, a SolidWorks part, a PDF (loader/formatGuidance.js). Only
   // the header and body change; it is still an unrecognizedFormat alert, so
@@ -225,7 +233,7 @@ export default function AlertDialog({onClose}) {
   } else if (isNeedsReconnect) {
     actionCb = reconnect
     actionTitle = 'Reconnect'
-  } else if (isInMemoryUploadGone) {
+  } else if (isInMemoryUploadGone || isGitHubRateLimit) {
     // Nothing loaded, so close the way a failed load does (onClose →
     // navToDefault); "Reset" would suggest something can be fixed here.
     actionCb = onCloseInner
@@ -265,6 +273,8 @@ export default function AlertDialog({onClose}) {
     headerText = 'Choose a model'
   } else if (isCacheClearSkipped) {
     headerText = 'Cache partly cleared'
+  } else if (isGitHubRateLimit) {
+    headerText = 'GitHub limit reached'
   } else if (guidance) {
     headerText = guidance.header
   } else {
@@ -277,7 +287,7 @@ export default function AlertDialog({onClose}) {
   // so there is nothing for support to diagnose. A guided format is the same:
   // the guidance, and its help link, is the help.
   const showHelpFooter = !isOom && !isNeedsReconnect && !isUnsupportedSchema && !isInMemoryUploadGone &&
-    !isUploadNotInBrowser && !isNoGeometry && !guidance && !isEntryChoice && !isCacheClearSkipped
+    !isUploadNotInBrowser && !isNoGeometry && !guidance && !isEntryChoice && !isCacheClearSkipped && !isGitHubRateLimit
   // Choosing finishes the drop or pick that raised the chooser, from inside
   // this click; closing leaves whatever model is open, as the user had it.
   const chooseEntry = (entry) => {
@@ -362,7 +372,7 @@ function createAlertReport(a) {
     if (a && (a.type === 'oom' || a.type === 'needsReconnect' || a.type === 'unsupportedSchema' ||
         a.type === 'inMemoryUploadGone' || a.type === 'uploadNotInBrowser' || a.type === 'engineFailure' ||
         a.type === 'noGeometry' || a.type === 'unrecognizedFormat' || a.type === CACHE_CLEAR_SKIPPED ||
-        a.type === DROP_REFUSED)) {
+        a.type === DROP_REFUSED || a.type === GITHUB_RATE_LIMIT_ALERT)) {
       return a.message
     } else if (a instanceof NotFoundError) {
       // A GitHub not-found carries its own explanation; a URL fetch's is the

@@ -1,5 +1,6 @@
 import React, {ReactElement, useEffect, useRef} from 'react'
 import {getIssues} from '../../net/github/Issues'
+import {GitHubRateLimitError, rateLimitMessage} from '../../net/github/rateLimit'
 import useStore from '../../store/useStore'
 import debug from '../../utils/debug'
 import {getHashParams, getObjectParams} from '../../utils/location'
@@ -39,6 +40,13 @@ export default function NotesControl() {
   const inactiveColor = MARKER_COLOR_INACTIVE
   const activeColor = MARKER_COLOR_ACTIVE
   const setSelectedPlaceMarkId = useStore((state) => state.setSelectedPlaceMarkId)
+  // The newest fetch's number. Only that fetch writes the notes: the effect
+  // runs more than once as a model opens, and since the issues are the page's
+  // kept answer (net/github/keptReads.js) the runs now resolve together. Each
+  // write toggles `synchSidebar`, so two in one render batch toggled it back
+  // to where it was, and MarkerControl's placement (keyed on that toggle)
+  // never put the markers down.
+  const notesFetch = useRef(0)
 
 
   // Fetch issues/notes
@@ -56,16 +64,22 @@ export default function NotesControl() {
       // Clear markers each time useEffect is called
       // writeMarkers(null)
 
-      (async () => {
+      const thisFetch = ++notesFetch.current
+      ;(async () => {
         toggleIsLoadingNotes()
         try {
           const newNotes = []
           let issueIndex = 0
           const issueArr = await getIssues(repository, accessToken)
           debug().log('Notes#useEffect: issueArr: ', issueArr)
+          if (thisFetch !== notesFetch.current) {
+            return
+          }
 
           // Accumulate markers from all issues
-          const allMarkers = issueArr.reverse().flatMap((issue) => {
+          // A copy: the list is the page's kept answer (net/github/keptReads.js),
+          // shared with every later fetch, and reverse() sorts in place.
+          const allMarkers = [...issueArr].reverse().flatMap((issue) => {
             newNotes.push({
               index: issueIndex++,
               id: issue.id,
@@ -87,7 +101,15 @@ export default function NotesControl() {
           toggleSynchSidebar()
           writeMarkers(tempMarker ? [tempMarker, ...allMarkers] : allMarkers)
         } catch (e) {
-          setSnackMessage({text: 'Notes: Cannot fetch from GitHub', autoDismiss: true})
+          if (thisFetch !== notesFetch.current) {
+            return
+          }
+          // GitHub's hourly limit is not Notes' failure: say what it is and
+          // when it ends (net/github/rateLimit.js), as the load alert does.
+          setSnackMessage({
+            text: e instanceof GitHubRateLimitError ? `Notes: ${rateLimitMessage(e)}` : 'Notes: Cannot fetch from GitHub',
+            autoDismiss: true,
+          })
         } finally {
           toggleIsLoadingNotes()
         }

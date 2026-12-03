@@ -12,6 +12,7 @@ import {
   omitUndefined,
 } from './loadAnalytics'
 import {EngineOpenFailureError} from '../engine/engineOpenFailure'
+import {GitHubRateLimitError} from '../net/github/rateLimit'
 import {UnsupportedSchemaError} from '../engine/unsupportedSchema'
 
 
@@ -58,6 +59,11 @@ describe('loader/loadAnalytics', () => {
     it('an unrecognised file is unrecognized_format, by status and never by reason text', () => {
       expect(classifyLoadFailure(new EngineOpenFailureError(-1, 'UNRECOGNIZED_FORMAT', 'zip archive'))).toBe(
         LOAD_FAILURE_REASONS.UNRECOGNIZED_FORMAT)
+    })
+
+    it('GitHub\'s rate limit is github_rate_limit', () => {
+      expect(classifyLoadFailure(new GitHubRateLimitError({resetAtMs: null, limit: 60, isSignedIn: false}))).toBe(
+        LOAD_FAILURE_REASONS.GITHUB_RATE_LIMIT)
     })
 
     it('any other engine failure with a reason stays parse', () => {

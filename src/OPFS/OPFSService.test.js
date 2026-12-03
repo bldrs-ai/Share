@@ -3,13 +3,6 @@ const mockDebugInstance = {error: jest.fn()}
 jest.mock('../utils/debug', () => () => mockDebugInstance)
 
 
-// Mock the OctokitExport file with the required URL constants.
-jest.mock('../net/github/OctokitExport', () => ({
-  GITHUB_BASE_URL_AUTHED: 'https://auth.bldrs.ai',
-  GITHUB_BASE_URL_UNAUTHED: 'https://unauth.bldrs.ai',
-}))
-
-
 /**
  * A fake Worker implementation for testing purposes.
  *
@@ -52,11 +45,9 @@ describe('OPFSService module', () => {
   test('initializeWorker creates a new worker when none exists', () => {
     const worker = opfsService.initializeWorker()
     expect(worker).toBeInstanceOf(FakeWorker)
-    expect(worker.postMessage).toHaveBeenCalledWith({
-      command: 'initializeWorker',
-      GITHUB_BASE_URL_AUTHED: 'https://auth.bldrs.ai',
-      GITHUB_BASE_URL_UNAUTHED: 'https://unauth.bldrs.ai',
-    })
+    // No GitHub API base: the worker asks GitHub nothing (the page passes the
+    // commit an entry is named by).
+    expect(worker.postMessage).not.toHaveBeenCalled()
   })
 
   test('initializeWorker returns the same worker if already initialized', () => {
@@ -175,7 +166,8 @@ describe('OPFSService module', () => {
   test('opfsDownloadModel posts the correct message when the worker is initialized', () => {
     const worker = opfsService.initializeWorker()
     const dummyProgress = jest.fn()
-    opfsService.opfsDownloadModel('https://bldrs.ai/model', 'sha123', 'modelPath.txt', 'ownerX', 'repoY', 'main', 'token123', dummyProgress)
+    opfsService.opfsDownloadModel('https://bldrs.ai/model', 'sha123', 'modelPath.txt', 'ownerX', 'repoY', 'main',
+      {hash: 'commit123', date: 1}, dummyProgress)
     expect(worker.postMessage).toHaveBeenCalledWith({
       command: 'downloadModel',
       objectUrl: 'https://bldrs.ai/model',
@@ -184,14 +176,14 @@ describe('OPFSService module', () => {
       owner: 'ownerX',
       repo: 'repoY',
       branch: 'main',
-      accessToken: 'token123',
+      commit: {hash: 'commit123', date: 1},
       onProgress: dummyProgress,
     })
   })
 
   test('opfsWriteBase64Model posts the correct message when the worker is initialized', () => {
     const worker = opfsService.initializeWorker()
-    opfsService.opfsWriteBase64Model('base64Content', 'shaBase64', 'modelPath.txt', 'ownerX', 'repoY', 'main', 'token123')
+    opfsService.opfsWriteBase64Model('base64Content', 'shaBase64', 'modelPath.txt', 'ownerX', 'repoY', 'main', null)
     expect(worker.postMessage).toHaveBeenCalledWith({
       command: 'writeBase64Model',
       content: 'base64Content',
@@ -200,7 +192,7 @@ describe('OPFSService module', () => {
       owner: 'ownerX',
       repo: 'repoY',
       branch: 'main',
-      accessToken: 'token123',
+      commit: null,
     })
   })
 

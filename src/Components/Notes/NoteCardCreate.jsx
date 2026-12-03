@@ -5,6 +5,7 @@ import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import {createIssue, getIssueComments} from '../../net/github/Issues'
 import {createComment} from '../../net/github/Comments'
+import {GitHubRateLimitError, rateLimitMessage} from '../../net/github/rateLimit'
 import {assertStringNotEmpty} from '../../utils/assert'
 import {TooltipIconButton} from '../Buttons'
 import {PlacemarkHandlers as placemarkHandlers} from '../Markers/MarkerControl'
@@ -31,6 +32,7 @@ export default function NoteCardCreate({
   const setComments = useStore((state) => state.setComments)
   const notes = useStore((state) => state.notes)
   const setNotes = useStore((state) => state.setNotes)
+  const setSnackMessage = useStore((state) => state.setSnackMessage)
   const selectedNoteId = useStore((state) => state.selectedNoteId)
   const toggleIsCreateNoteVisible = useStore((state) => state.toggleIsCreateNoteVisible)
   const [title, setTitle] = useState('')
@@ -101,7 +103,15 @@ export default function NoteCardCreate({
     const res = await createComment(repository, noteNumber, commentPayload, accessToken)
     setBody('')
     incrementCommentNumber()
-    fetchComments()
+    fetchComments().catch((e) => {
+      // The comment is posted; only the list's refresh failed. GitHub's
+      // hourly limit says what it is (net/github/rateLimit.js) rather than
+      // becoming an unhandled rejection in Sentry. Anything else still does.
+      if (!(e instanceof GitHubRateLimitError)) {
+        throw e
+      }
+      setSnackMessage({text: `Notes: ${rateLimitMessage(e)}`, autoDismiss: true})
+    })
     const createdComment = res.data
     const processedComment =
     {
