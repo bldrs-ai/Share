@@ -17,8 +17,8 @@ import {storeStatePort} from '../store/statePort'
  *   meanwhile (the next view may have bound its own). They were the
  *   session's before 2b, which put DOM writes in the session layer.
  * - **Unbind** removes those, stops listening, and detaches the root,
- *   keeping what the detach returns (`session.viewState`) for a next attach.
- *   Idempotent.
+ *   keeping what the detach returns (`session.viewState`) for a next attach,
+ *   its camera only once the model was framed (`isFramed`). Idempotent.
  *
  * A switch still builds a new viewer: CadView unbinds before the viewer it
  * shows in is disposed (`initViewerCb`), and binds the session's root in the
@@ -48,6 +48,26 @@ export class RootBinding {
     // `attached` settles once the filled root's model is bound
     // (ShareViewer#attach).
     this.attached = viewer.attach(session.root, {statePort: storeStatePort, viewState, isCameraPinned})
+    // Whether the camera is a pose to keep at the unbind: one the attach put
+    // back or a `#c:` link pinned, or the end-of-load placement's (CadView
+    // calls `markFramed` after Containers/modelPlacement.js). A root left
+    // mid-load holds the pose the load's follow made of the geometry
+    // streamed so far, or the home pose before any (viewer/loadFollow.js):
+    // kept, a return restored it and skipped the fit, so the model came back
+    // cropped and off-centre (owner's preview test of #2448, a PSB-class
+    // 860 MB IFC left mid-load). Unframed, the unbind keeps no camera, so the
+    // return starts from home and is framed as a first open is.
+    this.isFramed = Boolean(viewState?.camera) || isCameraPinned?.() === true
+  }
+
+
+  /**
+   * The model's placement ran: it framed the camera, or left it where a `#c:`
+   * link or the user (during the load) put it. Either way the pose is one to
+   * keep.
+   */
+  markFramed() {
+    this.isFramed = true
   }
 
 
@@ -90,7 +110,11 @@ export class RootBinding {
       }
     }
     this.windowHandlers = {}
-    this.session.viewState = this.viewer.detach(this.session.root) ?? this.session.viewState ?? null
+    const viewState = this.viewer.detach(this.session.root)
+    if (viewState && !this.isFramed) {
+      viewState.camera = null
+    }
+    this.session.viewState = viewState ?? this.session.viewState ?? null
   }
 }
 
@@ -105,6 +129,7 @@ export class RootBinding {
  */
 export const NO_BINDING = Object.freeze({
   bindWindowHandler: () => undefined,
+  markFramed: () => undefined,
   unbind: () => undefined,
   isFor: () => false,
 })

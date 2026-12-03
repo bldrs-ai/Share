@@ -176,6 +176,27 @@ function cameraLimits(page: Page): Promise<number[]> {
 
 
 /**
+ * How far a fit of the model shown would move the camera, as a fraction of
+ * its distance to the target: about 0 for a camera the end-of-load placement
+ * framed. camera-controls answers a transition's end pose at once
+ * (`getPosition`'s `receiveEndValue`), so nothing waits for it.
+ *
+ * @param page
+ * @return the move
+ */
+function refitMove(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const {viewer, model} = (window as any).store.getState()
+    const controls = viewer.context.getCameraControls()
+    const before = controls.getPosition()
+    const distance = before.distanceTo(controls.getTarget())
+    viewer.context.fitModelToFrame(model)
+    return controls.getPosition().distanceTo(before) / distance
+  })
+}
+
+
+/**
  * Wait until the session opened `nth` (0 = first) is at rest: its load and
  * GLB write done, its engine and scene dropped.
  *
@@ -363,6 +384,29 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect(workers.length, 'no engine started for the return').toBe(boxWorkers)
       expect(await isSameDocument(page)).toBe(true)
     })
+
+  // Owner's preview test of #2448 (a PSB-class 860 MB IFC left mid-load, then
+  // a STEP): back on it, the model was cropped and off-centre. The leave had
+  // kept the pose of a load not yet framed, which the return put back and
+  // left (the kept camera skips the fit). Held at its index here, box.ifc has
+  // streamed nothing when it is left, so its camera is still at home.
+  test('a model left before its framing is framed on return, not put back where its load had the camera', async ({page}) => {
+    await holdLoadAtIndex(page, 2)
+    await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'home')
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await waitForHeldLoad(page)
+    await openNext(page, 'home', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'wall')
+    await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
+    await waitForRest(page, 1)
+
+    await openNext(page, 'wall', BOX_LINK, BOX_PATH)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+    expect(await refitMove(page), 'framed: a fit of the model leaves the camera where it is').toBeLessThan(0.01)
+  })
 
   // The view code of a run whose load has resolved waits for a return
   // (LoadJob#whenShown) rather than unwinding: the return goes on from there,

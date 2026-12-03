@@ -8,7 +8,7 @@ import {RootBinding} from './rootBinding'
  */
 function makeViewer() {
   let attached = null
-  return {
+  const viewer = {
     attach: jest.fn((root) => {
       attached = root
       return Promise.resolve()
@@ -18,12 +18,15 @@ function makeViewer() {
         return null
       }
       attached = null
-      return {camera: null, planes: [], visibility: null}
+      return {camera: viewer.camera, planes: [], visibility: null}
     }),
+    // What the double's detach captures as the camera: none by default.
+    camera: null,
     get attached() {
       return attached
     },
   }
+  return viewer
 }
 
 
@@ -90,5 +93,30 @@ describe('Containers/RootBinding', () => {
     // Unbound, it binds nothing more.
     binding.bindWindowHandler('ondblclick', () => 'late')
     expect(window.ondblclick).toBeNull()
+  })
+
+  // Owner's preview test of #2448: a model left mid-load came back at the
+  // pose its load's follow had made of the geometry so far (or the home pose
+  // before any), because the return restored that and skipped the fit.
+  it('keeps the camera at the unbind only once the model was framed, put back, or pinned by a link', () => {
+    const pose = {position: [1, 2, 3], target: [0, 0, 0]}
+    const keptAfter = (bind) => {
+      const session = host.open(`m${Math.random()}`)
+      const viewer = makeViewer()
+      viewer.camera = pose
+      bind(session, viewer).unbind()
+      return session.viewState.camera
+    }
+
+    expect(keptAfter((session, viewer) => new RootBinding(session, viewer)), 'left before its framing').toBeNull()
+    expect(keptAfter((session, viewer) => {
+      const binding = new RootBinding(session, viewer)
+      binding.markFramed()
+      return binding
+    }), 'framed by its placement').toBe(pose)
+    expect(keptAfter((session, viewer) => new RootBinding(session, viewer, {viewState: {camera: pose}})),
+      'a kept pose put back').toBe(pose)
+    expect(keptAfter((session, viewer) => new RootBinding(session, viewer, {isCameraPinned: () => true})),
+      'a link\'s pose').toBe(pose)
   })
 })

@@ -731,6 +731,14 @@ export default function CadView({
     }
     binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
     applySelectionMaterials(viewer, theme)
+    // Whether the run's placement frames the model is read from this ref,
+    // which is the view's, not the run's: the run's own camera watch is
+    // still listening (it stops at the run's end), so the user's orbit of the
+    // model shown meanwhile set it. What counts is this model's camera from
+    // here on: a pose the leave kept (a run that put a kept camera back, or
+    // was framed) is taken; one left before its framing kept none
+    // (rootBinding.js `isFramed`), and is framed at the run's end.
+    isCameraTakenDuringLoadRef.current = Boolean(session.viewState?.camera)
     job.joinView()
     await job.viewRun
     if (job.isCurrent() && !job.isComplete && session.loadState === LoadState.LOADING) {
@@ -1593,6 +1601,11 @@ export default function CadView({
     const isCameraTakenDuringLoad = isCameraTakenDuringLoadRef.current
     isCameraTakenDuringLoadRef.current = false
     placeModelInScene(viewer, loadedModel, {location, isCameraTakenDuringLoad, report})
+    // From here the camera is a pose to keep at a leave (rootBinding.js
+    // `isFramed`): before it, a leave keeps none and the return is framed.
+    if (rootBindingRef.current?.isFor(job.session, viewer)) {
+      rootBindingRef.current.markFramed()
+    }
 
     // TODO(pablo): centralize capability check somewhere
     if (loadedModel.ifcManager) {
