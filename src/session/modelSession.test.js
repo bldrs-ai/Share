@@ -147,6 +147,21 @@ describe('session/modelSession', () => {
     expect(host.open('A').path).toBeNull()
   })
 
+  // Found on #2442: a remount across route families binds the next view, and
+  // its first open is of the store's model key, the left model's. Taking the
+  // left view's session over ran it again over a viewer that view disposed.
+  it('gives a view bound since a new session, even for the same model', () => {
+    host.bindView(forget)
+    const first = host.open('A')
+    host.bindView(forget)
+    forget.mockClear()
+    const second = host.open('A')
+    expect(second).not.toBe(first)
+    expect(first.isClosed).toBe(true)
+    expect(forget).toHaveBeenCalledWith({isSwitch: true, left: first})
+    expect(host.open('A')).toBe(second)
+  })
+
   it('keeps the session for the same model (a theme or view-settings rebuild)', () => {
     const session = host.open('A')
     expect(host.open('A')).toBe(session)

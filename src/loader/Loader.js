@@ -1772,6 +1772,13 @@ export function restoreCacheHitPicking(model, isGlbArtifact, {onDepthCap} = {}) 
  * lets an in-memory upload load with no page at all (§6, the headless run).
  * A bare path still takes the page's.
  *
+ * A path that is already a `blob:` URL is returned as it is: an authenticated
+ * Google Drive file reaches here as CadView's `URL.createObjectURL` result
+ * (`blob:https://…/<uuid>`), which the UUID heuristic routes as an upload, and
+ * `new URL` parses it with protocol `blob:` and an empty hostname, so rebuilt
+ * it would read `blob:blob:///<uuid>` (codex on #2442). Before slice 3a the
+ * page's `window.location` supplied the origin, which hid this.
+ *
  * @param {string} filepath
  * @return {string}
  */
@@ -1781,6 +1788,9 @@ export function constructUploadedBlobPath(filepath) {
     l = new URL(filepath)
   } catch {
     l = window.location
+  }
+  if (l.protocol === 'blob:') {
+    return filepath
   }
   const parts = filepath.split('/')
   filepath = parts[parts.length - 1]

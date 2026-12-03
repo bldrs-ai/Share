@@ -380,7 +380,7 @@ after 1b and N (entry 7 went with 1a): entries 8 and 9 are gone.
 **Measured after 2b** (#2324), on its branch: 8 pairs, from 9 on `main`
 after 2a: entry 10 is gone.
 
-**Measured after 3a** (#3A_PR), on its branch: 1 pair, from 8 on `main`
+**Measured after 3a** (#2442), on its branch: 1 pair, from 8 on `main`
 after 2b: entries 11–16 and 20 are gone, and entry 19 is the allowlist.
 `src/layerBoundary.test.js` also reads the source for any import of
 `src/store/` from the engine, model, loader or session layer, and finds
@@ -406,16 +406,16 @@ makes its store imports upward.
 | 8 | loader → viewer | `ProgressiveLoadSession.js` → `three/cameraLimits.js` | 2a (removed, #2423) |
 | 9 | loader → ui | `ShareIfcLoader.js` → `Components/Camera/hashState.js` | 2a (removed, #2423) |
 | 10 | viewer → ui | `three/IfcIsolator.js` → `store/useStore.js` | 2b (removed, #2324) |
-| 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a (removed, #3A_PR) |
-| 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a (removed, #3A_PR) |
-| 13 | loader → ui | `bldrsElementProperties.js` → `store/useStore.js` | 3a (removed, #3A_PR) |
-| 14 | loader → ui | `Loader.js` → `connections/persistence.ts` | 3a (removed, #3A_PR) |
-| 15 | session → ui | `modelSession.js` → `store/useStore.js` | 3a (removed, #3A_PR) |
-| 16 | session → ui | `modelSession.js` → `store/IFCSlice.js` | 3a (removed, #3A_PR) |
+| 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 13 | loader → ui | `bldrsElementProperties.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 14 | loader → ui | `Loader.js` → `connections/persistence.ts` | 3a (removed, #2442) |
+| 15 | session → ui | `modelSession.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 16 | session → ui | `modelSession.js` → `store/IFCSlice.js` | 3a (removed, #2442) |
 | 17 | viewer → ui | `ShareViewer.js` → `Infrastructure/IfcElementsStyleManager.js` | V (removed, #2318) |
 | 18 | viewer → ui | `ShareViewer.js` → `Infrastructure/IfcCustomViewSettings.js` | V (removed, #2318) |
 | 19 | base → ui | `privacy/analytics.js` → `quota/quota.js` | not this redesign: `getTier` for the GA `tier` param. Follow-up: pass the tier in |
-| 20 | loader → ui | `uploadedFileName.js` → `connections/persistence.ts` (added after the count, #2313) | 3a (removed, #3A_PR) |
+| 20 | loader → ui | `uploadedFileName.js` → `connections/persistence.ts` (added after the count, #2313) | 3a (removed, #2442) |
 
 Without M1's two splits (§2.2) and one moved helper (`sizeClass`, a pure
 function `unsupportedSchema.js` takes from `reportLoadDiagnostics.js`)
@@ -1772,7 +1772,7 @@ that takes the store and `utils/location.js` out of the loader. Until
 then it is committed skipped, naming #2031 on the line above (STYLE.md
 §"Assertions must be able to fail", item 2).
 
-**As built in 3a** (#3A_PR): `src/session/headless.test.js` runs, green,
+**As built in 3a** (#2442): `src/session/headless.test.js` runs, green,
 and the guard's exact set is empty. It differs from the sketch above in
 four ways. It imports `src/session/index.js` for the host and
 `LoadState`, and also the loader's `load`, the engine host and the model's
@@ -2473,7 +2473,7 @@ A → B equals a fresh page's B.
     `modelSwitchMemory.spec.ts` (`/v/u` ↔ `/v/p`) are the ones that
     exercise the page-level host.
 - **Rollback:** revert.
-- **As built** (#3A_PR). What the spec named is built as written:
+- **As built** (#2442). What the spec named is built as written:
   `session/modelState.js` (`ModelState`: `get`, `all`, `has`, `set` →
   the changed keys, notifying once with only those, `subscribe`),
   `session/modelStateFields.js`, `store/modelProjection.js`
@@ -2536,7 +2536,22 @@ A → B equals a fresh page's B.
   - *`constructUploadedBlobPath`* reads the origin off the route's own
     URL, which `processFile` resolved against the page's origin, rather
     than `window.location` (§4.3: the loader no longer parses
-    `window.location`; §6).
+    `window.location`; §6). A path that is already a `blob:` URL (a
+    signed-in Drive file, CadView's object URL) is returned as it is: the
+    page's origin used to hide that `new URL` gives it no hostname (codex
+    on #2442).
+  - *A session is reused only under the view that opened it.* A remount
+    across route families binds the next view, whose first open is of the
+    store's model key, the left model's, before the route's own lands.
+    Taking the left view's session over would run it again while the
+    store still showed its model, so `ModelSessionHost#open` makes a new
+    session there, as each view's own host did before 3a. And since the
+    left session is now closed inside that commit, by CadView's effect,
+    `ResidencyControl` builds its controller only for the model the store
+    shows when its effect runs: its render's model can be the one just
+    freed, and measuring those batches threw out of the commit and took
+    the tree down (found on #2442 by the signed-in Drive E2E,
+    `GoogleDriveConnect.spec.ts`, which now loads a picked file to ready).
 
   Tests as specified: `store/modelProjection.test.js` (the unit legs and
   the edit log), `session/modelSession.test.js` (a background session's

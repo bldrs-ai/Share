@@ -253,6 +253,18 @@ describe('Loader exported helpers', () => {
       expect(blobPath.endsWith('/file-uuid')).toBe(true)
       expect(blobPath.includes('folder/sub')).toBe(false)
     })
+
+    // codex on #2442: an authenticated Drive file arrives as CadView's
+    // object URL; `new URL` gives it protocol `blob:` and no hostname.
+    it('returns an object URL as it is (an authenticated Drive file)', () => {
+      const objectUrl = 'blob:https://share.example/9f1c2b7e-1111-4222-8333-444455556666'
+      expect(constructUploadedBlobPath(objectUrl)).toBe(objectUrl)
+    })
+
+    it('takes the origin off a route\'s download URL, not the page', () => {
+      expect(constructUploadedBlobPath('https://share.example:8080/share/v/u/abcd-1234.ifc'))
+        .toBe('blob:https://share.example:8080/abcd-1234.ifc')
+    })
   })
 })
 

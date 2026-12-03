@@ -365,6 +365,8 @@ export class ModelSession {
     this.host = host
     this.modelKey = modelKey
     this.path = path
+    // The host's bound view when this session was opened (`ModelSessionHost#open`).
+    this.view = null
     // The model's per-model fields, the edit log among them: the truth, which
     // the store shows while this session is bound (store/modelProjection.js).
     // Kept after close, so a closed session's late writes have somewhere
@@ -793,9 +795,9 @@ export class ModelSessionHost {
 
   /**
    * The session for `modelKey`, made active. The active session itself when
-   * it is that model's (a theme or view-settings rebuild, an auth re-run, a
-   * selection's element segments in the path), which keeps the path it was
-   * opened with. Otherwise the active session is left (at cap 1, closed), the
+   * it is that model's and was opened under the view bound now (a theme or
+   * view-settings rebuild, an auth re-run, a selection's element segments in
+   * the path), which keeps the path it was opened with. Otherwise the active session is left (at cap 1, closed), the
    * new one bound in the store, and the view's per-model state forgotten,
    * before anything renders the left model's state under the new one.
    *
@@ -806,12 +808,23 @@ export class ModelSessionHost {
    * @return {ModelSession}
    */
   open(modelKey, {path = null} = {}) {
-    if (this.active !== null && this.active.modelKey === modelKey) {
+    if (this.active !== null && this.active.modelKey === modelKey && this.active.view === this.view) {
       return this.active
     }
     const left = this.active
     this.leave(left)
     const session = new ModelSession(this, modelKey, {path})
+    // The view it was opened under. A view bound since (a remount across
+    // route families) never takes it over, even for the same key: its run
+    // would drop the scene while the store still showed the model, so the UI
+    // read freed batches until the run wrote the next one. A new session is
+    // bound, and its empty state shown, first. The remounted view's first
+    // open is of the store's model key, before the route's own lands, so
+    // this is the common case, not a corner (found on #2442 by the signed-in
+    // Drive E2E). Before slice 3a each view had its own host, which made a
+    // new session here too; this keeps that until a session can outlive its
+    // view (slice 3b).
+    session.view = this.view
     this.active = session
     this.projection?.bind(session)
     this.onForget?.({isSwitch: true, left})
