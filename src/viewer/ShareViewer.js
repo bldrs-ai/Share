@@ -152,6 +152,7 @@ function nextPow2(n) {
   return p
 }
 import {areDefinedAndNotNull} from '../utils/assert'
+import {earthLayerFor} from './earth/earthLayer'
 
 
 // Slice 5e (design/new/viewer-replacement.md): enable three's r152+
@@ -248,6 +249,10 @@ export class ShareViewer {
   // gates visibility so the look's setting (and the Render panel's toggle)
   // survives model reloads. Starts as the default look's.
   _groundPlane = null
+  // The Earth under the grounded model (`?feature=earth`), or null.
+  _earth = null
+  // The model whose Earth guest failed, so it isn't asked again (_syncEarth).
+  _earthFailedFor = null
   _shadowEnabled = LOOKS[DEFAULT_LOOK].shadow === true
   // The shadow's set darkness (the Render panel's opacity), and the share of
   // it shown now: MotionAO fades the shadow on AO's tween (`setShadowLevel`).
@@ -506,6 +511,8 @@ export class ShareViewer {
    * @param {object} model the loaded model root (Object3D)
    */
   groundModel(model) {
+    // First: the Earth doesn't need the ground plane or the model's bounds.
+    this._syncEarth(model)
     if (!this._groundPlane || !model) {
       return
     }
@@ -563,6 +570,63 @@ export class ShareViewer {
     })
     // Ground visibility, light pose and shadow casting: none of it is a
     // change the render-on-demand hooks see (renderDemandHooks.js).
+    requestPaint()
+  }
+
+
+  /**
+   * Show the Earth under `model` when it has a place on Earth and
+   * `?feature=earth` is on (viewer/earth/earthLayer.js); drop the Earth of a
+   * model no longer grounded here.
+   *
+   * @param {?object} model the grounded model, or null at a detach
+   * @private
+   */
+  _syncEarth(model) {
+    // The same model again (a re-ground), or one whose guest already failed:
+    // a failed guest isn't asked again until another model is grounded.
+    if (this._earth?.model === model || (model && this._earthFailedFor === model)) {
+      return
+    }
+    // Only another model clears the mark: a detach (null) keeps it, so the
+    // same root re-attached doesn't wait out a failing guest again.
+    if (model) {
+      this._earthFailedFor = null
+    }
+    try {
+      this._earth?.dispose()
+    } catch (e) {
+      console.warn('Earth layer dispose failed:', e)
+    }
+    this._earth = null
+    try {
+      this._earth = model ? earthLayerFor(this, model, {onFailed: (layer) => this._dropFailedEarth(layer)}) : null
+    } catch (e) {
+      console.warn('Earth layer unavailable:', e)
+    }
+    this._applyShadowLevel()
+  }
+
+
+  /**
+   * The guest page failed: take the layer out and give the ground back, so
+   * the model shows as it does without the Earth.
+   *
+   * @param {object} layer the EarthLayer that failed
+   * @private
+   */
+  _dropFailedEarth(layer) {
+    if (this._earth !== layer) {
+      return
+    }
+    this._earthFailedFor = layer.model
+    try {
+      layer.dispose()
+    } catch (e) {
+      console.warn('Earth layer dispose failed:', e)
+    }
+    this._earth = null
+    this._applyShadowLevel()
     requestPaint()
   }
 
@@ -635,7 +699,9 @@ export class ShareViewer {
     if (!ground) {
       return
     }
-    ground.visible = this._shadowEnabled && this._shadowLevel > 0
+    // Under the Earth layer the Earth is the ground: the plane would cover it
+    // round the model (viewer/earth/earthLayer.js).
+    ground.visible = this._earth === null && this._shadowEnabled && this._shadowLevel > 0
     if (ground.material) {
       ground.material.opacity = this._shadowOpacity * this._shadowLevel
     }
@@ -834,6 +900,7 @@ export class ShareViewer {
     }
     const attachment = this._attachment
     this._attachment = null
+    this._syncEarth(null)
     return attachment.detach()
   }
 
