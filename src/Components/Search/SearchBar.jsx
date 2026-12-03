@@ -6,6 +6,7 @@ import {looksLikeLink, githubUrlOrPathToSharePath} from '../../net/github/utils'
 import {processExternalUrl} from '../../routes/routes'
 import {disablePageReloadApprovalCheck} from '../../utils/event'
 import {navWithSearchParamRemoved, navigateToModel} from '../../app/navigate'
+import {SEARCH_QUERY_PARAM} from '../../routes/pageQuery'
 import {assertDefined} from '../../utils/assert'
 import {useIsMobile} from '../Hooks'
 import {SEARCH_BAR_PLACEHOLDER_TEXT} from './component'
@@ -212,7 +213,7 @@ const BLUR_SETTLE_MS = 150
 
 
 /** @type {string} */
-export const QUERY_PARAM = 'q'
+export const QUERY_PARAM = SEARCH_QUERY_PARAM
 
 
 /**

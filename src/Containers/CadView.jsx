@@ -18,6 +18,7 @@ import {InMemoryUploadGoneError} from '../OPFS/messages'
 import {getBrowser} from '../connections/registry'
 import {installEngineDevHook} from '../app/engineDevHook'
 import modelIdentity from '../routes/modelIdentity'
+import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
 import useExistInFeature from '../hooks/useExistInFeature'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
 import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
@@ -2389,7 +2390,7 @@ export default function CadView({
    */
   function applySearchQuery() {
     const sp = new URLSearchParams(window.location.search)
-    let query = sp.get('q')
+    let query = sp.get(SEARCH_QUERY_PARAM)
     if (!query) {
       return false
     }
@@ -3096,7 +3097,7 @@ export default function CadView({
         // selected and would otherwise be skipped.
         const anchors = useStore.getState().selectedAnchorIds ?? []
         const isMultiBack = anchors.length > 1 &&
-          !new URLSearchParams(window.location.search).has('q') &&
+          !new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM) &&
           selectionFitsLink(anchors, viewer)
         // Otherwise only a new path (or tree) selects. A hash-only change —
         // a panel toggled, a hide, the `#sel:` token dropped as a shift-click
