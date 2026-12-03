@@ -71,6 +71,24 @@ describe('viewer/three/Clipper', () => {
       expect(disposeSpy).toHaveBeenCalled()
       expect(clipper._meshClipper).not.toBe(first)
     })
+
+    // Codex on #2445, round 3: CutPlaneMenu's effect, the attach and the
+    // view-terms step each bind the model shown, in no fixed order, and a
+    // rebind by the last one took down the planes the others had put up.
+    // Red with setModel rebuilding for the model already bound.
+    it('keeps the impl, and its planes, for the model already bound', () => {
+      const clipper = new Clipper(makeViewerStub())
+      const model = makeModel()
+      clipper.setModel(model)
+      clipper.createFromNormalAndCoplanarPoint(new Vector3(-1, 0, 0), new Vector3(), 'x', 0)
+      const first = clipper._meshClipper
+      clipper.setModel(model)
+      expect(clipper._meshClipper).toBe(first)
+      expect(clipper.planes.map(({direction}) => direction)).toEqual(['x'])
+      expect(clipper.model).toBe(model)
+      clipper.setModel(null)
+      expect(clipper.model).toBeNull()
+    })
   })
 
 

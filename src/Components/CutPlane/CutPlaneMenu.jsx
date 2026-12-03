@@ -1,5 +1,4 @@
 import React, {ReactElement, useEffect, useState} from 'react'
-import {useLocation} from 'react-router-dom'
 import {Vector3, Box3} from 'three'
 import {Menu, MenuItem, SvgIcon, Typography} from '@mui/material'
 import useStore from '../../store/useStore'
@@ -67,11 +66,8 @@ export default function CutPlaneMenu() {
 
   const [anchorEl, setAnchorEl] = useState(null)
 
-  const location = useLocation()
-
   const isMenuVisible = Boolean(anchorEl)
 
-  debug().log('CutPlaneMenu: location: ', location)
   debug().log('CutPlaneMenu: cutPlanes: ', cutPlanes)
 
   const handleClose = () => {
@@ -90,12 +86,20 @@ export default function CutPlaneMenu() {
   // during a viewer swap (theme change, model reload), which leaves the
   // LoadingBackdrop stuck and blocks subsequent clicks. The plugin
   // instance itself remains alive via the closure.
+  //
+  // The cleanup lets go only of the model it bound: the end of a load or a
+  // return (CadView#applyViewTerms → applyCutPlaneTerms) may have bound the
+  // next model and put its `#cp:` planes up before this effect's cleanup for
+  // the last one runs, and a `setModel(null)` then would take them down.
+  // `setModel` of the model already bound keeps its planes (Clipper#setModel).
   useEffect(() => {
     const clipper = viewer?.clipper
     if (model && clipper && typeof clipper.setModel === 'function') {
       clipper.setModel(model)
       return () => {
-        clipper.setModel(null)
+        if (clipper.model === model) {
+          clipper.setModel(null)
+        }
       }
     }
     return undefined
@@ -124,21 +128,10 @@ export default function CutPlaneMenu() {
     }
   }, [model, viewer])
 
-  useEffect(() => {
-    const planeHash = getHashParams(location, HASH_PREFIX_CUT_PLANE)
-    debug().log('CutPlaneMenu#useEffect: planeHash: ', planeHash)
-    if (planeHash && model && viewer?.clipper) {
-      const planes = getPlanes(planeHash)
-      debug().log('CutPlaneMenu#useEffect: planes: ', planes)
-      if (planes && planes.length) {
-        setIsCutPlaneActive(true)
-        planes.forEach((plane) => {
-          togglePlane(plane)
-        })
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model])
+  // A link's `#cp:` planes are not put up here: CadView's one view-terms step
+  // does it at the end of a load and of a return (applyCutPlaneTerms, below),
+  // after the attach, so a return's kept planes and a link's are decided in
+  // one place (codex on #2445, round 3).
 
   const togglePlane = ({direction, offset = 0}) => {
     if (setLevelInstance) {
@@ -281,8 +274,9 @@ export function resetState(viewer, setCutPlaneDirections, setIsCutPlaneActive) {
  * Take the planes out of the scene and the store, and leave the hash alone.
  * CadView's reset runs on a model or view-settings change, after the location
  * already shows where the user is going, so a `cp:` term there belongs to the
- * model being opened, and this component's [model] effect restores it from
- * the hash (codex review on #2026).
+ * model being opened, and CadView's view-terms step restores it from the hash
+ * at the end of that model's load or return (applyCutPlaneTerms; codex
+ * review on #2026).
  *
  * @param {object} viewer
  * @param {Function} setCutPlaneDirections
@@ -314,6 +308,70 @@ export function removePlanes(viewer) {
     return
   }
   viewer.clipper.deleteAllPlanes()
+}
+
+
+/**
+ * Put up a model's cut planes as its view terms say, in the scene and in the
+ * store together: the cut-plane half of CadView's one view-terms step
+ * (CadView#applyViewTerms), which a load's end and a return to a model kept
+ * in the background (open-t200 slice 3b) both run, so a shared link opened
+ * cold and a return through the same link cut the model the same way.
+ *
+ * - A `#cp:` term wins: the clipper shows exactly its planes, replacing any
+ *   the attach put back from the kept view state, and the store says so. As
+ *   the round-2 rule for the other terms (codex on #2445): a link's terms
+ *   beat what the model was left with.
+ * - Else, on a return, the kept planes (`keptPlanes`: `viewState.planes`,
+ *   which rootAttachment#bindModel_ has already put back in the clipper) go
+ *   into the store too, as a drag's settle writes them (writeDraggedPlanes):
+ *   without it the model showed cut while the Section menu showed no cut,
+ *   and a click on that axis added a second plane (codex on #2445, round 3).
+ * - Else (a load with no `#cp:` term) nothing: the reset at the model change
+ *   left none.
+ *
+ * The `#cp:` term is read, never written: it is already the link's.
+ *
+ * @param {object} viewer
+ * @param {object|null} model the model shown (the store's)
+ * @param {object} options
+ * @param {object} options.location the page's, for the `#cp:` term
+ * @param {Array<object>|null} [options.keptPlanes] a return's kept planes,
+ *   null for a load
+ */
+export function applyCutPlaneTerms(viewer, model, {location, keptPlanes = null}) {
+  const clipper = viewer?.clipper
+  if (!model || !clipper) {
+    return
+  }
+  const {setCutPlaneDirections, setIsCutPlaneActive} = useStore.getState()
+  const linkPlanes = getPlanes(getHashParams(location, HASH_PREFIX_CUT_PLANE))
+  if (linkPlanes.length > 0) {
+    // Bound already, by the menu's effect or the attach, in which case this
+    // keeps the clipper; bound here when the menu is not mounted.
+    clipper.setModel(model)
+    clipper.deleteAllPlanes()
+    const modelCenter = getModelCenter(model)
+    for (const {direction, offset} of linkPlanes) {
+      const {normal, modelCenterOffset} = getPlaneSceneInfo({modelCenter, direction, offset})
+      clipper.createFromNormalAndCoplanarPoint(normal, modelCenterOffset, direction, offset)
+    }
+    clipper.setInteractionEnabled(true)
+    setCutPlaneDirections(linkPlanes.map(({direction, offset}) => ({direction, offset})))
+    setIsCutPlaneActive(true)
+    return
+  }
+  if (!Array.isArray(keptPlanes) || keptPlanes.length === 0) {
+    return
+  }
+  // The menu's planes only: a Q-shortcut plane (no direction) is cut in the
+  // scene but was never in the store, so it is not put there now either.
+  const offsets = getPlanesOffset(viewer, model) ?? {}
+  const directions = keptPlanes
+    .filter(({direction}) => AXIS_DIRECTIONS.includes(direction))
+    .map(({direction, offset}) => ({direction, offset: offsets[direction] ?? offset}))
+  setCutPlaneDirections(directions)
+  setIsCutPlaneActive(directions.length > 0)
 }
 
 

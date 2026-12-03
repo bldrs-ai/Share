@@ -1,11 +1,13 @@
 import React from 'react'
-import {act, render, renderHook} from '@testing-library/react'
+import {captureException} from '@sentry/react'
+import {act, render, renderHook, waitFor} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import Notes from './Notes'
 import {MOCK_NOTES} from './Notes.fixture'
 
 
+jest.mock('@sentry/react', () => ({...jest.requireActual('@sentry/react'), captureException: jest.fn()}))
 window.HTMLElement.prototype.scrollIntoView = jest.fn()
 
 describe('Notes', () => {
@@ -79,5 +81,24 @@ describe('Notes', () => {
     })
     expect(await findByText('testComment_1')).toBeVisible()
     expect(await findByText('testComment_2')).toBeVisible()
+  })
+
+  // GitHub's hourly limit on the comments read is expected and self-healing:
+  // the user is told what it is, and Sentry gets nothing (net/github/rateLimit.js).
+  // __mocks__/api-handlers-github.ts answers every read of this owner with it.
+  it('says GitHub\'s rate limit on a note\'s comments, and keeps it out of Sentry', async () => {
+    const {result} = renderHook(() => useStore((state) => state))
+    captureException.mockClear()
+    await act(() => {
+      result.current.setSnackMessage(null)
+      result.current.setRepository('ratelimitedowner', 'models')
+      result.current.setNotes(MOCK_NOTES)
+    })
+    render(<ShareMock><Notes/></ShareMock>)
+    await act(() => {
+      result.current.setSelectedNoteId(10)
+    })
+    await waitFor(() => expect(result.current.snackMessage?.text).toMatch(/^Notes: GitHub's hourly limit for signed-out/))
+    expect(captureException).not.toHaveBeenCalled()
   })
 })

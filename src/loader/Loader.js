@@ -47,7 +47,7 @@ import {
   instanceMapFromGeometry,
   instanceMapFromTriangleIds,
 } from '../model/IfcInstanceMap'
-import {dereferenceAndProxyDownloadContents} from './urls'
+import {dereferenceAndProxyDownloadContents, gitHubFileCommit} from './urls'
 import BLDLoader from './BLDLoader'
 import {BldrsElementPropertiesReader} from './bldrsElementProperties'
 import {BldrsFaceIdsReader} from '../engine/bldrsFaceIds'
@@ -554,6 +554,11 @@ export async function load(source, ctx = makeLoadContext()) {
           opfsEntryKey = {filePath, shaHash, owner, repo, branch}
           evictOpfsSource = () => deleteFileFromOPFS(filePath, shaHash, owner, repo, branch)
           opfsEntryHint = modelEntryKey(owner, repo, branch, filePath)
+          // Asked now, beside the GLB lookup, and awaited only if the source
+          // has to be stored: the OPFS worker names the entry by it. The same
+          // kept request as useGithubLastModified's, so a cache hit costs
+          // nothing extra (urls.js#gitHubFileCommit).
+          const commitAsk = gitHubFileCommit(owner, repo, branch, filePath, accessToken)
 
           // GitHub gives us a stable upstream sha *before* we download — so
           // the GLB cache lookup can happen pre-download (fastest hit path).
@@ -580,14 +585,14 @@ export async function load(source, ctx = makeLoadContext()) {
           if (!file) {
             if (isBase64) {
               file = await untilAborted(
-                writeBase64Model(derefPath, shaHash, filePath, accessToken, owner, repo, branch, setOpfsFile))
+                writeBase64Model(derefPath, shaHash, filePath, await untilAborted(commitAsk), owner, repo, branch, setOpfsFile))
             } else {
               debug().log(`Loader#load: downloadModel with owner, repo, branch, filePath:`, owner, repo, branch, filePath)
               file = await untilAborted(downloadModel(
                 derefPath,
                 shaHash,
                 filePath,
-                accessToken,
+                await untilAborted(commitAsk),
                 owner,
                 repo,
                 branch,

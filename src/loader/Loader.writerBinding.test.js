@@ -34,6 +34,7 @@ jest.mock('../OPFS/utils', () => ({
 
 jest.mock('./urls', () => ({
   dereferenceAndProxyDownloadContents: jest.fn(),
+  gitHubFileCommit: jest.fn(() => Promise.resolve(null)),
 }))
 
 // Only `exportAndCacheGlb` is replaced; the module's constants stay real

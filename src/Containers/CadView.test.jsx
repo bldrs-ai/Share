@@ -712,7 +712,11 @@ describe('CadView', () => {
       hash: `#${HASH_PREFIX_CAMERA}:1,2,3,4,5,6;${HASH_PREFIX_CUT_PLANE}:x=0`,
     }
     reactRouting.useLocation.mockReturnValue(mockCurrLocation)
-    // The cut-plane menu drives clipping through `viewer.clipper` (a
+    // The planes are put up by CadView's view-terms step at the load's end
+    // (applyViewTerms → applyCutPlaneTerms), which reads the page's hash, as
+    // the `#sel:` and `#d:` terms do, not the router's.
+    window.history.replaceState(null, '', `/?feature=disableEngineWorker${mockCurrLocation.hash}`)
+    // The view-terms step drives clipping through `viewer.clipper` (a
     // `Clipper` instance). Spy at the prototype so the assertion catches
     // the call regardless of which ShareViewer/Clipper instance CadView's
     // `initViewer` builds. `setModel` is stubbed (beforeAll), so this
@@ -736,6 +740,7 @@ describe('CadView', () => {
     // (ConwayEngine#runPump_), so the open's caller is at the index first.
     await waitFor(() => expect(createPlaneSpy).toHaveBeenCalled())
     await actAsyncFlush()
+    window.history.replaceState(null, '', '/?feature=disableEngineWorker')
   })
 
 

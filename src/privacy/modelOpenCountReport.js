@@ -44,7 +44,8 @@ export const SAMPLE_IDS = Object.freeze([
 ])
 
 /** loader/loadAnalytics.js#LOAD_FAILURE_REASONS' values; `none` for a load that didn't fail. */
-export const REASON_CLASSES = Object.freeze(['oom', 'parse', 'unsupported_schema', 'unrecognized_format', 'other', 'none'])
+export const REASON_CLASSES = Object.freeze([
+  'oom', 'parse', 'unsupported_schema', 'unrecognized_format', 'github_rate_limit', 'other', 'none'])
 
 /**
  * loader/loadAnalytics.js#KNOWN_LOAD_PHASES, plus its `none` (no phase seen,

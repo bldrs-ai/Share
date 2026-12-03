@@ -25,7 +25,10 @@ jest.mock('../OPFS/utils', () => ({
   deleteFileFromOPFS: jest.fn(),
   readModelByPathFromOPFS: jest.fn(),
 }))
-jest.mock('./urls', () => ({dereferenceAndProxyDownloadContents: jest.fn()}))
+jest.mock('./urls', () => ({
+  dereferenceAndProxyDownloadContents: jest.fn(),
+  gitHubFileCommit: jest.fn(() => Promise.resolve(null)),
+}))
 
 
 const IFC_TEXT = 'ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'IFC4\'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'

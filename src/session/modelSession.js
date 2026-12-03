@@ -248,8 +248,8 @@ export class LoadJob {
    * The state writer (layering.md §4.3, `ctx.state`): write `partial` into
    * the session's state if this run is current (`isRunCurrent`); else drop
    * it. While the session is the active one, its fields that are not
-   * per-model (`isPropertiesEnabled`, an alert) are the view's and go to it
-   * as well (ModelSession#writeState).
+   * per-model (an alert) are the view's and go to it as well
+   * (ModelSession#writeState).
    *
    * @param {object} partial
    * @return {boolean} whether it was written

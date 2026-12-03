@@ -89,6 +89,39 @@ describe('store/modelProjection', () => {
     }
   })
 
+  // Codex on #2445, round 3: a return to a model kept in the background is no
+  // load, and a load is what derived this from its model, so page-wide it
+  // stayed off after a volume. Red with `isPropertiesEnabled` page-wide
+  // (out of modelStateFields.js#propertiesModelState).
+  it('shows each model whether it has properties: a return from a volume has its own again', () => {
+    const a = session('A')
+    const b = session('B')
+    bindSession(a)
+    expect(useStore.getState().isPropertiesEnabled).toBe(true)
+    bindSession(b)
+    useStore.getState().setIsPropertiesEnabled(false)
+    bindSession(a)
+    expect(useStore.getState().isPropertiesEnabled).toBe(true)
+    bindSession(b)
+    expect(useStore.getState().isPropertiesEnabled).toBe(false)
+  })
+
+  // Codex on #2445, round 3: a load clears the last model's transient rows,
+  // and a return is no load. Red with `transientTreeNodes` page-wide (out of
+  // modelStateFields.js#navTreeModelState).
+  it('keeps each model\'s transient tree rows: B\'s never show in A\'s tree, and A\'s are A\'s again', () => {
+    const a = session('A')
+    const b = session('B')
+    bindSession(a)
+    useStore.getState().addTransientTreeNodes('1/2', [{expressID: 3, label: 'A piece'}])
+    const inA = useStore.getState().transientTreeNodes
+    bindSession(b)
+    expect(useStore.getState().transientTreeNodes).toEqual({})
+    useStore.getState().addTransientTreeNodes('1/2', [{expressID: 4, label: 'B piece'}])
+    bindSession(a)
+    expect(useStore.getState().transientTreeNodes).toEqual(inA)
+  })
+
   // §4.5, "the left session keeps its state": red with the reset or the bind
   // written through the wrapped setter while A is still `bound`.
   it('leaves the left session\'s state as it was, at an unbind and at the next bind', () => {

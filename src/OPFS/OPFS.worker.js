@@ -9,10 +9,6 @@ import * as CacheModule from '../net/github/Cache.js'
 
 /* global FileSystemDirectoryHandle, FileSystemFileHandle, FileSystemSyncAccessHandle */
 
-let GITHUB_BASE_URL_AUTHENTICATED = null
-let GITHUB_BASE_URL_UNAUTHENTICATED = null
-
-
 // Slice size for the chunked file copy in `renameFileInOPFS`'s fallback.
 // 4MiB matches the source-spill window size Conway pages from OPFS, and
 // keeps peak memory bounded on iOS where the whole point of copying in
@@ -67,18 +63,6 @@ function isOwnPathFreeMessage(message) {
 
 
 /**
- * Pick the GitHub API base URL: use the OAuth-injecting bldrs proxy when a
- * user token is present, otherwise hit GitHub directly.
- *
- * @param {string} accessToken
- * @return {string}
- */
-function ghApiBase(accessToken) {
-  return accessToken ? GITHUB_BASE_URL_AUTHENTICATED : GITHUB_BASE_URL_UNAUTHENTICATED
-}
-
-
-/**
  * Post a reply to the main thread, stamped with the id of the request that
  * produced it.
  *
@@ -107,13 +91,7 @@ function postReply(message, requestId) {
 self.addEventListener('message', async (event) => {
   const requestId = event.data.requestId
   try {
-    if (event.data.command === 'initializeWorker') {
-      const {GITHUB_BASE_URL_AUTHED, GITHUB_BASE_URL_UNAUTHED} =
-      assertValues(event.data, ['GITHUB_BASE_URL_AUTHED', 'GITHUB_BASE_URL_UNAUTHED'])
-
-      GITHUB_BASE_URL_AUTHENTICATED = GITHUB_BASE_URL_AUTHED
-      GITHUB_BASE_URL_UNAUTHENTICATED = GITHUB_BASE_URL_UNAUTHED
-    } else if (event.data.command === 'writeObjectURLToFile') {
+    if (event.data.command === 'writeObjectURLToFile') {
       const {objectUrl, fileName} =
       assertValues(event.data, ['objectUrl', 'fileName'])
       await writeFileToOPFS(objectUrl, fileName, requestId)
@@ -153,15 +131,15 @@ self.addEventListener('message', async (event) => {
             ['objectUrl', 'commitHash', 'owner', 'repo', 'branch', 'onProgress', 'originalFilePath'])
       await downloadModelToOPFS(objectUrl, commitHash, originalFilePath, owner, repo, branch, onProgress, requestId)
     } else if (event.data.command === 'downloadModel') {
-      const {objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, onProgress} =
+      const {objectUrl, shaHash, originalFilePath, owner, repo, branch, commit, onProgress} =
       assertValues(event.data,
-        ['objectUrl', 'shaHash', 'originalFilePath', 'owner', 'repo', 'branch', 'accessToken', 'onProgress'])
-      await downloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, onProgress, requestId)
+        ['objectUrl', 'shaHash', 'originalFilePath', 'owner', 'repo', 'branch', 'commit', 'onProgress'])
+      await downloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, commit, onProgress, requestId)
     } else if (event.data.command === 'writeBase64Model') {
-      const {content, shaHash, originalFilePath, owner, repo, branch, accessToken} =
-      assertValues(event.data, ['content', 'shaHash', 'originalFilePath', 'owner', 'repo', 'branch', 'accessToken'])
+      const {content, shaHash, originalFilePath, owner, repo, branch, commit} =
+      assertValues(event.data, ['content', 'shaHash', 'originalFilePath', 'owner', 'repo', 'branch', 'commit'])
 
-      await writeBase64Model(content, shaHash, originalFilePath, owner, repo, branch, accessToken, requestId)
+      await writeBase64Model(content, shaHash, originalFilePath, owner, repo, branch, commit, requestId)
     } else if (event.data.command === 'doesFileExist') {
       const {commitHash, originalFilePath, owner, repo, branch} =
           assertValues(event.data,
@@ -362,39 +340,6 @@ export async function deleteAllEntries(dirHandle, prefix = '') {
     }
   }
   return skipped
-}
-
-
-/**
- * Fetch the latest commit hash
- *
- * @param {string} baseURL - The base URL to fetch the latest commit hash from.
- * @param {string} owner - The owner of the repository.
- * @param {string} repo - The repository name.
- * @param {string} filePath - The path to the file.
- * @param {string} accessToken - The access token to use for the request.
- * @param {string} branch - The branch to fetch the latest commit hash from.
- * @return {Promise<string>} The latest commit hash.
- */
-export async function fetchLatestCommitHash(baseURL, owner, repo, filePath, accessToken, branch) {
-  const url = `${baseURL}/repos/${owner}/${repo}/commits?sha=${branch}&path=${filePath}`
-  const headers = accessToken ? {Authorization: `Bearer ${accessToken}`} : {}
-
-  const response = await fetch(url, {headers})
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch commits: ${response.statusText}`)
-  }
-
-  const data = await response.json()
-
-  if (data.length === 0) {
-    throw new Error('No commits found for the specified file.')
-  }
-
-  const latestCommit = data[0]
-  const latestCommitHash = latestCommit.sha
-  return {hash: latestCommitHash, date: new Date(latestCommit.commit.author.date).getTime()}
 }
 
 
@@ -856,9 +801,9 @@ export function base64ToBlob(base64, mimeType = 'application/octet-stream') {
 
 
 /**
- * Fetch the latest commit hash, rename the OPFS entry to its final
- * `<segment>.<shaHash>.<commitHash>` name, refresh the cache, and post a
- * single terminal completed event with the post-rename File.
+ * Rename the OPFS entry to its final `<segment>.<shaHash>.<commitHash>` name
+ * after the commit the page passed in, refresh the cache, and post a single
+ * terminal completed event with the post-rename File.
  *
  * Centralizes the "rename, then hand the caller a stable File" sequence
  * that fixes Safari's WebKitBlobResource error 1: posting the pre-rename
@@ -866,10 +811,12 @@ export function base64ToBlob(base64, mimeType = 'application/octet-stream') {
  * WebKit, so `arrayBuffer()` on the caller side fails. Doing the rename
  * before postMessage avoids the race entirely.
  *
- * If the commit-hash fetch or rename fails (e.g. offline, GitHub down,
- * Safari rename glitch), we still post a `download` event with the
- * original handle so the load completes — the user just doesn't get
- * commit-pinning on this load.
+ * If there is no commit (the page's ask failed: offline, GitHub down, rate
+ * limited) or the rename fails (a Safari rename glitch), we still post a
+ * `download` event with the original handle so the load completes — the
+ * user just doesn't get commit-pinning on this load. The worker never asks
+ * GitHub itself: the page's ask is the one every other caller shares
+ * (net/github/keptReads.js).
  *
  * @param {FileSystemDirectoryHandle} modelDirectoryHandle
  * @param {FileSystemFileHandle} modelBlobFileHandle Pre-rename handle.
@@ -879,10 +826,11 @@ export function base64ToBlob(base64, mimeType = 'application/octet-stream') {
  * @param {string} owner
  * @param {string} repo
  * @param {string} branch
- * @param {string} accessToken
+ * @param {{hash: string, date: number}|null} commit the file's latest commit
+ *   on the branch, from the page, or null
  * @param {number|null} fallbackLastModified Last-modified from cache, used
- * @param {string} [requestId] Id of the originating request, stamped on every reply; see postReply.
  *   when rename succeeds but commit-date didn't come back (legacy cache rows).
+ * @param {string} [requestId] Id of the originating request, stamped on every reply; see postReply.
  */
 export async function postFinalDownloadEventAfterRename(
   modelDirectoryHandle,
@@ -893,17 +841,15 @@ export async function postFinalDownloadEventAfterRename(
   owner,
   repo,
   branch,
-  accessToken,
+  commit,
   fallbackLastModified, requestId) {
   let finalFileHandle = modelBlobFileHandle
   let renamed = false
   let lastModifiedGithub = fallbackLastModified
 
   try {
-    const commitResult = await fetchLatestCommitHash(
-      ghApiBase(accessToken), owner, repo, originalFilePath, accessToken, branch)
-    const _commitHash = commitResult && commitResult.hash
-    const _commitDate = commitResult && commitResult.date
+    const _commitHash = commit && commit.hash
+    const _commitDate = commit && commit.date
 
     if (_commitHash !== null && _commitHash !== undefined) {
       const pathSegments = safePathSplit(originalFilePath)
@@ -923,7 +869,7 @@ export async function postFinalDownloadEventAfterRename(
     }
   } catch (_) {
     // Fall through: post the un-renamed file. Don't fail the load over a
-    // GitHub commits-API hiccup or a Safari OPFS rename glitch — the user
+    // Safari OPFS rename glitch — the user
     // can still view the model, they just won't get commit-pinning.
   }
 
@@ -946,10 +892,10 @@ export async function postFinalDownloadEventAfterRename(
  * @param {string} owner - The owner of the repository.
  * @param {string} repo - The repository name.
  * @param {string} branch - The branch name
- * @param {string} accessToken - The access token
+ * @param {{hash: string, date: number}|null} commit - The file's latest commit, from the page
  * @param {string} [requestId] Id of the originating request, stamped on every reply; see postReply.
  */
-export async function writeBase64Model(content, shaHash, originalFilePath, owner, repo, branch, accessToken, requestId) {
+export async function writeBase64Model(content, shaHash, originalFilePath, owner, repo, branch, commit, requestId) {
   let _etag = null
   let commitHash = null
   let cleanEtag = null
@@ -999,14 +945,14 @@ export async function writeBase64Model(content, shaHash, originalFilePath, owner
           return
         }
 
-        // No commit hash — we'll fetch one and rename. Defer posting the
+        // No commit hash cached — rename by the page's commit. Defer posting the
         // terminal event until AFTER the rename so the File reference handed
         // to the caller is the post-rename one (Safari invalidates the
         // pre-rename File's blob backing → WebKitBlobResource error 1).
         await postFinalDownloadEventAfterRename(
           modelDirectoryHandle, modelBlobFileHandle,
           originalFilePath, shaHash, cacheKey,
-          owner, repo, branch, accessToken, null /* lastModifiedGithub */, requestId)
+          owner, repo, branch, commit, null /* lastModifiedGithub */, requestId)
       } else {
         // we don't have it stored and need to decode the base64 blob to file and write to OPFS
         const blob = base64ToBlob(content)
@@ -1020,11 +966,11 @@ export async function writeBase64Model(content, shaHash, originalFilePath, owner
 
           // Caller (us) now posts the terminal event after rename. The
           // helper falls back to a `download` event with the original file
-          // if commit-hash fetch or rename fails.
+          // if there is no commit or the rename fails.
           await postFinalDownloadEventAfterRename(
             modelDirectoryHandle, modelBlobFileHandle,
             originalFilePath, shaHash, cacheKey,
-            owner, repo, branch, accessToken, null /* lastModifiedGithub */, requestId)
+            owner, repo, branch, commit, null /* lastModifiedGithub */, requestId)
         }
       }
     } catch (error) {
@@ -1044,12 +990,12 @@ export async function writeBase64Model(content, shaHash, originalFilePath, owner
  * @param {string} owner - The owner of the repository.
  * @param {string} repo - The repository name.
  * @param {string} branch - The branch to fetch the latest commit hash from.
- * @param {string} accessToken - The access token to use for the request.
+ * @param {{hash: string, date: number}|null} commit - The file's latest commit, from the page
  * @param {Function} onProgress - The function to call when the progress changes.
  * @param {string} [requestId] Id of the originating request, stamped on every reply; see postReply.
  * @return {Promise<void>}
  */
-export async function downloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, onProgress, requestId) {
+export async function downloadModel(objectUrl, shaHash, originalFilePath, owner, repo, branch, commit, onProgress, requestId) {
   let commitHash = null
   let lastModifiedGithub = null
   let cleanEtag = null
@@ -1105,12 +1051,12 @@ export async function downloadModel(objectUrl, shaHash, originalFilePath, owner,
           return
         }
 
-        // No commit hash yet — fetch and rename BEFORE posting the file.
+        // No commit hash cached — rename by the page's commit BEFORE posting the file.
         // See postFinalDownloadEventAfterRename for the Safari rationale.
         await postFinalDownloadEventAfterRename(
           modelDirectoryHandle, modelBlobFileHandle,
           originalFilePath, shaHash, cacheKey,
-          owner, repo, branch, accessToken, lastModifiedGithub, requestId)
+          owner, repo, branch, commit, lastModifiedGithub, requestId)
       } else {
         // we don't have it and need to fetch
         const result = await fetchRGHUC(objectUrl)
@@ -1141,7 +1087,7 @@ export async function downloadModel(objectUrl, shaHash, originalFilePath, owner,
         await postFinalDownloadEventAfterRename(
           modelDirectoryHandle, modelBlobFileHandle,
           originalFilePath, shaHash, cacheKey,
-          owner, repo, branch, accessToken, lastModifiedGithub, requestId)
+          owner, repo, branch, commit, lastModifiedGithub, requestId)
       }
     } catch (error) {
       // Don't leave the listener hanging — surface the error so the caller's
