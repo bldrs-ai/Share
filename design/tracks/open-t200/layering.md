@@ -2862,7 +2862,10 @@ one session; the drawer UI is theirs. With it, the drawer's
   - *The drawer's stages.* `sessions()` gains `stage`: loading →
     caching → cached → evicted, and ready or failed. A subscriber is
     told when the stage changes without a load state change (the run
-    loaded, its writer started or ended: `ModelSession#noteStage_`). A mesh model
+    loaded, its writer started or ended: `ModelSession#noteStage_`). A run loaded in the
+    background with no writer running reads `ready`, never `loading`
+    again: a mesh model, a write that failed, or a write done just
+    before the rest. A mesh model
     writes no artifact, so it never rests: kept ready, its returns
     are resumes.
   - *Lost at rest, kept by the link:* the isolation (part of

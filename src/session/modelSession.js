@@ -577,17 +577,25 @@ export class ModelSession {
   /**
    * Decision 12's stage, for the drawer: the load state, with `caching` for
    * a session whose model is up (or loaded in the background) while its
-   * GLB writer runs.
+   * GLB writer runs. A run loaded in the background with no writer running
+   * reads `ready`: its model is there, and a return shows it without a load
+   * (`ReturnKind.REJOIN`), though its load state stays LOADING until its
+   * view code finishes on screen. That is a model that writes no artifact
+   * (a mesh format) or whose write failed, so it never rests, and one
+   * whose write is done, just before it rests (`cached`). Never `loading`
+   * once loaded (review of #2446, round 2).
    *
    * @return {string} `loading`, `caching`, `ready`, `cached`, `evicted`, `failed` or `closed`
    */
   stage() {
+    const isLoadedInBackground = this.loadState_ === LoadState.LOADING && this.job?.isLoaded === true &&
+      !this.isActive()
     const isLoadedRun = this.loadState_ === LoadState.READY ||
       (this.loadState_ === LoadState.LOADING && this.job?.isLoaded === true)
     if (isLoadedRun && this.state.get('isCacheWriteInFlight') === true) {
       return 'caching'
     }
-    return this.loadState_
+    return isLoadedInBackground ? LoadState.READY : this.loadState_
   }
 
   /** @return {string} a LoadState */
@@ -601,7 +609,6 @@ export class ModelSession {
       return
     }
     this.loadState_ = loadState
-    this.lastStage_ = this.stage()
     this.syncLeases_()
     this.scheduleRest_()
     this.host.notify_()
@@ -630,9 +637,7 @@ export class ModelSession {
    * @private
    */
   noteStage_() {
-    const stage = this.stage()
-    if (stage !== this.lastStage_) {
-      this.lastStage_ = stage
+    if (this.stage() !== this.lastStage_) {
       this.host.notify_()
     }
   }
@@ -1631,6 +1636,11 @@ export class ModelSessionHost {
 
   /** @private */
   notify_() {
+    // What the subscribers are told is every session's stage as it is now
+    // (ModelSession#noteStage_ compares against it).
+    for (const session of this.held.values()) {
+      session.lastStage_ = session.stage()
+    }
     for (const listener of [...this.listeners]) {
       try {
         listener()

@@ -227,9 +227,11 @@ describe('session/ModelSessionHost', () => {
       job.markLoaded()
       expect(changes).toHaveBeenCalledTimes(1)
       expect(stageOfA()).toBe('caching')
+      // A write that failed (no artifact): loaded, kept, never resting, and
+      // never `loading` again; a return shows it without a load.
       job.set({isCacheWriteInFlight: false})
       expect(changes).toHaveBeenCalledTimes(2)
-      expect(stageOfA()).toBe(LoadState.LOADING)
+      expect(stageOfA(), 'ready without a cache').toBe(LoadState.READY)
       // A ready session's writer: ready → caching → ready.
       const b = host.active
       b.job.set({isCacheWriteInFlight: true})
