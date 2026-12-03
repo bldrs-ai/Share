@@ -51,7 +51,9 @@ const UNHOOKED_MUTATION = new RegExp([
   String.raw`\.emissive\.`,
   String.raw`\.layers\.(enable|disable|set)\(`,
 ].join('|'))
-const ASKS = /requestPaint\(|\.invalidate\w*\(|keepPainting\(/
+// `requestPaintOf(object)` (model/loadEvents.js) is `requestPaint()` unless
+// the object is under a root no viewer shows (open-t200 slice 3b).
+const ASKS = /requestPaint(Of)?\(|\.invalidate\w*\(|keepPainting\(/
 
 const ASKS_FOR_PAINT = 'asks'
 

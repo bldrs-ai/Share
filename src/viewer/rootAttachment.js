@@ -89,9 +89,16 @@ export class RootAttachment {
     const models = modelsOfRoot(root)
     models.forEach((model) => this.register_(model))
     this.attachView_()
-    if (viewState?.camera) {
+    // A `#c:` link pins the camera whether the root comes back filled or
+    // shown afresh: the UI applies the link's pose as it binds the root
+    // (Containers/CadView.jsx#bindRoot, after the left model's leave), and
+    // the kept pose must not overwrite it (a return through a link or a
+    // history entry to a model kept in the background; codex on #2445,
+    // rounds 2 and 6). The kept pose is for a return that names none.
+    const isPinned = this.isCameraPinned()
+    if (viewState?.camera && !isPinned) {
       restoreCamera(viewer, viewState.camera)
-    } else if (!this.isCameraPinned()) {
+    } else if (!isPinned) {
       // A root shown afresh starts from the camera a new viewer has, as every
       // open did with a viewer per open. With one viewer for the page
       // (utils/singleViewerMode.js) the camera is the last model's, and the
@@ -99,9 +106,7 @@ export class RootAttachment {
       // its direction: the next model was framed from wherever the user, or
       // a `#c:` link, had left the last one (a Back to a STEP assembly after
       // a sample's link pose showed it from below and behind, its cutaway
-      // turned away). Not when a `#c:` link pins the camera: the UI has
-      // applied, or will apply, the link's pose (Camera/CameraControl.jsx),
-      // and the load leaves it there.
+      // turned away).
       homeCamera(viewer)
     }
     requestPaint()
@@ -205,7 +210,17 @@ export class RootAttachment {
         return
       }
       if (viewState?.visibility) {
+        // The hides go back on the model through the isolator's hide, which
+        // drops a hidden element from the selection, as a hide does. The
+        // state already says what is selected: a selected element the user
+        // then hid with H stays selected (H toggles it back), and putting the
+        // view back must leave the state as the detach did (slice 3b: a
+        // return to a model kept in the background).
+        const selection = this.statePort?.get?.().selectedElements
         restoreVisibility(isolator, viewState.visibility)
+        if (Array.isArray(selection)) {
+          this.statePort.set({selectedElements: selection})
+        }
       }
       isolator.paintSelectionFromState()
     }

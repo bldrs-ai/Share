@@ -186,7 +186,9 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
       handle = h
     }})
     expect(model).toBeTruthy()
-    expect(createEngineModelLoad).toHaveBeenCalledWith({format: 'step', report: null, acquire: expect.any(Function)})
+    expect(createEngineModelLoad).toHaveBeenCalledWith({
+      format: 'step', report: null, acquire: expect.any(Function), scope: expect.any(Function),
+    })
     expect(spawnWorker).toHaveBeenCalledTimes(1)
     expect(engineParse).toHaveBeenCalledTimes(1)
     expect(IncrementalBatchedBuilder.mock.calls[0][0]).toBe(facade)
@@ -198,7 +200,9 @@ describe('loader/ShareIfcLoader with ?feature=engineWorker', () => {
     const loader = makeLoader()
     loader.type = 'ifc'
     await loader.parse(new ArrayBuffer(4), jest.fn(), jest.fn(), {root: createModelRoot()})
-    expect(createEngineModelLoad).toHaveBeenCalledWith({format: 'ifc', report: null, acquire: expect.any(Function)})
+    expect(createEngineModelLoad).toHaveBeenCalledWith({
+      format: 'ifc', report: null, acquire: expect.any(Function), scope: expect.any(Function),
+    })
   })
 
   it('a format no engine worker parses runs on a page engine of its own', async () => {

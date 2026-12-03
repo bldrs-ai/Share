@@ -1,5 +1,6 @@
 import {useEffect, useRef} from 'react'
 import {recentsLedger} from '../connections/persistence'
+import {reportEngineEviction} from '../app/sessionEvent'
 import {getEngineHost} from '../engine/EngineHost'
 import {load} from '../loader/Loader'
 import {LoadReporter} from '../loader/loadProgress'
@@ -42,9 +43,16 @@ import {storeProjection} from '../store/modelProjection'
 export default function useModelSessionHost(onForget) {
   const onForgetRef = useRef(onForget)
   onForgetRef.current = onForget
+  const engineHost = getEngineHost()
+  // Admission's evictions, counted (EngineHost#evictOwner_): expected and
+  // self-healing, so never Sentry, and through the cookieless session-event
+  // report, since browser GA is off (#2354; app/sessionEvent.js). Set here,
+  // as the session's reporter is, because the engine layer reaches no
+  // reporting module.
+  engineHost.setEvictionReporter(reportEngineEviction)
   const host = getModelSessionHost().configure({
     makeReport: (options) => new LoadReporter(options),
-    engineHost: getEngineHost(),
+    engineHost,
     load,
     env: {recents: recentsLedger},
     projection: storeProjection,

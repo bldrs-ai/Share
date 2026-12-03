@@ -5,7 +5,7 @@ import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import model from '../../__mocks__/MockModel.js'
 import ShareControl from '../Share/ShareControl'
-import CutPlaneMenu from './CutPlaneMenu'
+import CutPlaneMenu, {applyCutPlaneTerms} from './CutPlaneMenu'
 import {HASH_PREFIX_CUT_PLANE, getPlanesFromHash} from './hashState'
 
 
@@ -56,23 +56,6 @@ describe('CutPlaneMenu', () => {
   })
 
 
-  it('X Section in URL', async () => {
-    render(
-      <ShareMock
-        initialEntries={[`/v/p/index.ifc#${HASH_PREFIX_CUT_PLANE}:x`]}
-      >
-        <CutPlaneMenu/>
-      </ShareMock>)
-    const {result} = renderHook(() => useStore((state) => state))
-    const viewer = __getShareViewerMockSingleton()
-    await act(() => {
-      result.current.setViewer(viewer)
-    })
-    const callCreatePlanes = viewer.clipper.createFromNormalAndCoplanarPoint.mock.calls
-    expect(callCreatePlanes.length).toBe(1)
-  })
-
-
   it('Plane in the scene', async () => {
     const {getByTestId, getByText, getByTitle} = render(
       <ShareMock>
@@ -97,37 +80,67 @@ describe('CutPlaneMenu', () => {
   })
 
 
-  // TODO(pablo): not sure why this is failing.  Works when full stood up.
-  it('Plane Offset is correct', async () => {
-    const {result} = renderHook(() => useStore((state) => state))
-    const offset = 14
-    const hash = `#c:-136.31,37.98,62.86,-43.48,15.73,-4.34;${HASH_PREFIX_CUT_PLANE}:y=${offset}`
-    const pathname = `/v/p/index.ifc${hash}`
-    global.window.location = {
-      port: '123',
-      protocol: 'http:',
-      hostname: 'localhost',
-      pathname: pathname,
-      hash: hash,
-      href: `http://localhost:123${pathname}`,
-    }
-    const viewer = __getShareViewerMockSingleton()
-    await act(() => {
-      result.current.cutPlanes = []
-      result.current.setViewer(viewer)
-      result.current.setModel(model)
+  // A link's `#cp:` planes went up in this menu's [model] effect until
+  // codex's round 3 on #2445; CadView's view-terms step puts them up now, for
+  // a load and a return alike, through applyCutPlaneTerms.
+  describe('applyCutPlaneTerms', () => {
+    const KEPT_X = {normal: [-1, 0, 0], point: [3, 0, 0], direction: 'x', offset: 3}
+    // A Q-shortcut plane: no direction, never in the store.
+    const KEPT_FREE = {normal: [0, 0, 1], point: [0, 0, 0], direction: undefined, offset: undefined}
+    let viewer
+
+    beforeEach(() => {
+      viewer = __getShareViewerMockSingleton()
+      // The harness's viewer is one for the file: its calls carry over.
+      viewer.clipper.createFromNormalAndCoplanarPoint.mockClear()
+      viewer.clipper.deleteAllPlanes.mockClear()
+      act(() => useStore.setState({cutPlanes: [], isCutPlaneActive: false}))
     })
-    render(
-      <ShareMock
-        initialEntries={[
-          pathname,
-        ]}
-      >
-        <CutPlaneMenu/>
-      </ShareMock>)
-    expect(result.current.cutPlanes[0].direction).toBe('y')
-    expect(result.current.cutPlanes[0].offset).toBe(offset)
-    delete global.window.location
+
+    it('puts a link\'s planes up in the scene and the store', () => {
+      act(() => applyCutPlaneTerms(viewer, model, {location: {hash: `#${HASH_PREFIX_CUT_PLANE}:x`}}))
+      expect(viewer.clipper.createFromNormalAndCoplanarPoint.mock.calls.map((call) => call[2])).toEqual(['x'])
+      expect(useStore.getState().cutPlanes).toEqual([{direction: 'x', offset: 0}])
+      expect(useStore.getState().isCutPlaneActive).toBe(true)
+    })
+
+    it('keeps a link\'s offset in the store', () => {
+      const offset = 14
+      act(() => applyCutPlaneTerms(viewer, model, {
+        location: {hash: `#c:-136.31,37.98,62.86,-43.48,15.73,-4.34;${HASH_PREFIX_CUT_PLANE}:y=${offset}`},
+      }))
+      expect(useStore.getState().cutPlanes).toEqual([{direction: 'y', offset}])
+    })
+
+    // Codex on #2445, round 3: the attach put a return's kept planes back in
+    // the clipper only, so the model showed cut while the Section menu showed
+    // none, and a click on that axis added a second plane. Red without the
+    // kept branch.
+    it('says a return\'s kept planes in the store, the menu\'s only, and leaves the clipper', () => {
+      act(() => applyCutPlaneTerms(viewer, model, {location: {hash: ''}, keptPlanes: [KEPT_X, KEPT_FREE]}))
+      expect(useStore.getState().cutPlanes).toEqual([{direction: 'x', offset: 3}])
+      expect(useStore.getState().isCutPlaneActive).toBe(true)
+      expect(viewer.clipper.createFromNormalAndCoplanarPoint).not.toHaveBeenCalled()
+      expect(viewer.clipper.deleteAllPlanes).not.toHaveBeenCalled()
+    })
+
+    // The round-2 rule (a return's link terms beat its kept state), for the
+    // planes. Red with the kept branch first.
+    it('shows a link\'s planes over a return\'s kept ones', () => {
+      act(() => applyCutPlaneTerms(viewer, model, {
+        location: {hash: `#${HASH_PREFIX_CUT_PLANE}:z=2`}, keptPlanes: [KEPT_X],
+      }))
+      expect(viewer.clipper.deleteAllPlanes).toHaveBeenCalledTimes(1)
+      expect(viewer.clipper.createFromNormalAndCoplanarPoint.mock.calls.map((call) => call[2])).toEqual(['z'])
+      expect(useStore.getState().cutPlanes).toEqual([{direction: 'z', offset: 2}])
+    })
+
+    it('leaves a load with no `#cp:` term alone', () => {
+      act(() => applyCutPlaneTerms(viewer, model, {location: {hash: '#c:1,2,3,0,0,0'}}))
+      expect(viewer.clipper.createFromNormalAndCoplanarPoint).not.toHaveBeenCalled()
+      expect(useStore.getState().cutPlanes).toEqual([])
+      expect(useStore.getState().isCutPlaneActive).toBe(false)
+    })
   })
 
 

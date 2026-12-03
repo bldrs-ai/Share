@@ -7,7 +7,7 @@ import {fileSuffixBoundaryRegex} from '../Filetype'
 import {useAuth0} from '../Auth0/Auth0Proxy'
 import {gtagEvent, isHostedDemoModel, isRealModelOpen} from '../privacy/analytics'
 import {getRenderMode} from '../privacy/preferences'
-import {resetPlanes as resetCutPlaneState} from '../Components/CutPlane/CutPlaneMenu'
+import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/CutPlaneMenu'
 import {useIsMobile} from '../Components/Hooks'
 import {load} from '../loader/Loader'
 import {loadFailureInfoOf} from '../loader/loadProgress'
@@ -24,6 +24,7 @@ import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '..
 import useStore from '../store/useStore'
 import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
+import {useModelSwitch} from '../store/modelSwitch'
 import {
   expandedIdsForSelection,
   getDescendantExpressIds,
@@ -35,6 +36,7 @@ import debug from '../utils/debug'
 import {disablePageReloadApprovalCheck} from '../utils/event'
 import {groupElementsByTypes} from '../utils/ifc'
 import {navWith} from '../app/navigate'
+import {SESSION_EVENTS, reportSessionEvent} from '../app/sessionEvent'
 import {labelForGeometryId} from '../utils/geometryLabels'
 import {
   findRootLevelOwnerNode,
@@ -56,6 +58,7 @@ import {
 import {isOutOfMemoryError} from '../utils/oom'
 import {isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {hasParams} from '../utils/location'
+import {onLocation as onCameraLocation} from '../Components/Camera/CameraControl'
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
 import {isSingleViewerOn} from '../utils/singleViewerMode'
@@ -214,6 +217,10 @@ export default function CadView({
   const stopModelEngagementRef = useRef(null)
   // The path and tree the location watcher last selected from (see there).
   const lastPathSelectionRef = useRef(null)
+  // Whether a commit came with a model switch, for the effects below that
+  // react to the URL (store/modelSwitch.js, "Effects across a model switch").
+  // Recorded by CadView's LAST effect.
+  const modelSwitch = useModelSwitch()
 
   // Two useEffects below can each trigger `onViewer()` — the
   // [viewer]-dep effect fires when `onModelPath` sets a new viewer, and the
@@ -448,9 +455,12 @@ export default function CadView({
    * new viewer.
    */
   function onModelPath() {
+    // A return to a session kept in the background (slice 3b): its selection
+    // and its run are its own, kept, so neither is reset nor aborted here.
+    const isReturn = sessionHost.active?.isResumePending === true
     // Don't call first time since component states get set from permalinks
     if (isModelReady) {
-      resetState()
+      resetState({keepSelection: isReturn})
     }
     // One viewer for the page (open-t200 slice 2d): the model switch the
     // [modelPath] effect just made closed the model left, and its root went
@@ -462,7 +472,9 @@ export default function CadView({
     if (kept) {
       // As initViewerCb does: a CadView remounted for the same model gives up
       // the run the previous view started, and its root is shown again.
-      abortLoadInFlight()
+      if (!isReturn) {
+        abortLoadInFlight()
+      }
       // And that run may be this view's own, started by the auth-state effect
       // a moment ago on mount: then the `keptViewerRun` start below meets it
       // still in flight for the same model, which onViewer drops as a
@@ -514,10 +526,13 @@ export default function CadView({
    * its start and again at its end, and an authed retry is the same run.
    *
    * @param {object} job the run (see onViewerInternal)
+   * @param {object} [options]
+   * @param {object|null} [options.viewState] for a root attached filled
+   *   (resumeSession)
    * @return {RootBinding|object} the binding, or NO_BINDING when this
    *   render's viewer has been disposed
    */
-  function bindRoot(job) {
+  function bindRoot(job, {viewState = null} = {}) {
     const current = rootBindingRef.current
     if (current?.isFor(job.session, viewer)) {
       return current
@@ -535,7 +550,17 @@ export default function CadView({
       // cache-hit — which runs no progressive session — showed it correctly).
       // The preview meshes still render; only the camera stays put.
       isCameraPinned: isCameraPinnedByLink,
+      viewState,
     })
+    // The camera's half of the switch step: a `#c:` link's pose, applied as
+    // the root is bound, a load's or a return's, which is after the left
+    // model's leave kept its camera. CameraControl applies a `#c:` only
+    // within a model (store/modelSwitch.js; codex on #2445, round 6). A no-op
+    // for the token already applied (a cold open's, at CameraControl's mount
+    // or here, once).
+    if (isCameraPinnedByLink()) {
+      onCameraLocation(window.location, viewer.context.getCameraControls())
+    }
     return rootBindingRef.current
   }
 
@@ -643,10 +668,17 @@ export default function CadView({
     // load starts as soon as this one unwinds. With the kill switch on it
     // runs to its end, its writes dropped once it is not current, and a
     // switch waits behind it, as before.
-    const job = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
-      .beginLoad({isAbortable: isSpaModelNav})
+    //
+    // A return to a session kept in the background (slice 3b, under
+    // `?feature=workspace`) is no run: its scene and state are shown again as
+    // they are (resumeSession), its run kept, so a GLB writer of its still
+    // running writes on.
+    const session = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
+    reportSessionRestart(session)
+    const isResume = session.takeResume()
+    const job = isResume ? session.job : session.beginLoad({isAbortable: isSpaModelNav})
     try {
-      await onViewerInternal(job)
+      await (isResume ? resumeSession(job) : onViewerInternal(job))
     } finally {
       onViewerInFlightRef.current = false
       inFlightModelKeyRef.current = null
@@ -670,6 +702,160 @@ export default function CadView({
     }
   }
   latestOnViewerRef.current = onViewer
+
+
+  /**
+   * Show a session kept in the background again (open-t200 slice 3b; under
+   * `?feature=workspace`, utils/backgroundSessionsMode.js): no load. The
+   * store shows its state already (the host's bind at the switch), its
+   * selection, hidden elements and display overrides among them
+   * (session/modelStateFields.js). Here, the view's half: the root attached
+   * filled, with the camera, planes and visibility its leave kept
+   * (`session.viewState`; viewer/rootAttachment.js binds the isolator and
+   * paints the selection from the state), the window handlers, and the
+   * element lookup and search index, which are the view's and were forgotten
+   * at the switch (forgetLoadedModel). Then the same view-terms step a load
+   * ends with (applyViewTerms), given the kept view state. Nothing is placed
+   * or framed, and no open is counted: the model was opened when it first
+   * loaded.
+   *
+   * @param {object} job the session's kept run (its last LoadJob), current
+   *   again now the session is active
+   */
+  async function resumeSession(job) {
+    const session = job.session
+    const keptModel = session.state.get('model')
+    const rootElt = session.state.get('rootElement')
+    // Not ready for the view until the root is shown, as a load's run begins
+    // (onViewerInternal): what waits for `isModelReady` (the `#sel:` and
+    // `#d:` writers) then sees it rise once the isolator has the model.
+    job.set({isModelReady: false})
+    const viewState = session.viewState
+    const binding = bindRoot(job, {viewState})
+    if (binding === NO_BINDING) {
+      return
+    }
+    binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+    applySelectionMaterials(viewer, theme)
+    if (keptModel?.ifcManager) {
+      setKeydownListeners(viewer, selectItemsInScene)
+      binding.bindWindowHandler('onkeydown', window.onkeydown)
+    }
+    if (rootElt) {
+      setupLookupAndParentLinks(rootElt, elementsById)
+      buildSearchIndex(keptModel, rootElt)
+    }
+    await binding.attached
+    if (!job.isCurrent()) {
+      return
+    }
+    applyViewTerms({viewState})
+    setIsViewerLoaded(true)
+    job.set({isModelReady: true})
+  }
+
+
+  /**
+   * Put the model's view terms up, the URL's over what it was left with: the
+   * ONE step a load ends with (onViewerInternal) and a return to a model kept
+   * in the background resumes with (resumeSession), so a shared link opened
+   * cold and a return through it show the same thing, and a term added for
+   * one reaches the other (owner on #2445; `viewTermsSeam.test.js` holds both
+   * callers to it). Nothing in it is gated on `workspace` or on a kept
+   * session: a return differs only by its inputs, each named below with why.
+   *
+   * In order, as a load has always applied them:
+   *
+   * 1. The search query (`?q=`): its matches selected, over the index the
+   *    caller has built. A query only: a URL without one leaves the selection
+   *    (a return's kept one; a load's, which is new and empty or a replay's),
+   *    where the [searchParams] effect's `onSearchParams` clears it, which is
+   *    the user taking a query away within a model. That effect does nothing
+   *    across a switch (store/modelSwitch.js), so a query that comes with one
+   *    is applied here, over this model's index (codex on #2445, rounds 3
+   *    and 5).
+   * 2. The route's element path (`.../model.ifc/<root>/<id>`).
+   * 3. A pick made on the load's preview, and a selection made while it
+   *    streamed, painted onto the finished model. Nothing on a return:
+   *    forgetLoadedModel cleared the preview pick, and the attach painted the
+   *    kept selection (`isSelectionUnpainted` false).
+   * 4. The hides the state holds, put on the model. Not on a return, whose
+   *    attach put them back from `viewState.visibility` already, keeping the
+   *    selection that a hide through the isolator would drop
+   *    (rootAttachment#bindModel_).
+   * 5. `#sel:`, then `#d:`'s hides and isolation (`hide=`, `iso=`): a
+   *    selection link wins over the path's, and isolating leaves the
+   *    selection it finds unpainted, as it does live. Before `isModelReady`
+   *    rises, so the `#sel:` and `#d:` writers write what the link said (the
+   *    round-2 rule, codex on #2445: a return's link terms beat its kept
+   *    state).
+   * 6. `#cp:`, else a return's kept planes, in the scene and the store
+   *    together (CutPlaneMenu#applyCutPlaneTerms).
+   *
+   * Not here, and the same for a load and a return all the same: the
+   * camera's `#c:`, which CameraControl applies as the URL changes, with
+   * `isCameraPinnedByLink` keeping a load's follow and fit off it and a
+   * return's attach from putting the kept pose over it (the kept pose is
+   * put back by the attach, before the root's first paint, not after the
+   * isolator's bind that this step waits for); `#d:`'s model axes, which
+   * ResidencyControl applies as the store's model changes; and `#w:`, which
+   * WalkSession applies as `isModelReady` rises.
+   *
+   * @param {object} [options]
+   * @param {object|null} [options.viewState] a return's kept view state
+   *   (`session.viewState`), null for a load
+   * @param {boolean} [options.isSelectionUnpainted] the load brought its tree
+   *   up at the index, so a selection made while it streamed is not on the
+   *   finished model yet (step 3)
+   */
+  function applyViewTerms({viewState = null, isSelectionUnpainted = false} = {}) {
+    const {rootElement: rootElt, model: shownModel} = useStore.getState()
+    if (rootElt) {
+      applySearchQuery()
+    }
+    selectElementBasedOnFilepath(modelPath.srcUrl || modelPath.gitpath || (installPrefix + modelPath.filepath))
+    // A pick on the preview (#2043) whose tree came up only now, in onModel —
+    // the index delivered none — resolves against it here.
+    const wasPickedInPreview = previewPickedRef.current
+    resolvePendingPreviewPick()
+    if (isSelectionUnpainted || wasPickedInPreview) {
+      // Selected while geometry streamed, it highlighted nothing on the
+      // model, there being none in the scene to highlight; the preview it was
+      // painted on is gone now: paint it on the finished model.
+      reapplySelectionToGeometry()
+    }
+    previewPickedRef.current = false
+    if (viewState === null) {
+      reapplyHiddenElements(viewer)
+    }
+    // A link's hide / isolate terms win over the above: on a cold load there
+    // is nothing above, and on a re-init the live view link has kept the
+    // terms current once the user changed them (Residency/LiveDisplayLink.jsx).
+    // After the tree is up, which STEP occurrence refs resolve against.
+    if (viewer.isolator?.ifcModel) {
+      selectFromSelectionHash()
+      applyVisibilityHash(window.location, viewer, rootElt)
+    }
+    applyCutPlaneTerms(viewer, shownModel, {location: window.location, keptPlanes: viewState?.planes ?? null})
+  }
+
+
+  /**
+   * Count a model loaded again where a kept session could not be shown
+   * again (its engine was evicted; ModelSessionHost#open), once:
+   * `model_session_restarted`, with the eviction's reason, through the
+   * cookieless session-event report (app/sessionEvent.js; browser GA is off
+   * since #2354). Expected and self-healing (the model loads), so never
+   * Sentry (CLAUDE.md §"Reported Conditions").
+   *
+   * @param {object} session the session opened
+   */
+  function reportSessionRestart(session) {
+    const reason = session.takeRestartReason()
+    if (reason !== null) {
+      reportSessionEvent(SESSION_EVENTS.SESSION_RESTARTED, {reason, open_kind: modelOpenKind(modelPath)})
+    }
+  }
 
 
   /**
@@ -710,8 +896,11 @@ export default function CadView({
    * @param {boolean} options.isSwitch
    * @param {object|null} [options.left] the session left at a switch
    *   (ModelSessionHost#open), null on the first open and on a restart
+   * @param {boolean} [options.isReturn] the switch is to a session kept in the
+   *   background (slice 3b): the store shows its state, which is kept, and
+   *   only the view's half goes (resumeSession brings it back up)
    */
-  function forgetLoadedModel({isSwitch, left = null}) {
+  function forgetLoadedModel({isSwitch, left = null, isReturn = false}) {
     // At a switch the store already shows the next session (open-t200 slice
     // 3a, store/modelProjection.js), so whether the left model was up at its
     // index is read off the left session's own state.
@@ -732,6 +921,9 @@ export default function CadView({
     }
     pendingPreviewPickRef.current = null
     previewPickedRef.current = false
+    if (isReturn) {
+      return
+    }
     forgetModelState({isFullReset: isSpaModelNavOn()})
     if (isSwitch && (wasIndexed || wasPickedInPreview)) {
       forgetIndexedSelection()
@@ -1035,33 +1227,12 @@ export default function CadView({
       job.set({indexedModel: null})
     }
 
-    const pathToLoad = modelPath.srcUrl || modelPath.gitpath || (installPrefix + modelPath.filepath)
-    selectElementBasedOnFilepath(pathToLoad)
-    // A pick on the preview (#2043) whose tree came up only now, in onModel —
-    // the index delivered none — resolves against it here.
-    const wasPickedInPreview = previewPickedRef.current
-    resolvePendingPreviewPick()
-    if (earlyTree !== null || wasPickedInPreview) {
-      // Anything selected while geometry streamed — a tree row, a search, a
-      // link's element path applied as the tree came up, a pick on the parse's
-      // preview meshes — highlighted nothing on the model, there being no
-      // model in the scene to highlight. The preview it was painted on is gone
-      // now: paint it on the finished model.
-      reapplySelectionToGeometry()
-    }
-    previewPickedRef.current = false
-    reapplyHiddenElements(viewer)
-    // A link's hide / isolate terms (`#d:hide=…,iso=…`) win over the above:
-    // on a cold load there is nothing above, and on a re-init the live view
-    // link has kept the terms current once the user changed them
-    // (Residency/LiveDisplayLink.jsx). After onModel, which sets the NavTree
-    // root that STEP occurrence refs resolve against.
-    // The selection goes first: isolating leaves the selection it finds
-    // unpainted, as it does live.
-    if (viewer.isolator?.ifcModel) {
-      selectFromSelectionHash()
-      applyVisibilityHash(window.location, viewer, useStore.getState().rootElement)
-    }
+    // The view terms, the URL's over what the state holds: the one step a
+    // return to a kept model runs too (applyViewTerms). A tree brought up at
+    // the index (earlyTree) had a model behind it only now, so anything
+    // selected while geometry streamed — a tree row, a search, a link's
+    // element path applied as the tree came up — highlighted nothing yet.
+    applyViewTerms({isSelectionUnpainted: earlyTree !== null})
 
     modelPath.title = tmpModelRef.name // maybe undefined
     setIsViewerLoaded(true)
@@ -1083,8 +1254,10 @@ export default function CadView({
       driveDownloadRef.current : undefined
     meterDirectLinkLoad(modelPath, driveDownload)
     // Removed when the session closes, as well as with the viewer's camera:
-    // the single-viewer step keeps the viewer past a session (§4.10).
-    job.session.bindCloser(trackModelInteraction(viewer))
+    // the single-viewer step keeps the viewer past a session (§4.10). Kept
+    // in the background with its session, counting only while it is shown.
+    const session = job.session
+    session.bindCloser(trackModelInteraction(viewer, {isShown: () => session.isActive()}))
   }
 
 
@@ -1549,7 +1722,7 @@ export default function CadView({
       return false
     }
     setupLookupAndParentLinks(rootElt, elementsById)
-    initSearch(m, rootElt)
+    buildSearchIndex(m, rootElt)
     if (tmpProps && (tmpProps.Name || tmpProps.LongName)) {
       rootElt.Name = tmpProps.Name ?? rootElt.Name
       rootElt.LongName = tmpProps.LongName ?? rootElt.LongName
@@ -2181,20 +2354,21 @@ export default function CadView({
 
 
   /**
-   * Index the model starting at the given rootElt, clearing any
-   * previous index data and parses any incoming search params in the
-   * URL.  Enables search bar when done.
+   * Index `rootElt`'s tree for search, clearing the last model's. The URL's
+   * query is applied over it at the end of the load or the return
+   * (applyViewTerms), not here: a load brings its tree up at the index, long
+   * before that end, and a return has its selection already, which
+   * onSearchParams with no query would clear.
    *
-   * @param {object} m The ShareViewer instance.
-   * @param {object} rootElt Root ifc element for recursive indexing.
+   * @param {object} m
+   * @param {object} rootElt
    */
-  function initSearch(m, rootElt) {
+  function buildSearchIndex(m, rootElt) {
     searchIndex.clearIndex()
-    debug().log('CadView#initSearch: ', m, rootElt)
+    debug().log('CadView#buildSearchIndex: ', m, rootElt)
     debug().time('build searchIndex')
     searchIndex.indexElement({properties: m}, rootElt)
     debug().timeEnd('build searchIndex')
-    onSearchParams()
   }
 
 
@@ -2202,28 +2376,42 @@ export default function CadView({
    * Search for the query in the index and select matching items in UI elts.
    */
   function onSearchParams() {
-    const sp = new URLSearchParams(window.location.search)
-    let query = sp.get('q')
-    if (query) {
-      query = query.trim()
-      if (query === '') {
-        throw new Error('IllegalState: empty search query')
-      }
-      const resultIDs = searchIndex.search(query)
-      selectItemsInScene(resultIDs, false)
-      setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
-      const types = elementTypesMap
-        .filter((t) => t.elements.filter((e) => resultIDs.includes(e.expressID)).length > 0)
-        .map((t) => t.name)
-      if (types.length > 0) {
-        setDefaultExpandedTypes(types)
-      }
-      gtagEvent('search', {
-        search_term: query,
-      })
-    } else {
+    if (!applySearchQuery()) {
       resetSelection()
     }
+  }
+
+
+  /**
+   * Select the URL's search query's matches (`?q=`), if it has one.
+   *
+   * @return {boolean} whether the URL had a query
+   */
+  function applySearchQuery() {
+    const sp = new URLSearchParams(window.location.search)
+    let query = sp.get('q')
+    if (!query) {
+      return false
+    }
+    query = query.trim()
+    if (query === '') {
+      throw new Error('IllegalState: empty search query')
+    }
+    const resultIDs = searchIndex.search(query)
+    selectItemsInScene(resultIDs, false)
+    setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
+    // The store's, not this render's: a load's end and a return run from a
+    // render before the model's types went up.
+    const types = useStore.getState().elementTypesMap
+      .filter((t) => t.elements.filter((e) => resultIDs.includes(e.expressID)).length > 0)
+      .map((t) => t.name)
+    if (types.length > 0) {
+      setDefaultExpandedTypes(types)
+    }
+    gtagEvent('search', {
+      search_term: query,
+    })
+    return true
   }
 
 
@@ -2235,12 +2423,21 @@ export default function CadView({
   }
 
 
-  /** Reset global state */
-  function resetState() {
+  /**
+   * Reset global state
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.keepSelection] leave the selection: a return to
+   *   a session kept in the background, whose own selection the store shows
+   *   (slice 3b)
+   */
+  function resetState({keepSelection = false} = {}) {
     // TODO(pablo): use or remove level code
     setLevelInstance(null)
 
-    resetSelection()
+    if (!keepSelection) {
+      resetSelection()
+    }
     // Scene and store only. This call once passed `location` first, which
     // landed in the viewer slot, so its guard failed and nothing reset: after
     // Clear (deselectItems, which deletes the planes itself) the store still
@@ -2837,8 +3034,18 @@ export default function CadView({
 
 
   // searchParams changes in parent (ShareRoutes) from user and
-  // programmatic navigation, and in SearchBar.
+  // programmatic navigation, and in SearchBar. Only within a model: a query
+  // that comes or goes with a switch is the incoming model's view-terms
+  // step's to apply (applyViewTerms), over its own index. This effect runs
+  // first in the commit the URL becomes the next model's, with the left
+  // model's session still shown (Share sets `modelPath` after it): a query
+  // gone then cleared the selection the left model was being left with, in
+  // its session, so a return to it showed none (codex on #2445, round 5); a
+  // query arriving searched the left model's index.
   useEffect(() => {
+    if (modelSwitch.isSwitch()) {
+      return
+    }
     onSearchParams()
   }, [searchParams])
 
@@ -2855,6 +3062,17 @@ export default function CadView({
   // Watch for path changes within the model.
   // TODO(pablo): would be nice to have more consistent handling of path parsing.
   useEffect(() => {
+    // Within the model only: on a switch the incoming model's view-terms
+    // step applies the path's element and `#sel:` (applyViewTerms), once its
+    // element lookup is up. Here, the switch's first commit has the next
+    // model's URL over the left model's tree and selection, whose session
+    // the next model's `#sel:` would be written into; its second has a
+    // return's kept tree without its lookup yet. What the URL names is
+    // recorded, so the next change within the model is told from it.
+    if (modelSwitch.isSwitch()) {
+      lastPathSelectionRef.current = {pathname: location.pathname, rootElement}
+      return
+    }
     if (rootElement) {
       // Boundary-anchored suffix split: the bare `filetypeRegex` also matches
       // type names appearing as directory segments (".../main/step/nist/
@@ -3078,6 +3296,11 @@ export default function CadView({
   // sessions directly, for the E2E, before any load goes through them.
   // Same install-on-flag, uninstall-on-unflag shape as the assist hook.
   useEffect(() => (isEngineDevHookAsked ? installEngineDevHook() : undefined), [isEngineDevHookAsked])
+
+  // LAST of CadView's effects, every commit: where this commit leaves the
+  // page (the session shown and the URL's model route), which the next
+  // commit's URL effects tell a switch from (store/modelSwitch.js).
+  useEffect(() => modelSwitch.record())
 
 
   const abs = {position: 'absolute'}

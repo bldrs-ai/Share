@@ -330,21 +330,26 @@ export function withVisitorId(report, {nav, storage, nowMs, hostname} = {}) {
 
 
 /**
- * Hand one report to the browser. Only where GA itself would have loaded
- * (index/ga.js#shouldInitGa's host rule: production, or a bldrs deploy
- * preview with `?feature=gaEnableInPreview`; never localhost or under
- * webdriver), so dev, unit tests and E2E send nothing.
+ * Hand one first-party report to the browser: this file's, and the other
+ * cookieless reports' (app/funnelStep.js, app/sessionEvent.js). Only where GA
+ * itself would have loaded (index/ga.js#shouldInitGa's host rule: production,
+ * or a bldrs deploy preview with `?feature=gaEnableInPreview`; never
+ * localhost or under webdriver), so dev, unit tests and E2E send nothing.
  *
  * `navigator.sendBeacon` posts a string as text/plain, a simple request, so
  * there is no preflight and it survives the page unloading. `fetch` with
  * `keepalive` is the fallback. Best-effort: never throws.
  *
- * @param {Function} build returns the report, or null to send nothing
+ * @param {object} report
+ * @param {string} report.path the function's path on Share's own origin
+ * @param {Function} report.build returns the report, or null to send nothing
+ * @param {Function} [report.parse] the function's own check (`(body, nowMs)
+ *   => report|null`), run here too, so a report it would refuse is never sent
  * @param {object} env hostname, isWebdriver, enableInPreview (shouldInitGa's),
  *   nav, and storage and nowMs (visitorId's), for tests
  * @return {boolean} whether a report was handed to the browser
  */
-function send(build, env) {
+export function sendFirstPartyReport({path, build, parse = null}, env = {}) {
   try {
     const hostEnv = {}
     for (const key of ['hostname', 'isWebdriver', 'enableInPreview']) {
@@ -361,11 +366,14 @@ function send(build, env) {
     }
     const nav = env.nav ?? globalThis.navigator
     const body = JSON.stringify(withVisitorId(report, {...env, nav}))
-    if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(MODEL_OPEN_COUNT_PATH, body)) {
+    if (parse !== null && !parse(body, env.nowMs)) {
+      return false
+    }
+    if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(path, body)) {
       return true
     }
     if (typeof globalThis.fetch === 'function') {
-      globalThis.fetch(MODEL_OPEN_COUNT_PATH, {method: 'POST', body, keepalive: true}).catch(() => null)
+      globalThis.fetch(path, {method: 'POST', body, keepalive: true}).catch(() => null)
       return true
     }
   } catch (_) {
@@ -393,7 +401,7 @@ function send(build, env) {
  * @return {boolean} whether a report was handed to the browser
  */
 export function reportModelOpenCount(routeResult, loadedModel, env = {}) {
-  return send(() => modelOpenCountReport(routeResult, loadedModel, env), env)
+  return sendFirstPartyReport({path: MODEL_OPEN_COUNT_PATH, build: () => modelOpenCountReport(routeResult, loadedModel, env)}, env)
 }
 
 
@@ -408,7 +416,7 @@ export function reportModelOpenCount(routeResult, loadedModel, env = {}) {
  * @return {boolean} whether a report was handed to the browser
  */
 export function reportModelOpenFailure(routeResult, failure, env = {}) {
-  return send(() => modelOpenFailureReport(routeResult, failure, env), env)
+  return sendFirstPartyReport({path: MODEL_OPEN_COUNT_PATH, build: () => modelOpenFailureReport(routeResult, failure, env)}, env)
 }
 
 

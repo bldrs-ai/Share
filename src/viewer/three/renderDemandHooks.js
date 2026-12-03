@@ -1,5 +1,6 @@
 import {BatchedMesh, BufferAttribute, InterleavedBuffer, Material, Object3D, Texture} from 'three'
 import {EXPENSIVE_PAINT_MS, requestBackgroundPaint} from './renderDemand'
+import {isUnderDetachedRoot} from '../../model/loadEvents'
 
 
 /**
@@ -79,9 +80,15 @@ export function installSceneHooks() {
     if (typeof original !== 'function') {
       return
     }
-    // A plain function, not an arrow: `this` is the mutated object.
+    // A plain function, not an arrow: `this` is the mutated object. Not for
+    // an object under a session root no viewer shows (a background model,
+    // open-t200 slice 3b): what it draws is not on screen, and these hooks
+    // are page-wide. A root's own attach and detach are its scene's `add` and
+    // `remove`, which ask as before.
     proto[name] = function hookedSceneMutator(...args) {
-      requestBackgroundPaint()
+      if (!isUnderDetachedRoot(this)) {
+        requestBackgroundPaint()
+      }
       return original.apply(this, args)
     }
     restores.push(() => {

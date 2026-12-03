@@ -1,3 +1,4 @@
+import {displayModelState} from '../session/modelStateFields'
 import {scopeKey} from '../viewer/display/overrideStack'
 
 
@@ -20,7 +21,8 @@ import {scopeKey} from '../viewer/display/overrideStack'
  */
 export default function createDisplaySlice(set, get) {
   return {
-    displayOverrides: {},
+    // Per model since slice 3b (session/modelStateFields.js#displayModelState).
+    ...displayModelState(),
 
     /**
      * Merge appearance axes into one scope's override. Passing an axis

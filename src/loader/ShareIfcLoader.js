@@ -44,7 +44,7 @@ import {getEngineHost} from '../engine/EngineHost'
 import {runIfcItemsMapParityCheck} from '../model/ifcItemsMapParity'
 import ProgressiveLoadSession from './ProgressiveLoadSession'
 import {beginLoadSelection, endLoadSelection} from '../model/streamingBatchPick'
-import {addModelToRoot, modelsOfRoot} from '../model/loadEvents'
+import {addModelToRoot, modelsOfRoot, onRoot} from '../model/loadEvents'
 import debug, {DEBUG, WARN, isLogEnabled} from '../utils/debug'
 
 
@@ -520,6 +520,10 @@ export default class ShareIfcLoader {
       format: engineFormatOf(this.type),
       report,
       acquire: (meta) => port.acquire({...meta, isStreamed, entryHint, signal}),
+      // A background session's batches, previews and progress assemble with
+      // paint asks silenced while no viewer shows its root (open-t200 slice
+      // 3b; model/loadEvents.js#onRoot).
+      scope: (fn) => onRoot(root, fn),
     })
     // open-205 #2011 step A: the owner's abort gives the load up at once (its
     // lease released, so a worker is terminated); the parse then rejects as
@@ -692,9 +696,11 @@ export default class ShareIfcLoader {
       // else the load adds.
       if (builder !== null && builder.hasContent()) {
         try {
-          const incremental = builder.finalize()
-          ifcModel = assembleBatchedModel(
-            incremental.batches, modelID, {scene: root, root: builder.root, engine, onDepthCap: report?.onLateDepthCap})
+          // The end-of-load assembly, silenced like the batches before it
+          // while the root is in the background (`scope` above).
+          const incremental = onRoot(root, () => builder.finalize())
+          ifcModel = onRoot(root, () => assembleBatchedModel(
+            incremental.batches, modelID, {scene: root, root: builder.root, engine, onDepthCap: report?.onLateDepthCap}))
           buildStats = incremental.stats
         } catch (e) {
           debug(WARN).warn('incremental assembly failed; end-of-load fallback:', e)
@@ -747,8 +753,10 @@ export default class ShareIfcLoader {
 
       // Drop parse-time imposters before the durable model installs.
       // finish() also root-walks leftover aabb wire cubes.
-      clearAabbImposters(aabbRing, session)
-      session.finish()
+      onRoot(root, () => {
+        clearAabbImposters(aabbRing, session)
+        session.finish()
+      })
 
       // The engine frame, stamped once for every conway load path (incremental
       // / batchedMesh / merged all converge on this `ifcModel`) and before the
@@ -767,7 +775,7 @@ export default class ShareIfcLoader {
       // the model for picking (model/loadEvents.js#addModelToRoot; layering.md
       // §7 "2b"). Re-adding the incremental path's root, already under it,
       // only moves it to the end.
-      addModelToRoot(root, ifcModel)
+      onRoot(root, () => addModelToRoot(root, ifcModel))
 
       // eslint-disable-next-line new-cap
       const matrixArr = await reads.GetCoordinationMatrix(modelID)

@@ -19,7 +19,11 @@
  * Browser-safe and Node-safe: no globals, and its imports are base leaves.
  */
 
-import {VISITOR_ID_FIELD, isValidVisitorId, isVisitorIdShape} from './visitorId.js'
+import {
+  FORM_FACTORS as REPORT_FORM_FACTORS,
+  REPORT_SESSION_ID_PATTERN,
+  parseEnumReport,
+} from './enumReport.js'
 
 
 /** Longest body the function reads; a real report is under 200 bytes. */
@@ -60,15 +64,16 @@ export const FUNNEL_STEP_FIELDS = Object.freeze({
   }),
 })
 
-/** Fields every step carries. */
-export const FORM_FACTORS = Object.freeze(['mobile', 'desktop'])
+/** Fields every step carries (enumReport.js). */
+export const FORM_FACTORS = REPORT_FORM_FACTORS
 
 /** model_open_count's session id (modelOpenCountReport.js#SESSION_ID_PATTERN). */
-export const STEP_SESSION_ID_PATTERN = /^[1-9]\d{0,15}$/
+export const STEP_SESSION_ID_PATTERN = REPORT_SESSION_ID_PATTERN
 
 
 /**
- * A report as the function will accept it, or null.
+ * A report as the function will accept it, or null (enumReport.js
+ * #parseEnumReport, with the step as the kind).
  *
  * @param {string} text the request body
  * @param {number} [nowMs] the clock a visitor id's age is read against
@@ -77,54 +82,5 @@ export const STEP_SESSION_ID_PATTERN = /^[1-9]\d{0,15}$/
  *   report; an out-of-date one is left out); nothing else
  */
 export function parseFunnelStepReport(text, nowMs = Date.now()) {
-  if (typeof text !== 'string' || text.length === 0 || text.length > MAX_STEP_BYTES) {
-    return null
-  }
-  let value
-  try {
-    value = JSON.parse(text)
-  } catch (_) {
-    return null
-  }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return null
-  }
-  // Own keys only, so `constructor` or `__proto__` can't pass as a step.
-  if (!Object.prototype.hasOwnProperty.call(FUNNEL_STEP_FIELDS, value.step)) {
-    return null
-  }
-  const fields = FUNNEL_STEP_FIELDS[value.step]
-  const hasVisitor = Object.prototype.hasOwnProperty.call(value, VISITOR_ID_FIELD)
-  // Exactly the step, its fields, form_factor, session_id and an optional
-  // visitor id: any other key refuses the whole report.
-  const expected = 1 + Object.keys(fields).length + 2 + (hasVisitor ? 1 : 0)
-  if (Object.keys(value).length !== expected) {
-    return null
-  }
-  const report = {step: value.step}
-  for (const [field, allowed] of Object.entries(fields)) {
-    if (!allowed.includes(value[field])) {
-      return null
-    }
-    report[field] = value[field]
-  }
-  if (!FORM_FACTORS.includes(value.form_factor)) {
-    return null
-  }
-  report.form_factor = value.form_factor
-  if (typeof value.session_id !== 'string' || !STEP_SESSION_ID_PATTERN.test(value.session_id)) {
-    return null
-  }
-  report.session_id = value.session_id
-  if (hasVisitor) {
-    // Malformed: refused whole. Well formed but out of date: the step is
-    // kept and goes under the fixed id.
-    if (!isVisitorIdShape(value[VISITOR_ID_FIELD])) {
-      return null
-    }
-    if (isValidVisitorId(value[VISITOR_ID_FIELD], nowMs)) {
-      report[VISITOR_ID_FIELD] = value[VISITOR_ID_FIELD]
-    }
-  }
-  return report
+  return parseEnumReport(text, {kindKey: 'step', fieldsByKind: FUNNEL_STEP_FIELDS, maxBytes: MAX_STEP_BYTES}, nowMs)
 }

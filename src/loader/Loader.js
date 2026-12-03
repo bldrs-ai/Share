@@ -39,7 +39,7 @@ import {navigateBaseOnModelPath, parseGitHubPath} from '../utils/location'
 import {yieldForPaint} from '../utils/scheduling'
 import {testUuid} from '../utils/strings'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
-import {addModelToRoot} from '../model/loadEvents'
+import {addModelToRoot, onRoot} from '../model/loadEvents'
 import {attachElementSubsets, attachInstanceMapSubsets, summariseElementIdAttribute} from '../model/elementSubsets'
 import {
   attachGeometryExpressIds,
@@ -1181,8 +1181,9 @@ export async function load(source, ctx = makeLoadContext()) {
     convertToShareModel(model, viewer, {fileName: sourceFileName})
     // Under the load's root, which tells the viewer showing it to register
     // the model for picking (model/loadEvents.js#addModelToRoot; layering.md
-    // §7 "2b"). ShareIfcLoader#parse does the same for IFC and STEP.
-    addModelToRoot(ctx.root, model)
+    // §7 "2b"). ShareIfcLoader#parse does the same for IFC and STEP. Paint
+    // asks silenced while no viewer shows the root (onRoot; open-t200 3b).
+    onRoot(ctx.root, () => addModelToRoot(ctx.root, model))
   }
 
   // Used for GA stats

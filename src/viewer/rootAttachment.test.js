@@ -143,6 +143,30 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     }
   })
 
+  // Slice 3b's return to a kept model: the hides go back through the
+  // isolator's hide, which takes a hidden element out of the selection.
+  it('attach puts back a hide of the selected element without taking it out of the selection', async () => {
+    const {viewer} = makeViewer()
+    const {model, tree} = makeModel()
+    useStore.setState({rootElement: tree})
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    addModelToRoot(root, model)
+    await viewer.isolator.setModel(model)
+    // What H does to the selection (app/shortcutKeys.js): hidden, and still
+    // the selection, so H shows it again.
+    useStore.setState({selectedElements: ['101']})
+    viewer.isolator.paintSelectionFromState()
+    viewer.isolator.hideElementsById([101])
+    useStore.setState({selectedElements: ['101']})
+    const viewState = viewer.detach(root)
+
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+
+    expect(viewer.isolator.hiddenIds).toEqual([101])
+    expect(useStore.getState().selectedElements).toEqual(['101'])
+  })
+
   // #2438 regression: with one viewer for the page the camera outlives the
   // model, and the next open's follow and fit keep its direction.
   it('a root shown afresh starts from a new viewer\'s camera, unless a #c: link pins it', async () => {
@@ -159,6 +183,27 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     // The link's pose, which the UI applied as the URL changed, stays.
     controls.setLookAt(-3, -4, -5, 1, 2, 3)
     await viewer.attach(createModelRoot(), {statePort: storeStatePort, isCameraPinned: () => true})
+    expect(controls.getPosition().toArray()).toEqual([-3, -4, -5])
+    expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
+  })
+
+  // Codex on #2445, round 2: a return through a link or a history entry
+  // whose `#c:` differs from the pose the model was left at.
+  it('a filled root comes back at its kept pose, unless a #c: link pins the camera', async () => {
+    const {viewer, controls} = makeViewer()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    controls.setLookAt(7, 8, 9, 1, 2, 3)
+    const viewState = viewer.detach(root)
+
+    controls.setLookAt(0, 0, 50, 0, 0, 0)
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+    expect(controls.getPosition().toArray()).toEqual([7, 8, 9])
+    viewer.detach(root)
+
+    // The link's pose, which the UI applied as the URL changed.
+    controls.setLookAt(-3, -4, -5, 1, 2, 3)
+    await viewer.attach(root, {viewState, statePort: storeStatePort, isCameraPinned: () => true})
     expect(controls.getPosition().toArray()).toEqual([-3, -4, -5])
     expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
   })

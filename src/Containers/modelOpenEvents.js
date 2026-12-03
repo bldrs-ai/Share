@@ -200,10 +200,17 @@ function sendOpenEvents(routeResult, eventParams, report, getIsAuthenticated) {
  * CadView#onViewerInternal, Share#2247). The listener lives on the viewer's
  * camera controls, which IfcCamera#dispose clears with the viewer.
  *
+ * Under `?feature=workspace` the viewer is shared by every session kept in
+ * the background (open-t200 slice 3b), and each kept one's listener stays on
+ * its controls for its return: `isShown` keeps all but the shown model's
+ * from counting, so one orbit counts once (codex on #2445).
+ *
  * @param {object} viewer
+ * @param {object} [options]
+ * @param {Function} [options.isShown] whether the model is the one on screen
  * @return {Function} removes the listener
  */
-export function trackModelInteraction(viewer) {
+export function trackModelInteraction(viewer, {isShown = () => true} = {}) {
   let lastSent = 0
   const debounceWaitMs = 10000
   const cameraControls = viewer.context.getCameraControls()
@@ -211,6 +218,9 @@ export function trackModelInteraction(viewer) {
   // Would like to use zero but doesn't work
   // viewer.context.getCameraControls().restThreshold = 0.1
   const onRest = () => {
+    if (!isShown()) {
+      return
+    }
     const now = Date.now()
     if (now - lastSent > debounceWaitMs) { // e.g. send once every 10s
       gtagEvent('model_interact', {

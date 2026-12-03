@@ -110,7 +110,9 @@ export async function openBoxFromSearchBar(page: Page) {
  *   useHashState drops the token in place.
  */
 export async function openFromSearchBar(page: Page, link: string, sharePath: string): Promise<string> {
-  await page.getByTestId('control-button-search').click()
+  // The search control, or under `?feature=workspace` the TopBar's
+  // (Containers/TopBar.jsx), which opens the same SearchBar.
+  await page.getByTestId('control-button-search').or(page.getByTestId('topbar-search-open')).first().click()
   const searchInput = page.getByPlaceholder(SEARCH_BAR_PLACEHOLDER_TEXT)
   await searchInput.fill(link)
   const left = new URL(page.url())

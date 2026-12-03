@@ -1,7 +1,7 @@
 import {reportModelOpenCount} from '../app/modelOpenCount'
 import {reportAccountLoad} from '../app/accountUsage'
 import {resetModelOpenReportForTest} from '../utils/reportModelOpen'
-import {reportModelOpened} from './modelOpenEvents'
+import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 
 
 // The count's own module is tested in app/modelOpenCount.test.js; here,
@@ -98,5 +98,43 @@ describe('Containers/modelOpenEvents model_open_count', () => {
     reportModelOpened({kind: 'file', isUploadedFile: false, filepath: 'index.ifc'}, {type: 'ifc'}, context())
     expect(reportModelOpenCount).not.toHaveBeenCalled()
     expect(gtagEvent).not.toHaveBeenCalledWith('real_model_open', expect.anything())
+  })
+})
+
+
+describe('Containers/modelOpenEvents trackModelInteraction', () => {
+  const REST_GAP_MS = 20_000
+  const {gtagEvent} = jest.requireMock('../privacy/analytics')
+
+  beforeEach(() => {
+    gtagEvent.mockClear()
+  })
+
+  /** @return {object} a viewer double whose camera controls keep listeners */
+  function viewerDouble() {
+    const listeners = new Set()
+    const controls = {
+      addEventListener: (type, fn) => listeners.add(fn),
+      removeEventListener: (type, fn) => listeners.delete(fn),
+      rest: () => listeners.forEach((fn) => fn()),
+    }
+    return {controls, context: {getCameraControls: () => controls}}
+  }
+
+  it('counts an orbit once with a kept model\'s listener bound beside the shown one\'s', () => {
+    const viewer = viewerDouble()
+    let shown = 'A'
+    trackModelInteraction(viewer, {isShown: () => shown === 'A'})
+    shown = 'B'
+    trackModelInteraction(viewer, {isShown: () => shown === 'B'})
+    const now = jest.spyOn(Date, 'now').mockReturnValue(REST_GAP_MS)
+    viewer.controls.rest()
+    expect(gtagEvent).toHaveBeenCalledTimes(1)
+    // Back to A: its listener counts again, B's not.
+    shown = 'A'
+    now.mockReturnValue(3 * REST_GAP_MS)
+    viewer.controls.rest()
+    expect(gtagEvent).toHaveBeenCalledTimes(2)
+    now.mockRestore()
   })
 })

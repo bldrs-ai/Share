@@ -167,9 +167,15 @@ export function makeLoadReads() {
  *   the engine line, `engineLog(log)` for the worker's forwarded log, and
  *   `line(text)` for the source and retry lines. Each optional; the loader
  *   passes its `LoadReporter`
+ * @param {Function} [options.scope] `(fn) => *`: runs each of the engine's
+ *   events delivered to the callbacks. The loader passes its root's
+ *   (model/loadEvents.js#onRoot), which silences paint asks while no viewer
+ *   shows the root: a background session's batches assemble without
+ *   repainting the model on screen (open-t200 slice 3b). The engine layer
+ *   knows no root, so it is handed in
  * @return {{reads: object, parse: Function, abort: Function, aborted: boolean, engine: (object|null)}}
  */
-export function createEngineModelLoad({format = null, acquire, report = null} = {}) {
+export function createEngineModelLoad({format = null, acquire, report = null, scope = runNow} = {}) {
   if (typeof acquire !== 'function') {
     throw new Error('createEngineModelLoad: acquire is required')
   }
@@ -272,14 +278,16 @@ export function createEngineModelLoad({format = null, acquire, report = null} = 
      */
     const wire = (engine) => {
       reads.engine = engine
-      engine.on(EngineEvent.PROGRESS, (msg) => onProgress?.(msg.event))
-      engine.on(EngineEvent.MODEL_INFO, (msg) => onProgress?.({modelInfo: msg.info}))
-      engine.on(EngineEvent.LOG, (msg) => report?.engineLog?.(msg))
+      // Every event the callbacks see runs in the load's scope (`scope`).
+      const on = (type, handler) => engine.on(type, (msg) => scope(() => handler(msg)))
+      on(EngineEvent.PROGRESS, (msg) => onProgress?.(msg.event))
+      on(EngineEvent.MODEL_INFO, (msg) => onProgress?.({modelInfo: msg.info}))
+      on(EngineEvent.LOG, (msg) => report?.engineLog?.(msg))
       if (onPreviewMesh) {
-        engine.on(EngineEvent.PREVIEW, (msg) => onPreviewMesh(msg.payload))
+        on(EngineEvent.PREVIEW, (msg) => onPreviewMesh(msg.payload))
       }
       if (onMeshBatch || holdMidPump !== null) {
-        engine.on(EngineEvent.BATCH, (msg) => {
+        on(EngineEvent.BATCH, (msg) => {
           // A worker's batch says which shapes crossed with it; a page engine's
           // shapes never cross, and it can recapture, so its count is moot.
           deliveredGeometries += msg.geometries?.length ?? 0
@@ -769,4 +777,15 @@ export function sourceIoLine(source) {
   }
   return `Engine source I/O: ${via}, ${source.reads} reads, ` +
     `${(source.bytes / MIB).toFixed(1)} MB, ${(source.ms / MS_PER_S).toFixed(2)}s`
+}
+
+
+/**
+ * The default scope of `createEngineModelLoad`: run the event's handler as is.
+ *
+ * @param {Function} fn
+ * @return {*}
+ */
+function runNow(fn) {
+  return fn()
 }

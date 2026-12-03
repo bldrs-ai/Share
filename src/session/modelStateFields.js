@@ -18,12 +18,11 @@ import {EMPTY_EDIT_LOG, canRedo, canUndo, isDirty} from './edit/editLog'
  *
  * Not per-model, on purpose: the workspace's projects, ungrouped models and
  * drawer (`WorkspaceSlice`, `workspaceCapture`), which are per workspace and
- * survive a switch; the search index, one object cleared in place
- * (store/modelState.js); hidden elements, keyed per model already
- * (`claimHiddenElementsForModel`); and the selection, cleared through
- * CadView's selection funnel at a switch (its restore is #2019's, slice 3b).
- * #1704 is to fold `selectedAnchorIds` into `selectedElements`; neither is
- * migrated here (layering.md §7, "3a").
+ * survive a switch; and the search index, one object cleared in place
+ * (store/modelState.js). The selection, the hidden elements and the display
+ * overrides joined in slice 3b, so a return to a model kept in the background
+ * shows them again (#2019's restore; layering.md §7, "3b"). #1704 is to fold
+ * `selectedAnchorIds` into `selectedElements`; neither is migrated here.
  */
 
 
@@ -87,8 +86,29 @@ export function modelLoadingState(isLoading) {
 
 
 /**
+ * The Properties slice's per-model field: whether the model has properties
+ * to show at all (a volume, `loader/nrrd.js`, has none), which a load
+ * derives from its model (CadView#loadModel). Per model since slice 3b
+ * (codex on #2445, round 3): a return to a model kept in the background is no
+ * load, so with it page-wide a return from a volume to an IFC model left the
+ * IFC model's Properties panel off.
+ *
+ * @return {object} fresh defaults
+ */
+export function propertiesModelState() {
+  return {isPropertiesEnabled: true}
+}
+
+
+/**
  * The NavTree's per-model fields: its expansion is a set of one model's
- * element ids and type names (open-205 #2019).
+ * element ids and type names (open-205 #2019), and its transient rows
+ * (`transientTreeNodes`, store/NavTreeSlice.js) are keyed by one model's
+ * occurrence paths. The rows joined in slice 3b (codex on #2445, round 3):
+ * a load clears the last model's (CadView#installModelTree), but a return to
+ * a model kept in the background is no load, so page-wide the left model's
+ * rows showed in the returned model's tree, and the returned model's own
+ * were gone.
  *
  * @return {object} fresh defaults
  */
@@ -98,6 +118,7 @@ export function navTreeModelState() {
     defaultExpandedTypes: [],
     expandedElements: [],
     expandedTypes: [],
+    transientTreeNodes: {},
   }
 }
 
@@ -133,6 +154,62 @@ export function isolatorModelState() {
     isolatedOccurrenceKeys: {},
     isTempIsolationModeOn: false,
   }
+}
+
+
+/**
+ * The NavTree slice's selection: what is selected in the model, its rows,
+ * anchors, instances and occurrence (store/NavTreeSlice.js has what each one
+ * is). Per model since slice 3b (layering.md §7, "3b"): a return to a kept
+ * session shows its own selection, and its `#sel:` term with it
+ * (SelectionHashWriter.jsx), and the session the user left keeps it. Not in
+ * `loadedModelState`: a forget at a switch does not reset it (the new
+ * session starts from these defaults, its bind shows them), and a run of the
+ * same model given up and replayed (a theme change mid-load) keeps the
+ * selection, as it did when it was page-wide.
+ *
+ * @return {object} fresh defaults
+ */
+export function selectionModelState() {
+  return {
+    selectedElement: null,
+    selectedElements: [],
+    selectedAnchorIds: [],
+    selectedInstanceIds: [],
+    selectedInstancesExact: false,
+    selectedRootGeometryId: null,
+    selectedOccurrencePath: null,
+    selectedSolidExpressId: null,
+  }
+}
+
+
+/**
+ * The isolator slice's hidden elements (store/IfcIsolatorSlice.js), and the
+ * model path they belong to, which `claimHiddenElementsForModel` checks. Per
+ * model since slice 3b, beside the selection and for the same reasons: the
+ * claim's path check still keeps a theme change's replay from dropping them.
+ *
+ * @return {object} fresh defaults
+ */
+export function hiddenModelState() {
+  return {
+    hiddenElements: {},
+    hiddenOccurrenceKeys: {},
+    hiddenElementsModelPath: null,
+    sceneGraphDefaultsSeeded: false,
+  }
+}
+
+
+/**
+ * The display overrides (view-140, store/DisplaySlice.js), whose `#d:` term
+ * is the model's. Per model since slice 3b, beside the selection.
+ *
+ * @return {object} fresh defaults
+ */
+export function displayModelState() {
+  return {displayOverrides: {}}
 }
 
 
@@ -180,16 +257,17 @@ export function editModelState() {
 /**
  * The per-model fields a load brings up, and what forgetting a model resets
  * (store/modelState.js#resetModelState): the model, its tree and report, its
- * artifact and source file, the tree's expansion, the isolation. Not the
- * loading UI, which the run that put it up takes down (LoadJob#endLoading),
- * nor the edit log, which EditSlice keeps per backend; neither was reset by
- * a forget before slice 3a.
+ * artifact and source file, whether it has properties, the tree's
+ * expansion, the isolation. Not the loading UI, which the run that put it up
+ * takes down (LoadJob#endLoading), nor the edit log, which EditSlice keeps
+ * per backend; neither was reset by a forget before slice 3a.
  *
  * @return {object} fresh defaults
  */
 export function loadedModelState() {
   return {
     ...ifcModelState(),
+    ...propertiesModelState(),
     ...navTreeModelState(),
     ...browserModelState(),
     ...isolatorModelState(),
@@ -208,6 +286,9 @@ export function modelStateDefaults() {
     ...loadedModelState(),
     ...loadingModelState(),
     ...editModelState(),
+    ...selectionModelState(),
+    ...hiddenModelState(),
+    ...displayModelState(),
   }
 }
 
