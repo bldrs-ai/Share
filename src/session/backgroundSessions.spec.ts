@@ -478,6 +478,54 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect((await row('cut-plane-pick.ifc'))?.loadState, 'B still loading').toBe('loading')
     })
 
+  // Slice 4: an engine evicted from a background session takes only what the
+  // engine answers; the scene stays (layering.md §7 "4", #2328). A's GLB
+  // write is held so it cannot rest first, and one engine is the cap, so B's
+  // load evicts A's.
+  test('an evicted model keeps its scene: a return shows it without a load, and a property read rehydrates its engine',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await holdCacheWrite(page, 1)
+      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.waitForFunction(() => (window as any).store?.getState?.()?.isModelReady === true)
+      await markDocument(page)
+      await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 3, maxLiveOwners: 1}))
+      const picked = await pickMiddle(page)
+      await rememberShownModel(page, 'A')
+      const row = async (part: string) => (await sessions(page)).find((r) => r.path.includes(part))
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await expect.poll(async () => {
+        const a = await row('box.ifc')
+        return a && {stage: a.stage, hasScene: a.hasScene, leases: a.leases}
+      }, {message: 'A evicted, its scene kept'}).toEqual({stage: 'evicted', hasScene: true, leases: 0})
+      await expect.poll(() => workers[0].closed, {message: 'A\'s engine worker closed'}).toBe(true)
+      const workersAtB = workers.length
+
+      // Back to A: the model left, shown again, its selection with it.
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await expect.poll(() => page.evaluate(() => {
+        const w = window as any
+        const {model, isModelReady} = w.store.getState()
+        return isModelReady === true && model === w.__shownModels.A.deref()
+      }), {message: 'A shown again as it was, not loaded again'}).toBe(true)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect((await modelView(page)).anchors, 'A\'s selection').toEqual(picked)
+
+      // The first engine read (the kept selection's properties) rehydrates
+      // one engine, which every read after it shares.
+      await expect.poll(() => workers.length, {message: 'one engine started, for the rehydrate'}).toBe(workersAtB + 1)
+      const read = await page.evaluate(async (id) => {
+        const model = (window as any).store.getState().model
+        const props = await model.engine.properties(Number(id))
+        return {isRehydrating: model.engine.isRehydrating === true, expressID: props?.expressID}
+      }, picked[0])
+      expect(read, 'answered through the rehydrating read model').toEqual({isRehydrating: true, expressID: Number(picked[0])})
+      expect(workers.length, 'no second engine for a second read').toBe(workersAtB + 1)
+      expect(await row('box.ifc'), 'A ready with its engine again')
+        .toEqual(expect.objectContaining({loadState: 'ready', stage: expect.not.stringMatching(/evicted/), leases: 1}))
+    })
+
   // The kill switch (`disableSessionEviction`, slice 4's prod rollback)
   // puts 3b's close back as the scene count's step.
   test('with disableSessionEviction the scene count closes the models over maxScenes, and they are collected',

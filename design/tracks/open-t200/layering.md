@@ -2932,7 +2932,100 @@ Two more things land here:
 - **The drawer's list gains `dormant` and `paused`** as load states, so
   the drawer can show a model that reopens from its cache hit and a
   background load that will resume.
+- **As built, 4** (the PR after 3b-ii, under `workspace`;
+  `?feature=disableSessionEviction`, `utils/backgroundSessionsMode.js#isSessionEvictionOn`,
+  puts 3b-ii's close-over-count and evicted-drops-the-scene back, the
+  prod rollback).
+  - *One drop.* `ModelSession#dropScene()` is the one path that drops a
+    scene and keeps the session: the run left, the leases released, a
+    rehydrate in flight given up, the root disposed, the closers run,
+    `loadedModelState()` reset. A rest (`rest_`, `CACHED`), the scene
+    count (`goDormant_`, `DORMANT`), `reload` and the kill switch's
+    eviction all take it; 3b-ii's private `dropEngineAndScene_` is
+    gone, and CadView's WebGL-unavailable path calls it too.
+  - *Eviction keeps the scene.* `onEvict` of any reason, from a session
+    that is ready, swaps the model's read handle
+    (`ModelSession#swapEvictedReads_`): `model.engine` and the reads
+    `model/engineModelReads.js#attachEngineReads` hangs on it go over
+    `session/rehydratingEngine.js#makeRehydratingEngine`, whose reads
+    ask `ModelSession#ensureEngine()` first. A return to it is a
+    `RESUME` (3b-i's resume with no engine; `isResumable` no longer
+    turns an evicted session away). A session evicted while still
+    loading gives up its run and keeps its scene: `PAUSED`, whose return
+    is a `RELOAD` that reports `model_session_restarted` with the reason.
+    The drawer's stage for a ready session whose engine is gone is still
+    `evicted`, until a rehydrate.
+  - *Rehydrate.* `ensureEngine()` shares one attempt across reads:
+    `host.acquire({purpose: 'rehydrate', entryHint, format, sourceBytes})`
+    and `engine.open({file}, {format})` without `stream`, which the
+    worker opens from the index sidecar when the first load wrote one
+    (`sourceMode.reason === 'indexReopen'`) and parses otherwise. The
+    file is the one the first load's lease was given
+    (`engineModelLoad.js` now passes the OPFS `File` as the acquire's
+    `source`; `LoadJob#enginePort` records it for the current run).
+    A rehydrate lease is not chosen as a victim until it reports
+    `ready` (`EngineHost#isRehydrating`), so two rehydrates at the cap
+    cannot evict each other forever. A read whose engine goes under it
+    is retried once. A failure is stored, so the reads after it fail
+    the same way without a second attempt or a second report.
+  - *Over the count, dormant.* `ModelSessionHost#holdSceneCount_`'s
+    step is `goDormant_()`: the least-losing background session's scene
+    and leases go, its state stays, `DORMANT`, and a return is a
+    `RELOAD` (a GLB cache hit when it had written one). 3b-ii's "rest
+    first, then close" loop runs only under the kill switch: with
+    dormancy on, a session waiting to rest is simply the least-losing
+    victim (tier `artifact`).
+  - *`reload({keepState = true})`* rejects on a closed session or one
+    with no `source` recorded by `ModelSession#load` (CadView's runs call
+    the loader directly, so a view-loaded session has none yet; its
+    first user, create's replay, loads through the session); otherwise
+    `dropScene()`, `state.set(modelStateDefaults())` and
+    `viewState = null` without `keepState`, then `load(this.source)`.
+  - *A rest waits for the next load too.* A session that may rest when
+    it is left asks for its idle slot from inside `leave`, before the
+    next session is active, so 3b-ii's deferral passed at once and the
+    rest ran under the next model's load.
+    `ModelSessionHost#whenForegroundSettled_` asks again once idle.
+    Found by the dormant E2E, whose A otherwise rested before C's open
+    could count it.
+  - *The drawer's list:* `sessions()`'s `loadState` and `stage` gain
+    `dormant` and `paused`; `EVICTED` is now the kill switch's only.
+    No component renders the list yet.
+  - *Reported.* GA (cookieless session events): `model_session_dormant`
+    {tier, format, size_class} once per dormancy; `engine_rehydrated`
+    {via: sidecar | reparse, format, size_class, ms_bucket};
+    `engine_rehydrate_unavailable` {why: noSource} for an eviction of a
+    model with no OPFS source to reopen. Sentry, `error`:
+    `app/reportRehydrateFailure.js`, fingerprint
+    `['engine-rehydrate-failed', kind]`, injected into the session host
+    (the session layer imports no Sentry).
+  - *Differs from the spec, by its intent:* the dormant session's
+    `state.all()` equals the copy taken before **except
+    `loadedModelState()`'s fields**, which the drop resets, or the
+    model's `WeakRef` could not clear (the E2E's very check); reads
+    wait for the rehydrate rather than answering from the artifact's
+    records (engine-worker.md §5.5, not built); no rehydrate of its own
+    on a foreground return (one with a selection gets one at once anyway,
+    from the Properties read); the dormant E2E's second dormant session is C,
+    not B, because B is the load held mid-index (that is what keeps A
+    from resting before C's open counts it); the new GA events are
+    their own events, not a `scene` field on `engine_evicted`, because
+    the report's parser takes an exact key set per event.
 
+  Tests: `session/ModelSessionHost.test.js` ("dormant, not closed":
+  N+1 opens, dormancy not hanging off eviction, `onEvict` of either
+  reason keeping the root, one report; "onEvict": the scene kept and a
+  resume, the first read rehydrating once index-only, a failed
+  rehydrate captured once, no source → unavailable and no Sentry, a
+  loading background session paused; "reload"; "the kill switch"),
+  `engine/EngineHost.test.js` (a rehydrate not evicted before ready),
+  and the E2E `session/backgroundSessions.spec.ts` (desktop and mobile:
+  over the scene count a model goes dormant, its worker closed and its
+  model collected, and its return is a cache hit with its selection and
+  `#sel:`; an evicted model keeps its scene, a return shows the same
+  model without a load, and its first engine read, the kept selection's
+  properties, rehydrates one engine that a second read shares; the 3b
+  close over three mesh models under the kill switch).
 
 ## 8. Risks and hard parts
 
