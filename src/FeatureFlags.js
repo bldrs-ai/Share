@@ -520,6 +520,12 @@ export const flags = [
   // Inverted semantics on purpose: `?feature=` can only turn flags ON,
   // so an off-switch for default-on behavior has to be an off-flag.
   {name: 'disableLoadOverlay', isActive: false},
+  // The Earth under a model with a place on Earth (`view-310`, #2403; Track
+  // `apps-t301`, design/tracks/apps-t301/earth.md): celestiary's Cesium guest
+  // page in a cross-origin iframe, composed behind the model
+  // (viewer/earth/earthLayer.js). v0 has no toggle or credits panel yet,
+  // which is why it is off.
+  {name: 'earth', isActive: false},
 ]
 
 

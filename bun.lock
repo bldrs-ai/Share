@@ -11,7 +11,7 @@
         "@babel/plugin-syntax-import-assertions": "7.18.6",
         "@babel/preset-env": "7.18.10",
         "@babel/preset-react": "7.18.6",
-        "@bldrs-ai/conway": "1.1680.845-g0e033887",
+        "@bldrs-ai/conway": "1.1683.849-g7e5a3a58",
         "@bldrs-ai/ifclib": "6.0.0",
         "@emotion/react": "11.10.0",
         "@emotion/styled": "11.10.0",
@@ -28,6 +28,7 @@
         "@netlify/blobs": "10.7.4",
         "@octokit/rest": "20.1.1",
         "@openrouter/ai-sdk-provider": "3.1.0",
+        "@pablo-mayrgundter/portal-netgl": "0.7.1",
         "@sentry/react": "9.5.0",
         "@sentry/serverless": "7.120.3",
         "@sparkjsdev/spark": "^2.1.0",
@@ -430,7 +431,7 @@
 
     "@bcoe/v8-coverage": ["@bcoe/v8-coverage@0.2.3", "", {}, "sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw=="],
 
-    "@bldrs-ai/conway": ["@bldrs-ai/conway@1.1680.845-g0e033887", "", { "dependencies": { "gl-matrix": "3.4.3", "seedrandom": "3.0.5", "three": "^0.184.0", "yargs": "17.7.1" }, "bin": { "cli": "compiled/examples/cli-bundled.cjs", "step": "compiled/examples/cli-step-bundled.cjs", "browser": "compiled/examples/browser-bundled.js", "validator": "compiled/examples/validator-bundled.js" } }, "sha512-0GlooD5h8WMcviX7G99SBS0Dd9seA5JI2MHkLHZEErwLiS9zYx4oGM4af7+WL7TLhicq3aWs0IdxGsWj02kR/Q=="],
+    "@bldrs-ai/conway": ["@bldrs-ai/conway@1.1683.849-g7e5a3a58", "", { "dependencies": { "gl-matrix": "3.4.3", "seedrandom": "3.0.5", "three": "^0.184.0", "yargs": "17.7.1" }, "bin": { "cli": "compiled/examples/cli-bundled.cjs", "step": "compiled/examples/cli-step-bundled.cjs", "browser": "compiled/examples/browser-bundled.js", "validator": "compiled/examples/validator-bundled.js" } }, "sha512-p7D9bzczdOrZmi4iK5lEktzMWTrnJW6mKztCE1ZH8vmqy29kuaAQQmT10yhZYnbUG3IRAbkDf52DrK1Is2xoNA=="],
 
     "@bldrs-ai/ifclib": ["@bldrs-ai/ifclib@6.0.0", "", { "dependencies": { "@log4js-node/log4js-api": "^1.0.2", "json2csv": "^5.0.7" } }, "sha512-kPJeGL/5N4d7EI/U02H95/c/cRJnEP7aWQ7xsNLGBWgt01Hitl4xfEuolITyx50DnPzlG71FNV/IMK/z6P3qAg=="],
 
@@ -899,6 +900,8 @@
     "@opentelemetry/semantic-conventions": ["@opentelemetry/semantic-conventions@1.28.0", "", {}, "sha512-lp4qAiMTD4sNWW4DbKLBkfiMZ4jbAboJIGOQr5DvciMRI494OapieI9qiODpOt0XBr1LjIDy1xAGAnVs5supTA=="],
 
     "@pablo-mayrgundter/cookies.js": ["@pablo-mayrgundter/cookies.js@1.1.0", "", {}, "sha512-onxalm1b0Dq/OxS/MkVa7l/CUpe60Cqvyqk2LXHf9nx2AR8JBuZVRqkgusSSioKepCDrcbCaTQCnwxz1nRB0hA=="],
+
+    "@pablo-mayrgundter/portal-netgl": ["@pablo-mayrgundter/portal-netgl@0.7.1", "", { "peerDependencies": { "three": ">=0.171.0 <1.0.0" }, "optionalPeers": ["three"] }, "sha512-mNPo3zZOhvx24haRI9hBmiNoBaUmW/NI2V7KTBWpViaFMgmOohDVm27SdWu/FGGeb4IY4qHVVoH6kPpYv3VYCg=="],
 
     "@parcel/watcher": ["@parcel/watcher@2.5.6", "", { "dependencies": { "detect-libc": "^2.0.3", "is-glob": "^4.0.3", "node-addon-api": "^7.0.0", "picomatch": "^4.0.3" }, "optionalDependencies": { "@parcel/watcher-android-arm64": "2.5.6", "@parcel/watcher-darwin-arm64": "2.5.6", "@parcel/watcher-darwin-x64": "2.5.6", "@parcel/watcher-freebsd-x64": "2.5.6", "@parcel/watcher-linux-arm-glibc": "2.5.6", "@parcel/watcher-linux-arm-musl": "2.5.6", "@parcel/watcher-linux-arm64-glibc": "2.5.6", "@parcel/watcher-linux-arm64-musl": "2.5.6", "@parcel/watcher-linux-x64-glibc": "2.5.6", "@parcel/watcher-linux-x64-musl": "2.5.6", "@parcel/watcher-win32-arm64": "2.5.6", "@parcel/watcher-win32-ia32": "2.5.6", "@parcel/watcher-win32-x64": "2.5.6" }, "hasInstallScript": true }, "sha512-tmmZ3lQxAe/k/+rNnXQRawJ4NjxO2hqiOLTHvWchtGZULp4RyFeh6aU4XdOYBFe2KE1oShQTv4AblOs2iOrNnQ=="],
 

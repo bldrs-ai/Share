@@ -20,7 +20,8 @@ import {NO_VISIBILITY, captureVisibility, restoreVisibility} from './three/visib
  * isolator at the caller's state port; registers the root's models for
  * picking (`ShareIfc#addIfcModel`), now and as a load adds them
  * (`modeladd`); runs the root's view resources' `attach` (a splat's
- * SparkRenderer) once; restores the camera from `viewState`; and, for a root
+ * SparkRenderer) once; restores the camera from `viewState`, or with none
+ * puts it where a new viewer's starts unless a `#c:` link pins it; and, for a root
  * that already holds its model, binds the isolator to it and puts back its
  * hides and isolation (`viewState.visibility`), its selection (from the state
  * port), its cut planes (`viewState.planes`) and its ground.
@@ -90,6 +91,18 @@ export class RootAttachment {
     this.attachView_()
     if (viewState?.camera) {
       restoreCamera(viewer, viewState.camera)
+    } else if (!this.isCameraPinned()) {
+      // A root shown afresh starts from the camera a new viewer has, as every
+      // open did with a viewer per open. With one viewer for the page
+      // (utils/singleViewerMode.js) the camera is the last model's, and the
+      // load's follow and end-of-load fit (Containers/modelPlacement.js) keep
+      // its direction: the next model was framed from wherever the user, or
+      // a `#c:` link, had left the last one (a Back to a STEP assembly after
+      // a sample's link pose showed it from below and behind, its cutaway
+      // turned away). Not when a `#c:` link pins the camera: the UI has
+      // applied, or will apply, the link's pose (Camera/CameraControl.jsx),
+      // and the load leaves it there.
+      homeCamera(viewer)
     }
     requestPaint()
     return models.length === 0 ? Promise.resolve() : this.bindModel_(models[models.length - 1], viewState)
@@ -258,6 +271,14 @@ function restoreCamera(viewer, camera) {
   }
   controls.setLookAt(...camera.position, ...camera.target, false)
   controls.zoomTo?.(camera.zoom, false)
+}
+
+
+/**
+ * @param {object} viewer
+ */
+function homeCamera(viewer) {
+  viewer.IFC?.context?.ifcCamera?.goHome?.()
 }
 
 

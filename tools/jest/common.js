@@ -15,6 +15,7 @@ export const excludedNodeModules = [
   '@gltf-transform/core',
   '@gltf-transform/extensions',
   '@openrouter',
+  '@pablo-mayrgundter/portal-netgl',
   '@standard-schema',
   '@workflow',
   'ai',
