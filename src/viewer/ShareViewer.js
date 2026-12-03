@@ -152,6 +152,7 @@ function nextPow2(n) {
   return p
 }
 import {areDefinedAndNotNull} from '../utils/assert'
+import {earthLayerFor} from './earth/earthLayer'
 
 
 // Slice 5e (design/new/viewer-replacement.md): enable three's r152+
@@ -248,6 +249,8 @@ export class ShareViewer {
   // gates visibility so the look's setting (and the Render panel's toggle)
   // survives model reloads. Starts as the default look's.
   _groundPlane = null
+  // The Earth under the grounded model (`?feature=earth`), or null.
+  _earth = null
   _shadowEnabled = LOOKS[DEFAULT_LOOK].shadow === true
   // The shadow's set darkness (the Render panel's opacity), and the share of
   // it shown now: MotionAO fades the shadow on AO's tween (`setShadowLevel`).
@@ -561,9 +564,37 @@ export class ShareViewer {
         obj.castShadow = true
       }
     })
+    this._syncEarth(model)
     // Ground visibility, light pose and shadow casting: none of it is a
     // change the render-on-demand hooks see (renderDemandHooks.js).
     requestPaint()
+  }
+
+
+  /**
+   * Show the Earth under `model` when it has a place on Earth and
+   * `?feature=earth` is on (viewer/earth/earthLayer.js); drop the Earth of a
+   * model no longer grounded here.
+   *
+   * @param {?object} model the grounded model, or null at a detach
+   * @private
+   */
+  _syncEarth(model) {
+    if (this._earth?.model === model) {
+      return
+    }
+    try {
+      this._earth?.dispose()
+    } catch (e) {
+      console.warn('Earth layer dispose failed:', e)
+    }
+    this._earth = null
+    try {
+      this._earth = model ? earthLayerFor(this, model) : null
+    } catch (e) {
+      console.warn('Earth layer unavailable:', e)
+    }
+    this._applyShadowLevel()
   }
 
 
@@ -635,7 +666,9 @@ export class ShareViewer {
     if (!ground) {
       return
     }
-    ground.visible = this._shadowEnabled && this._shadowLevel > 0
+    // Under the Earth layer the Earth is the ground: the plane would cover it
+    // round the model (viewer/earth/earthLayer.js).
+    ground.visible = this._earth === null && this._shadowEnabled && this._shadowLevel > 0
     if (ground.material) {
       ground.material.opacity = this._shadowOpacity * this._shadowLevel
     }
@@ -834,6 +867,7 @@ export class ShareViewer {
     }
     const attachment = this._attachment
     this._attachment = null
+    this._syncEarth(null)
     return attachment.detach()
   }
 
