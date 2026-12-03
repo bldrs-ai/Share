@@ -1,22 +1,5 @@
 {
-  "src/loader/Loader.js": [
-    "src/connections/persistence.ts",
-    "src/store/useStore.js"
-  ],
-  "src/loader/bldrsElementProperties.js": [
-    "src/store/useStore.js"
-  ],
-  "src/loader/glbArtifactPublish.js": [
-    "src/store/useStore.js"
-  ],
-  "src/loader/uploadedFileName.js": [
-    "src/connections/persistence.ts"
-  ],
   "src/privacy/analytics.js": [
     "src/quota/quota.js"
-  ],
-  "src/session/modelSession.js": [
-    "src/store/IFCSlice.js",
-    "src/store/useStore.js"
   ]
 }

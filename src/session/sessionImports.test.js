@@ -8,12 +8,11 @@ import {buildSync} from 'esbuild'
  * §6, "The static guard"), as esbuild resolves it, like
  * engine/engineWorkerImports.test.js does for the worker.
  *
- * The session layer and everything below it are to run under Node with no
- * DOM (the headless test, which goes green with slice 3a). What stands in the
- * way is in the graph today: modelSession.js writes the store, and the store
- * reaches the UI's hash-state modules and `utils/location.js`, which assigns
- * `window.onhashchange` at import. So the graph is checked from the session's
- * own side: walking out from `session/index.js`, every edge that crosses into
+ * The session layer and everything below it run under Node with no DOM
+ * (headless.test.js, green since slice 3a, which took the store out of
+ * modelSession.js: the store is now the projection of a session's state,
+ * store/modelProjection.js, in the UI layer). The graph is checked from the
+ * session's own side: walking out from `session/index.js`, every edge that crosses into
  * the UI or the viewer, into React, MUI or zustand, or into one of the known
  * DOM-at-import modules, is an offender, and the offenders are asserted as an
  * EXACT set. A new one fails; so does one that has gone, so the slice that
@@ -92,6 +91,8 @@ describe('session import graph', () => {
   it('reaches the session and its edit log, so the guard covers them', () => {
     expect(Object.keys(sessionInputs())).toEqual(expect.arrayContaining([
       'src/session/modelSession.js',
+      'src/session/modelState.js',
+      'src/session/modelStateFields.js',
       'src/session/edit/editLog.js',
       'src/session/edit/editApply.js',
     ]))
@@ -101,10 +102,7 @@ describe('session import graph', () => {
     // A new entry: the session layer gained a path up. Route it through an
     // injected callback (layering.md §4) instead. An entry that has gone:
     // delete it here, in the slice that removed it.
-    expect(offenders()).toEqual([
-      // The store, until slice 3a makes it a projection of session state.
-      'src/session/modelSession.js -> src/store/IFCSlice.js',
-      'src/session/modelSession.js -> src/store/useStore.js',
-    ])
+    // Empty since slice 3a: the last two were modelSession.js's store imports.
+    expect(offenders()).toEqual([])
   })
 })

@@ -68,7 +68,8 @@ import {
 import {exportBatchedModelOffThread} from './glbBatchedExport'
 import {sceneHasRenderableGeometry} from './glbArtifactHealth'
 import {packGlbChunks} from './glbContainer'
-import {currentGlbArtifactGeneration, publishGlbArtifact} from './glbArtifactPublish'
+import {publishGlbArtifact} from './glbArtifactPublish'
+import {DROPPED_STATE} from './loadContext'
 import {glbInfo, glbVerbose, glbWarn} from '../utils/glbLog'
 import {injectAndPackInWorker} from './GlbWriterService'
 import {injectGlbExtensions, parseGlb} from './injectGlbExtensions'
@@ -247,12 +248,11 @@ function modelHasBatchedMesh(model) {
  *   `properties.*` call, which reaches here as "no tree, no
  *   properties" and cached an artifact with neither (#1776). Falls
  *   back to `model.modelID` for call sites that predate the argument.
- * @param {number} [args.artifactGeneration] The `glbArtifactPublish.js`
- *   generation of the load that scheduled this writer, which is what the
- *   final `publishGlbArtifact` is checked against. Defaults to whatever is
- *   current when the writer STARTS, which is right only for a caller outside
- *   `Loader.js#load` (tests, a one-off re-export); a real load must pass the
- *   value it took at its start, since the writer routinely outlives it.
+ * @param {object} [args.state] the state writer of the load that scheduled
+ *   this writer (`ctx.state`, layering.md §4.3), which the final
+ *   `publishGlbArtifact` writes through: it drops the artifact once that load
+ *   is no longer current, since the writer routinely outlives it
+ *   (glbArtifactPublish.js). A caller with none publishes nothing.
  * @param {function(object): Promise<object>} [args.capture] runs the engine
  *   captures somewhere other than `ifcManager`: `({geometryExpressIds}) →
  *   {spatialTree, elementProperties, geometryItemIdentities}`, the shape of
@@ -272,7 +272,7 @@ export async function exportAndCacheGlb({
   cacheKeyArgs,
   ifcManager = null,
   modelID = null,
-  artifactGeneration = currentGlbArtifactGeneration(),
+  state = DROPPED_STATE,
   capture = null,
   sourceBytes = null,
 }) {
@@ -699,12 +699,12 @@ export async function exportAndCacheGlb({
     // key", and offering a download of a half-written OPFS entry is the one
     // failure mode worth ordering against. The reader half sets the same
     // slot on a cache hit (Loader.js#tryLoadCachedGlb) — see
-    // design/new/glb-export-premium.md §1.2. Guarded on the load generation:
-    // this writer is fire-and-forget and idle-scheduled, so by now the user
-    // may be looking at a different model (glbArtifactPublish.js).
+    // design/new/glb-export-premium.md §1.2. Through the load's state
+    // writer: this writer is fire-and-forget and idle-scheduled, so by now the
+    // user may be looking at a different model (glbArtifactPublish.js).
     // `kindLabel` rides along as the export's analytics dimension; see the
     // note on the reader's publish in Loader.js#tryLoadCachedGlb.
-    publishGlbArtifact({cacheKeyArgs, schemaVer, writtenAt: Date.now(), kindLabel}, artifactGeneration)
+    publishGlbArtifact(state, {cacheKeyArgs, schemaVer, writtenAt: Date.now(), kindLabel})
     glbInfo(
       `writer: wrote ${packed.byteLength}B (1 chunk${mode ? `, ${mode}-compressed` : ''}) ` +
       `to ${key.owner}/${key.repo}/${key.branch}/${key.originalFilePath} in ${Date.now() - startMs}ms`)

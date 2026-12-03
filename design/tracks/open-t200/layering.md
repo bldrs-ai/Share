@@ -380,6 +380,12 @@ after 1b and N (entry 7 went with 1a): entries 8 and 9 are gone.
 **Measured after 2b** (#2324), on its branch: 8 pairs, from 9 on `main`
 after 2a: entry 10 is gone.
 
+**Measured after 3a** (#2442), on its branch: 1 pair, from 8 on `main`
+after 2b: entries 11–16 and 20 are gone, and entry 19 is the allowlist.
+`src/layerBoundary.test.js` also reads the source for any import of
+`src/store/` from the engine, model, loader or session layer, and finds
+none.
+
 **After the mechanical move** (§7): **55 in 31 files** after M1, **19 in
 15 files** after M2. The 19 are the allowlist the plan works off.
 `src/workspace/` and #2346's `session/edit/` add nothing to either
@@ -400,16 +406,16 @@ makes its store imports upward.
 | 8 | loader → viewer | `ProgressiveLoadSession.js` → `three/cameraLimits.js` | 2a (removed, #2423) |
 | 9 | loader → ui | `ShareIfcLoader.js` → `Components/Camera/hashState.js` | 2a (removed, #2423) |
 | 10 | viewer → ui | `three/IfcIsolator.js` → `store/useStore.js` | 2b (removed, #2324) |
-| 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a |
-| 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a |
-| 13 | loader → ui | `bldrsElementProperties.js` → `store/useStore.js` | 3a |
-| 14 | loader → ui | `Loader.js` → `connections/persistence.ts` | 3a |
-| 15 | session → ui | `modelSession.js` → `store/useStore.js` | 3a |
-| 16 | session → ui | `modelSession.js` → `store/IFCSlice.js` | 3a |
+| 11 | loader → ui | `Loader.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 12 | loader → ui | `glbArtifactPublish.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 13 | loader → ui | `bldrsElementProperties.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 14 | loader → ui | `Loader.js` → `connections/persistence.ts` | 3a (removed, #2442) |
+| 15 | session → ui | `modelSession.js` → `store/useStore.js` | 3a (removed, #2442) |
+| 16 | session → ui | `modelSession.js` → `store/IFCSlice.js` | 3a (removed, #2442) |
 | 17 | viewer → ui | `ShareViewer.js` → `Infrastructure/IfcElementsStyleManager.js` | V (removed, #2318) |
 | 18 | viewer → ui | `ShareViewer.js` → `Infrastructure/IfcCustomViewSettings.js` | V (removed, #2318) |
 | 19 | base → ui | `privacy/analytics.js` → `quota/quota.js` | not this redesign: `getTier` for the GA `tier` param. Follow-up: pass the tier in |
-| 20 | loader → ui | `uploadedFileName.js` → `connections/persistence.ts` (added after the count, #2313) | 3a |
+| 20 | loader → ui | `uploadedFileName.js` → `connections/persistence.ts` (added after the count, #2313) | 3a (removed, #2442) |
 
 Without M1's two splits (§2.2) and one moved helper (`sizeClass`, a pure
 function `unsupportedSchema.js` takes from `reportLoadDiagnostics.js`)
@@ -433,6 +439,9 @@ imports, and a static test pins each once it is fixed (§7, slice 1b):
   `cacheWriteOwner` (`:126`), the streaming selection on the viewer's
   `scene.userData` (`streamingBatchPick.js:65, 154`), and
   `modelSession.js`'s `loadingUiOwner` and `pageHost` (`:55, 63`).
+  Slice 3a removed the generation, `cacheWriteOwner`, `loadingUiOwner`
+  and `pageHost` (§7 "3a", "As built"); what is left is the streaming
+  selection and CadView's one-at-a-time load queue, 3b's.
 
 
 ## 4. The seams
@@ -1764,6 +1773,26 @@ that takes the store and `utils/location.js` out of the loader. Until
 then it is committed skipped, naming #2031 on the line above (STYLE.md
 §"Assertions must be able to fail", item 2).
 
+**As built in 3a** (#2442): `src/session/headless.test.js` runs, green,
+and the guard's exact set is empty. It differs from the sketch above in
+four ways. It imports `src/session/index.js` for the host and
+`LoadState`, and also the loader's `load`, the engine host and the model's
+ref and batch helpers, which it hands the host (`configure({load,
+engineHost})`): the session layer cannot import the loader's entry point
+statically, because `Loader.js` reaches Sentry's React SDK through the
+reporter, which `sessionImports.test.js` forbids, so a caller above
+injects it, as CadView does. The engine is whatever `EngineHost` gives a
+streamed load with no `Worker`: `spawnWorkerEngine`'s in-process fallback
+over real Conway. The IFC leg resolves an `e` ref through
+`model/batchedHighlight.js#resolveBatchedHighlight` and the STEP leg an
+`o` ref through the batch's occurrence-path index; the IFC property read
+checks `GlobalId`, the STEP one a product's name. And the three known
+offenders were two: `utils/location.js` (guarded at import) and
+`utils/event.js`'s reload guard (guarded at call); no `gtagEvent` is on
+the path an in-memory upload takes. `constructUploadedBlobPath` reads the
+origin off the route's own URL rather than `window.location`, the same
+value in the page. About 6 s of Jest on this machine.
+
 **What it costs.** About 15 s of Jest (a real engine init and two small
 parses) and one rule for the lower layers: no DOM at module scope, and
 call-time DOM use behind `typeof window`.
@@ -2456,6 +2485,100 @@ A → B equals a fresh page's B.
     `modelSwitchMemory.spec.ts` (`/v/u` ↔ `/v/p`) are the ones that
     exercise the page-level host.
 - **Rollback:** revert.
+- **As built** (#2442). What the spec named is built as written:
+  `session/modelState.js` (`ModelState`: `get`, `all`, `has`, `set` →
+  the changed keys, notifying once with only those, `subscribe`),
+  `session/modelStateFields.js`, `store/modelProjection.js`
+  (`withModelProjection`, `bindSession`, `unbindSession`), the page's
+  `getModelSessionHost()` with `bindView`/`leaveIfBound` for CadView,
+  `LoadJob#set`/`get` as `ctx.state`, `ctx.env` (`isOpfsAvailable`, the
+  recents ledger), `session.load(source)`, `session.path`,
+  `session.edits`, and `load(source, ctx)` with `loader/loadContext.js`
+  making the context. Where the spec was silent or the code disagreed,
+  decided by the section's intent:
+  - *`isModelLoading` and `snackMessage` are per-model fields*
+    (`loadingModelState()`), which is what "`loadingUiOwner` goes"
+    needs. A new session starts with its overlay up (§4.5's `loadState`
+    starts at `loading` too), so a switch whose left run must unwind
+    before the next begins is covered by the overlay, as the left run's
+    page-wide one covered it before. One visible difference: a snackbar
+    line that is not a load's (a copy confirmation, say) up at the
+    moment of a switch is cleared by the bind.
+  - *A forget resets what a load brings up, not the loading UI or the
+    edit log* (`loadedModelState()`), as `resetModelState` did before:
+    `modelStateDefaults()` is that plus `loadingModelState()` and
+    `editModelState()`, and the projection's unbind writes all of it.
+  - *The edit log's backend fields are per-model too*: `editContext` and
+    `editLogBackend` with `editLog`, `isEditInconsistent` and
+    `editInconsistency`, so EditSlice's same-backend rule holds per
+    session.
+  - *The forget reads the left model off the left session.* The bind
+    happens before `onForget`, so the store shows the new session by
+    then; `onForget({isSwitch, left})` hands the view the left session,
+    whose state says whether its tree was up at its index (CadView's
+    selection funnel needs it).
+  - *The kill switch keeps its store.* Under `disableSpaModelNav` a bind
+    makes the new session take the store's present per-model fields and
+    a leave writes no defaults (`storeProjection`), so a switch there
+    changes only what CadView's partial forget did before (§4.5a of
+    in-app-model-switch.md).
+  - *`isCacheWriteInFlight` goes down at the start of the next run of
+    the same session* (`ModelSession#beginLoad`), in place of
+    `cacheWriteOwner`: the previous run's writer can no longer clear it,
+    since its run's state writer drops the write.
+  - *`ctx.hooks.onProgress`* is a field the spec did not list. A nested
+    load's progress is dropped, as it was, and the tests that read
+    progress events pass one; the page's loads report through
+    `ctx.report`.
+  - *`ctx.viewer` stays* as a legacy field, until the loader builds its
+    own loaders (§4.3's table): the IFC loader the viewer holds, the
+    mesh-model manager, `ifcLastError`, the renderer's limits. With none
+    (headless) the loader makes its own `ShareIfcLoader`.
+  - *The session layer is given `load`.* It cannot import `Loader.js`
+    statically: the reporter reaches Sentry's React SDK, which the
+    session guard forbids. `ModelSessionHost#configure({load})`, set by
+    `useModelSessionHost` and by the headless test.
+  - *A `.bld` assembly's objects keep OPFS on.* `ctx.child` keeps the
+    parent's signal, reporter and recents, and sets `isOpfsAvailable`
+    true. Before 3a BLDLoader passed `() => {}` in that position, which
+    is truthy, so an assembly opened without OPFS (an external URL, an
+    upload) has always had its objects use OPFS. Kept for neutrality and
+    noted as a finding: whether an object should take the assembly's
+    value is a decision of its own.
+  - *`constructUploadedBlobPath`* reads the origin off the route's own
+    URL, which `processFile` resolved against the page's origin, rather
+    than `window.location` (§4.3: the loader no longer parses
+    `window.location`; §6). A path that is already a `blob:` URL (a
+    signed-in Drive file, CadView's object URL) is returned as it is: the
+    page's origin used to hide that `new URL` gives it no hostname (codex
+    on #2442).
+  - *A session is reused only under the view that opened it.* A remount
+    across route families binds the next view, whose first open is of the
+    store's model key, the left model's, before the route's own lands.
+    Taking the left view's session over would run it again while the
+    store still showed its model, so `ModelSessionHost#open` makes a new
+    session there, as each view's own host did before 3a. And since the
+    left session is now closed inside that commit, by CadView's effect,
+    `ResidencyControl` builds its controller only for the model the store
+    shows when its effect runs: its render's model can be the one just
+    freed, and measuring those batches threw out of the commit and took
+    the tree down (found on #2442 by the signed-in Drive E2E,
+    `GoogleDriveConnect.spec.ts`, which now loads a picked file to ready).
+    For the same reason CadView replays a load superseded mid-flight only
+    while it is mounted: an unmounted view replaying its own model through
+    the page's host would close the session the next view opened (round 2
+    of review on #2442).
+
+  Tests as specified: `store/modelProjection.test.js` (the unit legs and
+  the edit log), `session/modelSession.test.js` (a background session's
+  `job.set`, the path, the page host's bind and leave),
+  `routes/modelIdentity.test.ts` (the tripwire's three legs, each on the
+  route with its segments and on what `modelPathFromPathname` gives),
+  `layerBoundary.test.js` (the static leg, read off the source), and
+  `session/headless.test.js` (§6, "As built in 3a"). The loader's tests
+  call `load(source, ctx)` through `loader/load.fixture.js#loadForTest`,
+  which maps the positional shape they were written in, so each call
+  site still says only what its test varies.
 
 ### 3b. Cap N under `workspace`
 
@@ -2525,6 +2648,34 @@ one session; the drawer UI is theirs. With it, the drawer's
     session snapshot lists at most two sessions with a scene, and the
     two closed models' `WeakRef`s clear.
 - **Rollback:** `disableBackgroundSessions`, static first.
+- **Owner, 2026-12-02** (in-app-model-switch.md §0, decision 12):
+  - *Before workspaces, a switch is a close.* The model left loses its
+    load, its engine and any GLB write that has not finished. Accepted as
+    is: nothing in 3a or 3b changes it outside `workspace`.
+  - *Under `workspace`, a backgrounded session finishes, then rests.* Its
+    download, parse and GLB cache write complete in the background. Once
+    its artifact is in OPFS and its source is released, its engine is
+    terminated, and a return is a GLB cache hit with the engine
+    rehydrated lazily (decision 7). The engine lease is handed to the GLB
+    writer and given up only when the write is done. Eviction takes
+    resting sessions first, and a still-finishing one only under real
+    memory pressure; that session restarts when foregrounded, and the
+    restart is reported. The states are loading → caching → cached
+    (resting) → evicted, and the drawer's session list shows them. In the
+    owner's words: "with workspaces, we'll want to allow for some
+    hibernation steps to be taken when a session is backgrounded.. eg
+    finishing up the glb write … i open a large model, then switch away
+    while it's loading. i definitely want that to complete while i'm
+    away. that's also good for memory usage, as the backgrounded engine
+    can go into a more quiescent state when it's successfully reached its
+    safely cached state".
+  - *3b's A/B adds:* a background load and its write completing while the
+    user is away; memory before and after a session rests; the time to
+    foreground on a return from rest against a return to a live session.
+  - *A GitHub-hosted model is fetched once.* After its first open nothing
+    is fetched from GitHub again (no polling, no freshness re-checks);
+    only the user's explicit writes go to GitHub. The fix is a separate
+    PR, in progress (#2439 at the time of writing), not 3b's.
 
 ### 4. Eviction and rehydrate
 
@@ -2774,7 +2925,7 @@ and model-edit.md §5's ref contract on main at `87625ffb`, after #2346.
 
 **Run:** `modelIdentity` on a GitHub route, a `local-only` upload and a
 bare `filepath`, each with and without element segments (§4.5a's
-values). The tripwire itself is not written; 3a writes it.
+values). The tripwire is written in 3a (`routes/modelIdentity.test.ts`).
 
 **Not run, and a slice has to:**
 
@@ -2796,10 +2947,10 @@ values). The tripwire itself is not written; 3a writes it.
 - that the `?view=` stack colours nothing (slice V's E2E). The owner's
   account agrees with the reading: old client work that never went
   anywhere (§9, item 3);
-- that the headless load passes once the store is out of the loader
-  (3a). Conway under Jest in process is run today, on an IFC only
-  (`engine/engineCapture.test.js:23`); no Node test parses a STEP in
-  process, and the session layer above it has never run there;
+- ~~that the headless load passes once the store is out of the loader~~.
+  Run in 3a: `session/headless.test.js` opens `index.ifc` and
+  `index.step` under Node through the page's session host (§6, "As built
+  in 3a");
 - ~~what survives a WebGL context restore (2d)~~. Run in 2d:
   `Containers/singleViewer.spec.ts` loses and restores the context with
   `WEBGL_lose_context` on the page's one viewer, then the frame shows the

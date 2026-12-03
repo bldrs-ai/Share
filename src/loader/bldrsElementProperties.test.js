@@ -1,6 +1,5 @@
 /* eslint-disable no-magic-numbers */
 import * as pako from 'pako'
-import useStore from '../store/useStore'
 import {BldrsElementPropertiesReader, makeElementPropertiesPayload} from './bldrsElementProperties'
 import {
   BLDRS_ELEMENT_PROPERTIES_EXTENSION_NAME,
@@ -1072,8 +1071,9 @@ describe('loader/bldrsElementProperties', () => {
       // inject step's `{data, compress: true}` path produces, so use
       // it to build the legacy fixture. The reader must refuse it
       // (no legacy decode path exists), leave userData untouched, and
-      // raise the clear-cache alert.
-      useStore.getState().setAlert(null)
+      // raise the clear-cache alert, which goes to the load's reporter
+      // (Loader.js#readModel hands it `report.alert`).
+      const onAlert = jest.fn()
       const legacy = {itemProperties: {1: {x: 1}}, propertySets: {}}
       const baseGlb = serializeGlb(
         {asset: {version: '2.0'}, buffers: [{byteLength: 4}]},
@@ -1081,12 +1081,12 @@ describe('loader/bldrsElementProperties', () => {
       const {bytes: withExt} = injectGlbExtensions(baseGlb, [
         {name: BLDRS_ELEMENT_PROPERTIES_EXTENSION_NAME, data: legacy, compress: true},
       ])
-      const reader = new BldrsElementPropertiesReader(parserFromGlb(withExt))
+      const reader = new BldrsElementPropertiesReader(parserFromGlb(withExt), {onAlert})
       const gltf = {scene: {userData: {}}}
       await expect(reader.afterRoot(gltf)).resolves.toBe(gltf)
       expect(gltf.scene.userData.bldrsElementProperties).toBeUndefined()
-      expect(useStore.getState().alert).toMatch(/Clear Local Cache/)
-      useStore.getState().setAlert(null)
+      expect(onAlert).toHaveBeenCalledTimes(1)
+      expect(onAlert.mock.calls[0][0]).toMatch(/Clear Local Cache/)
     })
 
     it('is a no-op when the GLB has no extension', async () => {

@@ -45,7 +45,8 @@ were checked by reading and which are unmeasured.
 The owner's decisions, in order, moved here from the epic's description
 (#2011) on 2026-11-23 so the issue can stay short. Decisions 1–4 are argued
 in §4.0, §4.6, §5.1 and §7; 5–7 are recorded only here; 8–11 are
-designed in [layering.md](../tracks/open-t200/layering.md).
+designed in [layering.md](../tracks/open-t200/layering.md); 12 is carried by
+layering.md §7's slice 3b.
 
 | Date | # | Decision |
 |---|---|---|
@@ -60,6 +61,7 @@ designed in [layering.md](../tracks/open-t200/layering.md).
 | 2026-11-24 | 9 | **Five answers to the layering design** (layering.md §9). **One viewer on the main-thread engine route too:** the viewer-per-open exception is dropped, and comes back only if the `IfcAPI` collection check (`modelSwitchMemory.spec.ts`) can't be kept green. **The `?view=` rules stack is deleted, with no replacement and no flag:** it was old client work that never went anywhere, and it colours nothing today; the Widget API's `ChangeViewSettings` keeps answering success. **`src/tools/` and `src/app/`** become top-level directories, for the assistant's tools and the app-level files that sit in leaf directories. **The check that the lint allowlist only shrinks runs in the `build` job**, though drafts skip it. **A background load's page-side console lines are not counted in its diagnostics**, a known gap left to the coming console cleanup. The main-thread engine is agreed to be a lease the host owns; its name is decision 10. |
 | 2026-11-24 | 10 | **The engine's names: one `Engine` interface, `WorkerEngine` and `ConwayEngine`.** The main-thread engine is a lease the host owns, and it is not called `IfcAPI`, which covers STEP too and which other mesh types will probably move under. `Engine` is the format-neutral interface (`open`, `tree`, `properties`, `propertiesMany`, `propertyTables`, `propertySets`, `itemsOfType`, `typeName`, `pump`, `capture`, `spill`, `stats`, `abort`, `close`), kept as small as the session, the tools and the loader need. The design adds the three members a load cannot do without: `on` (events), `geometry` (the batch builder's synchronous reads) and `capabilities`. A lease exposes one field, `lease.engine`; `lease.kind` stays as the host's bookkeeping for the budget and the tiers, and callers must not branch on it; a caller that must vary asks `engine.capabilities`. **`WorkerEngine`** is today's `EngineSession` renamed ("bc it's on a Worker thread"), replacing the `EngineConnection` the design first proposed; the in-process fallback stays a `WorkerEngine` on an in-process transport, with `kind: 'inProcess'` recording where it runs. **`ConwayEngine`** is Conway's `IfcAPI` in process (IFC and STEP) adapted to `Engine`: today's raw main-thread path, and a real change on the kill-switch path, landing in slice 1a with its own test. **`MeshEngine`** (the three.js-loaded formats answering the same reads from the parsed scene) is the convergence follow-up, not built. `IfcAPI` stays Conway's export; Share names it only inside the engine's adapters, held by a `no-restricted-imports` rule on `@bldrs-ai/conway/web-ifc` outside `src/engine/`. Designed in [layering.md](../tracks/open-t200/layering.md) §4.1. |
 | 2026-11-24 | 11 | **Session names, and `src/workspace/` in the session layer.** No class is a bare `Session`; every session class is qualified. **`ModelSession`** is one open model's load, lease, scene root and per-model state. **`WorkspaceSession`** is the user's document: its conversation, pinned model versions, placements, one op log per model, and view ("to highlight that it comes from a workspace with multiple projects"). A bare "session" in prose and UI copy means the user's document, as [workspace-sessions.md](workspace-sessions.md) uses it. This corrects decision 8's "so that 'session' means `ModelSession` only", and keeps decision 10's `WorkerEngine`, which supersedes workspace-sessions.md's `ModelEngine`. `src/workspace/` (the workspace's project and model list and its persistence) sits in layer 4, beside `src/session/`. The same day: #2347 writes `GlobalId` into the cached artifact's spatial tree and bumps the artifact schema, so a GlobalId lookup answers on a cache hit. Designed in [layering.md](../tracks/open-t200/layering.md) §2.2, §4.1 and §5. |
+| 2026-12-02 | 12 | **What a backgrounded session does, and what a switch costs before it.** (a) **Before workspaces, a switch is a close.** The model the user leaves loses its load, its engine and any GLB cache write that has not finished; accepted as is. (b) **Under `workspace` (slice 3b), a backgrounded session finishes, then rests.** Its download, parse and GLB cache write complete in the background ("i open a large model, then switch away while it's loading. i definitely want that to complete while i'm away"). Once its artifact is in OPFS and its source is released, its engine is terminated ("the backgrounded engine can go into a more quiescent state when it's successfully reached its safely cached state"), and a return is a GLB cache hit with the engine rehydrated lazily (decision 7). The engine lease is handed to the GLB writer and given up only when the write is done. Eviction takes resting sessions first, and evicts a session still finishing only under real memory pressure; that session then restarts when foregrounded, and the restart is reported. A session's states are loading → caching → cached (resting) → evicted, and the drawer's session list shows them. Slice 3b's A/B adds three measurements: a background load and its write completing while the user is away, memory before and after resting, and the time to foreground on a return from rest against a return to a live session. (c) **A GitHub-hosted model is fetched once.** After its first open nothing is fetched from GitHub again: no polling and no freshness re-checks, and only the user's explicit writes go to GitHub. The fix is a separate PR, in progress (#2439 at the time of writing). Carried by [layering.md](../tracks/open-t200/layering.md) §7 "3b". |
 
 
 ## 1. Conclusion first
@@ -1010,6 +1012,25 @@ finishes or fails, write nothing of A into B's state, alert or analytics.
 The two kill-switch ones fail on the code before this step; all three fail
 with `LoadJob#isCurrent` forced true. Every Phase 1a test and E2E passes
 unchanged.
+
+**Since open-t200 slice 3a** ([layering.md](../tracks/open-t200/layering.md)
+§7 "3a", "As built"). The host is the page's (`getModelSessionHost()`), and
+CadView binds to it (`useModelSessionHost.js`: `bindView`, and on unmount a
+microtask later `leaveIfBound`), so the left view's session is left when
+the next view opens its own, not when its own host is no longer the last to
+open; `pageHost` is gone. Each session holds its per-model fields in
+`session.state` (`session/modelState.js`), declared in
+`session/modelStateFields.js`, and the store is a projection of the active
+session's (`store/modelProjection.js`). The overlay and the snackbar's line
+are per-model fields now, so a left load writes its own session's and never
+the next model's: the page-wide `loadingUiOwner` is gone. A new session
+starts with its overlay up, so a switch whose left run must unwind first is
+covered as before. `isCacheWriteInFlight` and `glbArtifact` are the load's
+session state (`ctx.state`), written only while its run is current: the
+writer's `cacheWriteOwner` and the artifact `generation` are gone. The
+edit log is per session (`session.edits`), with `EditSlice` its
+projection. The loads still run one at a time in CadView's queue; what that
+queue and the streaming selection still hold per page is 3b's.
 
 ### 4.10 CadView split plan
 

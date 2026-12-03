@@ -853,3 +853,34 @@ describe('ResidencyControl grid section', () => {
     expect(gridOverlayIn(viewer.scene)).toBeUndefined()
   })
 })
+
+
+// Found on #2442 by the signed-in Drive E2E: a remount across route families
+// mounts the menu on the store's model, and CadView's effect, in the same
+// commit and before the menu's, closes that model's session and frees its
+// batches (the page's session host, open-t200 slice 3a). Measured there, they
+// threw out of the commit and took the tree down.
+describe('ResidencyControl and a model freed in the commit that mounts it', () => {
+  beforeEach(() => mockIsFeatureEnabled.mockReturnValue(false))
+  afterEach(async () => {
+    mockIsFeatureEnabled.mockReset()
+    await act(() => useStore.getState().setModel(null))
+  })
+
+  it('measures only the model the store shows when its effect runs', async () => {
+    const freed = residencyModel()
+    freed.getMatrixAt = jest.fn(() => {
+      throw new TypeError('Cannot read properties of null (reading \'image\')')
+    })
+    await act(() => useStore.getState().setModel(freed))
+    // Mounted before the menu, so its effect runs first, as CadView's does.
+    const LeaveFirst = () => {
+      React.useEffect(() => {
+        useStore.getState().setModel(null)
+      }, [])
+      return null
+    }
+    expect(() => render(<><LeaveFirst/><ResidencyControl/></>, {wrapper: ShareMock})).not.toThrow()
+    expect(freed.getMatrixAt).not.toHaveBeenCalled()
+  })
+})

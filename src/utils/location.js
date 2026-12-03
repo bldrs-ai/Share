@@ -6,13 +6,18 @@ import debug from './debug'
 // Init
 /** @type {{[key: string]: Function}} */
 const hashListeners = {}
-window.onhashchange = () => {
-  // console.log('HASH CHANGE: ', window.location.hash)
-  // TODO(pablo)
-  /*
-  Object.values(hashListeners).forEach((listener) => {
-    listener()
-  })*/
+// Behind `typeof window`: the loader imports this module, and the session
+// layer and everything below it load under Node with no DOM
+// (design/tracks/open-t200/layering.md §6, src/session/headless.test.js).
+if (typeof window !== 'undefined') {
+  window.onhashchange = () => {
+    // console.log('HASH CHANGE: ', window.location.hash)
+    // TODO(pablo)
+    /*
+    Object.values(hashListeners).forEach((listener) => {
+      listener()
+    })*/
+  }
 }
 
 

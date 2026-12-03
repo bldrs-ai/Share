@@ -168,7 +168,16 @@ function ResidencyMenu() {
   // cleanup, so the live one is always intact.
   const [controller, setController] = useState(null)
   useEffect(() => {
-    if (!model) {
+    // Only for the model the store shows now. This render's `model` can be a
+    // model already left and freed: a remount across route families mounts
+    // this menu on the store's model, and CadView's effect, in the same
+    // commit and before this one, opens the next view's session, which closes
+    // the one left and disposes its batches (the page's session host, open-t200
+    // slice 3a). A controller measured over those batches threw out of the
+    // commit (three's getMatrixAt on a freed texture), and the whole tree
+    // remounted (found on #2442 by the signed-in Drive E2E). The store's
+    // change re-renders this with the model that replaced it.
+    if (!model || model !== useStore.getState().model) {
       setController(null)
       return undefined
     }

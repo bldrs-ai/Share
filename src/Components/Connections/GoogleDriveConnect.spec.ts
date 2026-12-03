@@ -1,3 +1,4 @@
+import {readFile} from 'fs/promises'
 import path from 'path'
 import {expect, Page, test} from '@playwright/test'
 import {
@@ -24,6 +25,10 @@ const GOOGLE_APIS_FAKE_PATH = path.resolve(process.cwd(), 'src/Components/Connec
 // the id has to be one the route takes.
 const TEST_FILE_ID = 'fake-drive-file-id-0123456789'
 const TEST_FILE_NAME = 'test-model.ifc'
+// Not the home model (index.ifc), told apart by its IFCPROJECT's Name.
+const DRIVE_FIXTURE_IFC = path.resolve(process.cwd(), 'src/tests/fixtures/storeyQuantities.ifc')
+const DRIVE_FIXTURE_PROJECT = 'Quantities fixture'
+const DRIVE_LOAD_TIMEOUT_MS = 60_000
 
 const {beforeEach, describe} = test
 
@@ -127,6 +132,67 @@ describe('Google Drive connection', () => {
       await expect.poll(() => page.evaluate(() =>
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (window as any).store.getState().modelPath?.fileId ?? null)).toBe(TEST_FILE_ID)
+    })
+
+    // codex on #2442: a signed-in Drive open downloads with the connection
+    // and loads the bytes from CadView's object URL (`blob:<origin>/<uuid>`),
+    // which the loader's upload heuristic rewrites. Open-t200 3a turned that
+    // rewrite into `blob:blob:///<uuid>`, which no fetch can read; this leg
+    // loads the picked file all the way to ready.
+    //
+    // The two Drive calls are answered in the page, by a fetch wrapper: MSW's
+    // service worker answers every googleapis request with `{}` before a
+    // Playwright route sees it. Only a call with the connection's bearer
+    // token counts, so the API-key path can't pass for it. A fixture other
+    // than the home model's, so ready can't be the home model's.
+    test('selecting a file loads the bytes it downloads through the connection', async ({page}) => {
+      const fixtureBase64 = (await readFile(DRIVE_FIXTURE_IFC)).toString('base64')
+      await page.evaluate(({fileId, base64, meta}) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+        const realFetch = window.fetch.bind(window)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const w = window as any
+        w.__driveMediaDownloads = 0
+        w.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url)
+          const auth = new Headers(init?.headers).get('Authorization') ?? ''
+          if (url.startsWith(`https://www.googleapis.com/drive/v3/files/${fileId}?`) && auth.startsWith('Bearer ')) {
+            if (new URL(url).searchParams.get('alt') === 'media') {
+              w.__driveMediaDownloads++
+              return Promise.resolve(new Response(bytes, {status: 200}))
+            }
+            return Promise.resolve(new Response(JSON.stringify(meta),
+              {status: 200, headers: {'Content-Type': 'application/json'}}))
+          }
+          return realFetch(input, init)
+        }
+      }, {
+        fileId: TEST_FILE_ID,
+        base64: fixtureBase64,
+        meta: {name: TEST_FILE_NAME, mimeType: 'application/octet-stream', modifiedTime: '2026-01-01T00:00:00.000Z'},
+      })
+      await page.locator('[data-testid^="button-browse-drive-"]').click()
+      await page.waitForFunction(() => !!window.__lastPicker)
+      await page.evaluate(({fileId, fileName}) => {
+        window.__lastPicker?._callback?.({
+          action: 'PICKED',
+          docs: [{id: fileId, name: fileName, url: `https://drive.google.com/file/d/${fileId}`,
+            mimeType: 'application/octet-stream', parentId: ''}],
+        })
+      }, {fileId: TEST_FILE_ID, fileName: TEST_FILE_NAME})
+
+      await expect.poll(() => page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const w = window as any
+        const s = w.store.getState()
+        return {
+          downloaded: w.__driveMediaDownloads > 0,
+          ready: s.isModelReady === true,
+          project: s.rootElement?.Name?.value ?? null,
+          alert: s.alert ? String(s.alert) : null,
+        }
+      }), {timeout: DRIVE_LOAD_TIMEOUT_MS})
+        .toEqual({downloaded: true, ready: true, project: DRIVE_FIXTURE_PROJECT, alert: null})
     })
 
     test('cancelling the picker keeps the dialog open', async ({page}) => {

@@ -4,35 +4,33 @@
 // nested loads used to behave like page-level loads — each took an artifact
 // generation (clearing the slot the assembly's own load had just taken) and
 // each published its own cached GLB, so "Download GLB" on a two-object scene
-// offered whichever object finished last (#1833).
+// offered whichever object finished last (#1833). Since open-t200 slice 3a a
+// nested load's state writer drops everything (`loadContext.js#child`), so it
+// neither clears nor publishes the assembly's slot.
 //
 // These tests drive the REAL recursion: real BLDLoader, real Loader#load per
 // child, with only the network and OPFS mocked. The GLB writer is stood in
 // for — the real one serialises a Three scene through GLTFExporter, and all
-// that matters here is the publish it makes at the end, under the generation
-// its load handed it.
+// that matters here is the publish it makes at the end, through the state
+// writer its load handed it.
 //
 // Two of them enter at `load('….bld')`, the way the page does, so the outer
 // load is real too: `findLoader`'s `bld` arm has to mark the loader async (or
 // `readModel` reads `children` off the unresolved promise `parse` returns) and
 // `parse` has to finish without calling a log method the stub lacks (#1839).
 // The third stages state the outer load would have cleared — an artifact it
-// had already published — so it enters at `BLDLoader.parse` with
-// `beginGlbArtifactLoad()`, which is exactly what `load` does at its top.
+// had already published — so it enters at `BLDLoader.parse` with the outer
+// load's context, which is exactly what `load` hands it.
 
 import axios from 'axios'
 import {downloadToOPFS, doesFileExistInOPFS} from '../OPFS/utils'
 import ShareIfcLoader from './ShareIfcLoader'
 import {ConwayEngine} from '../engine/ConwayEngine'
-import useStore from '../store/useStore'
 import BLDLoader from './BLDLoader'
-import {load} from './Loader'
+import {loadForTest, makeTestState} from './load.fixture'
+import {makeLoadContext} from './loadContext'
 import {exportAndCacheGlb} from './glbExport'
-import {
-  beginGlbArtifactLoad,
-  currentGlbArtifactGeneration,
-  publishGlbArtifact,
-} from './glbArtifactPublish'
+import {publishGlbArtifact} from './glbArtifactPublish'
 import {dereferenceAndProxyDownloadContents} from './urls'
 import {installTestEngineHost, uninstallTestEngineHost} from '../engine/engineHost.fixture'
 import {ModelSessionHost} from '../session/modelSession'
@@ -79,10 +77,11 @@ const BLD_MANIFEST = JSON.stringify({metadata: {type: 'bld'}, objects: [{href: '
  *
  * @param {object} viewer
  * @param {object} [engine] the load's engine port (ctx.engine)
+ * @param {object} [state] the outer load's state writer (ctx.state)
  * @return {Promise<object>}
  */
-function loadBld(viewer, engine = null) {
-  return load('https://example.com/scene.bld', viewer, () => {}, false, () => {}, '', {engine})
+function loadBld(viewer, engine = null, state = makeTestState()) {
+  return loadForTest('https://example.com/scene.bld', viewer, () => {}, false, () => {}, '', {engine, state})
 }
 
 
@@ -218,7 +217,6 @@ describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     viewer = makeIfcViewer()
-    useStore.getState().setGlbArtifact(null)
     // Cache MISS for every child, so each one reaches the writer.
     doesFileExistInOPFS.mockResolvedValue(false)
     downloadToOPFS.mockResolvedValue(new FakeOpfsFile(IFC_BYTES))
@@ -236,19 +234,18 @@ describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
       return {status: 200, data: isHeaderSniff ? new TextEncoder().encode(BLD_MANIFEST).buffer : BLD_MANIFEST}
     })
     // Stand-in writer: does what the real one does at the end of a successful
-    // write — publish under the generation its load handed it (glbExport.js).
-    // Every result is recorded, so the tests can assert the publish was
-    // REFUSED rather than merely never attempted.
+    // write — publish through the state writer its load handed it
+    // (glbExport.js). Every result is recorded, so the tests can assert the
+    // publish was REFUSED rather than merely never attempted.
     publishResults = []
-    exportAndCacheGlb.mockImplementation(async ({cacheKeyArgs, kindLabel, artifactGeneration}) => {
+    exportAndCacheGlb.mockImplementation(async ({cacheKeyArgs, kindLabel, state}) => {
       publishResults.push(publishGlbArtifact(
-        {cacheKeyArgs, schemaVer: '0.0.0-test', writtenAt: 1, kindLabel}, artifactGeneration))
+        state, {cacheKeyArgs, schemaVer: '0.0.0-test', writtenAt: 1, kindLabel}))
       return true
     })
   })
 
   afterEach(() => {
-    useStore.getState().setGlbArtifact(null)
     uninstallTestEngineHost()
   })
 
@@ -279,7 +276,8 @@ describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
   })
 
   it('leaves the assembly with no artifact, though every child produced one', async () => {
-    const root = await loadBld(viewer)
+    const state = makeTestState()
+    const root = await loadBld(viewer, null, state)
     await flushScheduledWriters()
 
     expect(root.children).toHaveLength(2)
@@ -289,38 +287,40 @@ describe('a .bld assembly and the page-level GLB artifact (#1833)', () => {
     // …and both publishes were refused, so the Export section offers nothing
     // rather than offering object B as if it were the whole scene.
     expect(publishResults).toEqual([false, false])
-    expect(useStore.getState().glbArtifact).toBeNull()
+    expect(state.get('glbArtifact')).toBeNull()
   })
 
-  it('does not spend an artifact generation per child', async () => {
-    // A child that took its own generation would clear the slot mid-load —
+  it('clears the assembly\'s slot once, at its own start, and never from a child', async () => {
+    // A child that wrote the assembly's state would clear the slot mid-load —
     // so the assembly could not hold an artifact even once it has one — and
-    // would then be the generation `publishGlbArtifact` accepts.
-    const before = currentGlbArtifactGeneration()
+    // its own publish would then be accepted.
+    const state = makeTestState()
+    const set = jest.spyOn(state, 'set')
 
-    await loadBld(viewer)
+    await loadBld(viewer, null, state)
     await flushScheduledWriters()
 
-    // Exactly one bump: the outer load's own.
-    expect(currentGlbArtifactGeneration()).toBe(before + 1)
+    const artifactWrites = set.mock.calls.filter(([partial]) => 'glbArtifact' in partial)
+    expect(artifactWrites).toEqual([[{glbArtifact: null}]])
   })
 
   it('leaves an artifact the enclosing load already published alone', async () => {
     // Stands in for any load whose slot is filled when a nested load starts:
-    // the child must neither clear it (the generation bump) nor replace it.
-    const outer = beginGlbArtifactLoad()
+    // the child must neither clear it nor replace it.
+    const state = makeTestState()
     const outerArtifact = {
       cacheKeyArgs: {ns1: 'BldrsLocalStorage', ns2: 'V1', ns3: 'Projects', sourcePath: 'scene.bld', sourceHash: 'sha'},
       schemaVer: '0.0.0-test',
       writtenAt: 1,
       kindLabel: 'external',
     }
-    publishGlbArtifact(outerArtifact, outer)
+    publishGlbArtifact(state, outerArtifact)
 
     await new BLDLoader(viewer).parse(
-      JSON.stringify({objects: [{href: 'a.ifc'}]}), 'https://example.com/scene.bld')
+      JSON.stringify({objects: [{href: 'a.ifc'}]}), 'https://example.com/scene.bld',
+      {ctx: makeLoadContext({state, viewer})})
     await flushScheduledWriters()
 
-    expect(useStore.getState().glbArtifact).toBe(outerArtifact)
+    expect(state.get('glbArtifact')).toBe(outerArtifact)
   })
 })

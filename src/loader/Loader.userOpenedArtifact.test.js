@@ -28,7 +28,8 @@ import {COMPRESSION_MESHOPT, compressExportGlb} from '../export/glbCompression'
 import {downloadToOPFS} from '../OPFS/utils'
 import {INSTANCE_TABLES_VERSION} from '../model/bldrsInstanceTables'
 import {packGlbChunks} from './glbContainer'
-import {isBldrsGlbArtifact, load} from './Loader'
+import {isBldrsGlbArtifact} from './Loader'
+import {loadForTest} from './load.fixture'
 import {LoadReporter} from './loadProgress'
 import {
   batchedArtifactBytes,
@@ -59,7 +60,7 @@ jest.mock('../OPFS/utils', () => ({
 const ARTIFACT_PATH = '/index.glb'
 
 
-/** A File-alike over fixed bytes, enough for the OPFS handoff in `load()`. */
+/** A File-alike over fixed bytes, enough for the OPFS handoff in `loadForTest()`. */
 class MockFile {
   /** @param {Uint8Array} bytes */
   constructor(bytes) {
@@ -121,7 +122,7 @@ function makeViewerStub() {
  */
 async function openGlb(bytes, report = null) {
   downloadToOPFS.mockResolvedValue(new MockFile(bytes))
-  return await load(ARTIFACT_PATH, makeViewerStub(), jest.fn(), true, jest.fn(), '', {report})
+  return await loadForTest(ARTIFACT_PATH, makeViewerStub(), jest.fn(), true, jest.fn(), '', {report})
 }
 
 

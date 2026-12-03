@@ -1,16 +1,14 @@
 import {EditDirection, applyEditOp, revertEditOp} from '../session/edit/editApply'
 import {
   EMPTY_EDIT_LOG,
-  canRedo,
-  canUndo,
   entryToRedo,
   entryToUndo,
-  isDirty,
   markClean,
   recordApplied,
   stepBack,
   stepForward,
 } from '../session/edit/editLog'
+import {editLogFields, editModelState} from '../session/modelStateFields'
 
 
 /**
@@ -38,6 +36,17 @@ import {
  * install a different model's context. model-edit.md §6b, "When the backend
  * throws".
  *
+ * **The session's log, projected** (open-t200 slice 3a;
+ * design/tracks/open-t200/layering.md §4.5, "One op log per `ModelSession`").
+ * The log, its derived booleans, the inconsistent state, `editContext` and
+ * `editLogBackend` are per-model fields (session/modelStateFields.js
+ * #editModelState): every `set` here writes the bound model session's state
+ * and the store together (store/modelProjection.js), and binding another
+ * session shows its log. So the log is `ModelSession#edits`, a background
+ * session keeps its own, and a return shows it again. What is not per model
+ * is `failedBackends` below: a backend that has failed is refused for good,
+ * whichever model it was installed for.
+ *
  * **Which backend the log belongs to.** `editLogBackend` is the backend the
  * log's undo records were captured against. `setEditContext` with that same
  * backend, or with null, is a lifecycle update and keeps the log and any
@@ -55,17 +64,7 @@ import {
  * @return {object} Zustand slice
  */
 export default function createEditSlice(set, get) {
-  /**
-   * @param {object} log
-   * @return {object} the log and everything derived from it
-   */
-  const withLog = (log) => ({
-    editLog: log,
-    editCursor: log.cursor,
-    isEditDirty: isDirty(log),
-    canUndoEdit: canUndo(log),
-    canRedoEdit: canRedo(log),
-  })
+  const withLog = editLogFields
   const noBackend = {ok: false, reason: 'no edit backend'}
   const inconsistent = {
     ok: false,
@@ -111,10 +110,7 @@ export default function createEditSlice(set, get) {
   }
 
   return {
-    ...withLog(EMPTY_EDIT_LOG),
-    ...consistent,
-    editContext: null,
-    editLogBackend: null,
+    ...editModelState(),
 
     /**
      * Install the backend and resolver for a loaded model, or null to remove

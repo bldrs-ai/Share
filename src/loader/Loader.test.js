@@ -9,7 +9,8 @@ import {ConwayEngine} from '../engine/ConwayEngine'
 import {installTestEngineHost} from '../engine/engineHost.fixture'
 import * as contentHash from '../utils/contentHash'
 import {dicomSeriesToNrrd, groupSeries, parseDicomSlice} from './dicom'
-import {load, readModel} from './Loader'
+import {readModel} from './Loader'
+import {loadForTest} from './load.fixture'
 import {LoadReporter} from './loadProgress'
 import {ZipArchiveError} from './zipArchive'
 import {loadAddedToScene, makeViewerScene} from './sessionRoot.fixture'
@@ -158,7 +159,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -173,7 +174,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -195,7 +196,7 @@ describe('Loader', () => {
     const gzippedGlb = Buffer.from(gzipSync(readTestDataFile(testPath, true)))
     const restoreArrayBuffer = setupMockBlobWithContent(gzippedGlb)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model.name).toBe('Scene (cube.glb)')
       expect(model.children.find((child) => child.name === 'Cube')).toBeDefined()
     } finally {
@@ -218,7 +219,7 @@ describe('Loader', () => {
     const testPath = 'glb/cube.glb'
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model.name).toBe('Scene (cube.glb)')
       expect(model.Name.value).toBe('Scene (cube.glb)')
       expect(model.LongName.value).toBe('Scene (cube.glb)')
@@ -239,7 +240,7 @@ describe('Loader', () => {
     // Setup MockBlob with actual OBJ content
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -255,7 +256,7 @@ describe('Loader', () => {
     // Setup MockBlob with actual PDB file content
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -271,7 +272,7 @@ describe('Loader', () => {
     // Setup MockBlob with actual STL file content
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -286,7 +287,7 @@ describe('Loader', () => {
     const nrrd = dicomSeriesToNrrd(groupSeries(slices)[0])
     const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(nrrd))
     try {
-      const model = await load(testPathToUrl('dicom/phantom-ct.nrrd'), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl('dicom/phantom-ct.nrrd'), mockViewer, jest.fn(), true, jest.fn(), '')
       const volume = model.children.find((child) => child.userData.isVolume)
       expect(volume.name).toBe('CT 40 × 48 × 32')
       // The NavTree label and a pick id, which convertToShareModel gives it.
@@ -313,7 +314,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       // The fixup wraps the SplatMesh in a Group and stashes a bounds
       // proxy on it so Box3.setFromObject-based framing works.
@@ -346,7 +347,7 @@ describe('Loader', () => {
       scene.add = (obj) => sceneAdds.push(obj) && sceneAdd(obj)
       const restoreArrayBuffer = testPathToContent(testPath)
       try {
-        const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '', {root})
+        const model = await loadForTest(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '', {root})
         expect(model.parent === root).toBe(true)
         expect(handedOver.length === 1 && handedOver[0] === model).toBe(true)
         expect(ifc.context.items.ifcModels).toHaveLength(0)
@@ -365,7 +366,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       // USD prim hierarchy surfaces as NavTree names: the fixture's
       // Xform "Cube" contains Mesh "Geom".
@@ -391,7 +392,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       const cube = model.children.find((child) => child.name === 'Cube')
       expect(cube).toBeDefined()
@@ -409,7 +410,7 @@ describe('Loader', () => {
       __dirname, '../tests/fixtures/github/bldrs-ai/test-models/main/adf/PM.adf')
     const restoreArrayBuffer = setupMockBlobWithContent(require('fs').readFileSync(fixture))
     try {
-      const model = await load(testPathToUrl('adf/PM.adf'), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl('adf/PM.adf'), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model.format).toBe('adf')
       // NavTree: jaws with ADF's '+'-for-space names decoded, then teeth.
       const jawNames = model.children.map((jaw) => jaw.Name.value)
@@ -480,7 +481,7 @@ describe('Loader', () => {
       'size 24911208\n'
     const restoreArrayBuffer = setupMockBlobWithContent(pointer)
     try {
-      await expect(load(testPathToUrl('usd/cube.usdz'), mockViewer, jest.fn(), true, jest.fn(), ''))
+      await expect(loadForTest(testPathToUrl('usd/cube.usdz'), mockViewer, jest.fn(), true, jest.fn(), ''))
         .rejects.toThrow(/Git LFS/)
     } finally {
       restoreArrayBuffer()
@@ -494,7 +495,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model).toMatchSnapshot()
     } finally {
@@ -509,7 +510,7 @@ describe('Loader', () => {
     const setOpfsFile = jest.fn()
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
       expect(model).toBeDefined()
       expect(model.loadStats).toMatchObject({
         geometryMemory: 1024,
@@ -553,7 +554,7 @@ describe('Loader', () => {
     const ifczip = zipSync({'index.ifc': new Uint8Array(Buffer.from(ifcText))})
     const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(ifczip))
     try {
-      const model = await load(testPathToUrl('ifc/index.ifczip'), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl('ifc/index.ifczip'), mockViewer, jest.fn(), true, jest.fn(), '')
       const {OpenModel} = mockViewer.IFC.loader.ifcManager.ifcAPI
       expect(OpenModel).toHaveBeenCalledTimes(1)
       const opened = new TextDecoder().decode(OpenModel.mock.calls[0][0])
@@ -576,7 +577,7 @@ describe('Loader', () => {
       const zip = zipSync({'index.ifc': new Uint8Array(Buffer.from(ifcText))})
       const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(zip))
       try {
-        const model = await load(testPathToUrl(route), mockViewer, jest.fn(), true, jest.fn(), '')
+        const model = await loadForTest(testPathToUrl(route), mockViewer, jest.fn(), true, jest.fn(), '')
         const {OpenModel} = mockViewer.IFC.loader.ifcManager.ifcAPI
         expect(OpenModel).toHaveBeenCalledTimes(1)
         expect(new TextDecoder().decode(OpenModel.mock.calls[0][0])).toBe(ifcText)
@@ -594,7 +595,7 @@ describe('Loader', () => {
     const zip = readTestDataFile('dicom/phantom-ct.zip', true)
     const restoreArrayBuffer = setupMockBlobWithContent(zip)
     try {
-      await load(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '', {report})
+      await loadForTest(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '', {report})
       expect(spy).toHaveBeenCalledWith(expect.objectContaining({schema: 'NRRD'}))
     } finally {
       restoreArrayBuffer()
@@ -607,7 +608,7 @@ describe('Loader', () => {
     const ifc = new Uint8Array(Buffer.from(readTestDataFile('ifc/index.ifc')))
     const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(zipSync({'a.ifc': ifc, 'b.ifc': ifc})))
     try {
-      await expect(load(testPathToUrl('ifc/pair.zip'), mockViewer, jest.fn(), true, jest.fn(), ''))
+      await expect(loadForTest(testPathToUrl('ifc/pair.zip'), mockViewer, jest.fn(), true, jest.fn(), ''))
         .rejects.toThrow(ZipArchiveError)
       expect(mockViewer.IFC.loader.ifcManager.ifcAPI.OpenModel).not.toHaveBeenCalled()
     } finally {
@@ -620,7 +621,7 @@ describe('Loader', () => {
     const ifcText = readTestDataFile('ifc/index.ifc')
     const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(ifcText))
     try {
-      const model = await load(testPathToUrl('ifc/index.zip'), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl('ifc/index.zip'), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model.type).toBe('ifc')
     } finally {
       restoreArrayBuffer()
@@ -631,7 +632,7 @@ describe('Loader', () => {
     const zip = readTestDataFile('dicom/phantom-ct.zip', true)
     const restoreArrayBuffer = setupMockBlobWithContent(zip)
     try {
-      const model = await load(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl('dicom/scan.zip'), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model.type).toBe('nrrd')
       const volume = model.children.find((child) => child.userData.isVolume)
       expect(volume.name).toBe('CT 40 × 48 × 32')
@@ -652,7 +653,7 @@ describe('Loader', () => {
     const blobHashSpy = jest.spyOn(contentHash, 'sha1HexFromBlob')
     let restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(ifcText))
     try {
-      await load(testPathToUrl('ifc/index.ifc'), mockViewer, jest.fn(), true, jest.fn(), '')
+      await loadForTest(testPathToUrl('ifc/index.ifc'), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(hashSpy.mock.calls.length + blobHashSpy.mock.calls.length).toBeGreaterThan(0)
     } finally {
       restoreArrayBuffer()
@@ -662,7 +663,7 @@ describe('Loader', () => {
     const ifczip = zipSync({'index.ifc': new Uint8Array(Buffer.from(ifcText))})
     restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(ifczip))
     try {
-      await load(testPathToUrl('ifc/index.ifczip'), mockViewer, jest.fn(), true, jest.fn(), '')
+      await loadForTest(testPathToUrl('ifc/index.ifczip'), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(hashSpy).not.toHaveBeenCalled()
       expect(blobHashSpy).not.toHaveBeenCalled()
     } finally {
@@ -713,7 +714,7 @@ describe('Loader', () => {
     const testPath = 'ifc/index.ifc'
     const restoreArrayBuffer = testPathToContent(testPath)
     try {
-      const model = await load(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
+      const model = await loadForTest(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '')
       expect(model).toBeDefined()
       expect(getConwayDirectLogs()).toEqual([{
         level: 'info',
@@ -909,7 +910,7 @@ describe('Loader', () => {
       const restoreArrayBuffer = testPathToContent(testPath)
 
       try {
-        await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
 
         // Verify progress messages are called in correct order
         const progressCalls = onProgress.mock.calls.map((call) => call[0])
@@ -944,7 +945,7 @@ describe('Loader', () => {
       const restoreArrayBuffer = testPathToContent(testPath)
 
       try {
-        await load(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(testPathToUrl(testPath), mockViewer, onProgress, true, setOpfsFile, '')
 
         const progressCalls = onProgress.mock.calls.map((call) => call[0])
         expect(progressCalls).toContain('Preparing file download...')
@@ -972,7 +973,7 @@ describe('Loader', () => {
       const restoreArrayBuffer = testPathToContent('obj/Bunny.obj')
 
       try {
-        await load(testPathToUrl('obj/Bunny.obj'), mockViewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(testPathToUrl('obj/Bunny.obj'), mockViewer, onProgress, true, setOpfsFile, '')
 
         const progressCalls = onProgress.mock.calls.map((call) => call[0])
         expect(progressCalls).toContain('Preparing file download...')
@@ -995,7 +996,7 @@ describe('Loader', () => {
       const restoreArrayBuffer = testPathToContent('stl/cube.stl')
 
       try {
-        await load(testPathToUrl('stl/cube.stl'), mockViewer, onProgress, true, setOpfsFile, '')
+        await loadForTest(testPathToUrl('stl/cube.stl'), mockViewer, onProgress, true, setOpfsFile, '')
 
         const progressCalls = onProgress.mock.calls.map((call) => call[0])
         expect(progressCalls).toContain('Preparing file download...')

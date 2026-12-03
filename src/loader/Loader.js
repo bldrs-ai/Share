@@ -37,7 +37,6 @@ import {enablePageReloadApprovalCheck} from '../utils/event'
 import debug from '../utils/debug'
 import {navigateBaseOnModelPath, parseGitHubPath} from '../utils/location'
 import {yieldForPaint} from '../utils/scheduling'
-import {updateRecentFileLastModified} from '../connections/persistence'
 import {testUuid} from '../utils/strings'
 import {decorateShareModel, inferModelCapabilities} from '../model/ShareModel'
 import {addModelToRoot} from '../model/loadEvents'
@@ -56,7 +55,8 @@ import {BldrsSpatialTreeReader} from '../engine/bldrsSpatialTree'
 import {ExtBldrsPropertiesPayload} from './ExtBldrsPropertiesPayload'
 import {glbChunksHaveRenderableGeometry} from './glbArtifactHealth'
 import {parseGlbJsonChunk} from './glbArtifactSize'
-import {NESTED_LOAD_GENERATION, beginGlbArtifactLoad, publishGlbArtifact} from './glbArtifactPublish'
+import {beginGlbArtifactLoad, publishGlbArtifact} from './glbArtifactPublish'
+import {makeLoadContext} from './loadContext'
 import {glbCacheKey} from './glbCacheKey'
 import {activeArtifactSpec, glbCompressionModeFromExtensions, isGlbBatchedActive} from './glbCompress'
 import {isBldrsGlbContainer, readGlbContainerHeader, readGlbContainerJsonPrefixes, unpackGlbContainer} from './glbContainer'
@@ -84,7 +84,7 @@ import {POLICY_BUFFERED_REASONS, SourceModeReason} from '../engine/sourcePolicy'
 import {reportRendererLimits} from './reportRendererLimits'
 import {reportOpfsDownloadFailed, reportOpfsNotCached, reportOpfsSourceEvicted} from './reportOpfsSourceCondition'
 import {STORE_DETECT_PREFIX_BYTES, conwayStoreOpenRequirement} from '../engine/stepFormat'
-import {isEngineWorkerLoad} from './ShareIfcLoader'
+import ShareIfcLoader, {isEngineWorkerLoad} from './ShareIfcLoader'
 import {
   externalCacheKey,
   gitHubCacheKey,
@@ -99,7 +99,6 @@ import splatsToThree, {newSplatLoader} from './splats'
 import stlToThree from './stl'
 import xyzToThree from './xyz'
 import {isFeatureEnabled} from '../FeatureFlags'
-import useStore from '../store/useStore'
 import {sha1Hex, sha1HexFromBlob} from '../utils/contentHash'
 import {verifiedSourceSha} from '../utils/verifiedSourceSha'
 import {markIfOutOfMemory} from '../utils/oom'
@@ -121,37 +120,6 @@ import {isAborted, raceLoadAbort, throwIfLoadAborted, unlessLoadAborted} from '.
 // would notice "cache hasn't warmed yet."
 const SCHEDULE_IDLE_TIMEOUT_MS = 5_000
 const LFS_POINTER_PROBE_BYTES = 256
-
-
-// The GLB writer that set `isCacheWriteInFlight` last, so only it clears
-// the flag (open-205 #2019). A writer outlives its load: after an in-app
-// switch the left model's writer can still be running, or scheduled, while
-// the next model's own writer runs, and its end must not take the next
-// model's "Caching for next load…" down. A switch also resets the flag with
-// the rest of the left model's state (store/modelState.js).
-let cacheWriteOwner = null
-
-
-/**
- * @param {object} owner the writer setting the flag
- */
-function beginCacheWrite(owner) {
-  cacheWriteOwner = owner
-  useStore.getState().setIsCacheWriteInFlight(true)
-}
-
-
-/**
- * @param {object} owner the writer ending; the flag is left alone unless it
- *   is the one that set it
- */
-function endCacheWrite(owner) {
-  if (cacheWriteOwner !== owner) {
-    return
-  }
-  cacheWriteOwner = null
-  useStore.getState().setIsCacheWriteInFlight(false)
-}
 
 
 /**
@@ -342,137 +310,67 @@ function probeLfsBytes(data) {
 
 
 /**
- * The load context (design/tracks/open-t200/layering.md §4.3), built from
- * `load()`'s present arguments on its first line: the adapter that lets the
- * body move onto `ctx.*` one field per slice without a rewrite. Slice R
- * supplied `report`; slice 1b supplies `engine` for real; slice 2a supplies
- * `root`. `state` and `env` (3a) are still read the old way, and the
- * signature flips to `load(source, ctx)` last (3a).
+ * Load a model (design/tracks/open-t200/layering.md §4.3): what to open, and
+ * the load's context. Everything the load adds to a scene goes under
+ * `ctx.root`, every per-model field it writes goes through `ctx.state` (the
+ * OPFS file it read, the GLB artifact, the cache write in flight, its
+ * report), and the page's environment comes in as `ctx.env`: the loader
+ * imports no store and no recents ledger (open-t200 slice 3a, which flipped
+ * the signature from its positional arguments).
  *
- * @param {object} options load()'s options
- * @param {AbortSignal} [options.signal]
- * @param {object|null} [options.report]
- * @param {object|null} [options.engine] the caller's engine port
- * @param {object|null} [options.root] the caller's root
- * @param {Function} [options.onIndexed]
- * @param {Function} [options.onFirstMesh]
- * @return {{signal: (AbortSignal|undefined), report: (object|null), engine: object,
- *   root: (object|null), hooks: object}}
- */
-export function legacyLoadContext({signal, report = null, engine = null, root = null, onIndexed, onFirstMesh}) {
-  return {
-    signal,
-    report,
-    // Everything the load adds to a scene goes under it (layering.md §4.3,
-    // slice 2a). Every load the page makes passes one: CadView its session's
-    // (modelSession.js), a `.bld` assembly's nested loads their parent's
-    // (BLDLoader). A bare load (a test, a tool) has none, and puts its model
-    // in no scene.
-    root,
-    // A caller with no session (a bare load in a test or a tool) acquires
-    // under an owner of its own, and nothing releases its lease: every load
-    // the page makes passes its session's port (CadView, BLDLoader's child).
-    engine: engine ?? getEngineHost().portFor({owner: 'unowned'}),
-    hooks: {onIndexed, onFirstMesh},
-  }
-}
-
-
-/**
- * @param {string|URL} path Either a url or filepath
- * @param {object} viewer WebIfcViewer
- * @param {Function} onProgress
- * @param {boolean} isOpfsAvailable
- * @param {Function} setOpfsFile
- * @param {string} accessToken
- * @param {object} [options]
- * @param {boolean} [options.isNestedLoad] True for the recursive `load()`
- *   `BLDLoader.parse` runs per referenced object of a `.bld` assembly. Such a
- *   load renders INTO another load's model, so it owns no page-level state:
- *   it takes no artifact generation and publishes no artifact
- *   (glbArtifactPublish.js).
- * @param {boolean} [options.isUploadedRoute] True only when the ROUTE says
- *   this is an upload (`FileResult.isUploadedFile`, i.e. a `/share/v/local-only/`
- *   URL). Gates the "upload isn't in this browser" reclassification below.
- *   `isUploadedFile` here can't stand in for it: it's `testUuid(path)`, and
- *   a hosted `/v/p/<uuid>.ifc` reaches this function as the very same URL
- *   string as `/v/local-only/<uuid>.ifc` (codex review on #1956).
- * @param {Function} [options.onIndexed] open-205 #2029: handed the model at
- *   its index while a Conway (IFC/STEP) parse still streams geometry —
- *   `ShareIfcLoader#parse`. Never called on a GLB cache hit, a non-Conway
- *   format, or a classic (non-deferred) open; the caller's end-of-load path
- *   covers those exactly as before.
- * @param {Function} [options.onFirstMesh] open-205 #2043: called once when a
- *   Conway parse's first geometry is on screen (`ShareIfcLoader#parse`).
- *   Never called on the paths that put the model on screen only at its end.
- * @param {AbortSignal} [options.signal] open-205 #2011 step A: the caller
- *   gave the load up (CadView, on an in-app switch under
- *   `?feature=spaModelNav`; utils/loadAbort.js). The load then rejects with a
- *   LoadAbortedError at its next await: the download and OPFS waits are
- *   raced against it (the OPFS worker's request runs on, its result
- *   dropped), the parse is handed it (an engine worker is terminated), and
- *   nothing after the parse runs, the GLB cache writer included. Its
- *   `onProgress` and `setOpfsFile` go quiet at the abort, so work that could
- *   not be stopped never writes into the next model's report or store.
- *   Without one the load is exactly as before.
- * @param {object} [options.report] this load's reporter
- *   (loadProgress.js#LoadReporter; open-t200 slice R), which every report
- *   line of the load goes to: the source, the model line, the cache hit,
- *   the engine's lines and the BVH depth cap. The caller's `onProgress`
- *   normally feeds the same reporter. Without one, nothing is reported. A
- *   nested load gets its parent's (BLDLoader), as before slice R, when the
- *   one page-wide reporter took the child's lines too. `ctx.report` in the
- *   load context (legacyLoadContext).
- * @param {object} [options.engine] this load's engine port (layering.md
- *   §4.3, `ctx.engine`; engine/EngineHost.js#portFor): what an IFC/STEP
- *   parse acquires its engine lease through. CadView passes its run's
- *   (modelSession.js#enginePort), whose session records and releases every
- *   lease; a nested load gets its parent's port's `child`. Without one the
- *   parse takes an unowned port over the page's engine host.
- * @param {object} [options.root] this load's root (layering.md §4.3,
- *   `ctx.root`; model/loadEvents.js): the preview group, the streaming
- *   batches and the model go under it, and the load's events are sent on it,
- *   for the viewer that shows it to follow. CadView passes its session's
- *   (modelSession.js), already in the viewer's scene; a nested load gets its
- *   parent's. Without one the model is in no scene.
+ * The abort contract (open-205 #2011 step A; utils/loadAbort.js): with
+ * `ctx.signal` given up the load rejects with a LoadAbortedError at its next
+ * await: the download and OPFS waits are raced against it (the OPFS worker's
+ * request runs on, its result dropped), the parse is handed it (an engine
+ * worker is terminated), and nothing after the parse runs, the GLB cache
+ * writer included. Its progress and its `opfsFile` go quiet at the abort, and
+ * its state writer drops what it writes once the run is not current, so work
+ * that could not be stopped never writes into the next model's report or
+ * state. Without a signal the load is exactly as before.
+ *
+ * @param {object} source what to open (loadContext.js#LoadSource): `url`,
+ *   `accessToken`, and `isUploadedRoute`, true only when the ROUTE says this
+ *   is an upload (a `/share/v/local-only/` URL): it gates the "upload isn't in
+ *   this browser" reclassification below. `testUuid(url)` can't stand in for
+ *   it: a hosted `/v/p/<uuid>.ifc` reaches here as the very same URL string as
+ *   `/v/local-only/<uuid>.ifc` (codex review on #1956).
+ * @param {object} [ctx] the load context (loadContext.js#makeLoadContext):
+ *   `signal`; `report`, which every report line and, unless
+ *   `hooks.onProgress` takes them, every progress event of the load goes to;
+ *   `engine`, the port an IFC/STEP parse acquires its lease through;
+ *   `root`; `state`; `env`; `hooks.onIndexed` (open-205 #2029: the model at
+ *   its index while a Conway parse still streams, `ShareIfcLoader#parse`) and
+ *   `hooks.onFirstMesh` (#2043); `viewer`. A nested load (a `.bld` object) is
+ *   given its parent's `ctx.child`
  * @return {object} The model or undefined
  */
-export async function load(
-  path,
-  viewer,
-  onProgress,
-  isOpfsAvailable,
-  setOpfsFile,
-  accessToken = '',
-  {isNestedLoad = false, isUploadedRoute = false, onIndexed = undefined, onFirstMesh = undefined,
-    signal = undefined, report = null, engine: enginePort = null, root = null} = {},
-) {
-  assertDefined(path, viewer, onProgress, isOpfsAvailable, setOpfsFile, accessToken)
-  const ctx = legacyLoadContext({signal, report, engine: enginePort, root, onIndexed, onFirstMesh})
-  // Each is the identity without a signal (utils/loadAbort.js).
-  onProgress = unlessLoadAborted(onProgress, signal)
-  setOpfsFile = unlessLoadAborted(setOpfsFile, signal)
+export async function load(source, ctx = makeLoadContext()) {
+  let path = source?.url
+  const accessToken = source?.accessToken ?? ''
+  const isUploadedRoute = source?.isUploadedRoute === true
+  assertDefined(path, ctx)
+  const {signal, report, viewer} = ctx
+  const isOpfsAvailable = ctx.env.isOpfsAvailable
+  // Each is the identity without a signal (utils/loadAbort.js). The OPFS
+  // file the model was read from is per-model state (its session's).
+  const onProgress = unlessLoadAborted(ctx.hooks.onProgress ?? ((progress) => report?.progress(progress)), signal)
+  const setOpfsFile = unlessLoadAborted((file) => ctx.state.set({opfsFile: file}), signal)
   const untilAborted = (work) => raceLoadAbort(work, signal)
   // HACK: pathArg can be a URL or a string
   if (path instanceof URL) {
     path = path.toString()
   }
 
-  // Whatever the previous model left behind is not this model's artifact.
+  // Whatever the previous run left behind is not this load's artifact.
   // Cleared before anything can fail or return early, so the Export section
   // can never offer a download of the model the user just navigated away
-  // from; the writer or the cache reader sets it again for THIS load, under
-  // the generation taken here — the previous load's writer may still be
-  // running and must not republish over us (glbArtifactPublish.js).
-  //
-  // A nested load does neither: it must not clear the slot its PARENT load
-  // owns, and its own artifact (one object of a .bld assembly) is not the
-  // model the Export section offers. The sentinel generation it publishes
-  // under is never accepted, so both halves of the cache stay warm for the
-  // child while the page-level slot is left to the outer load.
-  const artifactGeneration = isNestedLoad ?
-    NESTED_LOAD_GENERATION :
-    beginGlbArtifactLoad()
+  // from; the writer or the cache reader sets it again for THIS load, through
+  // this load's state writer, which drops it once the run is not current
+  // (glbArtifactPublish.js). A nested load's state writer drops everything
+  // (loadContext.js#child): it must not clear the slot its PARENT load owns,
+  // and its own artifact (one object of a .bld assembly) is not the model the
+  // Export section offers, while both halves of the cache stay warm for it.
+  beginGlbArtifactLoad(ctx.state)
 
   // TODO(pablo): we should pass in the routeResult instead of the path
   // Test for uploaded first
@@ -485,7 +383,7 @@ export async function load(
   // BEFORE the blob-path rewrite below discards the UUID. For URL
   // loads (GitHub, external, locally hosted) the trailing path
   // segment is the filename.
-  const sourceFileName = isUploadedFile ? uploadedDisplayFileName(path) : fileNameFromPath(path)
+  const sourceFileName = isUploadedFile ? uploadedDisplayFileName(path, ctx.env.recents) : fileNameFromPath(path)
   // The OPFS entry name for an upload — the same final path segment
   // `constructUploadedBlobPath` keeps and `getModelFromOPFS` reads by. Kept
   // so a failed read can ask OPFS directly whether the entry exists.
@@ -665,7 +563,7 @@ export async function load(
               `reader: cache lookup github key=${cacheKeyArgs.ns1}/${cacheKeyArgs.ns2}/${cacheKeyArgs.ns3}/` +
             `${cacheKeyArgs.sourcePath} sha=${cacheKeyArgs.sourceHash}`)
             glbVerbose('reader: cacheKeyArgs =', cacheKeyArgs)
-            const hit = await tryLoadCachedGlb(cacheKeyArgs, artifactGeneration, kindLabel)
+            const hit = await tryLoadCachedGlb(cacheKeyArgs, ctx.state, kindLabel)
             if (hit) {
               const glbFile = hit.file
               glbInfo(
@@ -697,7 +595,7 @@ export async function load(
                 onProgress,
                 (lastModifiedGithub) => {
                   const sharePath = navigateBaseOnModelPath(owner, repo, branch, `/${filePath}`)
-                  updateRecentFileLastModified(sharePath, lastModifiedGithub)
+                  ctx.env.recents?.updateLastModified(sharePath, lastModifiedGithub)
                 }))
             }
           }
@@ -820,7 +718,7 @@ export async function load(
               `reader: cache lookup ${kindLabel} key=${cacheKeyArgs.ns1}/${cacheKeyArgs.ns2}/${cacheKeyArgs.ns3}/` +
             `${cacheKeyArgs.sourcePath} sha=${contentSha}`)
             glbVerbose('reader: cacheKeyArgs =', cacheKeyArgs)
-            const hit = await tryLoadCachedGlb(cacheKeyArgs, artifactGeneration, kindLabel)
+            const hit = await tryLoadCachedGlb(cacheKeyArgs, ctx.state, kindLabel)
             if (hit) {
               const glbFile = hit.file
               glbInfo(
@@ -1122,7 +1020,8 @@ export async function load(
     // port, so the session that holds it releases it (when it closes, or
     // begins its next run): nothing here closes an engine (layering.md §4.3).
     model = await untilAborted(readModel(loader, modelData, basePath, isLoaderAsync, isIfc, viewer, fixupCb,
-      onProgress, {...ctx.hooks, signal: ctx.signal, report: ctx.report, engine: ctx.engine, root: ctx.root,
+      onProgress, {onIndexed: ctx.hooks.onIndexed, onFirstMesh: ctx.hooks.onFirstMesh, signal: ctx.signal,
+        report: ctx.report, engine: ctx.engine, root: ctx.root, ctx,
         entryHint: opfsEntryHint}))
   } catch (e) {
     // The OPFS condition is dropped, unreported: this load failed, so
@@ -1399,14 +1298,19 @@ export async function load(
     // end, never read off the viewer when the writer finally runs (open-205
     // #2019): by then the user may have left the model, and a viewer
     // re-created meanwhile (a theme change) carries the next load's engine.
-    const writer = {}
-    beginCacheWrite(writer)
+    // The flag is the session's (ctx.state): a writer that outlives its run
+    // (an in-app switch, a new run of the model) clears nothing of the next
+    // run's, because its run's state writer drops the write by then; the
+    // session's next run starts with the flag down (ModelSession#beginLoad).
+    // That replaced the page-wide `cacheWriteOwner` (open-t200 slice 3a).
+    ctx.state.set({isCacheWriteInFlight: true})
+    const endCacheWrite = () => ctx.state.set({isCacheWriteInFlight: false})
     const runWriter = () => {
       if (isAborted(signal)) {
         // The user left the model before the browser was idle enough for
         // the writer: its viewer is gone and its engine closed, so there is
         // nothing to capture from (open-205 #2011 step A).
-        endCacheWrite(writer)
+        endCacheWrite()
         return
       }
       exportAndCacheGlb({
@@ -1421,15 +1325,15 @@ export async function load(
           return captured
         }) : null,
         modelID: engineModelID,
-        // Captured at the top of THIS load, not read when the writer finally
-        // runs: by then the user may have navigated to another model, whose
-        // own load owns the slot (glbArtifactPublish.js).
-        artifactGeneration,
+        // THIS load's state writer, not whatever is current when the writer
+        // finally runs: by then the user may have navigated to another
+        // model, whose own load owns the slot (glbArtifactPublish.js).
+        state: ctx.state,
         // Stamped into the artifact so its later cache hits report the
         // source's size, not their own (BLDRS_SOURCE_BYTES_EXTRAS_KEY).
         sourceBytes,
       }).finally(() => {
-        endCacheWrite(writer)
+        endCacheWrite()
         if (engine) {
           // The writer's property/tree captures were the LAST load-time
           // sweeps that read the parsed source synchronously — from here on,
@@ -1861,11 +1765,33 @@ export function restoreCacheHitPicking(model, isGlbArtifact, {onDepthCap} = {}) 
 /**
  * Construct browser's actual blob URL from app URL for uploaded file.
  *
+ * The origin is the path's own when it is a URL: the route's `downloadUrl`,
+ * which `routes.ts#processFile` resolves against the page's origin, so in the
+ * page it is the same as `window.location`'s. The loader reads no
+ * `window.location` for it (design/tracks/open-t200/layering.md §4.3), which
+ * lets an in-memory upload load with no page at all (§6, the headless run).
+ * A bare path still takes the page's.
+ *
+ * A path that is already a `blob:` URL is returned as it is: an authenticated
+ * Google Drive file reaches here as CadView's `URL.createObjectURL` result
+ * (`blob:https://…/<uuid>`), which the UUID heuristic routes as an upload, and
+ * `new URL` parses it with protocol `blob:` and an empty hostname, so rebuilt
+ * it would read `blob:blob:///<uuid>` (codex on #2442). Before slice 3a the
+ * page's `window.location` supplied the origin, which hid this.
+ *
  * @param {string} filepath
  * @return {string}
  */
 export function constructUploadedBlobPath(filepath) {
-  const l = window.location
+  let l
+  try {
+    l = new URL(filepath)
+  } catch {
+    l = window.location
+  }
+  if (l.protocol === 'blob:') {
+    return filepath
+  }
   const parts = filepath.split('/')
   filepath = parts[parts.length - 1]
   filepath = `blob:${l.protocol}//${l.hostname + (l.port ? `:${l.port}` : '')}/${filepath}`
@@ -2252,7 +2178,7 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
   // below. With one viewer for the page (open-t200 slice 2d) the viewer has
   // no idle engine and so no manager, and a second mesh model's patches would
   // overwrite the first's: the model gets one of its own (layering.md §4.1).
-  model.ifcManager = viewer.IFC.loader?.ifcManager ?? makeMeshModelManager()
+  model.ifcManager = viewer?.IFC?.loader?.ifcManager ?? makeMeshModelManager()
   model.ifcManager.getSpatialStructure = () => {
     return model
   }
@@ -2397,8 +2323,8 @@ export function convertToShareModel(model, viewer, {fileName = null} = {}) {
  * @param {Function} [onProgress] progress callback for IFC loading
  * @param {object} [parseOptions] passed to an IFC/STEP loader's `parse` as
  *   its options (`ShareIfcLoader#parse`: `onIndexed`, `onFirstMesh`,
- *   `signal`, `report`, `engine`, `entryHint`); a BLDLoader takes its
- *   `report` and `engine`
+ *   `signal`, `report`, `engine`, `entryHint`), all but `ctx`, the load's
+ *   context, which a BLDLoader takes instead
  * @return {object}
  */
 export async function readModel(
@@ -2408,6 +2334,10 @@ export async function readModel(
   // TODO(pablo): GLTF also generates errors for texture loads, but
   // that seems to be deep in the promise stack within the loader.
   if (loader instanceof GLTFLoader) {
+    // What the artifact's readers tell the user (a properties payload this
+    // version no longer reads) goes to the load's reporter, which shows it
+    // for the model on screen (LoadReporter#alert).
+    loader.onBldrsAlert = (message) => parseOptions.report?.alert?.(message)
     // Inflating and parsing a GLB is a stage of its own. Without this line a
     // cache hit's whole parse, and its heap (+1 GB on PSB), was reported
     // under whatever stage came before, "Hashing model" (Share#2101).
@@ -2433,17 +2363,19 @@ export async function readModel(
     }
   } else if (isLoaderAsync) {
     debug().log(`async loader(->) parsing data:`, loader, modelData)
+    const {ctx: loadCtx, ...ifcParseOptions} = parseOptions
     if (isIfc && onProgress) {
-      model = await loader.parse(modelData, onProgress, undefined, parseOptions)
+      model = await loader.parse(modelData, onProgress, undefined, ifcParseOptions)
     } else {
       if (onProgress) {
         onProgress('Parsing model data...')
       }
-      // A `.bld` assembly's nested loads report into this load's report,
-      // acquire through this load's engine port and add under this load's
-      // root (BLDLoader#parse); no other async loader takes options.
+      // A `.bld` assembly's nested loads each take this load's `ctx.child`:
+      // its report, an engine port under the object's own key, its root and a
+      // state writer that drops everything (BLDLoader#parse); no other async
+      // loader takes options.
       model = await (loader instanceof BLDLoader ?
-        loader.parse(modelData, basePath, {report: parseOptions.report, engine: parseOptions.engine, root: parseOptions.root}) :
+        loader.parse(modelData, basePath, {ctx: loadCtx ?? null}) :
         loader.parse(modelData, basePath))
     }
   } else {
@@ -2624,7 +2556,10 @@ async function findLoader(pathname, viewer) {
       // because fork-side consumers (IfcClipper, ClippingEdges, fills,
       // glTF exporter) still reach for `.loader.ifcManager.{subsets,
       // createSubset, parser.optionalCategories, state}`.
-      loader = viewer.ifcLoader
+      // With no viewer (the session layer's headless run under Node,
+      // src/session/headless.test.js) the load makes its own, as every load
+      // will once the loader builds its own loaders (layering.md §4.3).
+      loader = viewer?.ifcLoader ?? new ShareIfcLoader({ifc: {}})
       isLoaderAsync = true
       // TODO(pablo): true should work but currently causes IFCLoader to fail
       isFormatText = false
@@ -2773,7 +2708,11 @@ export function newGltfLoader() {
   const loader = new GLTFLoader()
   loader.register((parser) => new ExtBldrsPropertiesPayload(parser))
   loader.register((parser) => new BldrsSpatialTreeReader(parser))
-  loader.register((parser) => new BldrsElementPropertiesReader(parser))
+  // A legacy properties payload is alerted through the load's reporter, set
+  // per load as `onBldrsAlert` (readModel): this loader is made per load.
+  loader.register((parser) => new BldrsElementPropertiesReader(parser, {
+    onAlert: (message) => loader.onBldrsAlert?.(message),
+  }))
   loader.register((parser) => new BldrsFaceIdsReader(parser))
   loader.register((parser) => new BldrsInstanceTablesReader(parser))
   loader.setDRACOLoader(getDracoLoader())
@@ -2852,15 +2791,15 @@ export {NotFoundError} from './notFoundError'
  *
  * @param {object} cacheKeyArgs Output of a sourceCacheKey adapter
  *   ({ns1, ns2, ns3, sourcePath, sourceHash}).
- * @param {number} artifactGeneration The calling load's artifact generation;
- *   an OPFS read can outlive its load, so the publish below is guarded on it.
+ * @param {object} state the calling load's state writer (`ctx.state`): an
+ *   OPFS read can outlive its load, so the publish below goes through it.
  * @param {string} kindLabel Source kind of the model this artifact came from
  *   ('github' | 'local' | 'upload' | 'external'), carried onto the published
  *   slot as the analytics dimension — see the publish below.
  * @return {Promise<{file: File, sourceBytes: (number|null)}|null>} the
  *   artifact, and the source size its writer stamped (null when absent)
  */
-async function tryLoadCachedGlb(cacheKeyArgs, artifactGeneration, kindLabel) {
+async function tryLoadCachedGlb(cacheKeyArgs, state, kindLabel) {
   try {
     // Schema version varies with the active flag state — compression mode
     // AND the batched-native layout flag — so a flag-off reader never picks
@@ -2926,7 +2865,7 @@ async function tryLoadCachedGlb(cacheKeyArgs, artifactGeneration, kindLabel) {
     // artifact this same function is about to treat as a miss, and only for
     // the load that is still current (glbArtifactPublish.js).
     // Design: design/new/glb-export-premium.md §1.2.
-    publishGlbArtifact({
+    publishGlbArtifact(state, {
       cacheKeyArgs,
       schemaVer,
       writtenAt: file.lastModified || Date.now(),
@@ -2938,7 +2877,7 @@ async function tryLoadCachedGlb(cacheKeyArgs, artifactGeneration, kindLabel) {
       // (#1834). Published from here as well as from the writer, because a
       // cache-hit load never runs a writer.
       kindLabel,
-    }, artifactGeneration)
+    })
     return {file, sourceBytes: stampedSourceBytes(prefixes)}
   } catch (e) {
     glbInfo('reader: lookup failed, falling back to source path:', e)

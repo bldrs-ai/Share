@@ -24,9 +24,14 @@ import createVersionsSlice from './VersionsSlice'
 import createWalkSlice from './WalkSlice'
 import createWorkspaceSlice from './WorkspaceSlice'
 import createViewCubeSlice from './ViewCubeSlice'
+import {withModelProjection} from './modelProjection'
 
 
-const useStore = create((set, get) => ({
+// The per-model fields are a projection of the bound model session's state
+// (open-t200 slice 3a; store/modelProjection.js): the middleware writes them
+// to that session and the store together, through both the slices' `set` and
+// `useStore.setState`.
+const useStore = create(withModelProjection((set, get) => ({
   ...createAppsSlice(set, get),
   ...createBotSlice(set, get),
   ...createBrowserSlice(set, get),
@@ -52,7 +57,7 @@ const useStore = create((set, get) => ({
   ...createWalkSlice(set, get),
   ...createWorkspaceSlice(set, get),
   ...createViewCubeSlice(set, get),
-}))
+})))
 
 // Expose the store on `window` for console-based debugging of user-
 // reported issues — `window.useStore.getState().viewer`,

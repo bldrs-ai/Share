@@ -1,4 +1,4 @@
-import {load} from './Loader'
+import {loadForTest} from './load.fixture'
 
 
 jest.mock('../OPFS/utils', () => ({
@@ -10,18 +10,12 @@ jest.mock('../OPFS/utils', () => ({
   downloadToOPFS: jest.fn(),
 }))
 
-jest.mock('../connections/persistence', () => ({
-  ...jest.requireActual('../connections/persistence'),
-  updateRecentFileLastModified: jest.fn(),
-}))
-
 jest.mock('./urls', () => ({
   dereferenceAndProxyDownloadContents: jest.fn(),
 }))
 
 
 import * as OPFSUtils from '../OPFS/utils'
-import {updateRecentFileLastModified} from '../connections/persistence'
 import {dereferenceAndProxyDownloadContents} from './urls'
 
 
@@ -109,10 +103,14 @@ function makeMockViewer() {
 
 describe('Loader GitHub lastModifiedGithub integration', () => {
   let mockViewer
+  // The page's recents ledger, which the load reaches through `ctx.env`
+  // (connections/persistence.ts#recentsLedger; open-t200 slice 3a).
+  let recents
 
   beforeEach(() => {
     jest.clearAllMocks()
     mockViewer = makeMockViewer()
+    recents = {loadAll: jest.fn(() => []), updateLastModified: jest.fn()}
 
     // Fake blob that returns empty array buffer for model parsing
     const mockFile = Object.assign(
@@ -140,23 +138,24 @@ describe('Loader GitHub lastModifiedGithub integration', () => {
     ])
   })
 
-  it('calls updateRecentFileLastModified with correct sharePath and epoch ms', async () => {
-    await load(
+  it('updates the recents entry\'s lastModified with correct sharePath and epoch ms', async () => {
+    await loadForTest(
       'https://github.com/owner/repo/main/model.ifc',
       mockViewer,
       jest.fn(),
       true,
       jest.fn(),
       'token123',
+      {recents},
     )
 
-    expect(updateRecentFileLastModified).toHaveBeenCalledWith(
+    expect(recents.updateLastModified).toHaveBeenCalledWith(
       '/share/v/gh/owner/repo/main/model.ifc',
       EPOCH_MS,
     )
   })
 
-  it('does not call updateRecentFileLastModified when onLastModifiedGithub is not fired', async () => {
+  it('leaves the recents entry alone when onLastModifiedGithub is not fired', async () => {
     OPFSUtils.downloadModel.mockImplementation(
       (_url, _sha, _fp, _token, _owner, _repo, _branch, _setFile, _onProgress, _onLastModifiedGithub) =>
         Promise.resolve(
@@ -167,15 +166,16 @@ describe('Loader GitHub lastModifiedGithub integration', () => {
         ),
     )
 
-    await load(
+    await loadForTest(
       'https://github.com/owner/repo/main/model.ifc',
       mockViewer,
       jest.fn(),
       true,
       jest.fn(),
       'token123',
+      {recents},
     )
 
-    expect(updateRecentFileLastModified).not.toHaveBeenCalled()
+    expect(recents.updateLastModified).not.toHaveBeenCalled()
   })
 })
