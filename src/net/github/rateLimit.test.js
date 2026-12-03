@@ -59,6 +59,22 @@ describe('net/github/rateLimit', () => {
       expect(send).toHaveBeenCalledTimes(2)
     })
 
+    // Codex round 2 on #2439: a refusal with no usable reset used to hold the
+    // gate for the rest of the page's life.
+    it('without a reset time, holds the gate for the hour and no longer', async () => {
+      let now = NOW_MS
+      const clock = () => now
+      const noReset = requestError(403, {'x-ratelimit-remaining': '0'})
+      await expect(sendUnlessRateLimited('', () => Promise.reject(noReset), clock))
+        .rejects.toBeInstanceOf(GitHubRateLimitError)
+      const send = jest.fn(() => Promise.resolve('ok'))
+      now = NOW_MS + (60 * 60 * 1000) - 1
+      await expect(sendUnlessRateLimited('', send, clock)).rejects.toBeInstanceOf(GitHubRateLimitError)
+      expect(send).not.toHaveBeenCalled()
+      now = NOW_MS + (60 * 60 * 1000)
+      await expect(sendUnlessRateLimited('', send, clock)).resolves.toBe('ok')
+    })
+
     it('passes any other failure through, and keeps sending', async () => {
       const notFound = requestError(404, {})
       await expect(sendUnlessRateLimited('', () => Promise.reject(notFound))).rejects.toBe(notFound)

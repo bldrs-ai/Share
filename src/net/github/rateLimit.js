@@ -9,6 +9,12 @@ import {HTTP_FORBIDDEN} from '../http'
 const HTTP_TOO_MANY_REQUESTS = 429
 const MS_PER_S = 1000
 const MS_PER_MINUTE = 60000
+// How long a refusal with no usable `x-ratelimit-reset` holds the gate. A
+// primary-limit window is one hour from its first request, so whenever a
+// refusal arrives the window ends within the hour: holding that long never
+// outlasts the real reset, and is what the message ("It resets within the
+// hour") promises.
+const FALLBACK_GATE_MS = 3600000
 
 /** The alert type loadFailure.js raises and AlertDialog renders for one. */
 export const GITHUB_RATE_LIMIT_ALERT = 'githubRateLimit'
@@ -42,9 +48,10 @@ export class GitHubRateLimitError extends Error {
 }
 
 
-// Until when each caller's budget is spent, by token ('' for signed out).
-// A request asked before then is refused here, never sent: a page that keeps
-// asking only pushes its own users further into the limit.
+// Each caller's refusal and until when it holds, by token ('' for signed
+// out). A request asked before then is refused here, never sent: a page that
+// keeps asking only pushes its own users further into the limit.
+/** @type {Map<string, {error: GitHubRateLimitError, untilMs: number}>} */
 const limitedUntil = new Map()
 
 
@@ -89,8 +96,8 @@ export async function sendUnlessRateLimited(accessToken, send, now = Date.now) {
   const token = accessToken || ''
   const refused = limitedUntil.get(token)
   if (refused) {
-    if (refused.resetAtMs === null || now() < refused.resetAtMs) {
-      throw refused
+    if (now() < refused.untilMs) {
+      throw refused.error
     }
     limitedUntil.delete(token)
   }
@@ -99,7 +106,8 @@ export async function sendUnlessRateLimited(accessToken, send, now = Date.now) {
   } catch (error) {
     const limited = rateLimitErrorOf(error, token)
     if (limited) {
-      limitedUntil.set(token, limited)
+      const untilMs = limited.resetAtMs ?? (now() + FALLBACK_GATE_MS)
+      limitedUntil.set(token, {error: limited, untilMs})
       throw limited
     }
     throw error
