@@ -2,7 +2,8 @@
 import {Group, Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {EARTH_FRAME_KEY, renderToEcefMatrix} from '../../model/earthFrame'
 import {geodeticToEcef} from '../../utils/wgs84'
-import {canShowEarth, earthLayerFor} from './earthLayer'
+import {RenderPass} from 'postprocessing'
+import {canShowEarth, earthLayerFor, earthPassIndex} from './earthLayer'
 
 
 const mockIsFeatureEnabled = jest.fn(() => true)
@@ -86,6 +87,17 @@ describe('viewer/earth/earthLayer', () => {
     layer.dispose()
     expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'tone'])
     expect(mockHost.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes before the hover overlay\'s cache pass, so a full paint\'s cache holds it', () => {
+    const render = Object.create(RenderPass.prototype)
+    const ao = {name: 'ao', bakesIntoHoverCache: true}
+    const hover = {name: 'hover'}
+    const tone = {name: 'tone'}
+    expect(earthPassIndex([render, ao, hover, tone], tone)).toBe(2)
+    expect(earthPassIndex([render, hover, tone], tone)).toBe(1)
+    // No RenderPass to anchor to: before tone mapping.
+    expect(earthPassIndex([ao, tone], tone)).toBe(1)
   })
 
   it('puts the model\'s origin at its place on Earth, wherever the model is placed', () => {

@@ -1,3 +1,4 @@
+import {RenderPass} from 'postprocessing'
 import {Matrix4} from 'three'
 import {isFeatureEnabled} from '../../FeatureFlags'
 import {EARTH_FRAME_KEY, renderToEcefMatrix, validEarthFrame} from '../../model/earthFrame'
@@ -47,9 +48,7 @@ export class EarthLayer {
       onError: (e) => console.warn('Earth layer:', e),
     })
     this.pass = new EarthPass(this.host, viewer.context.getCamera(), () => this.worldToEcefNow())
-    const passes = this.composer.passes
-    const at = passes.indexOf(postProcessor._toneMappingPass)
-    this.composer.addPass(this.pass, at)
+    this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
     requestPaint()
   }
 
@@ -75,6 +74,30 @@ export class EarthLayer {
     this.host.dispose()
     requestPaint()
   }
+}
+
+
+/**
+ * Where the Earth goes in the composer: right after the RenderPass and the
+ * stages baked into the hover overlay's cache (the AO, inPlacePass.js), so
+ * before the overlay's own pass (hoverOverlay.js, which goes after the last
+ * baked stage) and before tone mapping. The Earth is baked too: a full paint's
+ * cache must hold it, or an overlay-only paint shows the frame without it.
+ *
+ * @param {Array<object>} passes the composer's
+ * @param {object} toneMappingPass the fallback without a RenderPass
+ * @return {number}
+ */
+export function earthPassIndex(passes, toneMappingPass) {
+  const render = passes.findIndex((pass) => pass instanceof RenderPass)
+  if (render < 0) {
+    return passes.indexOf(toneMappingPass)
+  }
+  let at = render + 1
+  while (passes[at]?.bakesIntoHoverCache === true) {
+    at++
+  }
+  return at
 }
 
 

@@ -5,6 +5,10 @@ import {
 import {monthBlendOf, subsolarDirection} from './cesiumGuestView'
 
 
+// The sun's time step (EarthPass#render).
+const SUN_STEP_MS = 60000
+
+
 /**
  * The Earth behind the model: the Cesium guest's frame (cesiumGuestHost.js),
  * drawn into the composer's input buffer wherever the scene left no depth
@@ -113,7 +117,11 @@ export class EarthPass extends Pass {
    */
   render(renderer, inputBuffer) {
     const camera = this.cameraRef
-    const now = Date.now()
+    // The sun to the minute: a new time each paint would be a new view each
+    // paint, and every guest frame asks for a paint (render on demand), so a
+    // still camera would never let the guest settle. A minute is a quarter of
+    // a degree of the sun's travel.
+    const now = Math.floor(Date.now() / SUN_STEP_MS) * SUN_STEP_MS
     camera.updateMatrixWorld()
     // Cesium sizes its frame in its page's pixels and ignores devicePixelRatio
     // (CesiumGuestAPI.md, "Size"): the CSS size, as the example host sends.
