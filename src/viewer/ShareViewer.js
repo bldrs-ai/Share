@@ -509,6 +509,8 @@ export class ShareViewer {
    * @param {object} model the loaded model root (Object3D)
    */
   groundModel(model) {
+    // First: the Earth doesn't need the ground plane or the model's bounds.
+    this._syncEarth(model)
     if (!this._groundPlane || !model) {
       return
     }
@@ -564,7 +566,6 @@ export class ShareViewer {
         obj.castShadow = true
       }
     })
-    this._syncEarth(model)
     // Ground visibility, light pose and shadow casting: none of it is a
     // change the render-on-demand hooks see (renderDemandHooks.js).
     requestPaint()
