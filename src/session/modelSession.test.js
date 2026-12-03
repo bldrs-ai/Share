@@ -433,6 +433,26 @@ describe('session/modelSession', () => {
     })
   })
 
+  it('a headless load closed while its tree is read gives up as aborted, not with the model', async () => {
+    let resolveTree
+    const model = {getSpatialStructure: jest.fn(() => new Promise((resolve) => {
+      resolveTree = resolve
+    }))}
+    host.configure({load: () => Promise.resolve(model)})
+    const session = host.open('a.ifc')
+    const loading = session.load({url: 'a.ifc'}, {report: null})
+    // The load's own awaits (the reporter, the context) come first.
+    const maxTicks = 50
+    for (let i = 0; i < maxTicks && model.getSpatialStructure.mock.calls.length === 0; i++) {
+      await Promise.resolve()
+    }
+    expect(model.getSpatialStructure).toHaveBeenCalled()
+    host.closeActive()
+    resolveTree({expressID: 1, children: []})
+    await expect(loading).rejects.toBeInstanceOf(LoadAbortedError)
+    expect(session.state.get('isModelReady')).toBe(false)
+  })
+
   it('closeActive (an unmount) closes the session without forgetting the store', () => {
     const job = host.open('A').beginLoad({isAbortable: true})
     forget.mockClear()

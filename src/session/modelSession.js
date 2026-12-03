@@ -487,7 +487,14 @@ export class ModelSession {
         throw new LoadAbortedError()
       }
       if (isOwnRun) {
-        run.set({model, rootElement: await readRootElement(model)})
+        const rootElement = await readRootElement(model)
+        // Again after the tree's await: a close or a newer run while it was
+        // pending would otherwise drop both writes below and still hand the
+        // caller a model whose root may already be disposed (codex on #2442).
+        if (!run.isRunCurrent()) {
+          throw new LoadAbortedError()
+        }
+        run.set({model, rootElement})
         run.set({isModelReady: true})
         run.markReady()
       }
