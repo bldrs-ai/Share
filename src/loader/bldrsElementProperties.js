@@ -24,7 +24,6 @@
 // DOM render, integrity check (every key in `propertySets` exists
 // as a product in `itemProperties`).
 import * as pako from 'pako'
-import useStore from '../store/useStore'
 import {BLDRS_ELEMENT_PROPERTIES_EXTENSION_NAME, parseContainerHeader} from '../engine/bldrsElementPropertiesCapture'
 import {glbInfo} from '../utils/glbLog'
 
@@ -40,6 +39,16 @@ const GZIP_MAGIC_1 = 0x8b
 // the blocks holding its psets / owner history / material refs —
 // a handful of ~1MB blocks covers that working set.
 const BLOCK_CACHE_MAX = 16
+
+
+/**
+ * What the user is told when a cached artifact's properties payload is in the
+ * pre-0.13.0 format: the reader no longer decodes it.
+ */
+export const LEGACY_PAYLOAD_ALERT =
+  'This model was cached in an older format that this version of Share ' +
+  'no longer reads, so element properties are unavailable. ' +
+  'Clear the local cache (Profile menu → Clear Local Cache) and reload the model to rebuild it.'
 
 
 /**
@@ -68,10 +77,17 @@ const BLOCK_CACHE_MAX = 16
 export class BldrsElementPropertiesReader {
   /**
    * @param {object} parser GLTFLoader parser passed at registration time
+   * @param {object} [options]
+   * @param {Function} [options.onAlert] `(message) => void`: tell the user
+   *   something about this artifact. The load's reporter's `alert`
+   *   (loadProgress.js#LoadReporter), which the UI shows for the model on
+   *   screen (Loader.js#readModel), so this module writes no store (open-t200
+   *   slice 3a)
    */
-  constructor(parser) {
+  constructor(parser, {onAlert = () => undefined} = {}) {
     this.name = BLDRS_ELEMENT_PROPERTIES_EXTENSION_NAME
     this.parser = parser
+    this.onAlert = onAlert
   }
 
   /**
@@ -118,10 +134,7 @@ export class BldrsElementPropertiesReader {
         glbInfo(
           `${this.name}: payload is the pre-0.13.0 monolithic gzip format; ` +
           'not decoding — alerting to clear cache')
-        useStore.getState().setAlert(
-          'This model was cached in an older format that this version of Share ' +
-          'no longer reads, so element properties are unavailable. ' +
-          'Clear the local cache (Profile menu → Clear Local Cache) and reload the model to rebuild it.')
+        this.onAlert(LEGACY_PAYLOAD_ALERT)
         return gltf
       }
       const payload = makeElementPropertiesPayload(compressed, this.name)

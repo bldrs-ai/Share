@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import axios from 'axios'
-import {load} from './Loader'
+import {loadForTest} from './load.fixture'
 import {registerInMemoryUpload, resetInMemoryUploadsForTest} from './inMemoryUploads'
 
 
@@ -52,7 +52,7 @@ describe('Loader — in-memory uploads', () => {
 
     // What CadView hands the Loader for /share/v/new/<id>: the route's
     // downloadUrl, the id resolved against the origin.
-    const model = await load(
+    const model = await loadForTest(
       `http://localhost/${storageId}`, makeViewer(), jest.fn(), false, jest.fn(), '')
 
     expect(model).toBeDefined()
@@ -73,7 +73,7 @@ describe('Loader — in-memory uploads', () => {
     const storageId = registerInMemoryUpload(file, 'stl')
     const setOpfsFile = jest.fn()
 
-    const model = await load(
+    const model = await loadForTest(
       `http://localhost/${storageId}`, makeViewer(), jest.fn(), true, setOpfsFile, '')
 
     expect(model).toBeDefined()
@@ -85,7 +85,7 @@ describe('Loader — in-memory uploads', () => {
   // Not held here (a Drive blob URL, say): unchanged, it is still fetched.
   it('still fetches an upload-shaped path this page does not hold', async () => {
     axios.get.mockRejectedValue(new Error('network'))
-    await expect(load(
+    await expect(loadForTest(
       'http://localhost/12345678-1234-4abc-9def-123456789abc.stl', makeViewer(), jest.fn(), false, jest.fn(), ''),
     ).rejects.toThrow()
     expect(axios.get).toHaveBeenCalledWith(

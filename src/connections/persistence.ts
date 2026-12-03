@@ -312,6 +312,18 @@ export function updateRecentFileLastModified(id: string, lastModifiedUtc: number
 
 
 /**
+ * The recents ledger as the loader takes it (`ctx.env.recents`,
+ * loader/loadContext.js#LoadEnv): the loader reads an upload's real name from
+ * it and stamps a GitHub model's last-modified time into it, but imports no
+ * UI to do so (open-t200 slice 3a, design/tracks/open-t200/layering.md §4.3).
+ */
+export const recentsLedger = Object.freeze({
+  loadAll: loadAllRecentFiles,
+  updateLastModified: updateRecentFileLastModified,
+})
+
+
+/**
  * Store the id of the file currently being opened so its model name can be
  * back-filled after the IFC loads.
  *

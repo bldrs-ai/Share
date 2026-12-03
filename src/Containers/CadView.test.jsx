@@ -383,8 +383,8 @@ describe('CadView', () => {
     const report = jest.spyOn(clientCapabilities, 'reportClientCapability').mockResolvedValue(true)
     const harness = require('../../__mocks__/shareViewerTestHarness').__getShareViewerMockSingleton
     const loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
-      const options = args[6]
-      await options.engine.acquire({format: 'ifc'})
+      const ctx = args[1]
+      await ctx.engine.acquire({format: 'ifc'})
       return harness()._loadedModel
     })
     const initViewer = jest.spyOn(viewerModule, 'initViewer')
@@ -588,6 +588,10 @@ describe('CadView', () => {
     expect(result.current.selectedInstanceIds).toEqual([])
 
     unmount()
+    // The host leaves the session a microtask after the unmount
+    // (useModelSessionHost), and the leave resets the store this test's hook
+    // still reads: flushed inside act.
+    await actAsyncFlush()
     expect(getSelectionFunnel()).toBeNull()
   })
 
@@ -621,6 +625,7 @@ describe('CadView', () => {
     await act(() => navigateTo('/index.ifc?feature=assist'))
     await waitFor(() => expect(window.__bldrsAssistTools).toBeDefined())
     unmount()
+    await actAsyncFlush()
     expect(window.__bldrsAssistTools).toBeUndefined()
   })
 
@@ -1055,7 +1060,7 @@ describe('CadView', () => {
     expect(result.current.alert.repeat).toBe(false)
     expect(captureMessageSpy).not.toHaveBeenCalled()
     // The route's provenance is what lets the loader reclassify at all.
-    expect(loadSpy.mock.calls[0][6]).toEqual(expect.objectContaining({isUploadedRoute: true}))
+    expect(loadSpy.mock.calls[0][0]).toEqual(expect.objectContaining({isUploadedRoute: true}))
   })
 
   // Same dedupe as a schema refusal: the auth-state effect re-runs the load
@@ -1315,7 +1320,7 @@ describe('CadView', () => {
     it('signed out, never downloads through a Drive connection: it loads by API key', async () => {
       const {loadSpy, getFileDownload} = await loadDriveRoute()
       expect(getFileDownload).not.toHaveBeenCalled()
-      expect(loadSpy.mock.calls[0][0]).toBe(DRIVE_ROUTE.downloadUrl)
+      expect(loadSpy.mock.calls[0][0].url).toBe(DRIVE_ROUTE.downloadUrl)
     })
 
     // Auth0 slower than onViewerInternal's grace: the first attempt reads as
@@ -1352,7 +1357,7 @@ describe('CadView', () => {
       const {rerender} = render(ui)
       // The grace (AUTH_SETTLE_GRACE_MS, 2s) runs out unsettled.
       await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(1), {timeout: GRACE_WAIT_TIMEOUT_MS})
-      expect(loadSpy.mock.calls[0][0]).toBe(DRIVE_ROUTE.downloadUrl)
+      expect(loadSpy.mock.calls[0][0].url).toBe(DRIVE_ROUTE.downloadUrl)
       expect(getFileDownload).not.toHaveBeenCalled()
 
       // Auth0 lands signed in, then BaseRoutes settles auth — in that order,
@@ -1368,14 +1373,14 @@ describe('CadView', () => {
 
       await waitFor(() => expect(getFileDownload).toHaveBeenCalledWith(DRIVE_CONNECTION, null, DRIVE_ROUTE.fileId))
       await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2))
-      expect(loadSpy.mock.calls[1][0]).not.toBe(DRIVE_ROUTE.downloadUrl)
+      expect(loadSpy.mock.calls[1][0].url).not.toBe(DRIVE_ROUTE.downloadUrl)
     }, RETRY_TEST_TIMEOUT_MS)
 
     it('signed in, downloads through the Drive connection', async () => {
       mockAuthState.isAuthenticated = true
       const {loadSpy, getFileDownload} = await loadDriveRoute()
       expect(getFileDownload).toHaveBeenCalledWith(DRIVE_CONNECTION, null, DRIVE_ROUTE.fileId)
-      expect(loadSpy.mock.calls[0][0]).not.toBe(DRIVE_ROUTE.downloadUrl)
+      expect(loadSpy.mock.calls[0][0].url).not.toBe(DRIVE_ROUTE.downloadUrl)
     })
 
     // open-205 #2018: the blob URL a Drive download is loaded through pinned
@@ -1385,7 +1390,7 @@ describe('CadView', () => {
     it('releases the downloaded file\'s blob URL once the load settles', async () => {
       mockAuthState.isAuthenticated = true
       const {loadSpy} = await loadDriveRoute()
-      const blobUrl = loadSpy.mock.calls[0][0]
+      const blobUrl = loadSpy.mock.calls[0][0].url
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
       await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(blobUrl))
     })
@@ -1406,7 +1411,7 @@ describe('CadView', () => {
     render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
     await actAsyncFlush()
     await waitFor(() => expect(loadSpy).toHaveBeenCalled())
-    expect(loadSpy.mock.calls[0][6]).toEqual(expect.objectContaining({isUploadedRoute: false}))
+    expect(loadSpy.mock.calls[0][0]).toEqual(expect.objectContaining({isUploadedRoute: false}))
   })
 
   // A model change that lands while another load is in flight is not a
@@ -1440,10 +1445,42 @@ describe('CadView', () => {
     await act(() => failFirstLoad(new Error('first load ends')))
     await actAsyncFlush()
     await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2))
-    expect(String(loadSpy.mock.calls[1][0])).toContain('other.ifc')
+    expect(String(loadSpy.mock.calls[1][0].url)).toContain('other.ifc')
     // The superseded load's failure is about a model the user left; its
     // alert must not sit over the replayed one, whose OK would navigate home.
     expect(result.current.alert).toBeNull()
+  })
+
+  // Round 2 of review on #2442: the replay above belongs to a mounted view.
+  // A view unmounted while its first load was still unwinding (a cross-family
+  // open remounts CadView) replayed its own model when that load ended,
+  // through the page's session host, and closed the session the next view
+  // had opened.
+  it('replays nothing once it has unmounted, when the superseded load ends', async () => {
+    let failFirstLoad
+    const loadSpy = jest.spyOn(Loader, 'load')
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        failFirstLoad = reject
+      }))
+      .mockImplementation(() => new Promise(() => {}))
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const Sentry = require('@sentry/react')
+    jest.spyOn(Sentry, 'captureException').mockImplementation(() => {})
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => result.current.setAlert(null))
+    await act(() => result.current.setIsOpfsAvailable(false))
+    await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+    const {unmount} = render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    await actAsyncFlush()
+    await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(1))
+    await act(() => result.current.setModelPath({filepath: '/other.ifc'}))
+    await actAsyncFlush()
+
+    unmount()
+    await actAsyncFlush()
+    await act(() => failFirstLoad(new Error('first load ends')))
+    await actAsyncFlush()
+    expect(loadSpy).toHaveBeenCalledTimes(1)
   })
 
   // Without OPFS a local file lives only in the memory of the page that
@@ -1480,7 +1517,7 @@ describe('CadView', () => {
     render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix='/v/new'/></ShareMock>)
     await actAsyncFlush()
     await waitFor(() => expect(loadSpy).toHaveBeenCalled())
-    expect(loadSpy.mock.calls[0][0]).toContain(storageId)
+    expect(loadSpy.mock.calls[0][0].url).toContain(storageId)
     expect(result.current.alert).toBeNull()
   })
 
@@ -1777,7 +1814,7 @@ describe('CadView', () => {
       await actAsyncFlush()
       await act(() => releaseTree())
       await actAsyncFlush()
-      await waitFor(() => expect(String(loadSpy.mock.calls.at(-1)[0])).toContain('other.ifc'))
+      await waitFor(() => expect(String(loadSpy.mock.calls.at(-1)[0].url)).toContain('other.ifc'))
       await waitFor(() => expect(result.current.alert).not.toBeNull())
     }
 
@@ -1792,7 +1829,7 @@ describe('CadView', () => {
       await act(() => result.current.setIsAuthResolved(!result.current.isAuthResolved))
       await actAsyncFlush()
       await waitFor(() => expect(loadSpy.mock.calls.length).toBeGreaterThan(loadsBefore))
-      expect(String(loadSpy.mock.calls.at(-1)[0])).toContain('other.ifc')
+      expect(String(loadSpy.mock.calls.at(-1)[0].url)).toContain('other.ifc')
     })
 
     // codex review on #2026: the superseded A refilled the element table with
@@ -1841,13 +1878,13 @@ describe('CadView', () => {
       await actAsyncFlush()
       // The replay is of A (the model shown), and it failed.
       await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2))
-      expect(String(loadSpy.mock.calls[1][0])).toContain('index.ifc')
+      expect(String(loadSpy.mock.calls[1][0].url)).toContain('index.ifc')
       await waitFor(() => expect(result.current.alert).not.toBeNull())
 
       await act(() => result.current.setIsAuthResolved(!result.current.isAuthResolved))
       await actAsyncFlush()
       await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(3))
-      expect(String(loadSpy.mock.calls[2][0])).toContain('index.ifc')
+      expect(String(loadSpy.mock.calls[2][0].url)).toContain('index.ifc')
     })
 
     // #2014 follow-up (codex review on #2026): the reset on a model change
@@ -1882,7 +1919,7 @@ describe('CadView', () => {
       await act(() => result.current.setIsAuthResolved(!result.current.isAuthResolved))
       await actAsyncFlush()
       await waitFor(() => expect(loadSpy.mock.calls.length).toBeGreaterThan(loadsBefore))
-      expect(String(loadSpy.mock.calls.at(-1)[0])).toContain('other.ifc')
+      expect(String(loadSpy.mock.calls.at(-1)[0].url)).toContain('other.ifc')
     })
 
     // #2016: the element lookup table is per model. Never cleared, A's ids
@@ -1949,10 +1986,10 @@ describe('CadView', () => {
      */
     function hangingLoad() {
       const calls = []
-      const impl = (path, loadViewer, onProgress, isOpfs, setOpfsFile, token, options = {}) => {
-        calls.push({path: String(path), signal: options.signal})
+      const impl = (source, ctx) => {
+        calls.push({path: String(source.url), signal: ctx.signal})
         return new Promise((resolve, reject) => {
-          options.signal?.addEventListener('abort', () => reject(new LoadAbortedError()))
+          ctx.signal?.addEventListener('abort', () => reject(new LoadAbortedError()))
         })
       }
       return {impl, calls}
@@ -2051,9 +2088,11 @@ describe('CadView', () => {
       // Each load's own reporter, as CadView hands it to the Loader (open-t200
       // slice R).
       const reports = []
-      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, loadViewer, onProgress, ...rest) => {
-        calls.push(String(path))
-        reports.push(rest[3]?.report)
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+        calls.push(String(source.url))
+        reports.push(ctx.report)
+        // What the loader reports progress through (Loader.js#load).
+        const onProgress = (progress) => ctx.report.progress(progress)
         if (calls.length === 1) {
           progressOfA = onProgress
           return new Promise((resolve) => {
@@ -2230,9 +2269,9 @@ describe('CadView', () => {
         const {result} = renderHook(() => useStore((state) => state))
         const calls = []
         let finish = null
-        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
-          const signal = rest[5]?.signal
-          calls.push({path: String(path), signal})
+        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+          const signal = ctx.signal
+          calls.push({path: String(source.url), signal})
           return new Promise((resolve, reject) => {
             finish = () => resolve(getHarness()._loadedModel)
             signal?.addEventListener('abort', () => reject(new LoadAbortedError()))
@@ -2337,8 +2376,8 @@ describe('CadView', () => {
         window.history.replaceState(null, '', `/?feature=disableEngineWorker${features}`)
         const {result} = renderHook(() => useStore((state) => state))
         const calls = []
-        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path) => {
-          calls.push(String(path))
+        loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source) => {
+          calls.push(String(source.url))
           return Promise.resolve(getHarness()._loadedModel)
         })
         await act(() => result.current.setIsOpfsAvailable(false))
@@ -2399,9 +2438,9 @@ describe('CadView', () => {
       resetModelOpenReportForTest()
       const {result} = renderHook(() => useStore((state) => state))
       const calls = []
-      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
-        const signal = rest[5]?.signal
-        calls.push({path: String(path), signal})
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+        const signal = ctx.signal
+        calls.push({path: String(source.url), signal})
         return calls.length === 1 ?
           new Promise((resolve) => {
             signal.addEventListener('abort', () => resolve(getHarness()._loadedModel))
@@ -2433,9 +2472,9 @@ describe('CadView', () => {
       const {result} = renderHook(() => useStore((state) => state))
       let finishA
       const calls = []
-      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
-        const options = rest[5] ?? {}
-        calls.push({path: String(path), signal: options.signal})
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+        const options = {signal: ctx.signal, ...ctx.hooks}
+        calls.push({path: String(source.url), signal: options.signal})
         return calls.length === 1 ?
           new Promise((resolve) => {
             // A reaches its index only now, after the user has left it (the
@@ -2472,8 +2511,8 @@ describe('CadView', () => {
       const {result} = renderHook(() => useStore((state) => state))
       let failA
       const calls = []
-      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
-        calls.push({path: String(path), signal: rest[5]?.signal})
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+        calls.push({path: String(source.url), signal: ctx.signal})
         return calls.length === 1 ?
           new Promise((resolve, reject) => {
             failA = () => reject(new Error('OpenModel returned -1'))
@@ -2504,8 +2543,8 @@ describe('CadView', () => {
       const {result} = renderHook(() => useStore((state) => state))
       let releaseA
       const calls = []
-      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((path, ...rest) => {
-        calls.push({path: String(path), signal: rest[5]?.signal})
+      loadSpy = jest.spyOn(Loader, 'load').mockImplementation((source, ctx) => {
+        calls.push({path: String(source.url), signal: ctx.signal})
         return calls.length === 1 ?
           new Promise((resolve) => {
             releaseA = () => resolve(getHarness()._loadedModel)
@@ -2587,7 +2626,7 @@ describe('CadView', () => {
      */
     async function mountOnStreamingLoad(result, indexedModel, failGeometry = false, untilHeld = true) {
       loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
-        const options = args[6] ?? {}
+        const options = args[1].hooks
         // A real index comes after the download and the open, never in the
         // tick the load starts in, by when the mount's effects have all run.
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -2719,7 +2758,7 @@ describe('CadView', () => {
       await actAsyncFlush()
       // A ran to its end, B is now the one loading, and A's tree stayed down.
       await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2))
-      expect(String(loadSpy.mock.calls[1][0])).toContain('other.ifc')
+      expect(String(loadSpy.mock.calls[1][0].url)).toContain('other.ifc')
       expect(result.current.rootElement).toBeNull()
       expect(result.current.indexedModel).toBeNull()
       expect(result.current.isModelLoading).toBe(true)
@@ -2809,7 +2848,7 @@ describe('CadView', () => {
        */
       async function mountOnLateTreeLoad(result, indexedModel, failGeometry = false) {
         loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
-          const options = args[6] ?? {}
+          const options = args[1].hooks
           await new Promise((resolve) => setTimeout(resolve, 0))
           options.onIndexed?.(indexedModel)
           if (failGeometry) {
@@ -2892,7 +2931,7 @@ describe('CadView', () => {
           await act(() => releaseTree())
           await actAsyncFlush()
           await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(2))
-          expect(String(loadSpy.mock.calls[1][0])).toContain('other.ifc')
+          expect(String(loadSpy.mock.calls[1][0].url)).toContain('other.ifc')
           expect(indexedModel.getSpatialStructure).toHaveBeenCalledTimes(1)
           expect(finishedWalk).not.toHaveBeenCalled()
         } finally {
@@ -3011,7 +3050,7 @@ describe('CadView', () => {
        */
       async function mountOnParsingLoad(result, indexedModel, {failInParse = false} = {}) {
         loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
-          const options = args[6] ?? {}
+          const options = args[1].hooks
           await new Promise((resolve) => setTimeout(resolve, 0))
           await new Promise((resolve) => {
             releaseIndex = resolve
@@ -3373,7 +3412,7 @@ describe('CadView', () => {
         let onFirstMesh
         let releaseLeftLoad
         loadSpy = jest.spyOn(Loader, 'load').mockImplementation(async (...args) => {
-          onFirstMesh = (args[6] ?? {}).onFirstMesh
+          onFirstMesh = args[1].hooks.onFirstMesh
           await new Promise((resolve) => {
             releaseLeftLoad = resolve
           })

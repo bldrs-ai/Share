@@ -1,25 +1,32 @@
 // Per-model sessions (open-205 #2011 Phase 1b step 1, #2019;
-// design/new/in-app-model-switch.md §4.9).
+// design/new/in-app-model-switch.md §4.9; open-t200 slice 3a,
+// design/tracks/open-t200/layering.md §4.5).
 //
-// A model session is the unit that owns one open model: its load job (the
-// run's abort controller and the store writes it may make), the engine
-// LEASES its loads acquired (engine/EngineHost.js, design/tracks/open-t200/
-// layering.md §4.2), and its scene root, whose content it frees (slice 2b;
-// the window handlers bound while the root is shown are the binder's,
-// Containers/rootBinding.js, since the same slice). The view binds to
-// the ACTIVE session, a pointer on the host; only a load job of the active
-// session, and only the session's current job, writes the model's state.
-// That is what makes a load the user has left harmless whatever it does
-// next: its writes are dropped where they are made, not by a check at each
-// call site in CadView (decision 4 on #2011: retire Phase 0's guards rather
-// than add more).
+// A model session is the unit that owns one open model: its per-model state
+// (`state`, a ModelState: the truth for the fields session/modelStateFields.js
+// declares, and the edit log among them), its load job (the run's abort
+// controller and the state writes it may make), the engine LEASES its loads
+// acquired (engine/EngineHost.js, layering.md §4.2), and its scene root, whose
+// content it frees (slice 2b; the window handlers bound while the root is
+// shown are the binder's, Containers/rootBinding.js, since the same slice).
 //
-// Step 1 holds ONE session: opening another closes the active one, which is
-// the in-app switch's close (Phase 1a). Step 2 (#2031, `EngineHost`) keeps
-// left sessions alive under `?feature=workspace` and rebinds the view to
-// one on a return; the shape is meant to take that without a rewrite: the
-// host's `active` stays a pointer, a background session's job simply is not
-// current, and a session's state goes with it when it is closed.
+// Only the session's current run writes its state: a run that was replaced,
+// given up or whose session closed is dropped where it writes, not by a check
+// at each call site in CadView (decision 4 on #2011: retire Phase 0's guards
+// rather than add more). It no longer asks whether the session is the one the
+// view shows: a background session's load writes its own state, which is the
+// point of cap N. The store shows the ACTIVE session's state, through its
+// projection (store/modelProjection.js), which the host binds as it changes
+// its `active` pointer; writes that are the view's (a scene call, a window
+// handler, an analytics send) still wait for the session to be active
+// (`LoadJob#isCurrent`).
+//
+// One host for the page (`getModelSessionHost`), not one per view: a
+// background session has to outlive a CadView, which an in-app open across
+// route families remounts (in-app-model-switch.md §4.9). At cap 1 opening
+// another model closes the active one, which is the in-app switch's close
+// (Phase 1a). Slice 3b keeps left sessions in the background under
+// `?feature=workspace`.
 //
 // Naming: not the workspace's "session" (a conversation over models,
 // design/new/workspace-sessions.md §2) and not `WorkerEngine` (one model's
@@ -28,10 +35,12 @@
 // STEP), and more for a `.bld` assembly, whose objects each parse in their
 // own; the engine host owns the engines themselves.
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
-import {modelLoadingState} from '../store/IFCSlice'
-import useStore from '../store/useStore'
 import {createModelRoot} from '../model/loadEvents'
 import {disposeModelRoot} from '../model/disposeRoot'
+import {makeLoadContext} from '../loader/loadContext'
+import {appliedOps} from './edit/editLog'
+import {ModelState} from './modelState'
+import {modelLoadingState} from './modelStateFields'
 
 
 /**
@@ -49,25 +58,6 @@ export const LoadState = Object.freeze({
 // Ids for the life of the page, so a session is told apart from a later one
 // of the same model (engine-worker.md §5.2: the host's table, the dev hook).
 let lastSessionId = 0
-
-// The load job whose loading UI is up: the overlay (`isModelLoading`) and
-// the snackbar's "Loading …" line. Page-wide, not per host, because the UI
-// is: an in-app open across route families remounts CadView, and each
-// CadView has its own host and its own load queue, so the left view's load
-// can still be unwinding after the next view's has begun (a mesh parse
-// can't be stopped; codex on #2247). Only the owner takes the UI down, so
-// that unwind can't clear the next load's; and a load given up with no
-// other load after it still takes its own down, so nothing is left stuck.
-// LoadJob#showLoading claims it.
-let loadingUiOwner = null
-
-// The host of the view that opened a session last: the view on the page now.
-// A remount opens the next view's session before the left view's unmount
-// close has run (useModelSessionHost closes a microtask later, for
-// StrictMode), and in that window both views' sessions were each their own
-// host's active one (codex on #2247). The left one stops being current the
-// moment the next view opens its own.
-let pageHost = null
 
 
 /** One load run of a session: what CadView's `onViewer` starts. */
@@ -103,13 +93,28 @@ export class LoadJob {
   }
 
   /**
-   * Whether this run may write the model's state: its session is the active
-   * one, it is that session's current run, and it was not given up.
+   * Whether this run may write its session's state (layering.md §4.5): it is
+   * that session's current run, it was not given up, and the session is not
+   * closed. Whether the session is the one the view shows does not matter: a
+   * background session's load writes its own state. At cap 1 a left session
+   * is closed, so its run is not current.
+   *
+   * @return {boolean}
+   */
+  isRunCurrent() {
+    return !this.session.isClosed && this.session.job === this && !isAborted(this.signal)
+  }
+
+  /**
+   * Whether this run may make the view's writes as well (a scene or viewer
+   * call, a window handler, an analytics send): it is current
+   * (`isRunCurrent`) and its session is the active one, the session the view
+   * is bound to.
    *
    * @return {boolean}
    */
   isCurrent() {
-    return this.session.isActive() && this.session.job === this && !isAborted(this.signal)
+    return this.session.isActive() && this.isRunCurrent()
   }
 
   /**
@@ -123,28 +128,61 @@ export class LoadJob {
   }
 
   /**
-   * Write `partial` into the store if this run is current; else drop it.
+   * The state writer (layering.md §4.3, `ctx.state`): write `partial` into
+   * the session's state if this run is current (`isRunCurrent`); else drop
+   * it. While the session is the active one, its fields that are not
+   * per-model (`isPropertiesEnabled`, an alert) are the view's and go to it
+   * as well (ModelSession#writeState).
    *
    * @param {object} partial
    * @return {boolean} whether it was written
    */
   set(partial) {
-    if (!this.isCurrent()) {
+    if (!this.isRunCurrent()) {
       return false
     }
-    useStore.setState(partial)
+    this.session.writeState(partial)
     return true
   }
 
   /**
-   * Read one store field: the state writer's other half (layering.md §4.3),
-   * for the reporter's sink.
+   * Read one of the session's per-model fields: the state writer's other
+   * half (layering.md §4.3), for the reporter's sink.
    *
    * @param {string} key
    * @return {*}
    */
   get(key) {
-    return useStore.getState()[key]
+    return this.session.state.get(key)
+  }
+
+  /**
+   * This run's load context (layering.md §4.3): its signal, its reporter, its
+   * session's engine port and root, itself as the state writer, and the
+   * page's environment as the host was given it, with `env`'s fields over
+   * it. CadView builds each attempt's from it; `ModelSession#load` too.
+   *
+   * @param {object} [options]
+   * @param {object|null} [options.report] the attempt's reporter; this run's
+   *   latest (`beginReport`) when absent
+   * @param {object|null} [options.viewer] the viewer the loader still reads
+   *   until it builds its own loaders (layering.md §4.3's table)
+   * @param {object} [options.hooks] `{onIndexed, onFirstMesh}`
+   * @param {object} [options.env] this attempt's environment, over the
+   *   host's (`isOpfsAvailable`)
+   * @return {object} a LoadContext (loader/loadContext.js)
+   */
+  loadContext({report = this.report, viewer = null, hooks = {}, env = {}} = {}) {
+    return makeLoadContext({
+      signal: this.signal,
+      report,
+      engine: this.enginePort(),
+      root: this.session.root,
+      state: this,
+      env: {...this.session.host.env, ...env},
+      hooks,
+      viewer,
+    })
   }
 
   /**
@@ -189,8 +227,10 @@ export class LoadJob {
   beginReport({fileInfo, onStall}) {
     this.report?.dispose()
     // Foreground: the view shows the active session's run, and only it
-    // exists until background sessions (slice 3b).
-    this.report = this.session.host.makeReport({fileInfo, onStall, sink: this, isForeground: true})
+    // exists until background sessions (slice 3b). A host given no
+    // `makeReport` (a headless caller) reports nothing.
+    const makeReport = this.session.host.makeReport
+    this.report = makeReport ? makeReport({fileInfo, onStall, sink: this, isForeground: true}) : null
     return this.report
   }
 
@@ -215,7 +255,7 @@ export class LoadJob {
    * state down with it (ModelSession#beginLoad).
    */
   markReady() {
-    if (this.isCurrent()) {
+    if (this.isRunCurrent()) {
       this.isComplete = true
       this.session.loadState = LoadState.READY
     }
@@ -223,23 +263,23 @@ export class LoadJob {
 
   /** The run failed, as the user sees it (its alert is up). */
   markFailed() {
-    if (this.isCurrent()) {
+    if (this.isRunCurrent()) {
       this.session.loadState = LoadState.FAILED
     }
   }
 
   /**
-   * Put the loading UI up for this run, and own it (see `loadingUiOwner`).
-   * Only while the run is current: a run the user has left never claims it.
+   * Put the loading UI up for this run (the overlay, and the snackbar's line
+   * when given), in its session's state: per-model fields since slice 3a
+   * (modelStateFields.js#loadingModelState), so the store shows the bound
+   * session's and a left load can never take the next model's down. That
+   * replaced the page-wide owner #2247 kept. Only while the run is current: a
+   * run the user has left never puts it up.
    *
    * @param {string} [snackMessage] the snackbar's line; left as it is if absent
    */
   showLoading(snackMessage = undefined) {
-    if (!this.isCurrent()) {
-      return
-    }
-    loadingUiOwner = this
-    useStore.setState({
+    this.set({
       ...modelLoadingState(true),
       ...(snackMessage === undefined ? {} : {snackMessage}),
     })
@@ -247,35 +287,42 @@ export class LoadJob {
 
   /**
    * Replace the snackbar's loading line (the stall watchdog's "still
-   * working"), if this run's loading UI is up.
+   * working"), if this run is still its session's latest.
    *
    * @param {string} snackMessage
    */
   updateLoadingMessage(snackMessage) {
-    if (loadingUiOwner === this) {
-      useStore.setState({snackMessage})
-    }
+    this.writeIfLatest_({snackMessage})
   }
 
   /**
-   * Take the overlay down but keep the run's snackbar line and ownership:
-   * an attempt ended, and an authed retry may put it up again.
+   * Take the overlay down but keep the run's snackbar line: an attempt
+   * ended, and an authed retry may put it up again.
    */
   hideLoading() {
-    if (loadingUiOwner === this) {
-      useStore.setState(modelLoadingState(false))
-    }
+    this.writeIfLatest_(modelLoadingState(false))
   }
 
   /**
-   * The run is over, however it ended: take its loading UI down, if it is
-   * still the one up. Whether or not the run is current, so a run given up
-   * with no load after it leaves nothing stuck.
+   * The run is over, however it ended: take its loading UI down. Whether or
+   * not the run is current, so a run given up with no run after it (a view
+   * with no WebGL, an unmount) leaves nothing stuck; never once another run
+   * of its session has begun, whose UI it would be.
    */
   endLoading() {
-    if (loadingUiOwner === this) {
-      loadingUiOwner = null
-      useStore.setState({...modelLoadingState(false), snackMessage: null})
+    this.writeIfLatest_({...modelLoadingState(false), snackMessage: null})
+  }
+
+  /**
+   * Write `partial` into the session's state if this is still the session's
+   * latest run, given up or not: the loading UI's way down.
+   *
+   * @param {object} partial
+   * @private
+   */
+  writeIfLatest_(partial) {
+    if (this.session.job === this) {
+      this.session.writeState(partial)
     }
   }
 
@@ -308,11 +355,32 @@ export class ModelSession {
   /**
    * @param {ModelSessionHost} host
    * @param {string} modelKey routes/modelIdentity.ts's key of the model
+   * @param {object} [options]
+   * @param {string|null} [options.path] the in-app route it was opened from
+   *   (layering.md §4.5a): the key cannot give it back, so it is recorded here
+   *   for the drawer's list (slice 3b). Null for a headless open.
    */
-  constructor(host, modelKey) {
+  constructor(host, modelKey, {path = null} = {}) {
     this.id = ++lastSessionId
     this.host = host
     this.modelKey = modelKey
+    this.path = path
+    // The host's bound view when this session was opened (`ModelSessionHost#open`).
+    this.view = null
+    // The model's per-model fields, the edit log among them: the truth, which
+    // the store shows while this session is bound (store/modelProjection.js).
+    // Kept after close, so a closed session's late writes have somewhere
+    // harmless to go.
+    //
+    // A session is opened to load its model (`loadState` starts at LOADING),
+    // so it starts with its loading overlay up, before its first run begins.
+    // The store shows it from the bind: a switch whose left run must unwind
+    // before the next one starts (a mesh parse cannot be stopped; CadView
+    // replays the load once it has) is covered by the overlay, as the left
+    // run's page-wide overlay covered that gap before slice 3a. The first
+    // run's end takes it down (LoadJob#endLoading).
+    this.state = new ModelState()
+    this.state.set(modelLoadingState(true))
     /** @type {LoadJob|null} the run that may write; replaced per run */
     this.job = null
     this.isClosed = false
@@ -346,7 +414,101 @@ export class ModelSession {
 
   /** @return {boolean} whether the view is bound to this session */
   isActive() {
-    return !this.isClosed && this.host.active === this && pageHost === this.host
+    return !this.isClosed && this.host.active === this
+  }
+
+  /**
+   * The model's edit log (create-300 L1; layering.md §4.5, "One op log per
+   * `ModelSession`"), read from the session's state, where EditSlice's
+   * writes land (store/EditSlice.js is its projection).
+   *
+   * @return {{log: object, appliedOps: Array<object>, cursor: number, isInconsistent: boolean}}
+   */
+  get edits() {
+    const log = this.state.get('editLog')
+    return {
+      log,
+      appliedOps: appliedOps(log),
+      cursor: log.cursor,
+      isInconsistent: this.state.get('isEditInconsistent'),
+    }
+  }
+
+  /**
+   * Write `partial` as this session's: its per-model fields into its state.
+   * While it is the active session, through the host's projection instead,
+   * which writes them to this state and the store in one call and hands the
+   * view the rest (a field that is not per-model, an alert); in the
+   * background, or with no projection (headless), only the per-model fields
+   * are kept and the rest is dropped.
+   *
+   * @param {object} partial
+   */
+  writeState(partial) {
+    const projection = this.host.projection
+    if (projection && this.isActive()) {
+      projection.write(partial)
+      return
+    }
+    this.state.set(partial)
+  }
+
+  /**
+   * Load `source` into this session (layering.md §4.3, §4.5): a run with its
+   * reporter and its load context, through the loader the host was given.
+   *
+   * A view passes the run it began for this attempt (`job`): an authed retry
+   * is a second attempt of the same run, and the view puts the model on
+   * screen and marks the run ready itself. Without one, as headless, this is
+   * a run of its own, begun here and given up when the session leaves the
+   * model; it puts the model and its spatial tree into the session's state
+   * and marks the run ready or failed.
+   *
+   * @param {object} source what to open (loader/loadContext.js#LoadSource)
+   * @param {object} [options]
+   * @param {LoadJob} [options.job] the view's run
+   * @param {object|null} [options.report] the attempt's reporter
+   * @param {object|null} [options.viewer] see LoadJob#loadContext
+   * @param {object} [options.hooks] see LoadJob#loadContext
+   * @param {object} [options.env] see LoadJob#loadContext
+   * @return {Promise<object>} the model, under `root`
+   */
+  async load(source, {job = null, report, viewer = null, hooks = {}, env = {}} = {}) {
+    if (typeof this.host.load !== 'function') {
+      throw new Error('ModelSession#load: the host was given no loader')
+    }
+    const isOwnRun = job === null
+    const run = isOwnRun ? this.beginLoad({isAbortable: true}) : job
+    const attemptReport = report !== undefined ? report :
+      (run.report ?? run.beginReport({fileInfo: String(source.displayName ?? source.url)}))
+    try {
+      const model = await this.host.load(source, run.loadContext({report: attemptReport, viewer, hooks, env}))
+      if (!run.isRunCurrent()) {
+        throw new LoadAbortedError()
+      }
+      if (isOwnRun) {
+        const rootElement = await readRootElement(model)
+        // Again after the tree's await: a close or a newer run while it was
+        // pending would otherwise drop both writes below and still hand the
+        // caller a model whose root may already be disposed (codex on #2442).
+        if (!run.isRunCurrent()) {
+          throw new LoadAbortedError()
+        }
+        run.set({model, rootElement})
+        run.set({isModelReady: true})
+        run.markReady()
+      }
+      return model
+    } catch (e) {
+      if (isOwnRun) {
+        run.markFailed()
+      }
+      throw e
+    } finally {
+      if (isOwnRun) {
+        run.endLoading()
+      }
+    }
   }
 
   /**
@@ -376,6 +538,13 @@ export class ModelSession {
     // again into the same viewer).
     this.dropScene()
     if (previous !== null) {
+      // A run starts with no cache write of its session's in flight. The
+      // previous run's GLB writer clears the flag through its run's state
+      // writer, which drops it once that run is not current, so a writer
+      // still running, or one given up before it ran, would otherwise leave
+      // "Caching for next load…" up over a run that writes none (a cache
+      // hit). #2019's page-wide owner did this before slice 3a.
+      this.writeState({isCacheWriteInFlight: false})
       const wasGivenUp = isAborted(previous.signal) && !previous.isComplete
       previous.leave()
       if (wasGivenUp && this.isActive()) {
@@ -513,73 +682,224 @@ export class ModelSession {
 
 
 /**
- * The sessions one view (CadView) can bind to, and which one it is bound to.
- * Step 1: at most one is open, the active one.
+ * The tree root of a loaded model, as its own spatial surface answers it:
+ * what a headless open puts in its session's `rootElement`. The view reads
+ * the same with its fallbacks and its alert (CadView#readModelTree).
+ *
+ * @param {object} model
+ * @return {Promise<object|null>}
+ */
+async function readRootElement(model) {
+  if (typeof model?.getSpatialStructure !== 'function') {
+    return null
+  }
+  try {
+    return await model.getSpatialStructure(0, 'names')
+  } catch (e) {
+    console.warn('ModelSession#load: the model\'s tree could not be read:', e)
+    return null
+  }
+}
+
+
+/**
+ * The model sessions of the page, and which one the view is bound to
+ * (layering.md §4.5). One for the page (`getModelSessionHost`), so a session
+ * outlives the CadView that opened it: an in-app open across route families
+ * remounts CadView, and the next view binds the same host. At cap 1 at most
+ * one session is open, the active one; slice 3b keeps left ones in the
+ * background.
+ *
+ * What the session layer must not import is injected (`configure`): the
+ * loader's `load` and its reporter (they reach Sentry's React SDK), the
+ * engine host, the page's load environment, and the projection that shows
+ * the active session in the store (store/modelProjection.js).
  */
 export class ModelSessionHost {
   /**
-   * @param {object} options
-   * @param {Function} options.onForget `({isSwitch}) => void`: forget the
-   *   per-model state of the model left, in the store and in the view, as a
-   *   page load would start it. `isSwitch` is true when the active session
-   *   changes (the view is about to show another model, or its first), false
-   *   when the active session's run was given up mid-load and is restarted.
-   *   CadView's `forgetLoadedModel`.
-   * @param {Function} options.makeReport `(options) => LoadReporter`, how a
-   *   run makes its reporter (LoadJob#beginReport):
-   *   `new loader/loadProgress.js#LoadReporter(options)`, passed in by the
-   *   view (useModelSessionHost.js) so this layer imports no Sentry SDK
-   * @param {object} options.engineHost the page's engine host
-   *   (engine/EngineHost.js#getEngineHost), injected like `makeReport`: a run's
-   *   engine port acquires from it (LoadJob#enginePort)
+   * @param {object} [options] see `configure`
    */
-  constructor({onForget, makeReport, engineHost}) {
-    this.onForget = onForget
-    this.makeReport = makeReport
-    this.engineHost = engineHost
+  constructor(options = {}) {
+    this.onForget = null
+    this.makeReport = null
+    this.engineHost = null
+    this.load = null
+    this.env = {}
+    this.projection = null
     /** @type {ModelSession|null} the session the view is bound to */
     this.active = null
+    // The view bound last (`bindView`): a remount binds the next view before
+    // the left view's unmount has run, which must then leave nothing.
+    this.view = null
+    this.configure(options)
+  }
+
+  /**
+   * Set what the host is given from above. Only the fields named change.
+   *
+   * @param {object} options
+   * @param {Function} [options.onForget] `({isSwitch}) => void`: forget the
+   *   per-model state of the model left that the projection does not hold (the
+   *   view's element lookup, its selection, the search index), as a page load
+   *   would start it. `isSwitch` is true when the active session changes, false
+   *   when the active session's run was given up mid-load and is restarted.
+   *   At a switch `left` is the session left, or null on the first open: the
+   *   store shows the new session by then (the projection's bind), so what
+   *   the left model had up is read off its state. CadView's
+   *   `forgetLoadedModel`, through `bindView`.
+   * @param {Function} [options.makeReport] `(options) => LoadReporter`, how a
+   *   run makes its reporter (LoadJob#beginReport), injected so this layer
+   *   imports no Sentry SDK
+   * @param {object} [options.engineHost] the page's engine host, where a run's
+   *   engine port acquires (LoadJob#enginePort)
+   * @param {Function} [options.load] the loader's `load(source, ctx)`
+   *   (loader/Loader.js), for `ModelSession#load`
+   * @param {object} [options.env] the page's load environment
+   *   (loader/loadContext.js#LoadEnv): the recents ledger
+   * @param {object} [options.projection] `{bind(session), unbind(), write(partial)}`:
+   *   shows the active session in the store (store/modelProjection.js), and
+   *   writes through it while a session is active (ModelSession#writeState)
+   * @return {ModelSessionHost} this
+   */
+  configure({onForget, makeReport, engineHost, load, env, projection} = {}) {
+    const given = {onForget, makeReport, engineHost, load, env, projection}
+    for (const [key, value] of Object.entries(given)) {
+      if (value !== undefined) {
+        this[key] = value
+      }
+    }
+    return this
+  }
+
+  /**
+   * Bind a view: its `onForget` is the one called from now on. A view binding
+   * after another (a remount) takes the host over; the left view's
+   * `leaveIfBound` then does nothing.
+   *
+   * @param {Function} onForget see `configure`
+   * @return {object} the binding's token, for `leaveIfBound`
+   */
+  bindView(onForget) {
+    const token = {}
+    this.view = token
+    this.onForget = onForget
+    return token
+  }
+
+  /**
+   * A view is going away (CadView unmounting): leave the active session if no
+   * view has bound since, so a load left running never streams into a viewer
+   * the next view disposed (found by step F's burn-in on #2247).
+   *
+   * @param {object} token what `bindView` gave the view
+   */
+  leaveIfBound(token) {
+    if (this.view === token) {
+      this.view = null
+      this.leave(this.active)
+    }
   }
 
   /**
    * The session for `modelKey`, made active. The active session itself when
-   * it is that model's (a theme or view-settings rebuild, an auth re-run).
-   * Otherwise the active session is closed (step 1: a switch is a close) and
-   * the per-model state forgotten before the new session becomes active, so
-   * nothing renders the left model's state after the switch begins.
+   * it is that model's and was opened under the view bound now (a theme or
+   * view-settings rebuild, an auth re-run, a selection's element segments in
+   * the path), which keeps the path it was opened with. Otherwise the active session is left (at cap 1, closed), the
+   * new one bound in the store, and the view's per-model state forgotten,
+   * before anything renders the left model's state under the new one.
    *
-   * @param {string} modelKey
+   * @param {string} modelKey routes/modelIdentity.ts's key (layering.md §4.5a)
+   * @param {object} [options]
+   * @param {string|null} [options.path] the in-app route opened, recorded on a
+   *   new session (`ModelSession#path`)
    * @return {ModelSession}
    */
-  open(modelKey) {
-    pageHost = this
-    if (this.active !== null && this.active.modelKey === modelKey) {
+  open(modelKey, {path = null} = {}) {
+    if (this.active !== null && this.active.modelKey === modelKey && this.active.view === this.view) {
       return this.active
     }
-    this.active?.close()
-    const session = new ModelSession(this, modelKey)
+    const left = this.active
+    this.leave(left)
+    const session = new ModelSession(this, modelKey, {path})
+    // The view it was opened under. A view bound since (a remount across
+    // route families) never takes it over, even for the same key: its run
+    // would drop the scene while the store still showed the model, so the UI
+    // read freed batches until the run wrote the next one. A new session is
+    // bound, and its empty state shown, first. The remounted view's first
+    // open is of the store's model key, before the route's own lands, so
+    // this is the common case, not a corner (found on #2442 by the signed-in
+    // Drive E2E). Before slice 3a each view had its own host, which made a
+    // new session here too; this keeps that until a session can outlive its
+    // view (slice 3b).
+    session.view = this.view
     this.active = session
-    this.onForget({isSwitch: true})
+    this.projection?.bind(session)
+    this.onForget?.({isSwitch: true, left})
     return session
   }
 
   /**
-   * Forget the active model's state (see the constructor's `onForget`).
+   * Leave `session`: at cap 1, close it. If it is the active one, the store
+   * stops showing it (the projection's unbind), after the close, so the
+   * binder's detach at `closing` reads the model it detaches, as before the
+   * projection.
+   *
+   * @param {ModelSession|null} session
+   */
+  leave(session) {
+    if (session === null || session === undefined) {
+      return
+    }
+    session.close()
+    if (this.active === session) {
+      this.active = null
+      this.projection?.unbind()
+    }
+  }
+
+  /**
+   * Forget the active model's state (see `configure`'s `onForget`).
    *
    * @param {object} options
    * @param {boolean} options.isSwitch
    */
   forget({isSwitch}) {
-    this.onForget({isSwitch})
+    this.onForget?.({isSwitch})
   }
 
   /**
-   * Close the active session without forgetting its state: the view is
-   * going away (CadView unmounting), and the store's per-model state is the
-   * next view's to forget when it opens its own.
+   * Leave the active session: the view is going away without another bound.
+   * `leave(active)`.
    */
   closeActive() {
-    this.active?.close()
-    this.active = null
+    this.leave(this.active)
   }
+}
+
+
+let pageSessionHost = null
+
+
+/**
+ * The page's model session host, made on first use (layering.md §4.5, "The
+ * session host is the page's, not CadView's"). The view configures it
+ * (Containers/useModelSessionHost.js); a headless caller configures its own
+ * loader and engine host.
+ *
+ * @return {ModelSessionHost}
+ */
+export function getModelSessionHost() {
+  if (pageSessionHost === null) {
+    pageSessionHost = new ModelSessionHost()
+  }
+  return pageSessionHost
+}
+
+
+/**
+ * Forget the page's host, for tests: the next `getModelSessionHost` makes a
+ * new one. The sessions it held are left as they are.
+ */
+export function resetModelSessionHostForTest() {
+  pageSessionHost = null
 }

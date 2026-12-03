@@ -1,45 +1,4 @@
-/**
- * The IFC slice's per-model state: what belongs to the one model the view
- * shows, and so goes with it when the user leaves it (open-205 #2019,
- * session/modelSession.js). The slice's initial state spreads this, so a
- * field declared here starts and resets to the same value by construction;
- * `store/modelState.js#resetModelState` is the one place that resets it.
- * A new per-model field belongs here, not in a list somewhere else.
- *
- * @return {object} fresh defaults (new arrays on every call)
- */
-export function ifcModelState() {
-  return {
-    isFirstMeshShown: false,
-    loadReportLines: [],
-    currentLoadLine: null,
-    loadResult: null,
-    isModelReady: false,
-    isCacheWriteInFlight: false,
-    glbArtifact: null,
-    elementTypesMap: [],
-    loadedFileInfo: null,
-    model: null,
-    indexedModel: null,
-    rootElement: null,
-  }
-}
-
-
-/**
- * The store fields `setIsModelLoading` writes, for a load job's `set`
- * (session/modelSession.js) to write the same. A load that ends also ends
- * its first mesh: `isFirstMeshShown` belongs to the load in flight, and the
- * next one starts without it.
- *
- * @param {boolean} isLoading
- * @return {object}
- */
-export function modelLoadingState(isLoading) {
-  return isLoading ?
-    {isModelLoading: true} :
-    {isModelLoading: false, isFirstMeshShown: false}
-}
+import {ifcModelState, loadingModelState, modelLoadingState} from '../session/modelStateFields'
 
 
 /**
@@ -51,18 +10,18 @@ export function modelLoadingState(isLoading) {
  */
 export default function createIFCSlice(set, get) {
   return {
-    // Per-model fields are declared in ifcModelState (above) and documented
-    // beside their setters below.
+    // Per-model fields are declared in session/modelStateFields.js and
+    // documented beside their setters below.
     ...ifcModelState(),
 
     cameraControls: null,
     setCameraControls: (controls) => set(() => ({cameraControls: controls})),
 
-    // Not per-model state (ifcModelState): the overlay belongs to the load
-    // job that put it up, which alone takes it down
-    // (session/modelSession.js#LoadJob#showLoading), so a switch leaves
-    // the left load's overlay up until that load unwinds or the next begins.
-    isModelLoading: false,
+    // Per-model since open-t200 slice 3a (modelStateFields.js
+    // #loadingModelState): a load's overlay is its own session's, and the
+    // store shows the bound session's, so a load the user has left can never
+    // take the next model's down (session/modelSession.js#LoadJob#showLoading).
+    isModelLoading: loadingModelState().isModelLoading,
     setIsModelLoading: (isLoading) => set(() => modelLoadingState(isLoading)),
 
     // Whether the load in flight has put geometry on screen yet (open-205

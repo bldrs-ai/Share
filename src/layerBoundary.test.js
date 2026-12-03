@@ -115,10 +115,28 @@ describe('layerBoundary: the allowlist', () => {
     }
   })
 
+  // open-t200 slice 3a (layering.md §7 "3a", "Static"): the store is out of
+  // every layer below the session's projection, with no entry left to
+  // except it. Read off the source rather than the rule, so it holds even
+  // if an entry for one of them came back.
+  it('leaves no file under the engine, model, loader or session importing the store', () => {
+    const below = ['engine', 'model', 'loader', 'session', 'workspace']
+    const isSource = (name) => /\.(js|jsx|ts|tsx|mjs)$/.test(name) && !/\.(test|spec|fixture)\./.test(name)
+    const files = below.flatMap((dir) => fs.readdirSync(path.join(SRC, dir), {recursive: true})
+      .filter(isSource)
+      .map((name) => path.posix.join('src', dir, name.split(path.sep).join('/'))))
+    // Vacuous if the walk finds nothing: Loader.js alone is one of them.
+    expect(files).toContain('src/loader/Loader.js')
+    const offenders = files.flatMap((file) =>
+      importsOf(file).filter((imp) => imp.startsWith('src/store/')).map((imp) => `${file} → ${imp}`))
+    expect(offenders).toEqual([])
+  })
+
   it('reads the src it checks', () => {
-    // The guard is vacuous if the reader finds nothing: Loader.js imports the
-    // store today (allowlisted until slice 3a).
-    expect(importsOf('src/loader/Loader.js')).toContain('src/store/useStore.js')
+    // The guard is vacuous if the reader finds nothing: analytics.js imports
+    // the quota module today, the one entry left after slice 3a (entry 19,
+    // design/tracks/open-t200/layering.md §3).
+    expect(importsOf('src/privacy/analytics.js')).toContain('src/quota/quota.js')
     expect(fs.existsSync(SRC)).toBe(true)
   })
 })

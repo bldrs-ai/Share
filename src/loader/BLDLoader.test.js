@@ -2,6 +2,7 @@
 import {Object3D} from 'three'
 import {load as mockLoad} from './Loader'
 import BLDLoader from './BLDLoader'
+import {DROPPED_STATE, makeLoadContext} from './loadContext'
 
 
 // BLDLoader recursively calls `load()` from Loader.js to resolve each
@@ -73,9 +74,36 @@ describe('BLDLoader', () => {
 
       expect(mockLoad).toHaveBeenCalledTimes(2)
       // Sub-model URLs are resolved against the base path.
-      expect(mockLoad.mock.calls[0][0]).toBe('http://example/a.pdb')
-      expect(mockLoad.mock.calls[1][0]).toBe('http://example/b.pdb')
+      expect(mockLoad.mock.calls[0][0].url).toBe('http://example/a.pdb')
+      expect(mockLoad.mock.calls[1][0].url).toBe('http://example/b.pdb')
       expect(root.children.length).toBe(2)
+    })
+
+    // open-t200 slice 3a (layering.md §4.3): each object loads under the
+    // assembly's `ctx.child`: the same signal, reporter and recents; a state
+    // writer that drops everything, so an object never writes the assembly's
+    // report or artifact; and OPFS on whatever the assembly was given, as
+    // before 3a, when a positional slip handed each object `() => {}` (truthy)
+    // as isOpfsAvailable (loadContext.js#child).
+    it('loads each object under the assembly\'s child context', async () => {
+      const loader = new BLDLoader()
+      const signal = new AbortController().signal
+      const report = {progress: jest.fn()}
+      const state = {set: jest.fn(() => true), get: jest.fn()}
+      const recents = {loadAll: () => [], updateLastModified: jest.fn()}
+      const ctx = makeLoadContext({signal, report, state, env: {isOpfsAvailable: false, recents}})
+      await loader.parse(JSON.stringify({objects: [{href: 'a.pdb'}]}), 'http://example/', {ctx})
+
+      const childCtx = mockLoad.mock.calls[0][1]
+      expect(childCtx.signal).toBe(signal)
+      expect(childCtx.report).toBe(report)
+      expect(childCtx.env.recents).toBe(recents)
+      expect(childCtx.env.isOpfsAvailable).toBe(true)
+      expect(childCtx.state).toBe(DROPPED_STATE)
+      expect(childCtx.state.set({glbArtifact: null})).toBe(false)
+      expect(state.set).not.toHaveBeenCalled()
+      childCtx.hooks.onProgress('Parsing…')
+      expect(report.progress).not.toHaveBeenCalled()
     })
 
     it('lets model.base override the passed-in basePath', async () => {
@@ -86,7 +114,7 @@ describe('BLDLoader', () => {
       })
       await loader.parse(data, 'http://example/')
 
-      expect(mockLoad.mock.calls[0][0]).toBe('http://override/x.pdb')
+      expect(mockLoad.mock.calls[0][0].url).toBe('http://override/x.pdb')
     })
 
     // TODO: BLDLoader strips the `blob:` prefix off basePath before
@@ -102,7 +130,7 @@ describe('BLDLoader', () => {
       })
       await loader.parse(data, 'blob:http://example/')
 
-      expect(mockLoad.mock.calls[0][0]).toBe('http://a.com/x.pdb')
+      expect(mockLoad.mock.calls[0][0].url).toBe('http://a.com/x.pdb')
     })
 
     it('sets sub-model position from objRef.pos', async () => {

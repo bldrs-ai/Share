@@ -11,9 +11,8 @@
 import {Group, Mesh, BufferGeometry} from 'three'
 import axios from 'axios'
 import {downloadToOPFS, doesFileExistInOPFS} from '../OPFS/utils'
-import useStore from '../store/useStore'
 import {LoadAbortedError} from '../utils/loadAbort'
-import {load} from './Loader'
+import {loadForTest, makeTestState} from './load.fixture'
 import {exportAndCacheGlb} from './glbExport'
 import {dereferenceAndProxyDownloadContents} from './urls'
 
@@ -157,6 +156,7 @@ describe('Loader#load given up by its caller', () => {
   let file
   let onProgress
   let setOpfsFile
+  let state
 
   beforeAll(() => {
     if (!window.crypto || !window.crypto.subtle) {
@@ -167,8 +167,6 @@ describe('Loader#load given up by its caller', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    useStore.getState().setGlbArtifact(null)
-    useStore.getState().setIsCacheWriteInFlight(false)
     doesFileExistInOPFS.mockResolvedValue(false)
     file = new FakeOpfsFile(IFC_TEXT)
     downloadToOPFS.mockResolvedValue(file)
@@ -177,11 +175,7 @@ describe('Loader#load given up by its caller', () => {
     exportAndCacheGlb.mockResolvedValue(true)
     onProgress = jest.fn()
     setOpfsFile = jest.fn()
-  })
-
-  afterEach(() => {
-    useStore.getState().setGlbArtifact(null)
-    useStore.getState().setIsCacheWriteInFlight(false)
+    state = makeTestState({onOpfsFile: setOpfsFile})
   })
 
   /**
@@ -190,7 +184,7 @@ describe('Loader#load given up by its caller', () => {
    * @return {Promise<object>}
    */
   function loadThroughOpfs(viewer, signal) {
-    return load(PATH, viewer, onProgress, true, setOpfsFile, '', {signal})
+    return loadForTest(PATH, viewer, onProgress, true, setOpfsFile, '', {signal, state})
   }
 
   it('rejects as aborted mid-download, and does not fetch the model a second time', async () => {
@@ -267,13 +261,13 @@ describe('Loader#load given up by its caller', () => {
     const controller = new AbortController()
     const model = await loadThroughOpfs(viewer, controller.signal)
     expect(model).toBeTruthy()
-    expect(useStore.getState().isCacheWriteInFlight).toBe(true)
+    expect(state.get('isCacheWriteInFlight')).toBe(true)
 
     controller.abort()
     await flushScheduledWork()
 
     expect(exportAndCacheGlb).not.toHaveBeenCalled()
-    expect(useStore.getState().isCacheWriteInFlight).toBe(false)
+    expect(state.get('isCacheWriteInFlight')).toBe(false)
   })
 
   it('a load whose signal never aborts runs its writer, as without one', async () => {

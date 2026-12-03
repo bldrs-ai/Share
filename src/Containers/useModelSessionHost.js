@@ -1,60 +1,66 @@
 import {useEffect, useRef} from 'react'
+import {recentsLedger} from '../connections/persistence'
 import {getEngineHost} from '../engine/EngineHost'
+import {load} from '../loader/Loader'
 import {LoadReporter} from '../loader/loadProgress'
-import {ModelSessionHost} from '../session/modelSession'
+import {getModelSessionHost} from '../session/modelSession'
+import {storeProjection} from '../store/modelProjection'
 
 
 /**
- * The model sessions one view binds to (session/modelSession.js; open-205
- * #2019, design/new/in-app-model-switch.md §4.9), for the life of the
- * component, and closed when it unmounts. Per component, not module state,
- * so two mounts in one process (tests, a remount across route families)
- * never share a session.
+ * Bind this view (CadView) to the page's model session host
+ * (session/modelSession.js#getModelSessionHost; open-205 #2019,
+ * design/new/in-app-model-switch.md §4.9; open-t200 slice 3a,
+ * design/tracks/open-t200/layering.md §4.5, "The session host is the page's,
+ * not CadView's").
  *
- * Closing on unmount: an in-app open across route families (`/v/p`, `/v/gh`
+ * The host is the page's, so a session outlives the view that opened it, and
+ * the view hands it what the session layer must not import: the loader, each
+ * run's reporter (it reaches Sentry's React SDK), the engine host, the page's
+ * recents ledger and the store's projection. The view's `onForget` is the
+ * host's from this view's mount on.
+ *
+ * Leaving on unmount: an in-app open across route families (`/v/p`, `/v/gh`
  * and `/v/local-only` sit under one parent route; `/v/u` and `/v/g` do not,
- * ShareRoutes.jsx) remounts Share and CadView, and the next CadView builds a
- * new viewer and disposes the store's one. Left running, the old instance's
- * load streamed into that disposed viewer and failed at its scene: an alert,
- * a Sentry capture, and `load_failed`, over the model the user had just
- * opened (found by step F's burn-in, GoogleDriveConnect.spec.ts: a Drive pick
- * from a hosted model). The session is closed without forgetting the store's
- * model state: the next view forgets it when it opens its own session.
- * Checked a microtask later, defensively: StrictMode (index.jsx) runs the
- * cleanup and the effect again at once in development, which is no unmount,
- * and a load already started then (a remount into the store's viewer) would
- * be given up and started again for nothing.
+ * ShareRoutes.jsx) remounts Share and CadView. Left running, the old view's
+ * load streamed into the viewer the next view disposed and failed at its
+ * scene: an alert, a Sentry capture, and `load_failed`, over the model the
+ * user had just opened (found by step F's burn-in, GoogleDriveConnect.spec.ts:
+ * a Drive pick from a hosted model). So on unmount, a microtask later and
+ * only if no view has bound since, the host leaves the active session. A
+ * remount binds the next view first, which leaves the session to it: the
+ * next view's open closes it if it is another model's. The microtask is for
+ * StrictMode (index.jsx), which runs the cleanup and the effect again at once
+ * in development; that is no unmount, and a load already started then (a
+ * remount into the store's viewer) would be given up and started again for
+ * nothing.
  *
- * @param {Function} onForget ModelSessionHost's `onForget`. The latest one is
- *   called, so it may close over the current render.
- * @return {ModelSessionHost}
+ * @param {Function} onForget the host's `onForget` while this view is bound.
+ *   The latest one is called, so it may close over the current render.
+ * @return {object} the page's ModelSessionHost
  */
 export default function useModelSessionHost(onForget) {
   const onForgetRef = useRef(onForget)
   onForgetRef.current = onForget
-  const hostRef = useRef(null)
-  if (hostRef.current === null) {
-    hostRef.current = new ModelSessionHost({
-      onForget: (options) => onForgetRef.current(options),
-      // Each load run's reporter (open-t200 slice R), injected so the
-      // session layer imports no Sentry SDK (ModelSessionHost).
-      makeReport: (options) => new LoadReporter(options),
-      // The page's engine host, where each run's engine port acquires its
-      // leases (open-t200 slice 1b), injected likewise.
-      engineHost: getEngineHost(),
-    })
-  }
+  const host = getModelSessionHost().configure({
+    makeReport: (options) => new LoadReporter(options),
+    engineHost: getEngineHost(),
+    load,
+    env: {recents: recentsLedger},
+    projection: storeProjection,
+  })
   const isMountedRef = useRef(false)
   useEffect(() => {
     isMountedRef.current = true
+    const token = host.bindView((options) => onForgetRef.current(options))
     return () => {
       isMountedRef.current = false
       queueMicrotask(() => {
         if (!isMountedRef.current) {
-          hostRef.current.closeActive()
+          host.leaveIfBound(token)
         }
       })
     }
-  }, [])
-  return hostRef.current
+  }, [host])
+  return host
 }

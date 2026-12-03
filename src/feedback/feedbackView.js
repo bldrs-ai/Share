@@ -1,3 +1,4 @@
+import {recentsLedger} from '../connections/persistence'
 import {uploadedDisplayFileName} from '../loader/uploadedFileName'
 import {MODEL_ROUTE_KINDS, modelRouteSource} from '../privacy/analytics'
 import {modelNamesOf} from '../privacy/sentryRedaction'
@@ -57,7 +58,7 @@ export function feedbackView(state = useStore.getState()) {
     rootElement ? nodeName(rootElement) : null,
     // An upload's route holds only its storage UUID: its real name is looked
     // up the way Loader looks it up for the root label.
-    routeKind === MODEL_ROUTE_KINDS.LOCAL ? uploadedDisplayFileName(String(route.filepath ?? '')) : null,
+    routeKind === MODEL_ROUTE_KINDS.LOCAL ? uploadedDisplayFileName(String(route.filepath ?? ''), recentsLedger) : null,
   ].filter(Boolean))
   return {
     isPublic,

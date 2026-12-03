@@ -53,8 +53,8 @@ jest.mock('./injectGlbExtensions', () => {
 
 import {Matrix4} from 'three'
 import {BLDRS_GLB_SCHEMA_VERSION, glbCacheKey} from './glbCacheKey'
-import useStore from '../store/useStore'
-import {beginGlbArtifactLoad, publishGlbArtifact} from './glbArtifactPublish'
+import {makeTestState} from './loadState.fixture'
+import {beginGlbArtifactLoad} from './glbArtifactPublish'
 import {
   BLDRS_SOURCE_BYTES_EXTRAS_KEY, BLDRS_TITLE_EXTRAS_KEY, exportAndCacheGlb, exportThreeModelAsGlb, validSourceBytes,
 } from './glbExport'
@@ -330,12 +330,12 @@ describe('loader/glbExport', () => {
       // The cache key is computed here and nowhere else; without this
       // hand-off the Share dialog's Export section has no way to name the
       // OPFS file (design/new/glb-export-premium.md §1.2).
-      useStore.getState().setGlbArtifact(null)
+      const state = makeTestState()
       mockExporterParse.mockImplementation((_input, onDone) => onDone(fakeGlbBytes.buffer))
 
-      await exportAndCacheGlb({model: {fake: 'model'}, ...ctx})
+      await exportAndCacheGlb({model: {fake: 'model'}, ...ctx, state})
 
-      const artifact = useStore.getState().glbArtifact
+      const artifact = state.get('glbArtifact')
       expect(artifact.cacheKeyArgs).toEqual(cacheKeyArgs)
       expect(artifact.schemaVer).toBe(BLDRS_GLB_SCHEMA_VERSION)
       expect(artifact.writtenAt).toBeGreaterThan(0)
@@ -370,26 +370,27 @@ describe('loader/glbExport', () => {
         })
       })
 
-      const loadA = beginGlbArtifactLoad()
-      const writing = exportAndCacheGlb({model: {fake: 'model'}, ...ctx, artifactGeneration: loadA})
+      const stateA = makeTestState()
+      beginGlbArtifactLoad(stateA)
+      const writing = exportAndCacheGlb({model: {fake: 'model'}, ...ctx, state: stateA})
       await writeStarted
-      // …the user navigates, and model B's load takes the slot.
-      const loadB = beginGlbArtifactLoad()
-      const artifactB = {cacheKeyArgs: {...cacheKeyArgs, sourcePath: 'other.ifc'}, schemaVer: '0.0.0', writtenAt: 2}
-      publishGlbArtifact(artifactB, loadB)
+      // …the user navigates: A's run is no longer current, so its state
+      // writer drops what it is handed (session/modelSession.js#LoadJob#set).
+      stateA.isCurrent = false
 
       finishWrite(true)
       expect(await writing).toBe(true)
-      expect(useStore.getState().glbArtifact).toBe(artifactB)
+      expect(stateA.get('glbArtifact')).toBeNull()
     })
 
     it('publishes nothing when the writer skipped, so no download is offered', async () => {
-      useStore.getState().setGlbArtifact(null)
+      const state = makeTestState()
+      const set = jest.spyOn(state, 'set')
 
-      const ok = await exportAndCacheGlb({model: {isBatchedMesh: true}, ...ctx})
+      const ok = await exportAndCacheGlb({model: {isBatchedMesh: true}, ...ctx, state})
 
       expect(ok).toBe(false)
-      expect(useStore.getState().glbArtifact).toBeNull()
+      expect(set).not.toHaveBeenCalled()
     })
 
     it('skips an undecorated BatchedMesh (no source tables → nothing to bake)', async () => {

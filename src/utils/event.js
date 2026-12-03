@@ -1,12 +1,22 @@
+// Both are called from the loader (an upload's load), which also runs with no
+// page at all: the headless run (design/tracks/open-t200/layering.md §6,
+// "call-time DOM use behind `typeof window`"). With no window there is no
+// reload to approve.
+
+
 /** Add listener for page reload approval */
 export function enablePageReloadApprovalCheck() {
-  window.addEventListener('beforeunload', handleBeforeUnload)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', handleBeforeUnload)
+  }
 }
 
 
 /** Clear previously listener for page reload approval */
 export function disablePageReloadApprovalCheck() {
-  window.removeEventListener('beforeunload', handleBeforeUnload)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('beforeunload', handleBeforeUnload)
+  }
 }
 
 

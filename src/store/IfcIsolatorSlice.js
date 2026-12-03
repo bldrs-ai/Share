@@ -1,22 +1,4 @@
-/**
- * The isolator slice's per-model state (store/modelState.js): the model's
- * isolation, which goes with the model when the user leaves it. Hidden
- * elements are keyed per model already (`claimHiddenElementsForModel`). Left
- * out of the reset until one viewer outlived its models (open-t200 slice 2d):
- * a viewer per open came up with an isolator in no isolation, whatever the
- * store said, and the next model's UI followed the store.
- *
- * @return {object} fresh defaults
- */
-export function isolatorModelState() {
-  return {
-    isolatedElements: {},
-    // The STEP occurrences isolated, by `occurrenceKey` → true: what an
-    // occurrence row's isolation glasses read (see `hiddenOccurrenceKeys`).
-    isolatedOccurrenceKeys: {},
-    isTempIsolationModeOn: false,
-  }
-}
+import {isolatorModelState} from '../session/modelStateFields'
 
 
 /**

@@ -18,9 +18,8 @@
 import {Group, Mesh, BufferGeometry} from 'three'
 import axios from 'axios'
 import {downloadToOPFS, doesFileExistInOPFS} from '../OPFS/utils'
-import useStore from '../store/useStore'
 import {sha1Hex, sha1HexFromBlob} from '../utils/contentHash'
-import {load} from './Loader'
+import {loadForTest} from './load.fixture'
 import {exportAndCacheGlb} from './glbExport'
 import {dereferenceAndProxyDownloadContents} from './urls'
 
@@ -71,7 +70,7 @@ const PATH = 'https://example.com/model.ifc'
  * @return {Promise<object>}
  */
 function loadThroughOpfs(viewer) {
-  return load(PATH, viewer, () => {}, true, () => {})
+  return loadForTest(PATH, viewer, () => {}, true, () => {})
 }
 
 
@@ -198,7 +197,6 @@ describe.each([
     // A store open remembers the File's digest (utils/verifiedSourceSha.js),
     // and a remembered one skips the hash a test fails on purpose.
     window.localStorage.clear()
-    useStore.getState().setGlbArtifact(null)
     // A cache MISS, so a load with a cache key schedules the writer.
     doesFileExistInOPFS.mockResolvedValue(false)
     file = new FakeOpfsFile(IFC_TEXT)
@@ -211,7 +209,6 @@ describe.each([
   afterEach(async () => {
     // A writer a test left scheduled runs here, not in the next test.
     await flushScheduledWork()
-    useStore.getState().setGlbArtifact(null)
     Object.defineProperty(window, 'location', {writable: true, value: originalLocation})
   })
 

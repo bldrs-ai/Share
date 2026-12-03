@@ -2,9 +2,11 @@
 // The idle GLB writer belongs to the load that scheduled it (open-205 #2019,
 // design/new/in-app-model-switch.md §4.9): it captures from the engine THAT
 // load parsed into, bound when the load ends, not from whatever the viewer
-// holds when the browser is finally idle; and only it takes down the
-// "Caching for next load…" flag it put up, so a left model's writer ending
-// can't clear the next model's.
+// holds when the browser is finally idle; and it takes down the "Caching for
+// next load…" flag only in its own load's state (`ctx.state`), so a left
+// model's writer ending can't clear the next model's. That the left run's
+// state writer drops the write once the run is not current is the session's
+// (modelSession.test.js, open-t200 slice 3a).
 //
 // Driven through the real `Loader#load` with the network and OPFS mocked,
 // as in Loader.engineSourceRelease.test.js (whose helpers these are).
@@ -12,9 +14,8 @@
 import {Group, Mesh, BufferGeometry} from 'three'
 import axios from 'axios'
 import {downloadToOPFS, doesFileExistInOPFS} from '../OPFS/utils'
-import useStore from '../store/useStore'
 import {sha1Hex} from '../utils/contentHash'
-import {load} from './Loader'
+import {loadForTest, makeTestState} from './load.fixture'
 import {exportAndCacheGlb} from './glbExport'
 import {dereferenceAndProxyDownloadContents} from './urls'
 
@@ -59,10 +60,11 @@ const PATH = 'https://example.com/model.ifc'
  * File (and so the only one a worker can open windowed).
  *
  * @param {object} viewer
+ * @param {object} [state] the load's state writer
  * @return {Promise<object>}
  */
-function loadThroughOpfs(viewer) {
-  return load(PATH, viewer, () => {}, true, () => {})
+function loadThroughOpfs(viewer, state = makeTestState()) {
+  return loadForTest(PATH, viewer, () => {}, true, () => {}, '', {state})
 }
 
 
@@ -163,19 +165,12 @@ describe('Loader#load: the idle GLB writer is bound to its own load', () => {
     jest.clearAllMocks()
     const actualHash = jest.requireActual('../utils/contentHash')
     sha1Hex.mockImplementation(actualHash.sha1Hex)
-    useStore.getState().setGlbArtifact(null)
-    useStore.getState().setIsCacheWriteInFlight(false)
     // A cache MISS, so each load schedules the writer.
     doesFileExistInOPFS.mockResolvedValue(false)
     downloadToOPFS.mockImplementation(async () => new FakeOpfsFile(IFC_TEXT))
     dereferenceAndProxyDownloadContents.mockImplementation(async (path) => [path, '', false, false])
     axios.get.mockResolvedValue({data: IFC_TEXT})
     exportAndCacheGlb.mockResolvedValue(true)
-  })
-
-  afterEach(() => {
-    useStore.getState().setGlbArtifact(null)
-    useStore.getState().setIsCacheWriteInFlight(false)
   })
 
   it('captures from the engine its load parsed into, even if the viewer\'s changed before it runs', async () => {
@@ -204,20 +199,23 @@ describe('Loader#load: the idle GLB writer is bound to its own load', () => {
     }))
 
     // A's writer starts, and is still running when B's starts.
-    await loadThroughOpfs(makeViewer(makeEngine()))
+    const stateA = makeTestState()
+    const stateB = makeTestState()
+    await loadThroughOpfs(makeViewer(makeEngine()), stateA)
     await flushScheduledWork()
-    await loadThroughOpfs(makeViewer(makeEngine()))
+    await loadThroughOpfs(makeViewer(makeEngine()), stateB)
     await flushScheduledWork()
     expect(finishers).toHaveLength(2)
-    expect(useStore.getState().isCacheWriteInFlight).toBe(true)
+    expect(stateB.get('isCacheWriteInFlight')).toBe(true)
 
     const [finishA, finishB] = finishers
     finishA()
     await flushScheduledWork()
-    expect(useStore.getState().isCacheWriteInFlight, 'A ending leaves B\'s write shown').toBe(true)
+    expect(stateA.get('isCacheWriteInFlight')).toBe(false)
+    expect(stateB.get('isCacheWriteInFlight'), 'A ending leaves B\'s write shown').toBe(true)
 
     finishB()
     await flushScheduledWork()
-    expect(useStore.getState().isCacheWriteInFlight).toBe(false)
+    expect(stateB.get('isCacheWriteInFlight')).toBe(false)
   })
 })

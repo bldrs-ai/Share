@@ -787,6 +787,16 @@ were captured against.
 - `applyEdit`, `undoEdit` and `redoEdit` return the applier's
   `{ok, reason?, unresolved?, live?, unknown?}`, or throw
   `EditInconsistentError`.
+- **A projection of the model session's log, since open-t200 slice 3a**
+  (design/tracks/open-t200/layering.md §4.5, "One op log per
+  `ModelSession`"). Every field above is a per-model field
+  (`session/modelStateFields.js#editModelState`): the model session holds
+  it in its state (`session.edits` reads `{log, appliedOps, cursor,
+  isInconsistent}`), and the store shows the active session's. No action
+  changed: a write through the slice lands in the bound session and the
+  store together (`store/modelProjection.js`). So each open model keeps
+  its own log, and the same-backend rule is per session; a switch shows
+  the next model's log, empty for a new one.
 
 ### Left to L2 and L3
 
