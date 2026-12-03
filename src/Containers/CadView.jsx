@@ -99,6 +99,7 @@ import {applyDisplayOverrides} from '../viewer/display/DisplayController'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
 import {isWebGLUnavailableError} from '../viewer/webglUnavailable'
+import {restorePlanes} from '../viewer/rootAttachment'
 import WebglUnavailable from '../Components/WebglUnavailable'
 import {reportClientCapability} from '../privacy/clientCapabilities'
 
@@ -867,8 +868,9 @@ export default function CadView({
    *    selection that a hide through the isolator would drop
    *    (rootAttachment#bindModel_). A load whose state was kept from an
    *    earlier load of the model (`hasKeptModelState`) puts its selection,
-   *    hides and display overrides back on the model the load brought up
-   *    (putKeptStateOnModel), as that attach would have on a filled root.
+   *    hides, display overrides and the view state's planes back on the
+   *    model the load brought up (putKeptStateOnModel), as that attach does
+   *    on a filled root: the load's root was attached empty.
    * 5. `#sel:`, then `#d:`'s hides and isolation (`hide=`, `iso=`): a
    *    selection link wins over the path's, and isolating leaves the
    *    selection it finds unpainted, as it does live. Before `isModelReady`
@@ -889,7 +891,8 @@ export default function CadView({
    *
    * @param {object} [options]
    * @param {object|null} [options.viewState] a return's kept view state
-   *   (`session.viewState`), null for a load
+   *   (`session.viewState`): a resume's, or a return from rest's, whose load
+   *   ran into a root shown with it; null for any other load
    * @param {boolean} [options.isSelectionUnpainted] the load brought its tree
    *   up at the index, so a selection made while it streamed is not on the
    *   finished model yet (step 3)
@@ -917,7 +920,7 @@ export default function CadView({
     }
     previewPickedRef.current = false
     if (hasKeptModelState) {
-      putKeptStateOnModel(shownModel)
+      putKeptStateOnModel(shownModel, viewState)
     } else if (viewState === null) {
       reapplyHiddenElements(viewer)
     }
@@ -1338,8 +1341,9 @@ export default function CadView({
     // the index (earlyTree) had a model behind it only now, so anything
     // selected while geometry streamed — a tree row, a search, a link's
     // element path applied as the tree came up — highlighted nothing yet. A
-    // return to a session at rest brings back the state it was left with.
-    applyViewTerms({isSelectionUnpainted: earlyTree !== null, hasKeptModelState: isReturn})
+    // return to a session at rest brings back the state and the view it was
+    // left with (its kept view state, which the run's root was shown with).
+    applyViewTerms({viewState: keptViewState, isSelectionUnpainted: earlyTree !== null, hasKeptModelState: isReturn})
 
     modelPath.title = tmpModelRef.name // maybe undefined
     setIsViewerLoaded(true)
@@ -1378,11 +1382,16 @@ export default function CadView({
    * selection goes back by its rows. Residency comes back by itself:
    * ResidencyControl pushes the overrides at the new model's controller.
    * Written to the store, which writes the shown session's state with it
-   * (store/modelProjection.js), as the rest of the step does.
+   * (store/modelProjection.js), as the rest of the step does. The cut planes
+   * the leave kept go back in the scene too, which the attach puts back on a
+   * filled root (rootAttachment.js#restorePlanes), for the step's last term
+   * to put in the store, or a `#cp:` link to replace: without them a return
+   * from rest came back uncut.
    *
    * @param {object} loadedModel the model the load brought up
+   * @param {object|null} viewState the view state the leave kept
    */
-  function putKeptStateOnModel(loadedModel) {
+  function putKeptStateOnModel(loadedModel, viewState) {
     if (useStore.getState().selectedInstancesExact === true) {
       useStore.setState({selectedInstancesExact: false, selectedInstanceIds: []})
     }
@@ -1400,6 +1409,7 @@ export default function CadView({
     if (overrides.length > 0) {
       applyDisplayOverrides(loadedModel, overrides)
     }
+    restorePlanes(viewer, loadedModel, viewState?.planes)
   }
 
 

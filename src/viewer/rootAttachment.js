@@ -224,16 +224,7 @@ export class RootAttachment {
       }
       isolator.paintSelectionFromState()
     }
-    if (viewState?.planes?.length > 0) {
-      viewer.clipper.setModel(model)
-      for (const {normal, point, direction, offset} of viewState.planes) {
-        viewer.clipper.createFromNormalAndCoplanarPoint(
-          new Vector3().fromArray(normal), new Vector3().fromArray(point), direction, offset)
-      }
-      // Planes on means their arrows drag: the cut-plane menu and the Q key
-      // both turn interaction on with a plane (CutPlaneMenu.jsx, MeshClipper).
-      viewer.clipper.setInteractionEnabled(true)
-    }
+    restorePlanes(viewer, model, viewState?.planes)
     // The look's material settings, which a load applies at its end
     // (Containers/modelPlacement.js); a root attached already filled (slice
     // 4's reload, cap N's return to a model) skips that end, and the look may
@@ -242,6 +233,32 @@ export class RootAttachment {
     viewer.groundModel?.(model)
     requestPaint()
   }
+}
+
+
+/**
+ * Put cut planes a detach kept back in the scene, on `model`: what the
+ * attach of a filled root does, and what a load into a root attached empty
+ * does at its end for the planes its kept view state holds
+ * (Containers/CadView.jsx#applyViewTerms, a return to a session at rest).
+ * World positions, as captured: the model comes back where it was.
+ *
+ * @param {object} viewer
+ * @param {object} model
+ * @param {Array<object>|null|undefined} planes from a detach's view state
+ */
+export function restorePlanes(viewer, model, planes) {
+  if (!Array.isArray(planes) || planes.length === 0 || !viewer.clipper) {
+    return
+  }
+  viewer.clipper.setModel(model)
+  for (const {normal, point, direction, offset} of planes) {
+    viewer.clipper.createFromNormalAndCoplanarPoint(
+      new Vector3().fromArray(normal), new Vector3().fromArray(point), direction, offset)
+  }
+  // Planes on means their arrows drag: the cut-plane menu and the Q key
+  // both turn interaction on with a plane (CutPlaneMenu.jsx, MeshClipper).
+  viewer.clipper.setInteractionEnabled(true)
 }
 
 

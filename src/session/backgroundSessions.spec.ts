@@ -346,6 +346,12 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       .toEqual(linkPose)
   })
 
+  // The five tests below came with #2445 (3b-i), where a model left was
+  // kept ready and a return showed it again. Since 3b-ii a model left rests
+  // once its GLB is written, so each waits for A's rest and its return is a
+  // cache-hit run of A's session: the same view-terms step
+  // (CadView#applyViewTerms), reached by a load. A return that shows a model
+  // again as it was is held by the mesh-model test further down.
   // Codex on #2445, round 4: the session host binds a kept session's state
   // already ready, synchronously, while B's live `#d:` term is still
   // subscribed (Residency/LiveDisplayLink.jsx). It wrote A's kept display
@@ -367,6 +373,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await page.keyboard.press('KeyH')
     await expect.poll(() => displayTerm(page), {message: 'B\'s #d: term, live'}).toContain(`hide=e${pickedInB[0]}`)
 
+    await waitForRest(page, 0)
     await page.evaluate(({path}) => {
       const at = `${location.pathname}${location.search}${location.hash}`
       const idx = window.history.state?.idx ?? 0
@@ -377,10 +384,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await waitForModelOtherThan(page, 'B')
     await waitForModelSettled(page)
 
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again, not loaded again').toBe(true)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
     expect(Object.values((await modelView(page)).overrides).map((override: any) => override.appearance.shading),
       'the link\'s display, not the kept one').toEqual(['shaded'])
     expect(await displayTerm(page), 'the link\'s #d: term, as it came').toBe('d:wire=0')
@@ -417,22 +421,18 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       .toBeGreaterThan(0)
     const inB = await modelView(page)
 
+    await waitForRest(page, 0)
     await goBackTo(`${BOX_PATH}${WORKSPACE}`)
     await waitForModelOtherThan(page, 'B')
     await waitForModelSettled(page)
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again, not loaded again').toBe(true)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
     await expect.poll(() => modelView(page).then((view) => view.anchors), {message: 'the selection A was left with'})
       .toEqual(picked)
 
     // B again, from the search bar: no query in its URL either.
+    await waitForRest(page, 1)
     await openNext(page, 'A', WALL_LINK, WALL_PATH)
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.B.deref()
-    }), 'B shown again, not loaded again').toBe(true)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
     await expect.poll(() => modelView(page).then((view) => ({anchors: view.anchors, sceneSelected: view.sceneSelected})),
       {message: 'the selection B was left with, its search\'s, in the state and the scene'})
       .toEqual({anchors: [rootInB], sceneSelected: inB.sceneSelected})
@@ -468,12 +468,10 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await rememberShownModel(page, 'B')
     await expect.poll(pose, {message: 'B at the link\'s pose'}).toEqual(linkPose)
 
+    await waitForRest(page, 0)
     // A again, from the search bar: no `#c:`, so the pose it was left at.
     await openNext(page, 'B', BOX_LINK, BOX_PATH)
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again, not loaded again').toBe(true)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
     await expect.poll(pose, {message: 'A at the pose it was left at, not B\'s link pose'}).toEqual(poseInA)
   })
 
@@ -497,12 +495,10 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await rememberShownModel(page, 'B')
     expect(await cutState(page), 'B uncut').toEqual({scene: [], store: [], isActive: false})
 
+    await waitForRest(page, 0)
     await openNext(page, 'B', BOX_LINK, BOX_PATH)
     expect(new URL(page.url()).hash, 'the return names no planes').not.toContain('cp:')
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again, not loaded again').toBe(true)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
     await expect.poll(() => cutState(page), {message: 'A\'s cut, in the scene and the store'})
       .toEqual({scene: ['y'], store: ['y'], isActive: true})
     await openSectionMenu(page)
@@ -540,6 +536,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
 
       await openNext(page, 'A', WALL_LINK, WALL_PATH)
       await rememberShownModel(page, 'B')
+      await waitForRest(page, 0)
       await page.evaluate(({path, term}) => {
         const at = `${location.pathname}${location.search}${location.hash}`
         const idx = window.history.state?.idx ?? 0
@@ -550,10 +547,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       await waitForModelOtherThan(page, 'B')
       await waitForModelSettled(page)
 
-      expect(await page.evaluate(() => {
-        const w = window as any
-        return w.store.getState().model === w.__shownModels.A.deref()
-      }), 'A shown again, not loaded again').toBe(true)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
       await expect.poll(() => modelView(page), {message: 'the query\'s selection, from A\'s index'})
         .toEqual(expect.objectContaining({anchors: expected, elements: expected}))
       await expect.poll(() => cutState(page), {message: 'the link\'s cut, not the kept one'})
