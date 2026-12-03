@@ -43,7 +43,8 @@ function makeViewer() {
     getRenderer: () => undefined,
     getClippingPlanes: () => [],
     renderer: {clippingPlanes: [], localClippingEnabled: false},
-    ifcCamera: {cameraControls: controls, perspectiveCamera: camera},
+    // goHome stands in for IfcCamera#goHome: the pose a new viewer starts at.
+    ifcCamera: {cameraControls: controls, perspectiveCamera: camera, goHome: () => controls.setLookAt(10, 10, 10, 0, 0, 0)},
     items: {ifcModels: [], pickableIfcModels: [], components: []},
     castRayIfc: () => null,
     castRay: () => [],
@@ -140,6 +141,26 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     for (const key of ['hiddenElements', 'isolatedElements', 'isTempIsolationModeOn', 'selectedElements']) {
       expect(useStore.getState()[key]).toEqual(before.state[key])
     }
+  })
+
+  // #2438 regression: with one viewer for the page the camera outlives the
+  // model, and the next open's follow and fit keep its direction.
+  it('a root shown afresh starts from a new viewer\'s camera, unless a #c: link pins it', async () => {
+    const {viewer, controls} = makeViewer()
+    const first = createModelRoot()
+    await viewer.attach(first, {statePort: storeStatePort})
+    controls.setLookAt(-3, -4, -5, 1, 2, 3)
+    viewer.detach(first)
+
+    await viewer.attach(createModelRoot(), {statePort: storeStatePort})
+    expect(controls.getPosition().toArray()).toEqual([10, 10, 10])
+    expect(controls.getTarget().toArray()).toEqual([0, 0, 0])
+
+    // The link's pose, which the UI applied as the URL changed, stays.
+    controls.setLookAt(-3, -4, -5, 1, 2, 3)
+    await viewer.attach(createModelRoot(), {statePort: storeStatePort, isCameraPinned: () => true})
+    expect(controls.getPosition().toArray()).toEqual([-3, -4, -5])
+    expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
   })
 
   it('attaching a filled root with no view state binds its model and paints its selection from the state', async () => {
