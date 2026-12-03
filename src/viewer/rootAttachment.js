@@ -247,8 +247,8 @@ export class RootAttachment {
 
 /**
  * @param {object} viewer
- * @return {object|null} `{position, target, zoom, projection}`, each vector as
- *   an array; null without camera controls (a viewer torn down)
+ * @return {object|null} `{position, target, zoom, projection, limits}`, each
+ *   vector as an array; null without camera controls (a viewer torn down)
  */
 function captureCamera(viewer) {
   const controls = viewer.context.getCameraControls()
@@ -266,7 +266,36 @@ function captureCamera(viewer) {
     target: target.toArray(),
     zoom: viewer.context.getCamera?.()?.zoom ?? 1,
     projection: viewer.IFC?.context?.ifcCamera?.projection ?? null,
+    limits: captureLimits(controls, viewer.IFC?.context?.ifcCamera?.perspectiveCamera),
   }
+}
+
+
+/**
+ * The dolly range and clip planes the model's fit sized
+ * (three/cameraLimits.js#applyCameraLimits writes them on the perspective
+ * camera and the controls). They belong with the pose: the viewer's camera is
+ * the page's (single viewer), so by a return the next model's fit, or
+ * `goHome`'s defaults (1–300, near/far 1/2000), are on it. A return that
+ * runs no placement (CadView#resumeSession) would otherwise show the kept
+ * pose against another model's range: from a small model to a large one, the
+ * kept pose sits past `far`, and the first wheel step clamps the dolly to
+ * `maxDistance`, deep inside the model (owner's preview test of #2448: the
+ * jet-engine sample after the robot-hand sample's link pose).
+ *
+ * @param {object} controls camera-controls
+ * @param {object} [camera] the perspective camera
+ * @return {object|null} `{minDistance, maxDistance, near, far}`, or null
+ *   when they can't be read (a test double)
+ */
+function captureLimits(controls, camera) {
+  const limits = {
+    minDistance: controls.minDistance,
+    maxDistance: controls.maxDistance,
+    near: camera?.near,
+    far: camera?.far,
+  }
+  return Object.values(limits).every(Number.isFinite) ? limits : null
 }
 
 
@@ -283,6 +312,18 @@ function restoreCamera(viewer, camera) {
   const controls = viewer.context.getCameraControls()
   if (!controls) {
     return
+  }
+  // Before the pose, as goHome and the fits do: camera-controls clamps the
+  // dolly to the range on the next user input, not at setLookAt.
+  const perspective = ifcCamera?.perspectiveCamera
+  if (camera.limits) {
+    controls.minDistance = camera.limits.minDistance
+    controls.maxDistance = camera.limits.maxDistance
+    if (perspective) {
+      perspective.near = camera.limits.near
+      perspective.far = camera.limits.far
+      perspective.updateProjectionMatrix?.()
+    }
   }
   controls.setLookAt(...camera.position, ...camera.target, false)
   controls.zoomTo?.(camera.zoom, false)

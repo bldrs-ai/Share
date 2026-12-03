@@ -161,6 +161,21 @@ function cameraPosition(page: Page): Promise<number[]> {
 
 
 /**
+ * @param page
+ * @return the dolly range and the perspective camera's clip planes, which a
+ *   model's fit sizes to it (three/cameraLimits.js)
+ */
+function cameraLimits(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const viewer = (window as any).store.getState().viewer
+    const controls = viewer.context.getCameraControls()
+    const camera = viewer.IFC.context.ifcCamera.perspectiveCamera
+    return [controls.minDistance, controls.maxDistance, camera.near, camera.far]
+  })
+}
+
+
+/**
  * Wait until the session opened `nth` (0 = first) is at rest: its load and
  * GLB write done, its engine and scene dropped.
  *
@@ -279,16 +294,18 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       .toEqual(linkPose)
   })
 
-  test('a mesh model, which writes no artifact, is kept ready: a return shows it again without a load, at a link\'s `#c:`',
+  test('a mesh model, which writes no artifact, is kept ready: a return shows it again without a load, with its camera and range',
     async ({page}) => {
       await page.goto(`${GLB_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
       const cameraInA = await cameraPosition(page)
+      const limitsInA = await cameraLimits(page)
 
       await openNext(page, 'A', WALL_LINK, WALL_PATH)
       await rememberShownModel(page, 'B')
+      const limitsInB = await cameraLimits(page)
       expect((await sessions(page))[0], 'A kept ready, its scene with it')
         .toEqual(expect.objectContaining({loadState: 'ready', hasScene: true}))
 
@@ -299,6 +316,11 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       await openNext(page, 'B', GLB_LINK, GLB_PATH)
       expect(await isAShownAsItWas(), 'A shown again as it was, not loaded again').toBe(true)
       expect(await cameraPosition(page), 'the camera A was left with').toEqual(cameraInA)
+      // A resume runs no placement, so nothing refits the range: it comes
+      // back with the pose, not left at B's fit (owner's preview test of
+      // #2448, a large sample after a small one came back zoomed far in).
+      expect(limitsInB, 'B\'s fit sized another range').not.toEqual(limitsInA)
+      expect(await cameraLimits(page), 'the dolly range and clip planes A was left with').toEqual(limitsInA)
 
       // And through an entry with a `#c:` of its own: the link's camera.
       await openNext(page, 'A', WALL_LINK, WALL_PATH)
