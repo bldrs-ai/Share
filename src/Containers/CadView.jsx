@@ -55,7 +55,7 @@ import {
   trimToTreeOccurrencePath,
 } from '../utils/occurrencePaths'
 import {isOutOfMemoryError} from '../utils/oom'
-import {isAborted, raceLoadAbort} from '../utils/loadAbort'
+import {LoadAbortedError, isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {hasParams} from '../utils/location'
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
@@ -92,6 +92,8 @@ import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 import {placeModelInScene, reapplyHiddenElements} from './modelPlacement'
 import useModelSessionHost from './useModelSessionHost'
+import {LoadState, ReturnKind} from '../session/modelSession'
+import {applyDisplayOverrides} from '../viewer/display/DisplayController'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
 import {isWebGLUnavailableError} from '../viewer/webglUnavailable'
@@ -451,7 +453,7 @@ export default function CadView({
   function onModelPath() {
     // A return to a session kept in the background (slice 3b): its selection
     // and its run are its own, kept, so neither is reset nor aborted here.
-    const isReturn = sessionHost.active?.isResumePending === true
+    const isReturn = (sessionHost.active?.pendingReturn ?? null) !== null
     // Don't call first time since component states get set from permalinks
     if (isModelReady) {
       resetState({keepSelection: isReturn})
@@ -658,12 +660,37 @@ export default function CadView({
     // `?feature=workspace`) is no run: its scene and state are shown again as
     // they are (resumeSession), its run kept, so a GLB writer of its still
     // running writes on.
+    //
+    // Under the same feature a session left while it loads is kept too (slice
+    // 3b-ii, decision 12): its run goes on in the background, finishing its
+    // load and GLB write, then the session rests. This view stops waiting on
+    // that run when the session leaves (`whenLeftView`), so the next model's
+    // load is not held behind it; the run's own view code waits for a return
+    // (LoadJob#whenShown), when the view joins it again (rejoinSession). A
+    // return to a session at rest is a run of it, a GLB cache hit, with its
+    // state kept (`ReturnKind.RELOAD`). A session closed at its leave (every
+    // switch outside `workspace`) is waited on until its run unwinds, as
+    // before.
     const session = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
     reportSessionRestart(session)
-    const isResume = session.takeResume()
-    const job = isResume ? session.job : session.beginLoad({isAbortable: isSpaModelNav})
+    const returnKind = session.takeReturn()
+    let job
+    let run
+    if (returnKind === ReturnKind.RESUME) {
+      job = session.job
+      run = resumeSession(job)
+    } else if (returnKind === ReturnKind.REJOIN) {
+      job = session.job
+      run = rejoinSession(job)
+    } else {
+      job = session.beginLoad({isAbortable: isSpaModelNav})
+      run = onViewerInternal(job, {isReturn: returnKind === ReturnKind.RELOAD})
+      job.viewRun = run
+      run.finally(() => closeIfFinishAbandoned(job)).catch(() => undefined)
+    }
+    const left = session.whenLeftView().then(() => (session.isClosed ? run : undefined))
     try {
-      await (isResume ? resumeSession(job) : onViewerInternal(job))
+      await Promise.race([run, left])
     } finally {
       onViewerInFlightRef.current = false
       inFlightModelKeyRef.current = null
@@ -687,6 +714,70 @@ export default function CadView({
     }
   }
   latestOnViewerRef.current = onViewer
+
+
+  /**
+   * Show again a session left while it loaded (slice 3b-ii): its root, with
+   * the view state its leave kept, then wait on the run it has had in flight
+   * since (`LoadJob#viewRun`), whose own view code goes on from where it
+   * waited for the session to be shown (LoadJob#whenShown): the geometry
+   * still streaming, or the end of the load (the placement, the tree, the
+   * model made ready). Should that code have ended without the model on
+   * screen, the view loads it again in a new run.
+   *
+   * @param {object} job the session's run in flight
+   */
+  async function rejoinSession(job) {
+    const session = job.session
+    const binding = bindRoot(job, {viewState: session.viewState})
+    if (binding === NO_BINDING) {
+      return
+    }
+    binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+    applySelectionMaterials(viewer, theme)
+    job.joinView()
+    await job.viewRun
+    if (job.isCurrent() && !job.isComplete && session.loadState === LoadState.LOADING) {
+      const next = session.beginLoad({isAbortable: isSpaModelNavOn()})
+      next.viewRun = onViewerInternal(next)
+      await next.viewRun
+    }
+  }
+
+
+  /**
+   * A run's view code has ended while its session, kept in the background,
+   * had not loaded its model (it failed, or unwound at an auth wait): no run
+   * will finish it, so close it, and a return loads the model in a new
+   * session, where a failure is the shown model's and is reported.
+   *
+   * @param {object} job
+   */
+  function closeIfFinishAbandoned(job) {
+    const session = job.session
+    if (!session.isClosed && !session.isActive() && session.job === job && !job.isLoaded &&
+      session.loadState === LoadState.LOADING) {
+      sessionHost.close(session.modelKey)
+    }
+  }
+
+
+  /**
+   * The end of a run whose view code stopped waiting for its session to be
+   * shown again (LoadJob#whenShown answered false): if the session rested
+   * or was evicted in the background, that is the run's end, not an abort;
+   * else it was left, as before.
+   *
+   * @param {object} job
+   */
+  function endUnshownRun(job) {
+    const loadState = job.session.loadState
+    if (loadState === LoadState.CACHED || loadState === LoadState.EVICTED) {
+      job.endLoading()
+      return
+    }
+    endAbortedLoad(job)
+  }
 
 
   /**
@@ -719,6 +810,7 @@ export default function CadView({
     }
     binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
     applySelectionMaterials(viewer, theme)
+    job.joinView()
     if (keptModel?.ifcManager) {
       setKeydownListeners(viewer, selectItemsInScene)
       binding.bindWindowHandler('onkeydown', window.onkeydown)
@@ -874,8 +966,13 @@ export default function CadView({
    * session, so a run of the first A never reads as current again.
    *
    * @param {object} job this run (a LoadJob of the active session)
+   * @param {object} [options]
+   * @param {boolean} [options.isReturn] a return to a session at rest or
+   *   evicted in the background (slice 3b-ii, `ReturnKind.RELOAD`): its
+   *   state is kept, its selection, hides, display and camera put back on
+   *   the model this run brings up
    */
-  async function onViewerInternal(job) {
+  async function onViewerInternal(job, {isReturn = false} = {}) {
     // This run's abort signal under the in-app switch, undefined with the
     // kill switch on (open-205 #2011 step A).
     const loadSignal = job.signal
@@ -896,8 +993,11 @@ export default function CadView({
     previewPickedRef.current = false
     // The run's root (ctx.root, layering.md §4.3) is shown from here, empty:
     // everything the load adds goes under it, and the viewer follows the
-    // load's events on it (viewer/loadFollow.js).
-    bindRoot(job).bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+    // load's events on it (viewer/loadFollow.js). A return to a session at
+    // rest shows it with the camera its leave kept (unless a `#c:` link pins
+    // one), which the load's fit then leaves (`isKeptCamera` below).
+    const keptViewState = isReturn ? job.session.viewState : null
+    bindRoot(job, {viewState: keptViewState}).bindWindowHandler('ondblclick', canvasDoubleClickHandler)
 
     // The theme's highlight on the selection and hover materials. A theme
     // change mid-load under one viewer sets their colour in place
@@ -1019,7 +1119,7 @@ export default function CadView({
       if (rootElt === null || isIndexedTreeStale()) {
         return
       }
-      if (await installModelTree(job, indexedModel, rootElt, {isStale: isIndexedTreeStale, indexedModel})) {
+      if (await installModelTree(job, indexedModel, rootElt, {isStale: isIndexedTreeStale, indexedModel, isReturn})) {
         indexedTree = rootElt
         // A pick made on the preview before this tree existed (#2043) can now
         // be resolved against it: its row, its URL path, its properties.
@@ -1038,6 +1138,9 @@ export default function CadView({
     let tmpModelRef
     let isOOM = false
     const stopWatchingCamera = watchCameraTakenDuringLoad()
+    if (keptViewState?.camera) {
+      isCameraTakenDuringLoadRef.current = true
+    }
     // Paint on demand for the whole load, not only the progressive session's
     // part of it (three/renderDemand.js): before the session begins, the
     // download and the OPFS staging run under the overlay with nothing new
@@ -1066,9 +1169,12 @@ export default function CadView({
         // whatever the abort made the load throw is its consequence, and a
         // failure of a load the user has left is not the shown model's. No
         // alert, no load_failed, no Sentry; the store's per-model state was
-        // forgotten when the user left (forgetLoadedModel).
+        // forgotten when the user left (forgetLoadedModel). A session kept in
+        // the background that rested meanwhile ends here too, quietly
+        // (endUnshownRun); one that failed is closed (closeIfFinishAbandoned)
+        // and a return loads it again in the open.
         pendingPreviewPickRef.current = null
-        endAbortedLoad(job)
+        endUnshownRun(job)
         return
       }
       // A tree that came up at the index belongs to a model that then never
@@ -1121,9 +1227,10 @@ export default function CadView({
     if (indexedDelivery !== null) {
       await indexedDelivery
     }
-    if (!job.isCurrent()) {
-      // Left after the load resolved, while its tree was still being walked.
-      endAbortedLoad(job)
+    if (!(await job.whenShown())) {
+      // Left after the load resolved, while its tree was still being walked
+      // (or kept in the background and rested since: endUnshownRun).
+      endUnshownRun(job)
       return
     }
     // Reuse the index's tree only while it is still the one shown: an
@@ -1141,13 +1248,14 @@ export default function CadView({
       reportTreeReadFailure(indexedWalkError)
     }
     const mayWalk = indexedWalkError === null
-    await onModel(job, tmpModelRef, earlyTree, {mayWalk})
-    if (!job.isCurrent()) {
+    await onModel(job, tmpModelRef, earlyTree, {mayWalk, isReturn})
+    if (!(await job.whenShown())) {
       // Left during onModel's tree walk: nothing below (ready, metering, the
       // selection and visibility links, the camera listener) is this model's
       // to write any more. Everything below runs in one synchronous stretch,
-      // so this one check covers it.
-      endAbortedLoad(job)
+      // so this one check covers it. Kept in the background, it waits for a
+      // return as loadModel's checks do.
+      endUnshownRun(job)
       return
     }
     // The finished model now answers everything the indexed one did, and it
@@ -1173,7 +1281,11 @@ export default function CadView({
       reapplySelectionToGeometry()
     }
     previewPickedRef.current = false
-    reapplyHiddenElements(viewer)
+    if (isReturn) {
+      putBackKeptState(job, tmpModelRef)
+    } else {
+      reapplyHiddenElements(viewer)
+    }
     // A link's hide / isolate terms (`#d:hide=…,iso=…`) win over the above:
     // on a cold load there is nothing above, and on a re-init the live view
     // link has kept the terms current once the user changed them
@@ -1210,6 +1322,39 @@ export default function CadView({
     // in the background with its session, counting only while it is shown.
     const session = job.session
     session.bindCloser(trackModelInteraction(viewer, {isShown: () => session.isActive()}))
+  }
+
+
+  /**
+   * A return to a session at rest (slice 3b-ii, `ReturnKind.RELOAD`): put
+   * its kept selection, hides and display on the model this run brought up;
+   * the URL's `#sel:` and `#d:` terms win over them (after this), as on any
+   * load. A pick's exact instance ids are the last load's, which a cache
+   * hit's batches need not number alike, so the selection goes back by its
+   * rows. Residency comes back by itself: ResidencyControl pushes the
+   * overrides at the new model's controller.
+   *
+   * @param {object} job
+   * @param {object} loadedModel the model the run brought up
+   */
+  function putBackKeptState(job, loadedModel) {
+    if (useStore.getState().selectedInstancesExact === true) {
+      job.set({selectedInstancesExact: false, selectedInstanceIds: []})
+    }
+    reapplySelectionToGeometry()
+    // A hide takes the element out of the selection (IfcIsolator), but one
+    // hidden while selected stays selected, as it was left: put the selection
+    // back after the hides, and its paint (as rootAttachment#attach does).
+    const selection = useStore.getState().selectedElements
+    reapplyHiddenElements(viewer)
+    if (Array.isArray(selection) && selection.length > 0 && viewer.isolator?.ifcModel) {
+      job.set({selectedElements: selection})
+      viewer.isolator.paintSelectionFromState()
+    }
+    const overrides = Object.values(useStore.getState().displayOverrides ?? {})
+    if (overrides.length > 0) {
+      applyDisplayOverrides(loadedModel, overrides)
+    }
   }
 
 
@@ -1434,10 +1579,16 @@ export default function CadView({
       job.hideLoading()
     }
     // `load` checks the signal itself, up to its last await; this is the
-    // synchronous step from there to the store, and the check for a load
-    // that could not be stopped (a mesh parse) or had no signal (the kill
-    // switch) but whose session the user has left meanwhile.
-    job.throwIfLeft()
+    // step from there to the store, and the check for a load that could not
+    // be stopped (a mesh parse) or had no signal (the kill switch) but whose
+    // session the user has left meanwhile. A session kept in the background
+    // (slice 3b-ii) has its model now, and its GLB writer is scheduled: it
+    // rests once that is done, unless the user comes back first, when this
+    // goes on (LoadJob#whenShown).
+    job.markLoaded()
+    if (!(await job.whenShown())) {
+      throw new LoadAbortedError()
+    }
 
 
     // Fix for https://github.com/bldrs-ai/Share/issues/91
@@ -1468,8 +1619,11 @@ export default function CadView({
     // TODO(pablo): centralize capability check somewhere
     if (loadedModel.ifcManager) {
       await viewer.isolator.setModel(loadedModel)
-      // Left while the isolator took the model: not an open to count.
-      job.throwIfLeft()
+      // Left while the isolator took the model: not an open to count. Kept
+      // in the background, it waits for a return as above.
+      if (!(await job.whenShown())) {
+        throw new LoadAbortedError()
+      }
     } else {
       console.warn('CadView#loadedModel: model without manager:', loadedModel)
     }
@@ -1499,8 +1653,10 @@ export default function CadView({
    * @param {boolean} [options.mayWalk] False when `m`'s tree must not be read
    *   here: its index's walk failed, so the load's end reports that instead
    *   (onViewerInternal).
+   * @param {boolean} [options.isReturn] a return to a session at rest (slice
+   *   3b-ii; installModelTree)
    */
-  async function onModel(job, m, earlyTree = null, {mayWalk = true} = {}) {
+  async function onModel(job, m, earlyTree = null, {mayWalk = true, isReturn = false} = {}) {
     assertDefined(m)
     debug().log('CadView#onModel', m)
     // TODO(pablo): centralize capability check somewhere
@@ -1530,7 +1686,7 @@ export default function CadView({
       if (rootElt === null) {
         return
       }
-      await installModelTree(job, m, rootElt)
+      await installModelTree(job, m, rootElt, {isReturn})
     }
     // Load-time property reads are done: drop Conway's materialised
     // entity/descriptor caches (the 'names' walk + type sweep touched
@@ -1657,9 +1813,14 @@ export default function CadView({
    *   with the tree it was read from (open-205 #2029), so the panels never
    *   pair this tree with the model shown before it
    *   (store/IFCSlice.js#selectReadModel).
+   * @param {boolean} [options.isReturn] a return to a session at rest (slice
+   *   3b-ii): its kept selection is put back once the model is up
+   *   (putBackKeptState), so the search index is built without
+   *   onSearchParams' clear, unless the URL carries a `?q=` of its own, which
+   *   wins as any link term does
    * @return {Promise<boolean>} whether the tree was installed
    */
-  async function installModelTree(job, m, rootElt, {isStale = () => false, indexedModel = null} = {}) {
+  async function installModelTree(job, m, rootElt, {isStale = () => false, indexedModel = null, isReturn = false} = {}) {
     // Root display name, in preference order: real properties from the
     // parser (IFC project Name/LongName), then whatever the tree root
     // already carries (convertToShareModel's composed
@@ -1674,7 +1835,11 @@ export default function CadView({
       return false
     }
     setupLookupAndParentLinks(rootElt, elementsById)
-    initSearch(m, rootElt)
+    if (isReturn && !new URLSearchParams(window.location.search).get('q')) {
+      buildSearchIndex(m, rootElt)
+    } else {
+      initSearch(m, rootElt)
+    }
     if (tmpProps && (tmpProps.Name || tmpProps.LongName)) {
       rootElt.Name = tmpProps.Name ?? rootElt.Name
       rootElt.LongName = tmpProps.LongName ?? rootElt.LongName
@@ -2321,8 +2486,8 @@ export default function CadView({
 
   /**
    * Index `rootElt`'s tree for search, alone: a return to a kept session
-   * (resumeSession) has its selection already, which onSearchParams with no
-   * query would clear.
+   * (resumeSession, or onModel on a return from rest) has its selection
+   * already, which onSearchParams with no query would clear.
    *
    * @param {object} m
    * @param {object} rootElt

@@ -13,12 +13,15 @@ import {
   HOME_PATH,
   WALL_LINK,
   WALL_PATH,
+  holdCacheWrite,
+  holdLoadAtIndex,
   isSameDocument,
   markDocument,
   modelsStillReachableAfterGc,
   openFromSearchBar,
   rememberModelWeakly,
   rememberShownModel,
+  waitForHeldLoad,
   waitForModelOtherThan,
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
@@ -28,10 +31,14 @@ import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
 /**
  * Cap N under `?feature=workspace` (open-t200 slice 3b;
  * design/tracks/open-t200/layering.md §7 "3b"): a model left for another is
- * kept in the background, a return to it shows it again without a load, with
- * its selection, hidden elements and display overrides, and the session
- * host's scene count holds the models kept to `maxScenes`, mesh models among
- * them, which hold no engine.
+ * kept in the background, and the session host's scene count holds the
+ * models kept to `maxScenes`, mesh models among them, which hold no engine.
+ *
+ * Slice 3b-ii (decision 12, option D): a model left, even mid-load, finishes
+ * its load and GLB write in the background, then rests (its engine and scene
+ * dropped, its state kept), and a return is a GLB cache-hit run of it with
+ * its selection, hides, display and camera. A mesh model writes no artifact,
+ * so it never rests: a return shows it again without a load (3b-i's resume).
  *
  * The models are hosted fixtures opened from the search bar, in one
  * document; the feature rides from one open to the next in the query.
@@ -40,13 +47,21 @@ const FOUR_LOADS_TIMEOUT_MS = 180_000
 const WORKSPACE = '?feature=workspace'
 const GLB_PATH = '/share/v/gh/bldrs-ai/test-models/main/glb/NamedScene.glb'
 const GLB_LINK = 'https://github.com/bldrs-ai/test-models/main/glb/NamedScene.glb'
+const STL_PATH = '/share/v/gh/bldrs-ai/test-models/main/stl/slotted_disk.stl'
+const STL_LINK = 'https://github.com/bldrs-ai/test-models/main/stl/slotted_disk.stl'
+const OBJ_PATH = '/share/v/gh/bldrs-ai/test-models/main/obj/cut-plane-pick.obj'
+const OBJ_LINK = 'https://github.com/bldrs-ai/test-models/main/obj/cut-plane-pick.obj'
+// A GLB write on a fixture takes well under this; a rest follows at once.
+const REST_TIMEOUT_MS = 30_000
 
 
 /**
  * @param page
  * @return the session host's sessions, as its test-build snapshot has them
  */
-function sessions(page: Page): Promise<{modelKey: string, isActive: boolean, hasScene: boolean}[]> {
+function sessions(page: Page): Promise<{
+  id: number, modelKey: string, path: string, loadState: string, stage: string, isActive: boolean, hasScene: boolean,
+}[]> {
   return page.evaluate(() => (window as any).__bldrsModelSessions())
 }
 
@@ -128,6 +143,51 @@ function displayTerm(page: Page): Promise<string | null> {
 }
 
 
+/**
+ * @param page
+ * @return the camera's position, to the centimetre
+ */
+function cameraPosition(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const controls = (window as any).store.getState().viewer.context.getCameraControls()
+    return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
+  })
+}
+
+
+/**
+ * Wait until the session opened `nth` (0 = first) is at rest: its load and
+ * GLB write done, its engine and scene dropped.
+ *
+ * @param page
+ * @param nth
+ */
+async function waitForRest(page: Page, nth: number) {
+  await expect.poll(async () => {
+    const row = (await sessions(page))[nth]
+    return row && {loadState: row.loadState, hasScene: row.hasScene}
+  }, {message: `session ${nth} at rest`, timeout: REST_TIMEOUT_MS}).toEqual({loadState: 'cached', hasScene: false})
+}
+
+
+/**
+ * Push an entry for `url` and one back to where the page is, then go Back
+ * to the first: what a Back to an entry with its own terms does.
+ *
+ * @param page
+ * @param url
+ */
+async function backTo(page: Page, url: string) {
+  await page.evaluate((to) => {
+    const at = `${location.pathname}${location.search}${location.hash}`
+    const idx = window.history.state?.idx ?? 0
+    window.history.pushState({usr: null, key: 'pushed-to', idx: idx + 1}, '', to)
+    window.history.pushState({usr: null, key: 'pushed-at', idx: idx + 2}, '', at)
+    window.history.back()
+  }, url)
+}
+
+
 describeMobileAndDesktop('open-t200 3b: background sessions under workspace', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(FOUR_LOADS_TIMEOUT_MS)
@@ -136,63 +196,57 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
     await setupVirtualPathIntercept(page, WALL_PATH, '')
     await setupVirtualPathIntercept(page, GLB_PATH, '')
+    await setupVirtualPathIntercept(page, STL_PATH, '')
+    await setupVirtualPathIntercept(page, OBJ_PATH, '')
   })
 
-  test('a return to a kept model shows it again without a load: its selection, `#sel:`, hides and display', async ({page}) => {
-    const workers = watchEngineWorkers(page)
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
-    await waitForModelSettled(page)
-    await markDocument(page)
-    await rememberShownModel(page, 'A')
+  test('a model left rests once cached; a return is a cache-hit run of it with its selection, `#sel:`, hides, display and camera',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
 
-    // In A: a pick, a hide of it (the canvas takes the shortcut keys,
-    // app/shortcutKeys.js), and a display override.
-    const picked = await pickMiddle(page)
-    await page.locator('#viewer-container canvas').first().focus()
-    await page.keyboard.press('KeyH')
-    await expect.poll(async () => (await modelView(page)).hidden, {message: 'A\'s pick is hidden'}).toEqual(picked)
-    await page.evaluate(() => (window as any).store.getState().setDisplayOverride({kind: 'model'}, {shading: 'wireframe'}))
-    // The `#d:` term (Residency/LiveDisplayLink.jsx), live since the hide.
-    await expect.poll(() => displayTerm(page), {message: 'A\'s #d: term'}).toContain('wire=1')
-    const inA = await modelView(page)
-    const displayInA = await displayTerm(page)
+      // In A: a pick, a hide of it (the canvas takes the shortcut keys,
+      // app/shortcutKeys.js), and a display override.
+      const picked = await pickMiddle(page)
+      await page.locator('#viewer-container canvas').first().focus()
+      await page.keyboard.press('KeyH')
+      await expect.poll(async () => (await modelView(page)).hidden, {message: 'A\'s pick is hidden'}).toEqual(picked)
+      await page.evaluate(() => (window as any).store.getState().setDisplayOverride({kind: 'model'}, {shading: 'wireframe'}))
+      // The `#d:` term (Residency/LiveDisplayLink.jsx), live since the hide.
+      await expect.poll(() => displayTerm(page), {message: 'A\'s #d: term'}).toContain('wire=1')
+      const inA = await modelView(page)
+      const displayInA = await displayTerm(page)
+      const cameraInA = await cameraPosition(page)
 
-    // B: nothing of A's shows, and B has a selection of its own.
-    await openNext(page, 'A', WALL_LINK, WALL_PATH)
-    await rememberShownModel(page, 'B')
-    const atB = await modelView(page)
-    expect({hidden: atB.hidden, overrides: atB.overrides, sceneHidden: atB.sceneHidden}, 'B starts with nothing of A\'s')
-      .toEqual({hidden: [], overrides: {}, sceneHidden: []})
-    expect(await sessions(page), 'A kept in the background').toEqual([
-      expect.objectContaining({isActive: false, hasScene: true}),
-      expect.objectContaining({isActive: true, hasScene: true}),
-    ])
-    await pickMiddle(page)
-    const workersAtB = workers.length
+      // B: nothing of A's shows. A, once its GLB is written, rests: its
+      // engine worker closed, its scene freed.
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      const atB = await modelView(page)
+      expect({hidden: atB.hidden, overrides: atB.overrides, sceneHidden: atB.sceneHidden}, 'B starts with nothing of A\'s')
+        .toEqual({hidden: [], overrides: {}, sceneHidden: []})
+      await waitForRest(page, 0)
+      await expect.poll(() => workers[0].closed, {message: 'A\'s engine worker closed'}).toBe(true)
+      await pickMiddle(page)
+      const workersAtB = workers.length
 
-    // Back to A: the same model object, no engine started, and A's state.
-    await openNext(page, 'B', BOX_LINK, BOX_PATH)
-    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again as it was, not loaded again').toBe(true)
-    expect(workers.length, 'no engine started for the return').toBe(workersAtB)
-    await expect.poll(() => modelView(page), {message: 'A\'s selection, hides and display, in the state and the scene'})
-      .toEqual(inA)
-    // The `#sel:` term (SelectionHashWriter.jsx): the return opened A's path
-    // with no element in it, so A's selection is written as its term; and
-    // A's `#d:` term as it was.
-    await expect.poll(() => new URL(page.url()).hash, {message: 'A\'s #sel: term'})
-      .toContain(`sel:${inA.anchors.map((id: string) => `e${id}`).join(',')}`)
-    await expect.poll(() => displayTerm(page), {message: 'A\'s #d: term'}).toBe(displayInA)
-  })
+      // Back to A: a run of the same session from its artifact (no engine
+      // started), with A's state put back on the model it brings up.
+      await openNext(page, 'B', BOX_LINK, BOX_PATH)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect(workers.length, 'a cache hit: no engine started for the return').toBe(workersAtB)
+      await expect.poll(() => modelView(page), {message: 'A\'s selection, hides and display, in the state and the scene'})
+        .toEqual(inA)
+      await expect.poll(() => new URL(page.url()).hash, {message: 'A\'s #sel: term'})
+        .toContain(`sel:${inA.anchors.map((id: string) => `e${id}`).join(',')}`)
+      await expect.poll(() => displayTerm(page), {message: 'A\'s #d: term'}).toBe(displayInA)
+      expect(await cameraPosition(page), 'the camera A was left with').toEqual(cameraInA)
+    })
 
-  // Codex on #2445, round 2: a return through a link or a history entry
-  // whose terms differ from what the model was left with. The entry is
-  // pushed by hand, as a link's would be, and reached with Back.
   test('a return through an entry with its own `#c:`, `#sel:` and `#d:` shows them over the kept state', async ({page}) => {
-    const workers = watchEngineWorkers(page)
     await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
@@ -206,58 +260,179 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
 
     await openNext(page, 'A', WALL_LINK, WALL_PATH)
     await rememberShownModel(page, 'B')
-    const workersAtB = workers.length
+    await waitForRest(page, 0)
     const linkPose = [5, 6, 7]
-    await page.evaluate(({path, pose, root, hide}) => {
-      const at = `${location.pathname}${location.search}${location.hash}`
-      const idx = window.history.state?.idx ?? 0
-      window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '',
-        `${path}#c:${pose.join(',')},0,0,0;sel:e${root};d:wire=0,hide=e${hide}`)
-      window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
-      window.history.back()
-    }, {path: `${BOX_PATH}${WORKSPACE}`, pose: linkPose, root: rootId, hide: picked[0]})
+    await backTo(page, `${BOX_PATH}${WORKSPACE}#c:${linkPose.join(',')},0,0,0;sel:e${rootId};d:wire=0,hide=e${picked[0]}`)
     await waitForModelOtherThan(page, 'B')
-    await waitForModelSettled(page)
 
     expect(await isSameDocument(page), 'an in-app switch').toBe(true)
-    expect(await page.evaluate(() => {
-      const w = window as any
-      return w.store.getState().model === w.__shownModels.A.deref()
-    }), 'A shown again, not loaded again').toBe(true)
-    expect(workers.length, 'no engine started for the return').toBe(workersAtB)
     await expect.poll(() => modelView(page), {message: 'the link\'s selection and hides, not the kept ones'})
       .toEqual(expect.objectContaining({anchors: [rootId], hidden: [picked[0]], sceneHidden: [picked[0]]}))
-    // The display's model axes come from ResidencyControl's effect, which
-    // runs as the store's model changes from B's back to A's.
     expect(Object.values((await modelView(page)).overrides).map((override: any) => override.appearance.shading),
       'the link\'s display').toEqual(['shaded'])
-    await expect.poll(() => page.evaluate(() => {
-      const controls = (window as any).store.getState().viewer.context.getCameraControls()
-      return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
-    }), {message: 'the link\'s camera, not the pose A was left at'}).toEqual(linkPose)
+    await expect.poll(() => cameraPosition(page), {message: 'the link\'s camera, not the pose A was left at'})
+      .toEqual(linkPose)
   })
 
-  test('the scene count holds the models kept to maxScenes, a GLB among them, and the closed ones are collected',
+  test('a mesh model, which writes no artifact, is kept ready: a return shows it again without a load, at a link\'s `#c:`',
     async ({page}) => {
+      await page.goto(`${GLB_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      const cameraInA = await cameraPosition(page)
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      expect((await sessions(page))[0], 'A kept ready, its scene with it')
+        .toEqual(expect.objectContaining({loadState: 'ready', hasScene: true}))
+
+      const isAShownAsItWas = () => page.evaluate(() => {
+        const w = window as any
+        return w.store.getState().model === w.__shownModels.A.deref()
+      })
+      await openNext(page, 'B', GLB_LINK, GLB_PATH)
+      expect(await isAShownAsItWas(), 'A shown again as it was, not loaded again').toBe(true)
+      expect(await cameraPosition(page), 'the camera A was left with').toEqual(cameraInA)
+
+      // And through an entry with a `#c:` of its own: the link's camera.
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      const linkPose = [3, 4, 5]
+      await backTo(page, `${GLB_PATH}${WORKSPACE}#c:${linkPose.join(',')},0,0,0`)
+      await expect.poll(isAShownAsItWas, {message: 'A shown again, not loaded again'}).toBe(true)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      await expect.poll(() => cameraPosition(page), {message: 'the link\'s camera'}).toEqual(linkPose)
+    })
+
+  test('a model left mid-load finishes in the background and rests, without holding the next model\'s load',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      // The page's second load, box.ifc's, held at its index.
+      await holdLoadAtIndex(page, 2)
       await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
-      await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 2, maxLiveOwners: 2}))
-      const withScene = async () => (await sessions(page)).filter((row) => row.hasScene).length
+      await rememberShownModel(page, 'home')
+      const boxWorker = workers.length
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await waitForHeldLoad(page)
 
-      await rememberShownModel(page, 'A')
-      await rememberModelWeakly(page, 'A')
-      await openNext(page, 'A', BOX_LINK, BOX_PATH)
-      expect(await withScene(), 'A kept beside B').toBe(2)
-      await rememberShownModel(page, 'B')
-      await rememberModelWeakly(page, 'B')
-      await openNext(page, 'B', WALL_LINK, WALL_PATH)
-      expect(await withScene(), 'A closed for C').toBe(2)
-      await rememberShownModel(page, 'C')
-      await openNext(page, 'C', GLB_LINK, GLB_PATH)
-      expect(await withScene(), 'B closed for the GLB').toBe(2)
-      expect((await sessions(page)).map((row) => row.isActive), 'C kept, the GLB shown').toEqual([false, true])
-      expect(await isSameDocument(page), 'in-app switches').toBe(true)
-      expect(await modelsStillReachableAfterGc(page), 'A\'s and B\'s models must be garbage-collected').toEqual([])
+      // Left while held: the wall loads and is shown while box.ifc waits.
+      await openNext(page, 'home', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'wall')
+      const boxRow = async () => (await sessions(page)).find((row) => row.path.includes('box.ifc'))
+      expect((await boxRow())?.loadState, 'box.ifc kept, still loading').toBe('loading')
+      const boxWorkers = workers.length
+
+      // Let it go: it finishes its load and GLB write in the background, then
+      // rests, its engine worker closed.
+      await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
+      await expect.poll(async () => (await boxRow())?.loadState, {timeout: REST_TIMEOUT_MS}).toBe('cached')
+      await expect.poll(() => workers[boxWorker]?.closed, {message: 'box.ifc\'s engine worker closed'}).toBe(true)
+      expect(await page.evaluate(() => (window as any).store.getState().isModelReady), 'the wall stayed shown').toBe(true)
+
+      // The return is a cache hit of its artifact: no engine started.
+      await openNext(page, 'wall', BOX_LINK, BOX_PATH)
+      expect(workers.length, 'no engine started for the return').toBe(boxWorkers)
+      expect(await isSameDocument(page)).toBe(true)
     })
+
+  // The view code of a run whose load has resolved waits for a return
+  // (LoadJob#whenShown) rather than unwinding: the return goes on from there,
+  // with the run's engine, while its GLB write is still to come.
+  test('a return to a model loaded in the background, its GLB write still to come, goes on with its run',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      // box.ifc is the page's second load, and its third write: the wall's
+      // goes first, while box.ifc is held.
+      await holdLoadAtIndex(page, 2)
+      await holdCacheWrite(page, 3)
+      await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'home')
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await waitForHeldLoad(page)
+      await openNext(page, 'home', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'wall')
+      const boxRow = async () => (await sessions(page)).find((row) => row.path.includes('box.ifc'))
+      const heldId = (await boxRow())?.id
+
+      // Let the load go: it resolves in the background, then waits with its
+      // write held (the drawer's "caching").
+      await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
+      await expect.poll(async () => (await boxRow())?.stage, {message: 'box.ifc loaded, its write to come'})
+        .toBe('caching')
+      await page.waitForFunction(() => typeof (window as any).__bldrsTestReleaseCacheWrite === 'function')
+      const workersAtWall = workers.length
+
+      // Shown and ready with its write still held (waitForModelOtherThan would
+      // wait for the write).
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await expect.poll(() => page.evaluate(() => {
+        const w = window as any
+        const {model, isModelReady} = w.store.getState()
+        return Boolean(model) && isModelReady === true && model !== w.__shownModels.wall.deref()
+      }), {message: 'box.ifc shown again'}).toBe(true)
+      expect(await isSameDocument(page)).toBe(true)
+      expect(workers.length, 'the run\'s engine, not a new load\'s').toBe(workersAtWall)
+      const shown = (await sessions(page)).find((row) => row.isActive)
+      expect({id: shown?.id, loadState: shown?.loadState}, 'the same session, its run ended on screen')
+        .toEqual({id: heldId, loadState: 'ready'})
+
+      // Its write runs once let go, and the model, on screen, does not rest.
+      await page.evaluate(() => (window as any).__bldrsTestReleaseCacheWrite())
+      await expect.poll(async () => (await boxRow())?.stage, {message: 'written, still shown'}).toBe('ready')
+    })
+
+  test('a return to a model still loading in the background joins its load, which ends on screen', async ({page}) => {
+    const workers = watchEngineWorkers(page)
+    await holdLoadAtIndex(page, 2)
+    await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'home')
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await waitForHeldLoad(page)
+    const boxSession = async () => (await sessions(page)).find((row) => row.path.includes('box.ifc'))
+    const heldId = (await page.evaluate(() => (window as any).__bldrsModelSessions()))
+      .find((row: any) => row.path.includes('box.ifc')).id
+
+    await openNext(page, 'home', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'wall')
+    expect((await boxSession())?.loadState).toBe('loading')
+    const workersAtWall = workers.length
+
+    // Back while it is still held, then let it go: the same session and run,
+    // finishing on screen.
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await page.evaluate(() => (window as any).__bldrsTestReleaseHeldPump())
+    await waitForModelOtherThan(page, 'wall')
+    expect(await isSameDocument(page)).toBe(true)
+    expect(workers.length, 'the held load\'s engine, not a new one').toBe(workersAtWall)
+    const shown = (await page.evaluate(() => (window as any).__bldrsModelSessions())).find((row: any) => row.isActive)
+    expect(shown.id, 'the same session').toBe(heldId)
+    expect(shown.loadState).toBe('ready')
+  })
+
+  test('the scene count holds the models kept to maxScenes, and the closed ones are collected', async ({page}) => {
+    await page.goto(`${GLB_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 2, maxLiveOwners: 2}))
+    const withScene = async () => (await sessions(page)).filter((row) => row.hasScene).length
+
+    // Mesh models: none writes an artifact, so none rests, and only the
+    // count bounds them.
+    await rememberShownModel(page, 'A')
+    await rememberModelWeakly(page, 'A')
+    await openNext(page, 'A', STL_LINK, STL_PATH)
+    expect(await withScene(), 'A kept beside B').toBe(2)
+    await rememberShownModel(page, 'B')
+    await openNext(page, 'B', OBJ_LINK, OBJ_PATH)
+    expect(await withScene(), 'A closed for C').toBe(2)
+    expect((await sessions(page)).map((row) => row.isActive), 'B kept, C shown').toEqual([false, true])
+    expect(await isSameDocument(page), 'in-app switches').toBe(true)
+    expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+  })
 })
