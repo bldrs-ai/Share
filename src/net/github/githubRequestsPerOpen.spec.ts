@@ -58,7 +58,9 @@ describeMobileAndDesktop('GitHub is asked once per model per page', () => {
     await setupVirtualPathIntercept(page, OBJ_PATH, 'cut-plane-pick.obj')
   })
 
-  for (const search of ['', '?feature=singleViewer']) {
+  // One viewer for the page is the default; the kill switch gives a viewer
+  // per open, which used to re-run every effect that asked GitHub.
+  for (const search of ['', '?feature=disableSingleViewer']) {
     test(`in-app returns to an IFC and a STEP model ask GitHub nothing${search ? ` (${search})` : ''}`, async ({page, context}) => {
       const requests = recordGitHubRequests(context)
 
