@@ -188,10 +188,11 @@ export async function waitForHeldLoad(page: Page) {
 
 
 /**
- * Switch day ↔ night from the profile menu. With a viewer per theme change
- * (`singleViewer` off, the default until open-t200 slice 2e) that re-creates
- * the viewer and reloads the model into it (CadView#onModelPath's theme
- * listener); with one viewer it sets the colours in place.
+ * Switch day ↔ night from the profile menu. With one viewer for the page (the
+ * default since open-t200 slice 2e) it sets the colours in place; with a
+ * viewer per theme change (`?feature=disableSingleViewer`) it re-creates the
+ * viewer and reloads the model into it (CadView#onModelPath's theme
+ * listener).
  *
  * @param page
  */

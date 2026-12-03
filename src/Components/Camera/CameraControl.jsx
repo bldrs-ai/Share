@@ -31,6 +31,9 @@ import {startLiveCameraLink} from './liveCameraLink'
 export default function CameraControl() {
   const setCameraControls = useStore((state) => state.setCameraControls)
   const viewer = useStore((state) => state.viewer)
+  // The open (Share.jsx sets a new route result per open; routes/modelOpen.ts),
+  // which the live link below is started for.
+  const modelPath = useStore((state) => state.modelPath)
 
   const location = useLocation()
 
@@ -41,20 +44,25 @@ export default function CameraControl() {
     onLocation(location, cameraControls)
   }, [location, cameraControls, setCameraControls])
 
-  // Keyed on the controls, not the location: the live link stays live across
-  // navigations (selecting an element changes the path), and starts over —
-  // waiting for a new first move — only with a new viewer's controls.
+  // Keyed on the controls and the open, not the location: the live link stays
+  // live across navigations within an open (selecting an element changes the
+  // path), and starts over — waiting for a new first move — with each open.
+  // A viewer per open gave each open new controls; one viewer for the page
+  // (utils/singleViewerMode.js, on by default since open-t200 slice 2e) keeps
+  // the controls, and keyed on them alone the link stayed started for the
+  // page's first open, whose `modelPath` check below then refused every
+  // write for any model opened after it (its burn-in,
+  // spaModelHistory.spec.ts).
   useEffect(() => {
     addHashListener('camera', () => onHash(window.location, cameraControls))
-    // The open these controls' viewer was built for (Share.jsx sets a new
-    // route result per open; routes/modelOpen.ts). A Back, a Forward or an
-    // in-app open makes the URL another model's a few renders before this
-    // viewer is disposed, and its camera goes on moving meanwhile (damping,
-    // or the new entry's `#c:` being applied to it): each move would schedule
-    // a write of this model's pose into the next model's entry (open-205,
-    // #2021). A write scheduled before the URL changed is the debounce's to
-    // drop (liveCameraLink.js); one scheduled after, this.
-    const builtFor = useStore.getState().modelPath
+    // A Back, a Forward or an in-app open makes the URL another model's a few
+    // renders before the store's open changes (and, with a viewer per open,
+    // this viewer is disposed), and the camera goes on moving meanwhile
+    // (damping, or the new entry's `#c:` being applied to it): each move
+    // would schedule a write of this model's pose into the next model's
+    // entry (open-205, #2021). A write scheduled before the URL changed is
+    // the debounce's to drop (liveCameraLink.js); one scheduled after, this.
+    const builtFor = modelPath
     const liveLink = startLiveCameraLink(cameraControls, {
       write: replaceCameraUrlParams,
       isEnabled: () => useStore.getState().isCameraInUrl && useStore.getState().modelPath === builtFor,
@@ -63,7 +71,7 @@ export default function CameraControl() {
       removeHashListener('camera')
       liveLink.dispose()
     }
-  }, [cameraControls, viewer])
+  }, [cameraControls, viewer, modelPath])
 
   return <div style={{display: 'none'}}>Camera</div>
 }

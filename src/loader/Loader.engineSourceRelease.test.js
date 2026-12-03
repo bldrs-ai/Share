@@ -19,7 +19,7 @@ import {Group, Mesh, BufferGeometry} from 'three'
 import axios from 'axios'
 import {downloadToOPFS, doesFileExistInOPFS} from '../OPFS/utils'
 import useStore from '../store/useStore'
-import {sha1Hex} from '../utils/contentHash'
+import {sha1Hex, sha1HexFromBlob} from '../utils/contentHash'
 import {load} from './Loader'
 import {exportAndCacheGlb} from './glbExport'
 import {dereferenceAndProxyDownloadContents} from './urls'
@@ -49,10 +49,13 @@ jest.mock('./glbExport', () => ({
   exportAndCacheGlb: jest.fn(),
 }))
 
-// The real hash, unless a test makes the cache-key lookup fail.
+// The real hashes, unless a test makes the cache-key lookup fail: `sha1Hex`
+// over the buffered bytes, `sha1HexFromBlob` over the File in slices when the
+// build opens a store (Loader.js#canOpenFromStore).
 jest.mock('../utils/contentHash', () => ({
   ...jest.requireActual('../utils/contentHash'),
   sha1Hex: jest.fn(),
+  sha1HexFromBlob: jest.fn(),
 }))
 
 
@@ -165,8 +168,16 @@ async function flushScheduledWork() {
 }
 
 
-describe('Loader#load and the engine worker\'s source release', () => {
+// Both ways a load reads its source: by default the stub viewer has no engine
+// (one viewer for the page, open-t200 slice 2d) and the host answers that the
+// build opens a store, so the File is hashed in slices and opened windowed;
+// `disableStreamOpen` buffers it. The release must come exactly once on each.
+describe.each([
+  {path: 'a store open', search: '', hash: () => sha1HexFromBlob},
+  {path: 'a buffered open (disableStreamOpen)', search: '?feature=disableStreamOpen', hash: () => sha1Hex},
+])('Loader#load and the engine worker\'s source release, $path', ({search, hash}) => {
   let file
+  let originalLocation
 
   // The non-GitHub cache key is a SHA-1 of the source bytes (as in
   // Loader.bldNested.test.js).
@@ -179,8 +190,14 @@ describe('Loader#load and the engine worker\'s source release', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    originalLocation = window.location
+    Object.defineProperty(window, 'location', {writable: true, value: {...originalLocation, search}})
     const actualHash = jest.requireActual('../utils/contentHash')
     sha1Hex.mockImplementation(actualHash.sha1Hex)
+    sha1HexFromBlob.mockImplementation(actualHash.sha1HexFromBlob)
+    // A store open remembers the File's digest (utils/verifiedSourceSha.js),
+    // and a remembered one skips the hash a test fails on purpose.
+    window.localStorage.clear()
     useStore.getState().setGlbArtifact(null)
     // A cache MISS, so a load with a cache key schedules the writer.
     doesFileExistInOPFS.mockResolvedValue(false)
@@ -191,21 +208,26 @@ describe('Loader#load and the engine worker\'s source release', () => {
     exportAndCacheGlb.mockResolvedValue(true)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    // A writer a test left scheduled runs here, not in the next test.
+    await flushScheduledWork()
     useStore.getState().setGlbArtifact(null)
+    Object.defineProperty(window, 'location', {writable: true, value: originalLocation})
   })
 
   it('releases the source once the load is parsed when the cache lookup failed and no writer runs', async () => {
     // The lookup fails, so the load goes on with no cache key and no writer.
-    sha1Hex.mockRejectedValue(new Error('crypto.subtle unavailable'))
+    hash().mockRejectedValue(new Error('crypto.subtle unavailable'))
     const session = makeEngineSession()
 
     await loadThroughOpfs(makeViewer(session))
 
-    // The load did come through OPFS and reach the lookup: it was the
-    // lookup's failure, not some earlier exit, that left no writer.
+    // The load did come through OPFS and reach the lookup, by this path's
+    // hash: it was the lookup's failure, not some earlier exit, that left no
+    // writer.
     expect(downloadToOPFS).toHaveBeenCalledTimes(1)
-    expect(sha1Hex).toHaveBeenCalledTimes(1)
+    expect(hash()).toHaveBeenCalledTimes(1)
+    expect(sha1Hex.mock.calls.length + sha1HexFromBlob.mock.calls.length, 'and by no other hash').toBe(1)
     expect(exportAndCacheGlb).not.toHaveBeenCalled()
     // Sent by the load itself, not deferred to idle time: no writer is
     // coming to send it, and the copy is the whole file.
@@ -242,7 +264,7 @@ describe('Loader#load and the engine worker\'s source release', () => {
   })
 
   it('asks nothing of a model with no engine', async () => {
-    sha1Hex.mockRejectedValue(new Error('crypto.subtle unavailable'))
+    hash().mockRejectedValue(new Error('crypto.subtle unavailable'))
     const viewer = makeViewer(null)
 
     const model = await loadThroughOpfs(viewer)

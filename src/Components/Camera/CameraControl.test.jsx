@@ -168,6 +168,35 @@ describe('CameraControl', () => {
       expect(cameraToken()).toBe('c:1,2,3,4,5,6')
     })
 
+    // open-t200 slice 2e: with one viewer for the page the next open has the
+    // same controls, so the link starts over per open, not per controls. Keyed
+    // on the controls alone it stayed the first open's, and refused every
+    // write once the store had moved on (spaModelHistory.spec.ts).
+    it('starts over for the next open in the same viewer: waits for its first move, then writes it', () => {
+      act(() => controls.dispatchEvent({type: 'controlstart'}))
+      controls.move(1, 2, 3, 4, 5, 6)
+      update()
+      settle()
+      act(() => controls.dispatchEvent({type: 'controlend'}))
+      expect(cameraToken()).toBe('c:1,2,3,4,5,6')
+      act(() => {
+        window.history.replaceState(null, '', '/share/v/p/another.ifc#share:;n')
+        useStore.setState({modelPath: {filepath: '/another.ifc'}})
+      })
+      // The next model's load framing: not the user's move.
+      controls.move(7, 8, 9, 4, 5, 6)
+      update()
+      settle()
+      expect(cameraToken()).toBeUndefined()
+      // The user's own first move in it.
+      act(() => controls.dispatchEvent({type: 'controlstart'}))
+      controls.move(10, 11, 12, 4, 5, 6)
+      update()
+      settle()
+      expect(cameraToken()).toBe('c:10,11,12,4,5,6')
+      expect(controls._listeners.update, 'one link listening, the open\'s').toHaveLength(1)
+    })
+
     it('unmounting drops a pending write and stops following', () => {
       act(() => controls.dispatchEvent({type: 'controlstart'}))
       update()

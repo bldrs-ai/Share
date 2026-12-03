@@ -13,13 +13,24 @@
 //     it is the same open (routes/modelOpen.ts).
 //   - `model_nav`: `in-app`, or `page-load:<reason>` with the kill switch or
 //     the rollback on (utils/spaModelNavMode.js#modelNavMode).
-// Sentry gets both as sticky scope tags, set at the start of each load, so a
+//   - `model_viewer` (open-t200 slice 2e): which viewer the model loaded into.
+//     With one viewer for the page (utils/singleViewerMode.js, on by default)
+//     `kept` when that viewer had shown an earlier open's model, `built` when
+//     it had not: the page's first open, and an open whose kept viewer was
+//     given up for a lost WebGL context (Containers/viewer.js#keptViewer).
+//     With a viewer per open, `per-open:<reason>`, the kill switch or the
+//     rollback (singleViewerMode.js#viewerMode). A bug the kept viewer
+//     carries from one model to the next (a helper still holding the left
+//     model, a cut plane or overlay not taken down at detach) shows as
+//     `kept`, where a viewer per open would have hidden it.
+// Sentry gets all three as sticky scope tags, set at the start of each load, so a
 // failed load's capture (CadView) and any later exception on that model carry
 // them; no event of their own. GA gets `open_kind` as a param of the events
 // that already count opens and failures (`real_model_open`, `load_failed`,
 // `model_load_aborted`), so the failure rate splits by it without a new event.
 import {setTag} from '@sentry/react'
 import {modelOpenId} from '../routes/modelOpen'
+import {viewerMode} from './singleViewerMode'
 import {modelNavMode} from './spaModelNavMode'
 
 
@@ -57,18 +68,37 @@ export function modelOpenKind(routeResult) {
 
 
 /**
- * Tag Sentry with this load's open kind and the page's nav mode.
- * Best-effort: nothing here may throw into a load.
+ * The `model_viewer` tag's value: `kept`, `built`, or `per-open:<reason>`.
+ *
+ * @param {boolean} isViewerKept whether the load's viewer showed an earlier
+ *   open's model (ShareViewer#isKeptFor)
+ * @return {string}
+ */
+export function modelViewerKind(isViewerKept) {
+  const mode = viewerMode()
+  if (mode !== 'single') {
+    return mode
+  }
+  return isViewerKept ? 'kept' : 'built'
+}
+
+
+/**
+ * Tag Sentry with this load's open kind, the page's nav mode and the viewer
+ * the load is shown in. Best-effort: nothing here may throw into a load.
  *
  * @param {object} routeResult the store's modelPath for the load
+ * @param {object} [options]
+ * @param {boolean} [options.isViewerKept] see {@link modelViewerKind}
  * @return {string|undefined} the open kind, for the GA params
  */
-export function tagModelOpen(routeResult) {
+export function tagModelOpen(routeResult, {isViewerKept = false} = {}) {
   let openKind
   try {
     openKind = modelOpenKind(routeResult)
     setTag('model_open', openKind)
     setTag('model_nav', modelNavMode())
+    setTag('model_viewer', modelViewerKind(isViewerKept))
   } catch (e) {
     // Reporting is best-effort.
   }

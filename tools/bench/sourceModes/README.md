@@ -49,6 +49,7 @@ node tools/bench/sourceModes/summarize.mjs tools/measure/sourceModes/records.jso
 |---|---|---|
 | `--model label=path` | (required, repeatable) | a local IFC/STEP file; symlinked into the build as `/__bench_models__/<label><ext>` and opened as `/share/v/p/__bench_models__/<label><ext>` |
 | `--arms a,b,…` | all six, in `arms.mjs` order | the arms of each round, in this order |
+| `--arm name=base+flag+…` | none (repeatable) | define an arm: `base`'s expectations plus more `?feature=` flags; name it in `--arms` (§"Arms") |
 | `--reopen a,b,…` / `none` | `policyDefault,windowedHandle,heldBuffer` | arms whose trial continues into the two reopen phases |
 | `--n N` / `--n label=N` | by size: 5 under 100 MB, 3 to 300 MB, 2 above | rounds per model |
 | `--lock path` | none | run each round as a child under `flock path` |
@@ -147,6 +148,23 @@ table.
 combine as one comma-separated `?feature=` (src/FeatureFlags.js). If the arm
 changes the report's lines, teach `lib.mjs#parseLoadReport` the new shape; its
 parse is tolerant, so a new line is ignored rather than fatal.
+
+**An arm for any other flag.** To A/B a flag that is not a source mode (a
+viewer or render switch), define an arm on the command line rather than
+editing `arms.mjs`: `--arm name=base+flag+flag` copies `base`'s `expect` and
+adds the flags after its own, under its own name, so the resume check and
+the summary keep its records apart. For one viewer for the page against a
+viewer per open (open-t200 slice 2e):
+
+```bash
+node tools/bench/sourceModes/run.mjs --lock /tmp/bldrs-bench.lock --model M=/path/m.ifc \
+  --arm perOpen=policyDefault+disableSingleViewer --arms policyDefault,perOpen --reopen policyDefault,perOpen
+```
+
+Re-run with the same `--arm` to resume: a round's child defines it again
+from the round's spec. A name that is already an arm with other flags is
+refused, and so is a run whose `--out` already holds that name with other
+flags (`arms.mjs#definedArmConflict`), since resume matches trials by name.
 
 **To add a model:** pass `--model label=path`. Nothing else: the format is
 taken from the extension, the URL from the label. A model on another host,

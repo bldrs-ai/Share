@@ -1,5 +1,7 @@
 import {setTag} from '@sentry/react'
-import {OpenKind, modelOpenKind, resetModelOpenReportForTest, tagModelOpen} from './reportModelOpen'
+import {
+  OpenKind, modelOpenKind, modelViewerKind, resetModelOpenReportForTest, tagModelOpen,
+} from './reportModelOpen'
 
 
 jest.mock('@sentry/react', () => ({setTag: jest.fn()}))
@@ -39,15 +41,30 @@ describe('utils/reportModelOpen', () => {
     expect(modelOpenKind({filepath: '/index.ifc'})).toBe(OpenKind.PAGE)
   })
 
-  it('tags Sentry with the open\'s kind and the page\'s nav mode, closed values only', () => {
+  it('tags Sentry with the open\'s kind, the page\'s nav mode and its viewer, closed values only', () => {
     setSearch('')
     expect(tagModelOpen({filepath: '/a/private/name.ifc'})).toBe(OpenKind.PAGE)
-    expect(setTag.mock.calls).toEqual([['model_open', 'page'], ['model_nav', 'in-app']])
+    expect(setTag.mock.calls).toEqual([['model_open', 'page'], ['model_nav', 'in-app'], ['model_viewer', 'built']])
 
     setTag.mockClear()
     setSearch('?feature=disableSpaModelNav')
     expect(tagModelOpen({filepath: '/b.ifc'})).toBe(OpenKind.IN_APP)
-    expect(setTag.mock.calls).toEqual([['model_open', 'in_app'], ['model_nav', 'page-load:disableSpaModelNav']])
+    expect(setTag.mock.calls).toEqual([
+      ['model_open', 'in_app'], ['model_nav', 'page-load:disableSpaModelNav'], ['model_viewer', 'built']])
+  })
+
+  // open-t200 slice 2e: a failure in a kept viewer tells itself apart from one
+  // in a viewer built for the open, and from a viewer per open.
+  it('model_viewer: kept or built under one viewer, the reason under a viewer per open', () => {
+    setSearch('')
+    expect(modelViewerKind(true)).toBe('kept')
+    expect(modelViewerKind(false)).toBe('built')
+    tagModelOpen({filepath: '/a.ifc'}, {isViewerKept: true})
+    expect(setTag).toHaveBeenCalledWith('model_viewer', 'kept')
+
+    setSearch('?feature=disableSingleViewer')
+    expect(modelViewerKind(true)).toBe('per-open:disableSingleViewer')
+    expect(modelViewerKind(false)).toBe('per-open:disableSingleViewer')
   })
 
   it('never throws into a load', () => {

@@ -30,8 +30,10 @@ import {captureRenderedFrame, homepageSetup, setIsReturningUser} from '../tests/
 /**
  * One viewer across switches (open-t200 slice 2d, #2325;
  * design/tracks/open-t200/layering.md §7 "2c–2e", engine-worker.md §5.2a "Its
- * slices"), under `?feature=singleViewer`: a switch detaches and closes A and
- * attaches B into the same viewer (Containers/viewer.js#keptViewer).
+ * slices"), on by default since slice 2e: a switch detaches and closes A and
+ * attaches B into the same viewer (Containers/viewer.js#keptViewer). The last
+ * describe is the way back: the kill switch and the prod rollback build a
+ * viewer per open again and hold the cap at one.
  *
  * A → B → C, each a hosted fixture opened from the search bar, in one
  * document. Before leaving A the user makes what a viewer that outlives the
@@ -189,7 +191,7 @@ async function expectOneViewerAndAFreshC(page: Page, workers: {closed: boolean}[
   const fresh = await page.context().newPage()
   try {
     await dropGlbArtifacts(page)
-    await fresh.goto(`${WALL_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+    await fresh.goto(WALL_PATH, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(fresh)
     const freshC = await shown(fresh)
     expect(atC.memory, 'the renderer holds what a fresh page of C holds').toEqual(freshC.memory)
@@ -215,7 +217,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
   test('A → B → C after a cut plane in A: one viewer, A and B collected, C as a fresh page shows it',
     async ({page}) => {
       const workers = watchEngineWorkers(page)
-      await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await page.goto(A_PATH, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberViewer(page)
@@ -231,7 +233,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
   test('A → B → C after an isolation in A: one viewer, A and B collected, C as a fresh page shows it',
     async ({page}) => {
       const workers = watchEngineWorkers(page)
-      await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await page.goto(A_PATH, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberViewer(page)
@@ -252,7 +254,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
   for (const made of ['a cut plane', 'an isolation']) {
     test(`A is collected while B is still loading, after ${made} in A`, async ({page}) => {
       await holdLoadAtIndex(page, 2)
-      await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await page.goto(A_PATH, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       if (made === 'a cut plane') {
         await page.getByTestId('control-button-cut-plane').click()
@@ -289,7 +291,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
       if (path.startsWith('/share/v/gh/')) {
         await setupVirtualPathIntercept(page, path, '')
       }
-      await page.goto(`${path}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+      await page.goto(path, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await rememberViewer(page)
       await hoverModel(page)
@@ -313,7 +315,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
   }
 
   test('a lost and restored WebGL context still draws C and picks in it', async ({page}) => {
-    await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+    await page.goto(A_PATH, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await switchToBThenC(page)
     const drawnBefore = edgeFraction(await captureRenderedFrame(page))
@@ -365,7 +367,7 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
   // viewer per open always did: a new canvas in the container, the store's
   // viewer the live one, the model drawn.
   test('a WebGL context still lost at the next open is given up, and that open builds a viewer', async ({page}) => {
-    await page.goto(`${A_PATH}?feature=singleViewer`, {waitUntil: 'domcontentloaded'})
+    await page.goto(A_PATH, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await rememberViewer(page)
     await page.evaluate(() => new Promise<void>((resolve) => {
@@ -393,4 +395,65 @@ describeMobileAndDesktop('open-t200 2d: one viewer across switches', () => {
       message: 'B draws in the new viewer',
     }).toBeGreaterThan(MIN_MODEL_EDGE_FRACTION)
   })
+})
+
+
+/**
+ * The way back (open-t200 slice 2e; utils/singleViewerMode.js): the session
+ * kill switch, `?feature=disableSingleViewer`, and the prod rollback, the
+ * static `disableSingleViewer` deployed `isActive: true`, each build a viewer
+ * per open again, as before 2d, and force cap 1
+ * (utils/backgroundSessionsMode.js#NO_SINGLE_VIEWER). The rollback is played
+ * by setting the static flag in the page (BaseRoutes.jsx's test hook), on a
+ * link that still names `singleViewer`, which it must beat. It is set after
+ * the page's first build, which is why that leg reads the switch, not the
+ * page load: the predicate is read at each open.
+ */
+describeMobileAndDesktop('open-t200 2e: the kill switch and the rollback build a viewer per open', () => {
+  test.beforeEach(async ({page, context}) => {
+    test.setTimeout(THREE_LOADS_TIMEOUT_MS)
+    await homepageSetup(page)
+    await setIsReturningUser(context)
+    await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
+  })
+
+  for (const {name, query, isRollback} of [
+    {name: 'the kill switch, ?feature=disableSingleViewer', query: '?feature=disableSingleViewer', isRollback: false},
+    {name: 'the static rollback, over a ?feature=singleViewer link', query: '?feature=singleViewer', isRollback: true},
+  ]) {
+    test(`${name}: a switch builds a viewer, and the cap is one`, async ({page}) => {
+      await page.goto(`${A_PATH}${query}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      if (isRollback) {
+        await page.evaluate(() => {
+          const flag = (window as any).__bldrsStaticFlags.find((f: any) => f.name === 'disableSingleViewer')
+          flag.isActive = true
+        })
+      }
+      await rememberViewer(page)
+      expect(await page.evaluate(() => (window as any).__bldrsEngineHost.limits()), 'one live model, for want of one viewer')
+        .toMatchObject({maxLiveOwners: 1, mode: expect.stringContaining('off:noSingleViewer')})
+      await rememberShownModel(page, 'A')
+      await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+      await waitForModelOtherThan(page, 'A')
+      await waitForModelSettled(page)
+      expect(await isSameDocument(page), 'an in-app switch, not a page load').toBe(true)
+      expect(await page.evaluate(() => {
+        const w = window as any
+        const viewer = w.store.getState().viewer
+        return {
+          builds: w.__bldrsViewerCounts().builds,
+          isNewViewer: viewer !== w.__firstViewer.viewer,
+          isOldCanvasGone: w.__firstViewer.canvas.isConnected === false,
+          isOldViewerDisposed: w.__firstViewer.viewer.isDisposed === true,
+          // A viewer per open builds its idle main-thread engine with it
+          // (Containers/viewer.js#initViewer); one viewer for the page has none.
+          hasViewerLease: w.__bldrsEngineHost.snapshot().some((row: any) => row.owner === 'viewer'),
+        }
+      }), 'B in a viewer of its own, A\'s disposed').toEqual({
+        builds: 2, isNewViewer: true, isOldCanvasGone: true, isOldViewerDisposed: true, hasViewerLease: true,
+      })
+    })
+  }
 })

@@ -2327,6 +2327,54 @@ A → B equals a fresh page's B.
   and picks after `WEBGL_lose_context`'s restore), so the §8 fallback was
   not built; a context still lost at the next open is given up there and
   that open builds a viewer (`keptViewer`), as a viewer per open did.
+- **As built in 2e** (#2325): `singleViewer` is `isActive: true` in
+  `FeatureFlags.js`. `?feature=disableSingleViewer` is the session's kill
+  switch and `disableSingleViewer: true` the prod rollback, read first and
+  from the static flag alone, so no link that still names `singleViewer`
+  keeps one viewer; either one builds a viewer per open and per theme
+  change, and forces cap 1 (`off:noSingleViewer`). `singleViewerMode.js#viewerMode`
+  gives the mode as a closed string, and every load sets the Sentry scope
+  tag `model_viewer` beside `model_open` and `model_nav`
+  (`utils/reportModelOpen.js`): `kept` when the load's viewer had shown an
+  earlier open's root (`ShareViewer#isKeptFor`, which holds the first root
+  weakly), `built` when it had not, `per-open:<reason>` otherwise. The
+  burn-in ran the whole Playwright suite and Jest on the default. Specs
+  that named `?feature=singleViewer` dropped it; specs of a viewer per open
+  or per theme change (the theme-rebuild legs of `themeInPlace.spec.ts`,
+  `openPerOpen.spec.ts` and `modelSwitchMemory.spec.ts`, `markerRebind.spec.ts`,
+  `viewerInit.spec.ts`'s second leg, the viewer-per-open legs of
+  `modelSwitchMemory.spec.ts`) now name `disableSingleViewer`, so the
+  rollback stays covered. It found three bugs a viewer per open had hidden,
+  each something keyed on the viewer that meant "this open":
+  - `Containers/SelectionHashWriter.jsx` keyed "the model this viewer
+    became ready at" on the viewer, so with a kept viewer it kept the
+    page's first model file and wrote no `#sel:` for any model opened
+    after it; a multi-selection there fell back to the path's one row at
+    the next hash write (`exportGlb.spec.ts`'s assembly test, which opens a
+    STEP after `index.ifc`). It is keyed on the store's model now, held
+    weakly.
+  - `Components/Camera/CameraControl.jsx` started the live camera link per
+    camera-controls, with the open it was started for as its write guard,
+    so with kept controls the link stayed the first open's and refused
+    every `#c:` write after a switch (`spaModelHistory.spec.ts`). It starts
+    over per open (`modelPath`) now, as a new viewer's controls made it.
+  - `Components/ElementsControl.jsx` showed Isolate, Hide and Clear when
+    the selected element's properties were not `null`. A mesh model's
+    element has none: the viewer's idle engine answered `undefined` for it,
+    which passed; with no idle engine the answer is `null`, and a selected
+    ADF tooth had no Isolate (`loader/adf.spec.ts`). The buttons follow the
+    selection's ids now, and Isolate and Hide also wait for `isModelReady`:
+    a pick on a load's preview selects before the isolator has a model.
+    `IfcIsolator#isolateElementsById`, `#isolateOccurrences` and
+    `#hideSelectedElements` now do nothing with no model, which also covers
+    the I and H keys while the next model loads into the kept viewer (a
+    viewer per open was disposed then, which stopped them; review of
+    #2438).
+  The E2E
+  for the way back is `singleViewer.spec.ts`'s last describe: the kill
+  switch, and the rollback set in the page (`window.__bldrsStaticFlags`,
+  test builds only) over a `?feature=singleViewer` link, each build a
+  viewer at the next switch, dispose the old one, and report cap 1.
 
 ### 3a. Session state, the projection, `load(source, ctx)`
 

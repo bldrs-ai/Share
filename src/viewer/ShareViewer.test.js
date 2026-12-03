@@ -1017,6 +1017,24 @@ describe('viewer/ShareViewer#attach across viewer rebuilds', () => {
     expect(scene.children.filter((child) => child === root)).toHaveLength(1)
     expect(viewer.context.getModelRoot() === root).toBe(true)
   })
+
+  // open-t200 slice 2e: Sentry's `model_viewer` tag (utils/reportModelOpen.js)
+  // says `kept` once the viewer has shown an earlier open's root.
+  it('isKeptFor: not for the first root it shows, nor that root again; kept for the next', () => {
+    const scene = new Scene()
+    const a = createModelRoot()
+    const b = createModelRoot()
+    const {viewer} = viewerWithView(scene)
+    expect(viewer.isKeptFor(a)).toBe(false)
+    viewer.attach(a)
+    // A's root again: a re-run in the same session (the auth-state effect, an
+    // authed retry). A CadView remount makes a new session, so a new root:
+    // `kept`, which is right, since a remount comes with another model.
+    expect(viewer.isKeptFor(a)).toBe(false)
+    expect(viewer.isKeptFor(b)).toBe(true)
+    viewer.attach(b)
+    expect(viewer.isKeptFor(b)).toBe(true)
+  })
 })
 
 

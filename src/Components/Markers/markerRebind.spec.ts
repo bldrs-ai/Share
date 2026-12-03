@@ -31,11 +31,18 @@ declare class WeakRef<T extends object> {
  * Each test opens Notes on the hosted index.ifc (its notes come from the
  * MSW GitHub fixtures, and some carry placemarks), changes the theme, and
  * reads the live viewer back from the store.
+ *
+ * Under `?feature=disableSingleViewer`: since open-t200 slice 2e the page
+ * keeps one viewer and a theme change sets its colours in place, so the
+ * re-creation this spec needs is the kill switch's (and the rollback's).
+ * With one viewer a viewer is still built again when its WebGL context is
+ * lost by the next open (Containers/viewer.js#keptViewer), and MarkerControl
+ * rebinds to it the same way.
  */
 describeMobileAndDesktop('Markers: a new viewer gets the note markers (#2017)', () => {
   beforeEach(async ({page}) => {
     await homepageSetup(page)
-    await returningUserVisitsHomepageWaitForModel(page)
+    await returningUserVisitsHomepageWaitForModel(page, '?feature=disableSingleViewer')
     await page.getByTestId('control-button-notes').click()
     await expect(page.getByTestId('list-notes')).toBeVisible()
     await waitForMarkersInLiveScene(page)

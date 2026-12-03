@@ -1175,8 +1175,8 @@ and exactly one root.
 [layering.md](../tracks/open-t200/layering.md) §7 is the plan: its 2a (session roots, the
 load adds under `ctx.root`) and 2b (attach and detach) are behaviour
 neutral, and replace the single "2a" this section had. The three below
-are its 2c, 2d and 2e, and this is where their E2Es are. They are behind
-`singleViewer`, off by default until its burn-in, then on with
+are its 2c, 2d and 2e, and this is where their E2Es are. They were behind
+`singleViewer`, off by default until its burn-in; since 2e it is on, with
 `disableSingleViewer` as the kill switch and the static prod rollback,
 read by one predicate, `utils/singleViewerMode.js`, shaped like
 `spaModelNavMode.js`.
@@ -1223,6 +1223,24 @@ read by one predicate, `utils/singleViewerMode.js`, shaped like
   on, as `spaModelNav` had (in-app-model-switch.md §4.8). Cap N (slice 3b)
   needs it: `backgroundSessionsMode.js` returns `SingleModelReason.NO_SINGLE_VIEWER`
   while one viewer is off, so `disableSingleViewer` also forces cap 1.
+  - *Rolling back:* `?feature=disableSingleViewer` for one session (it rides
+    from one open to the next with the query); for everyone, set
+    `disableSingleViewer` `isActive: true` in `FeatureFlags.js` and deploy.
+    Not `singleViewer: false`: `isFeatureEnabled` ORs a static `false` with
+    the URL, so a link that still names `singleViewer` would keep one viewer,
+    while the rollback is read first, from the static flag alone.
+  - *Telling them apart in production:* every load sets a Sentry scope tag,
+    `model_viewer` (`utils/reportModelOpen.js`, beside `model_open` and
+    `model_nav`): `kept` when the load's viewer had shown an earlier open's
+    model, `built` when it had not (the page's first open, and an open whose
+    kept viewer was given up for a lost context), `per-open:<reason>` under
+    the kill switch or the rollback. A bug a kept viewer carries from one
+    model to the next shows as `kept`.
+  - *As built* (#2325): layering.md §7 "As built in 2e". The E2E for the
+    way back is `singleViewer.spec.ts`'s last describe: the kill switch, and
+    the rollback set in the page over a `?feature=singleViewer` link, each
+    build a viewer at the next switch and report cap 1
+    (`off:noSingleViewer`).
 
 **Not designed here:** how CadView divides between the view and the
 session, which is the CadView split plan (in-app-model-switch.md §4.10,
