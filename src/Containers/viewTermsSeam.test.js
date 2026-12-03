@@ -20,7 +20,8 @@ import path from 'path'
  * - the step applies every term it is named for;
  * - the step has no `workspace` or kept-session branch: a cold open of a
  *   shared link runs it as a return does (owner, on #1657), and a return
- *   differs only by its inputs (`viewState`, `isSelectionUnpainted`).
+ *   differs only by its inputs (`viewState`, `isSelectionUnpainted`,
+ *   `hasKeptModelState`).
  *
  * Comments are stripped first, so prose naming a function is not a call.
  */
@@ -126,5 +127,30 @@ describe('CadView: URL effects leave a switch to the step', () => {
   // link's as the root is bound, after the left model's leave.
   it('applies a link\'s camera as the root is bound', () => {
     expect(bodyOf('bindRoot')).toMatch(/if \(isCameraPinnedByLink\(\)\) \{\s*onCameraLocation\(window\.location,/)
+  })
+})
+
+
+/**
+ * The camera's half of the step decides, for the run's end, whether the
+ * model's camera is taken (a kept pose put back) or is to be framed: as the
+ * root is shown, for every way it is (a load's run, a rejoin, a resume). It
+ * was decided on two paths of their own: the rejoin's (the owner's preview
+ * test of #2448, bug 1) and a load's return from rest.
+ */
+describe('CadView: the kept camera is decided where the root is bound', () => {
+  // Break-it: the decision dropped from bindRoot.
+  it('bindRoot decides it from the view state it shows the root with', () => {
+    expect(bodyOf('bindRoot')).toMatch(/isCameraTakenDuringLoadRef\.current = Boolean\(viewState\?\.camera\)/)
+  })
+
+  // Break-it: the decision made again on one path.
+  it.each(['onViewerInternal', 'rejoinSession', 'resumeSession'])('%s leaves it to bindRoot', (caller) => {
+    expect(bodyOf(caller)).not.toMatch(/isCameraTakenDuringLoadRef\.current =/)
+  })
+
+  // Break-it: the run's watch starting from false again, over the decision.
+  it('the run\'s camera watch only ever marks it taken', () => {
+    expect(bodyOf('watchCameraTakenDuringLoad')).not.toMatch(/isCameraTakenDuringLoadRef\.current = (?!true\b)/)
   })
 })

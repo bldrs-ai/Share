@@ -552,6 +552,19 @@ export default function CadView({
       isCameraPinned: isCameraPinnedByLink,
       viewState,
     })
+    // The camera's half of the step, for the run's end (loadModel's
+    // placement): a root shown with a kept pose has its camera, which the
+    // placement leaves as it leaves one the user took while the model loaded
+    // (watchCameraTakenDuringLoad); a root shown afresh has none yet, and is
+    // framed. Decided here, as the root is shown, for every way it is: a
+    // load's run (a return to a session at rest shows it with the pose its
+    // leave kept), a rejoin, and a resume, which runs no placement. A rejoin
+    // shows the root mid-run, while that run's camera watch has been
+    // listening to the camera of the model shown in between: the user's orbit
+    // of that model is not this one's. A pose the leave kept is a framed one
+    // or the user's (rootBinding.js `isFramed`); a root left before its
+    // framing kept none, so its return is framed at the run's end.
+    isCameraTakenDuringLoadRef.current = Boolean(viewState?.camera)
     // The camera's half of the switch step: a `#c:` link's pose, applied as
     // the root is bound, a load's or a return's, which is after the left
     // model's leave kept its camera. CameraControl applies a `#c:` only
@@ -746,14 +759,6 @@ export default function CadView({
     }
     binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
     applySelectionMaterials(viewer, theme)
-    // Whether the run's placement frames the model is read from this ref,
-    // which is the view's, not the run's: the run's own camera watch is
-    // still listening (it stops at the run's end), so the user's orbit of the
-    // model shown meanwhile set it. What counts is this model's camera from
-    // here on: a pose the leave kept (a run that put a kept camera back, or
-    // was framed) is taken; one left before its framing kept none
-    // (rootBinding.js `isFramed`), and is framed at the run's end.
-    isCameraTakenDuringLoadRef.current = Boolean(session.viewState?.camera)
     job.joinView()
     await job.viewRun
     if (job.isCurrent() && !job.isComplete && session.loadState === LoadState.LOADING) {
@@ -1060,7 +1065,7 @@ export default function CadView({
     // everything the load adds goes under it, and the viewer follows the
     // load's events on it (viewer/loadFollow.js). A return to a session at
     // rest shows it with the camera its leave kept (unless a `#c:` link pins
-    // one), which the load's fit then leaves (`isKeptCamera` below).
+    // one), which the load's placement then leaves (bindRoot decides it).
     const keptViewState = isReturn ? job.session.viewState : null
     bindRoot(job, {viewState: keptViewState}).bindWindowHandler('ondblclick', canvasDoubleClickHandler)
 
@@ -1203,9 +1208,6 @@ export default function CadView({
     let tmpModelRef
     let isOOM = false
     const stopWatchingCamera = watchCameraTakenDuringLoad()
-    if (keptViewState?.camera) {
-      isCameraTakenDuringLoadRef.current = true
-    }
     // Paint on demand for the whole load, not only the progressive session's
     // part of it (three/renderDemand.js): before the session begins, the
     // download and the OPFS staging run under the overlay with nothing new
@@ -2152,11 +2154,12 @@ export default function CadView({
    * end-of-load fit (loadModel). camera-controls sends `controlstart` for a
    * drag and only `control` for a wheel zoom, and our camera UIs send
    * USER_CAMERA_EVENT (renderDemand.js#noteUserCamera); all are the user.
+   * It starts from what bindRoot decided as the run's root was shown (a kept
+   * pose is taken), which onViewerInternal does before this.
    *
    * @return {Function} stops watching
    */
   function watchCameraTakenDuringLoad() {
-    isCameraTakenDuringLoadRef.current = false
     const controls = viewer?.context?.getCameraControls?.()
     if (typeof controls?.addEventListener !== 'function') {
       return () => undefined
