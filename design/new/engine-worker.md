@@ -1062,7 +1062,11 @@ and exactly one root.
   `isolator.setModel` and the highlighter over its model; build its
   `MeshClipper` and recreate `viewState.planes`; re-apply its hidden,
   isolated and selected sets; restore its camera, or fit to frame on its
-  first attach as today; refit the ground plane (`groundModel`); apply the
+  first attach as today, from a new viewer's camera (with no view state
+  and no `#c:` link, attach puts the camera home first,
+  `IfcCamera#goHome`: the fit keeps the camera's direction, so a kept
+  viewer framed each open from where the last model was left, #2438's
+  regression); refit the ground plane (`groundModel`); apply the
   look if `root.userData.look` differs; start its motion-residency driver;
   re-place its markers; `requestPaint`. The isolator and highlighter read
   the session's hidden, isolated and selected sets through `statePort`,
