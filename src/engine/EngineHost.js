@@ -591,17 +591,21 @@ export class EngineHost {
    * the limits because the only owners left to evict were rehydrates still
    * opening (`isRehydrating`) is evicted down to them now, rather than at the
    * next acquire, which may never come (codex on #2448). The rehydrate itself
-   * is not chosen then: its reads are what it was opened for.
+   * is not chosen then: its reads are what it was opened for. Once they have
+   * settled, `reconcile()` runs it with no lease incoming and no owner spared
+   * but the foreground (codex on #2448, round 2): a rehydrate a background
+   * session's read asked for goes then, if it is what is over.
    *
-   * @param {EngineLease} incoming the lease being admitted, not yet in the
-   *   table; or a live one, already counted, for the re-run
+   * @param {EngineLease|null} incoming the lease being admitted, not yet in
+   *   the table; a live one, already counted, for the re-run; or null for
+   *   `reconcile`
    */
   admit_(incoming) {
     const {maxLiveOwners, budgetBytes} = this.limits()
-    const isCounted = this.leases.get(incoming.id) === incoming
+    const isCounted = incoming === null || this.leases.get(incoming.id) === incoming
     for (;;) {
       const owners = this.countedOwners_()
-      const isNewOwner = !owners.has(incoming.owner)
+      const isNewOwner = incoming !== null && !owners.has(incoming.owner)
       const isOverCount = owners.size + (isNewOwner ? 1 : 0) > maxLiveOwners
       let reason = isOverCount ? EvictReason.COUNT : null
       if (reason === null && budgetBytes !== null) {
@@ -616,7 +620,7 @@ export class EngineHost {
       if (reason === null) {
         return
       }
-      const victim = this.chooseVictim_(owners, incoming.owner)
+      const victim = this.chooseVictim_(owners, incoming?.owner)
       if (victim === null) {
         return
       }
@@ -634,6 +638,16 @@ export class EngineHost {
       lease.kind !== 'mainThread') {
       this.admit_(lease)
     }
+  }
+
+  /**
+   * Evict down to the limits now, with nothing incoming (`admit_`): what a
+   * holder calls once the reads a rehydrate was spared for have settled
+   * (session/rehydratingEngine.js), so nothing it let in over the limits
+   * stays over them.
+   */
+  reconcile() {
+    this.admit_(null)
   }
 
   /**

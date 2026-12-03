@@ -2968,7 +2968,10 @@ Two more things land here:
     cannot evict each other forever; when it does, admission runs again
     with it as the incoming lease (`EngineHost#readmit_`), so a load let
     in over the limits while it was protected is evicted then, not at
-    some later acquire. A read whose engine goes under it, or whose
+    some later acquire; and once the reads it was opened for settle,
+    `EngineHost#reconcile()` (the same pass, nothing incoming, only the
+    foreground spared) evicts down to the limits again, the rehydrate of
+    a background session's read included. A read whose engine goes under it, or whose
     rehydrate is given up, is retried once. A failure is stored, so the
     reads after it fail the same way without a second attempt or a
     second report. The entry gate (`whenEntryFree`, §4.7) still evicts a

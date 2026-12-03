@@ -787,7 +787,11 @@ describe('session/ModelSessionHost', () => {
       finishClose()
     })
 
-    it('an evicted model\'s first read rehydrates one engine, index-only, however many reads ask at once', async () => {
+    // Codex on #2448, round 2: the rehydrate is spared while its reads run,
+    // and the count is held again once they settle. Red without the
+    // reconcile when the reads settle: two owners stay live at a cap of one.
+    it('an evicted model\'s first read rehydrates one engine, index-only, however many reads ask at once; ' +
+      'the count is held again once they settle', async () => {
       const reported = []
       host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
       engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
@@ -796,22 +800,36 @@ describe('session/ModelSessionHost', () => {
       await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
       await flushMicrotasks()
       expect(lease.state).toBe(LeaseState.EVICTED)
-      const acquire = jest.spyOn(engineHost, 'acquire')
+      const engines = []
+      const acquire = jest.spyOn(engineHost, 'acquire').mockImplementation(async (meta) => {
+        const acquired = await EngineHost.prototype.acquire.call(engineHost, meta)
+        engines.push(acquired.engine)
+        return acquired
+      })
+      const liveOwners = () => [...new Set(engineHost.snapshot().map((row) => row.owner))]
       const answers = await Promise.all([model.getItemProperties(7), model.engine.properties(8)])
       expect(answers).toEqual([{expressID: 7}, {expressID: 8}])
       expect(acquire).toHaveBeenCalledTimes(1)
       expect(acquire.mock.calls[0][0]).toEqual(expect.objectContaining({
-        owner: a.id, modelKey: 'A', purpose: 'rehydrate', format: 'ifc', entryHint: 'opfs/A/',
+        owner: a.id, modelKey: 'A', purpose: 'rehydrate', format: 'ifc', entryHint: 'opfs/A/', isForeground: false,
       }))
-      const rehydrated = [...a.leases][0]
-      expect(rehydrated.engine.open).toHaveBeenCalledWith({file: expect.any(Blob)}, {format: 'ifc'})
-      expect(rehydrated.engine.open.mock.calls[0][1].stream, 'index-only: nothing pumped').toBeUndefined()
-      expect(a.evictedFor).toBeNull()
-      expect(host.sessions()[0].stage).toBe('ready')
+      expect(engines[0].open).toHaveBeenCalledWith({file: expect.any(Blob)}, {format: 'ifc'})
+      expect(engines[0].open.mock.calls[0][1].stream, 'index-only: nothing pumped').toBeUndefined()
       expect(reported).toEqual([['engine_rehydrated', expect.objectContaining({via: 'sidecar', format: 'ifc'})]])
-      // The next read goes to the live engine: no second rehydrate.
+      // A is in the background and B on screen: with A's reads answered, A's
+      // rehydrate is what is over the count, and goes.
+      expect(liveOwners(), 'back to the cap: B, on screen').toEqual([b.id])
+
+      // Shown again: A's next read rehydrates on screen, B now the one over,
+      // and the read after it goes to that live engine.
+      host.open('A')
       await model.getItemProperties(9)
-      expect(acquire).toHaveBeenCalledTimes(1)
+      expect(acquire).toHaveBeenCalledTimes(2)
+      expect(liveOwners()).toEqual([a.id])
+      expect(a.evictedFor).toBeNull()
+      expect(host.sessions().find((row) => row.modelKey === 'A').stage).toBe('ready')
+      await model.getItemProperties(10)
+      expect(acquire, 'no third rehydrate').toHaveBeenCalledTimes(2)
     })
 
     it('a failed rehydrate is captured once, and the reads after it get its failure', async () => {

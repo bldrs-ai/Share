@@ -1029,7 +1029,8 @@ export class ModelSession {
       const engine = model?.engine
       if (engine && !engine.isRehydrating && !liveEngines.has(engine)) {
         const generation = this.sceneGeneration_
-        attachEngineReads(model, makeRehydratingEngine(engine, () => this.ensureEngine(generation)))
+        attachEngineReads(model, makeRehydratingEngine(engine, () => this.ensureEngine(generation),
+          () => this.host.engineHost?.reconcile?.()))
       }
     }
   }

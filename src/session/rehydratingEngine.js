@@ -38,10 +38,14 @@ const READS = Object.freeze(['tree', 'properties', 'propertiesMany', 'propertySe
  *   version and `done` summary)
  * @param {function(): Promise<object>} ensureEngine `ModelSession#ensureEngine`:
  *   resolves to a live lease
+ * @param {function(): void} [onReadsSettled] called each time the reads in
+ *   flight through this read model have all settled: the session has the
+ *   engine host evict down to its limits then (`EngineHost#reconcile`), since
+ *   a rehydrate is spared while it is opened for them (codex on #2448)
  * @return {object} an Engine for reads only (no `open`, `pump` or `geometry`:
  *   the scene is already built)
  */
-export function makeRehydratingEngine(evicted, ensureEngine) {
+export function makeRehydratingEngine(evicted, ensureEngine, onReadsSettled = () => undefined) {
   const facade = {
     isRehydrating: true,
     kind: evicted?.kind ?? 'worker',
@@ -62,8 +66,25 @@ export function makeRehydratingEngine(evicted, ensureEngine) {
     close: () => Promise.resolve(),
     on: () => () => undefined,
   }
+  let inFlight = 0
+  const settle = () => {
+    inFlight--
+    if (inFlight === 0) {
+      try {
+        onReadsSettled()
+      } catch (e) {
+        console.warn('[engine] settling reads failed:', e)
+      }
+    }
+  }
+  const tracked = (name, args) => {
+    inFlight++
+    const read = readOnLiveEngine(ensureEngine, name, args)
+    read.then(settle, settle)
+    return read
+  }
   for (const name of READS) {
-    facade[name] = (...args) => readOnLiveEngine(ensureEngine, name, args)
+    facade[name] = (...args) => tracked(name, args)
   }
   facade.propertiesApi = makePropertiesApi(facade)
   return facade
