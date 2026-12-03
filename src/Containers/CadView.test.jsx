@@ -588,6 +588,10 @@ describe('CadView', () => {
     expect(result.current.selectedInstanceIds).toEqual([])
 
     unmount()
+    // The host leaves the session a microtask after the unmount
+    // (useModelSessionHost), and the leave resets the store this test's hook
+    // still reads: flushed inside act.
+    await actAsyncFlush()
     expect(getSelectionFunnel()).toBeNull()
   })
 
@@ -621,6 +625,7 @@ describe('CadView', () => {
     await act(() => navigateTo('/index.ifc?feature=assist'))
     await waitFor(() => expect(window.__bldrsAssistTools).toBeDefined())
     unmount()
+    await actAsyncFlush()
     expect(window.__bldrsAssistTools).toBeUndefined()
   })
 
