@@ -339,16 +339,28 @@ export function setPendingModelNameUpdate(id: string): void {
 
 
 /**
- * Read and clear the pending model name update id.
+ * Clear the pending model name update if it is for `id`, the recents entry
+ * of the model whose name has just been read.
  *
- * @return The pending id, or null if none.
+ * The pending id is one slot for the next model to load, set where an open
+ * starts (a drop, the Open dialog, the GitHub browser). It used to be taken
+ * by whichever model's name came next, so an open left before its model was
+ * up gave its entry the next model's name: a dropped model, left mid-load
+ * for a sample, was listed under the sample's name in the drawer and Recents
+ * (owner's preview test of #2448). Taken only by its own model, it waits for
+ * that model, or for the next open to replace it.
+ *
+ * @param id The recents entry id of the model shown.
+ * @return Whether the pending update was for it (and is now cleared).
  */
-export function consumePendingModelNameUpdate(): string | null {
+export function takePendingModelNameUpdate(id: string): boolean {
   try {
-    const id = localStorage.getItem(PENDING_MODEL_UPDATE_KEY)
+    if (localStorage.getItem(PENDING_MODEL_UPDATE_KEY) !== id) {
+      return false
+    }
     localStorage.removeItem(PENDING_MODEL_UPDATE_KEY)
-    return id
+    return true
   } catch {
-    return null
+    return false
   }
 }

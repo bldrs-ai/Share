@@ -6,11 +6,11 @@ import useConnectionsInit from './connections/useConnectionsInit'
 import useGithubLastModified from './connections/useGithubLastModified'
 import useSignedOutDriveCleanup from './connections/useSignedOutDriveCleanup'
 import useAnonMeterLink from './quota/useAnonMeterLink'
-import {consumePendingModelNameUpdate, updateRecentFileModelTitle} from './connections/persistence'
+import {updateRecentFileModelTitle} from './connections/persistence'
 import WidgetApi from './WidgetApi/WidgetApi'
 import useStore from './store/useStore'
 import debug from './utils/debug'
-import {pageTitleForModel} from './app/modelDisplayName'
+import {pageTitleForModel, recordRecentModelTitle} from './app/modelDisplayName'
 import {navToDefault} from './app/navigate'
 import {FilenameParseError} from './Filetype'
 import {isLocalOnlyPath} from './routes/localOnly'
@@ -190,10 +190,9 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
     if (modelPath?.kind === 'provider' && modelPath?.provider === 'google') {
       updateRecentFileModelTitle(modelPath.fileId, model.name)
     } else {
-      const fileId = consumePendingModelNameUpdate()
-      if (fileId) {
-        updateRecentFileModelTitle(fileId, model.name)
-      }
+      // Read from the location, not this render's route: the model and the
+      // URL are the same open's when the name changes.
+      recordRecentModelTitle(window.location.pathname, model.name)
     }
   }, [model?.name]) // eslint-disable-line react-hooks/exhaustive-deps
 

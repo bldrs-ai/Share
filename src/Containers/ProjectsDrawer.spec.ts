@@ -1,3 +1,4 @@
+import {readFileSync} from 'fs'
 import {Page, expect, test} from '@playwright/test'
 import {
   LONG_TEST_TIMEOUT_SECONDS,
@@ -15,6 +16,16 @@ import {
   ensureProjectsDrawerOpen,
   visitWithWorkspace,
 } from '../tests/e2e/workspace'
+import {
+  BOX_LINK,
+  BOX_PATH,
+  holdLoadAtIndex,
+  openFromSearchBar,
+  rememberShownModel,
+  waitForHeldLoad,
+  waitForModelOtherThan,
+  waitForModelSettled,
+} from '../tests/e2e/modelSwitch'
 
 
 const {beforeEach} = test
@@ -27,6 +38,9 @@ const {beforeEach} = test
 const SECOND_MODEL = '/share/v/gh/bldrs-ai/test-models/main/ifc/misc/box.ifc'
 
 const MODEL_ROWS = '[data-testid^="project-model-"]'
+// A name no fixture's model carries, so the drawer row shows it only if it
+// is the dropped model's own.
+const DROPPED_NAME = 'dropped-mine.ifc'
 const UNGROUPED_ROWS = '[data-testid^="ungrouped-model-"]'
 // The expando header shares the `ungrouped-add-to-` prefix with the
 // per-project targets under it, so exclude it by exact id.
@@ -166,6 +180,39 @@ describeMobileAndDesktop('ProjectsDrawer (?feature=workspace)', (ff) => {
     // Moved, not copied: the section empties and disappears entirely.
     await expect(page.getByTestId('ungrouped-section')).toHaveCount(0)
     await expect(page.locator(MODEL_ROWS)).toHaveCount(1)
+  })
+
+  // Owner's preview test of #2448: a model dropped on the canvas and left
+  // mid-load, for a sample, was listed under the sample's name. The name
+  // read from a model was recorded on whichever recents entry the last open
+  // had marked, so the dropped one took the next model's.
+  test('a dropped model left mid-load keeps its own name in the drawer, not the next model\'s', async ({page}) => {
+    await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
+    // The page's second load, the drop's, held at its index.
+    await holdLoadAtIndex(page, 2)
+    await page.goto(`${HOME_MODEL}${WORKSPACE_FLAG}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await rememberShownModel(page, 'home')
+    const bytes = [...readFileSync('src/tests/fixtures/box.ifc')]
+    await page.evaluate(({bytesArg, nameArg}) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([new Uint8Array(bytesArg)], nameArg))
+      document.querySelector('[data-testid="cadview-dropzone"]')
+        ?.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt}))
+    }, {bytesArg: bytes, nameArg: DROPPED_NAME})
+    await waitForHeldLoad(page)
+
+    await openFromSearchBar(page, BOX_LINK, BOX_PATH)
+    await waitForModelOtherThan(page, 'home')
+    await waitForModelSettled(page)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const shownName = await page.evaluate(() => (window as any).store.getState().model?.name)
+    expect(shownName, 'the model shown has a name of its own to steal').toBeTruthy()
+    expect(shownName).not.toBe(DROPPED_NAME)
+
+    await ensureProjectsDrawerOpen(page)
+    await expect(page.locator(UNGROUPED_ROWS).filter({hasText: DROPPED_NAME}), 'the dropped model, by its own name')
+      .toHaveCount(1)
   })
 
   test('design system: primary actions are accent, the open model row is cyan-selected', async ({page}) => {
