@@ -1,3 +1,5 @@
+import {RehydrateUnavailableError} from '../session/modelSession'
+import {LoadAbortedError} from '../utils/loadAbort'
 import {isReportedRehydrateFailure, reportRehydrateFailure} from './reportRehydrateFailure'
 
 
@@ -26,6 +28,14 @@ describe('app/reportRehydrateFailure', () => {
     expect(isReportedRehydrateFailure(error)).toBe(true)
     expect(isReportedRehydrateFailure(new Error('x'))).toBe(false)
     expect(isReportedRehydrateFailure(null)).toBe(false)
+  })
+
+  // Counted in GA, or nothing to fix: a reader's Sentry report of either
+  // would break the routing (CLAUDE.md "Reported Conditions").
+  it('counts a read with no source to reopen, and a read given up, as reported', () => {
+    expect(isReportedRehydrateFailure(new RehydrateUnavailableError())).toBe(true)
+    expect(isReportedRehydrateFailure(new LoadAbortedError())).toBe(true)
+    expect(isReportedRehydrateFailure(new Error('Unknown reference type'))).toBe(false)
   })
 
   it('never throws: the reads already have their failure', () => {

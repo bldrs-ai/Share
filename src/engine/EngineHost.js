@@ -163,8 +163,12 @@ export class EngineLease {
       this.isForeground = isForeground
     }
     if (typeof phase === 'string') {
+      const wasRehydrating = isRehydrating(this)
       this.phase = phase
       this.hasBeenReady = this.hasBeenReady || phase === 'ready'
+      if (wasRehydrating && !isRehydrating(this)) {
+        this.host.readmit_(this)
+      }
     }
     if (typeof hasArtifact === 'boolean') {
       this.hasArtifact = hasArtifact
@@ -582,17 +586,26 @@ export class EngineHost {
    * incoming load's own owner, are never chosen: when nothing else is left the
    * load goes ahead over the limit, as the owner on screen must load.
    *
-   * @param {EngineLease} incoming not yet in the table
+   * The same pass runs again when a rehydrate first reports ready
+   * (`EngineLease#update`), with that lease as `incoming`: a load let in over
+   * the limits because the only owners left to evict were rehydrates still
+   * opening (`isRehydrating`) is evicted down to them now, rather than at the
+   * next acquire, which may never come (codex on #2448). The rehydrate itself
+   * is not chosen then: its reads are what it was opened for.
+   *
+   * @param {EngineLease} incoming the lease being admitted, not yet in the
+   *   table; or a live one, already counted, for the re-run
    */
   admit_(incoming) {
     const {maxLiveOwners, budgetBytes} = this.limits()
+    const isCounted = this.leases.get(incoming.id) === incoming
     for (;;) {
       const owners = this.countedOwners_()
       const isNewOwner = !owners.has(incoming.owner)
       const isOverCount = owners.size + (isNewOwner ? 1 : 0) > maxLiveOwners
       let reason = isOverCount ? EvictReason.COUNT : null
       if (reason === null && budgetBytes !== null) {
-        let total = this.incomingEstimate_(incoming)
+        let total = isCounted ? 0 : this.incomingEstimate_(incoming)
         for (const leases of owners.values()) {
           for (const lease of leases) {
             total += this.estimate_(lease) ?? 0
@@ -608,6 +621,18 @@ export class EngineHost {
         return
       }
       this.evictOwner_(victim, reason, owners.size)
+    }
+  }
+
+  /**
+   * Admission again for a rehydrate that has just reported ready (`admit_`).
+   *
+   * @param {EngineLease} lease
+   */
+  readmit_(lease) {
+    if (lease.state === LeaseState.LIVE && this.leases.get(lease.id) === lease && !lease.isUncounted &&
+      lease.kind !== 'mainThread') {
+      this.admit_(lease)
     }
   }
 

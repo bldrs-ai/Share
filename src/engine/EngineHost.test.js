@@ -410,6 +410,22 @@ describe('engine/EngineHost', () => {
       expect(rehydrating.state, 'ready: evictable as any other').toBe(LeaseState.EVICTED)
     })
 
+    // Codex on #2448: a load let in over the limits because the only owner
+    // left to evict was a rehydrate still opening must not stay over them
+    // until some later acquire. Red without the re-admission on ready: the
+    // other owner stays live, two engines for a cap of one.
+    it('evicts down to the limits when a rehydrate it could not evict reports ready, the rehydrate kept', async () => {
+      host.setLimitsOverride({maxLiveOwners: 1})
+      const rehydrating = await background(1, {phase: 'loading'}, {purpose: 'rehydrate'})
+      const over = await background(2)
+      expect(over.state, 'let in over the cap: nothing else to evict').toBe(LeaseState.LIVE)
+      rehydrating.update({phase: 'ready'})
+      expect(over.state).toBe(LeaseState.EVICTED)
+      expect(rehydrating.state, 'its reads are what it opened for').toBe(LeaseState.LIVE)
+      rehydrating.update({phase: 'ready'})
+      expect(rehydrating.state, 'once, on the first ready').toBe(LeaseState.LIVE)
+    })
+
     it('a test override replaces the numbers it names, and the kill switch still closes every switch', () => {
       host.setLimitsOverride({maxLiveOwners: 2})
       expect(host.limits()).toEqual(expect.objectContaining({maxLiveOwners: 2, maxScenes: 3}))

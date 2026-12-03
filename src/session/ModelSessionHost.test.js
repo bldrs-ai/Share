@@ -2,6 +2,7 @@ import {BufferGeometry, Mesh, MeshBasicMaterial} from 'three'
 import {EngineHost, EvictReason, LeaseState} from '../engine/EngineHost'
 import {attachEngineReads} from '../model/engineModelReads'
 import {addModelToRoot} from '../model/loadEvents'
+import {LoadAbortedError} from '../utils/loadAbort'
 import useStore from '../store/useStore'
 import {storeProjection, unbindSession} from '../store/modelProjection'
 import {loadedModelState} from './modelStateFields'
@@ -849,12 +850,78 @@ describe('session/ModelSessionHost', () => {
       const model = attachEngineReads({}, lease.engine)
       job.set({model})
       job.markReady()
-      openReady('B')
-      lease.update({isForeground: false})
-      await engineHost.whenEntryFree('')
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      await host.open('B').beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
       await expect(model.getItemProperties(7)).rejects.toBeInstanceOf(RehydrateUnavailableError)
       expect(reported).toEqual([['engine_rehydrate_unavailable', {why: 'noSource'}]])
       expect(captured).not.toHaveBeenCalled()
+    })
+
+    // Codex on #2448: the entry gate (EngineHost#whenEntryFree) evicts a
+    // rehydrate still opening, as it does any engine off screen on the entry,
+    // and is not held for it (layering.md §4.7). Red with the read's
+    // `ensureEngine` outside its retry: the read fails with the abort. Red
+    // without the restage ending the source: a second rehydrate opens the
+    // File the restage replaced.
+    it('a rehydrate evicted for its entry\'s restage: the read is told the source is gone, counted, never Sentry',
+      async () => {
+        const reported = []
+        const captured = jest.fn()
+        host.configure({reportEvent: (event, fields) => reported.push([event, fields]), captureRehydrateFailure: captured})
+        engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+        const {lease, model} = await openIfcReady('A')
+        await host.open('B').beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+        await flushMicrotasks()
+        expect(lease.state).toBe(LeaseState.EVICTED)
+        let opening
+        const acquire = jest.spyOn(engineHost, 'acquire').mockImplementation(async (meta) => {
+          const rehydrate = await EngineHost.prototype.acquire.call(engineHost, meta)
+          rehydrate.engine.open = jest.fn(() => new Promise((resolve) => {
+            opening = resolve
+          }))
+          return rehydrate
+        })
+        const read = model.getItemProperties(7)
+        await flushMicrotasks()
+        expect(acquire).toHaveBeenCalledTimes(1)
+        await engineHost.whenEntryFree('opfs/A/')
+        opening({modelID: 0, sourceMode: {mode: 'windowed', reason: 'indexReopen'}})
+        await expect(read).rejects.toBeInstanceOf(RehydrateUnavailableError)
+        expect(acquire, 'no second open of the replaced File').toHaveBeenCalledTimes(1)
+        expect(reported).toEqual([['engine_rehydrate_unavailable', {why: 'entryGone'}]])
+        expect(captured).not.toHaveBeenCalled()
+      })
+
+    it('a live engine evicted for its entry\'s restage leaves nothing to rehydrate from', async () => {
+      const reported = []
+      host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
+      const {lease, model} = await openIfcReady('A')
+      openReady('B')
+      await engineHost.whenEntryFree('opfs/A/')
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      const acquire = jest.spyOn(engineHost, 'acquire')
+      await expect(model.getItemProperties(7)).rejects.toBeInstanceOf(RehydrateUnavailableError)
+      expect(acquire).not.toHaveBeenCalled()
+      expect(reported).toEqual([['engine_rehydrate_unavailable', {why: 'entryGone'}]])
+    })
+
+    it('a read from a scene since dropped is given up, not rehydrated or counted', async () => {
+      const reported = []
+      host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {session: a, lease, model} = await openIfcReady('A')
+      await host.open('B').beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      const reads = model.engine
+      a.dropScene()
+      const acquire = jest.spyOn(engineHost, 'acquire')
+      await expect(reads.properties(7)).rejects.toBeInstanceOf(LoadAbortedError)
+      expect(acquire).not.toHaveBeenCalled()
+      expect(reported).toEqual([])
     })
 
     it('a session still loading whose engine is evicted gives its run up', async () => {

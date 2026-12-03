@@ -607,6 +607,13 @@ export class ModelSession {
     // scene goes or another run begins.
     this.rehydrating_ = null
     this.rehydrateFailure_ = null
+    // The scene a rehydrating read model was made for (`swapEvictedReads_`):
+    // a read from one made before the last drop or run is for a model no
+    // longer shown, and is given up rather than rehydrated or reported.
+    this.sceneGeneration_ = 0
+    // Its OPFS entry was replaced under it (a restage): nothing left to
+    // rehydrate from, until the next run (`ensureEngine`).
+    this.isSourceReplaced_ = false
     // What `load` last loaded, for `reload` (layering.md §4.6).
     this.source = null
     // Told when a run of this session has put its model up (`LoadJob#markReady`):
@@ -975,6 +982,10 @@ export class ModelSession {
       return
     }
     this.evictedFor = reason
+    if (reason === EvictReason.RESTAGE) {
+      this.rehydrateSource = null
+      this.isSourceReplaced_ = true
+    }
     const isBackground = !this.isActive() && this.host.held.has(this.id)
     if (!isSessionEvictionOn()) {
       if (this.loadState_ === LoadState.LOADING) {
@@ -1017,7 +1028,8 @@ export class ModelSession {
       const model = this.state.get(key)
       const engine = model?.engine
       if (engine && !engine.isRehydrating && !liveEngines.has(engine)) {
-        attachEngineReads(model, makeRehydratingEngine(engine, () => this.ensureEngine()))
+        const generation = this.sceneGeneration_
+        attachEngineReads(model, makeRehydratingEngine(engine, () => this.ensureEngine(generation)))
       }
     }
   }
@@ -1039,9 +1051,25 @@ export class ModelSession {
    * the reads after it are given that failure until the scene goes or a new
    * run begins.
    *
+   * The OPFS entry being replaced (`whenEntryFree`'s `restage`, layering.md
+   * §4.7) ends the source too: the File the run opened is a snapshot of the
+   * entry, which reads fail on once it is written, and a parse of the new
+   * entry would answer for another version of the model than the one shown.
+   * So a restage, of a live lease or of a rehydrate still opening, makes the
+   * reads after it unavailable (`entryGone`), counted, never Sentry. The
+   * restage is not held for a rehydrate (codex on #2448): the write is the
+   * foreground's staging, which would wait on a background open (a whole
+   * parse, where there is no sidecar) of a source it is about to replace.
+   *
+   * @param {number} [generation] the scene the asking read model was made
+   *   for (`swapEvictedReads_`); a read from an earlier one is given up
+   *   (`LoadAbortedError`)
    * @return {Promise<object>} the live EngineLease
    */
-  ensureEngine() {
+  ensureEngine(generation = this.sceneGeneration_) {
+    if (generation !== this.sceneGeneration_ || this.isClosed) {
+      return Promise.reject(new LoadAbortedError())
+    }
     for (const lease of this.leases) {
       if (lease.state === LeaseState.LIVE && lease.engine && lease.modelKey === this.modelKey) {
         return Promise.resolve(lease)
@@ -1053,11 +1081,15 @@ export class ModelSession {
     if (this.rehydrateFailure_ !== null) {
       return Promise.reject(this.rehydrateFailure_)
     }
+    if ([...this.leases].some(isRestaged)) {
+      this.rehydrateSource = null
+      this.isSourceReplaced_ = true
+    }
     const source = this.rehydrateSource
-    if (source === null || this.isClosed) {
+    if (source === null) {
       const error = new RehydrateUnavailableError()
       this.rehydrateFailure_ = error
-      this.host.reportEvent?.('engine_rehydrate_unavailable', {why: 'noSource'})
+      this.host.reportEvent?.('engine_rehydrate_unavailable', {why: this.isSourceReplaced_ ? 'entryGone' : 'noSource'})
       return Promise.reject(error)
     }
     const attempt = {lease: null}
@@ -1076,6 +1108,12 @@ export class ModelSession {
     }, (error) => {
       if (this.rehydrating_ === attempt) {
         this.rehydrating_ = null
+      }
+      if (isRestaged(attempt.lease)) {
+        // Given up for its entry's restage: the read that asked retries once
+        // (rehydratingEngine.js) and is told the source is gone.
+        this.rehydrateSource = null
+        this.isSourceReplaced_ = true
       }
       attempt.lease?.release()
       if (!(error instanceof LoadAbortedError)) {
@@ -1152,6 +1190,8 @@ export class ModelSession {
     attempt?.lease?.release()
     this.rehydrateFailure_ = null
     this.rehydrateSource = null
+    this.isSourceReplaced_ = false
+    this.sceneGeneration_++
   }
 
   /**
@@ -1548,6 +1588,16 @@ export class RehydrateUnavailableError extends Error {
     super('ModelSession#ensureEngine: no source to rehydrate the engine from')
     this.name = 'RehydrateUnavailableError'
   }
+}
+
+
+/**
+ * @param {object|null|undefined} lease
+ * @return {boolean} whether the engine host ended `lease` because its OPFS
+ *   entry is being replaced (`EngineHost#whenEntryFree`)
+ */
+function isRestaged(lease) {
+  return lease?.state === LeaseState.EVICTED && lease.endReason === EvictReason.RESTAGE
 }
 
 

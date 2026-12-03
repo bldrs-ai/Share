@@ -1,5 +1,6 @@
 import {captureException} from '@sentry/react'
 import {backgroundSessionsMode} from '../utils/backgroundSessionsMode'
+import {LoadAbortedError} from '../utils/loadAbort'
 
 
 /**
@@ -60,10 +61,19 @@ export function reportRehydrateFailure(error, {via, kind, source}, {capture = ca
 
 /**
  * @param {*} error
- * @return {boolean} whether `error` is a rehydrate failure already sent to
- *   Sentry by {@link reportRehydrateFailure}, so a reader's own report of it
- *   must be skipped
+ * @return {boolean} whether `error` is an evicted engine's read failing as
+ *   already reported, so a reader's own report of it must be skipped: a
+ *   rehydrate failure sent to Sentry by {@link reportRehydrateFailure}; one
+ *   with no source to reopen (`RehydrateUnavailableError`, counted in GA as
+ *   `engine_rehydrate_unavailable`, expected); or a read given up because
+ *   its scene was dropped or its rehydrate evicted (`LoadAbortedError`,
+ *   nothing to fix)
  */
 export function isReportedRehydrateFailure(error) {
-  return error !== null && typeof error === 'object' && reported.has(error)
+  if (error === null || typeof error !== 'object') {
+    return false
+  }
+  // By name: the class is the session layer's (session/modelSession.js),
+  // which this module, imported by a panel, does not pull in.
+  return reported.has(error) || error.name === 'RehydrateUnavailableError' || error instanceof LoadAbortedError
 }

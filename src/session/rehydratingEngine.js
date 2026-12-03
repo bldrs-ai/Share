@@ -24,6 +24,7 @@
 // here waits for the rehydrate instead; the Properties panel shows its
 // loading state meanwhile.
 import {ENGINE_CLOSED, ifcTypeName, makePropertiesApi} from '../engine/Engine'
+import {LoadAbortedError} from '../utils/loadAbort'
 
 
 /** The engine's asynchronous reads, which wait for an engine (Engine.js). */
@@ -71,7 +72,9 @@ export function makeRehydratingEngine(evicted, ensureEngine) {
 
 /**
  * Run one read on the session's live engine, rehydrating it if there is none;
- * once more if the engine was evicted while the read was in flight.
+ * once more if the engine went while the read was in flight, or the
+ * rehydrate it waited on was given up (evicted while it opened, say for its
+ * entry's restage: the second ask is then told why, codex on #2448).
  *
  * @param {function(): Promise<object>} ensureEngine
  * @param {string} name
@@ -80,15 +83,16 @@ export function makeRehydratingEngine(evicted, ensureEngine) {
  */
 async function readOnLiveEngine(ensureEngine, name, args) {
   for (let attempt = 0; ; attempt++) {
-    const lease = await ensureEngine()
-    const engine = lease.engine
+    let engine = null
     try {
+      const lease = await ensureEngine()
+      engine = lease.engine
       if (engine === null) {
         throw new Error(ENGINE_CLOSED)
       }
       return await engine[name](...args)
     } catch (e) {
-      if (attempt > 0 || !isClosedEngineError(e, engine)) {
+      if (attempt > 0 || !isEngineGoneError(e, engine)) {
         throw e
       }
     }
@@ -98,9 +102,12 @@ async function readOnLiveEngine(ensureEngine, name, args) {
 
 /**
  * @param {*} error
- * @param {object|null} engine
- * @return {boolean} whether the read failed because its engine went
+ * @param {object|null} engine the engine the read ran on, or null when it
+ *   never got one
+ * @return {boolean} whether the read failed because its engine, or the
+ *   rehydrate it waited on, went
  */
-function isClosedEngineError(error, engine) {
-  return engine === null || engine.closed === true || String(error?.message ?? '').includes(ENGINE_CLOSED)
+function isEngineGoneError(error, engine) {
+  return error instanceof LoadAbortedError || engine?.closed === true ||
+    String(error?.message ?? '').includes(ENGINE_CLOSED)
 }

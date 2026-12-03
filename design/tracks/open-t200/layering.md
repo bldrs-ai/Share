@@ -2965,9 +2965,22 @@ Two more things land here:
     `source`; `LoadJob#enginePort` records it for the current run).
     A rehydrate lease is not chosen as a victim until it reports
     `ready` (`EngineHost#isRehydrating`), so two rehydrates at the cap
-    cannot evict each other forever. A read whose engine goes under it
-    is retried once. A failure is stored, so the reads after it fail
-    the same way without a second attempt or a second report.
+    cannot evict each other forever; when it does, admission runs again
+    with it as the incoming lease (`EngineHost#readmit_`), so a load let
+    in over the limits while it was protected is evicted then, not at
+    some later acquire. A read whose engine goes under it, or whose
+    rehydrate is given up, is retried once. A failure is stored, so the
+    reads after it fail the same way without a second attempt or a
+    second report. The entry gate (`whenEntryFree`, §4.7) still evicts a
+    rehydrate that is opening and is not held for it: the write is the
+    foreground's staging, and the File the rehydrate opens is the entry
+    about to be replaced. A restage, of a live lease or of a rehydrate,
+    ends the source: the reads after it are unavailable
+    (`engine_rehydrate_unavailable {why: 'entryGone'}`), never a second
+    open of the replaced File. A read from a rehydrating read model made
+    for a scene since dropped is given up (`LoadAbortedError`), neither
+    rehydrated nor counted. The Properties panel skips its own Sentry
+    report for all three (`app/reportRehydrateFailure.js#isReportedRehydrateFailure`).
   - *Over the count, dormant.* `ModelSessionHost#holdSceneCount_`'s
     step is `goDormant_()`: the least-losing background session's scene
     and leases go, its state stays, `DORMANT`, and a return is a
@@ -2994,8 +3007,9 @@ Two more things land here:
   - *Reported.* GA (cookieless session events): `model_session_dormant`
     {tier, format, size_class} once per dormancy; `engine_rehydrated`
     {via: sidecar | reparse, format, size_class, ms_bucket};
-    `engine_rehydrate_unavailable` {why: noSource} for an eviction of a
-    model with no OPFS source to reopen. Sentry, `error`:
+    `engine_rehydrate_unavailable` {why: noSource | entryGone} for an
+    eviction of a model with no OPFS source to reopen, or whose entry was
+    replaced. Sentry, `error`:
     `app/reportRehydrateFailure.js`, fingerprint
     `['engine-rehydrate-failed', kind]`, injected into the session host
     (the session layer imports no Sentry).
