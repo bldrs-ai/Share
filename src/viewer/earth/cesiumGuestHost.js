@@ -216,9 +216,18 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
    * @param {object} msg
    */
   function onMessage(msg) {
+    if (failed) {
+      return
+    }
     if (msg?.type === 'cesium:status') {
-      if (!status && !(msg.guest >= MIN_GUEST_VERSION)) {
-        console.warn(`[cesium guest host] the guest page speaks protocol ${msg.guest}; this host needs ${MIN_GUEST_VERSION}`)
+      // An older guest (or one with no version) may ignore `tiles` and the
+      // host's view fields: refuse it, so the viewer drops the layer and
+      // brings its own ground back rather than wait on frames that may be
+      // wrong or never come.
+      if (!(msg.guest >= MIN_GUEST_VERSION)) {
+        const spoken = String(msg.guest).slice(0, MAX_MESSAGE_CHARS)
+        fail(new Error(`the guest page speaks protocol ${spoken}; this host needs ${MIN_GUEST_VERSION}`))
+        return
       }
       if (msg.tilesLoaded && !status?.tilesLoaded) {
         settleUntil = performance.now() + SETTLE_MS
