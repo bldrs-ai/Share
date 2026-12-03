@@ -268,6 +268,46 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     }), {message: 'the link\'s camera, not the pose A was left at'}).toEqual(linkPose)
   })
 
+  // Codex on #2445, round 4: the session host binds a kept session's state
+  // already ready, synchronously, while B's live `#d:` term is still
+  // subscribed (Residency/LiveDisplayLink.jsx). It wrote A's kept display
+  // over the entry's own `#d:` before ResidencyControl read it, so A came
+  // back in wireframe under a link that said shaded.
+  test('a return through an entry with its own `#d:` shows it while B\'s display term is live', async ({page}) => {
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+    // A's kept display: wireframe, by the page, so A's own term stays off.
+    await page.evaluate(() => (window as any).store.getState().setDisplayOverride({kind: 'model'}, {shading: 'wireframe'}))
+
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'B')
+    // B's term live: the user's own hide (app/shortcutKeys.js).
+    const pickedInB = await pickMiddle(page)
+    await page.locator('#viewer-container canvas').first().focus()
+    await page.keyboard.press('KeyH')
+    await expect.poll(() => displayTerm(page), {message: 'B\'s #d: term, live'}).toContain(`hide=e${pickedInB[0]}`)
+
+    await page.evaluate(({path}) => {
+      const at = `${location.pathname}${location.search}${location.hash}`
+      const idx = window.history.state?.idx ?? 0
+      window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '', `${path}#d:wire=0`)
+      window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
+      window.history.back()
+    }, {path: `${BOX_PATH}${WORKSPACE}`})
+    await waitForModelOtherThan(page, 'B')
+    await waitForModelSettled(page)
+
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.A.deref()
+    }), 'A shown again, not loaded again').toBe(true)
+    expect(Object.values((await modelView(page)).overrides).map((override: any) => override.appearance.shading),
+      'the link\'s display, not the kept one').toEqual(['shaded'])
+    expect(await displayTerm(page), 'the link\'s #d: term, as it came').toBe('d:wire=0')
+  })
+
   // Codex on #2445, round 3: a return put A's kept planes back in the
   // clipper only, so A showed cut while the Section menu showed no cut, and
   // a click on that axis added a second plane. Before that, the switch's

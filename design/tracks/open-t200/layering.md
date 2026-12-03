@@ -2794,6 +2794,15 @@ one session; the drawer UI is theirs. With it, the drawer's
     a `#sel:` element path changes, and its debounced write was dropped
     by the `#sel:` writer's history entry; it now keys by the model's
     path and writes a live term at once when the model becomes ready.
+  - *A live `#d:` term writes only for its own model* (codex, round 4).
+    The host's leave and bind are synchronous store writes, and the bind
+    shows a kept session already ready, so the left model's still
+    subscribed term heard that rise and wrote the kept display over the
+    incoming link's `#d:` before ResidencyControl read it. Its switch now
+    also requires the store's model to be its own, as the camera's
+    (`modelPath`), the cut's (`writeDraggedPlanes`) and `#sel:`'s writers
+    already did. Binding the session unready instead would have fixed
+    only this moment of this path.
   - *`workspaceCapture` stays.* It is the armed "add the next model
     opened to project P", kept in `sessionStorage` across a reload; the
     session list holds what is open, not that intent, so it does not
@@ -2810,7 +2819,8 @@ one session; the drawer UI is theirs. With it, the drawer's
   `Containers/viewTermsSeam.test.js`, `CutPlaneMenu.test.jsx`
   (`applyCutPlaneTerms`), and the E2E `session/backgroundSessions.spec.ts`
   (desktop and mobile: the restore walk with `#sel:` and `#d:`; a return
-  through a link's `#c:`, `#sel:` and `#d:`; a cut kept across a return,
+  through a link's `#c:`, `#sel:` and `#d:`; a return through a link's
+  `#d:` while the left model's display term is live; a cut kept across a return,
   with the Section menu's toggle; a return through a link's `?q=` and
   `#cp:`; and scenes held at 2 over four opens, a GLB among them, with the
   closed models collected).

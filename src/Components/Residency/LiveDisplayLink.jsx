@@ -56,7 +56,21 @@ export default function LiveDisplayLink() {
     const path = modelFileInPath(window.location.pathname) ?? window.location.pathname
     const term = createLiveTerm({
       write: () => writeLiveDisplay(model, viewer),
-      isEnabled: () => useStore.getState().isModelReady && useStore.getState().isDisplayInUrl,
+      // Only while the store shows THIS term's model. A switch writes the
+      // next model's state into the store synchronously, and this
+      // subscriber hears it before React re-renders and this effect's cleanup
+      // drops the term: a return to a model kept in the background (open-t200
+      // slice 3b) binds its session already ready, so a live term of the left
+      // model saw the rise and wrote the kept model's display over the
+      // incoming link's `#d:` before ResidencyControl and CadView's view-terms
+      // step had read it (codex on #2445, round 4). Read when a write is
+      // scheduled and when it fires, as every live term's switch is
+      // (viewLink.js#createLiveTerm). The other writers key on the model the
+      // same way: SelectionHashWriter, CutPlaneMenu#writeDraggedPlanes.
+      isEnabled: () => {
+        const state = useStore.getState()
+        return state.model === model && state.isModelReady && state.isDisplayInUrl
+      },
     })
     // Either way the user makes it live, the route stays live for the session.
     const {start, commit} = term

@@ -133,6 +133,36 @@ describe('Residency/LiveDisplayLink', () => {
     expect(window.location.hash).toBe('#d:res=60')
   })
 
+  // Codex on #2445, round 4: a return to a model kept in the background
+  // (open-t200 slice 3b) binds its session in the store synchronously,
+  // already ready, while this model's term is still subscribed: the term
+  // must not write the kept model's display into the link it was opened by.
+  it('writes nothing while the store shows another model, as a switch binds the next one', async () => {
+    render(<LiveDisplayLink/>)
+    await setResidency(40)
+    noteUserDisplayChange()
+    await settle()
+    expect(window.location.hash).toBe('#d:res=40')
+    // The link back to the kept model, with its own `#d:`.
+    window.history.replaceState(null, '', '/share/v/p/other.ifc#d:res=60')
+    // In one act, as the session host's leave and bind are one synchronous
+    // call: the store's subscribers hear both writes before React re-renders
+    // and this term's effect is cleaned up. The leave writes the defaults;
+    // the bind writes the kept session's state in one write.
+    const kept = {userData: {}}
+    await act(() => {
+      useStore.setState({model: null, isModelReady: false, displayOverrides: {}})
+      useStore.setState({
+        model: kept,
+        isModelReady: true,
+        displayOverrides: {model: {scope: {kind: 'model'}, appearance: {residency: {percent: 30, metric: ResidencyMetric.OCCUPANCY}}}},
+      })
+    })
+    expect(window.location.hash).toBe('#d:res=60')
+    await settle()
+    expect(window.location.hash).toBe('#d:res=60')
+  })
+
   // Open-t200 slice 3b: a return to a model kept in the background opens its
   // route with no element in it, where the user made the term live at an
   // element's path.
