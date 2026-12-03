@@ -1,0 +1,129 @@
+/* eslint-disable no-magic-numbers */
+import {Group, Matrix4, PerspectiveCamera, Vector3} from 'three'
+import {EARTH_FRAME_KEY, renderToEcefMatrix} from '../../model/earthFrame'
+import {geodeticToEcef} from '../../utils/wgs84'
+import {RenderPass} from 'postprocessing'
+import {canShowEarth, earthLayerFor, earthPassIndex} from './earthLayer'
+
+
+const mockIsFeatureEnabled = jest.fn(() => true)
+jest.mock('../../FeatureFlags', () => ({
+  isFeatureEnabled: (name) => mockIsFeatureEnabled(name),
+}))
+const mockRequestPaint = jest.fn()
+jest.mock('../three/renderDemand', () => ({
+  requestPaint: () => mockRequestPaint(),
+}))
+// The guest page is a cross-origin iframe; its host is checked against
+// celestiary's example host in the browser, not here.
+const mockHost = {setCamera: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn()}
+const mockCreateHost = jest.fn(() => mockHost)
+jest.mock('./cesiumGuestHost', () => ({
+  createCesiumGuestHost: (opts) => mockCreateHost(opts),
+}))
+
+
+// Zürich, as an IfcSite would give it.
+const FRAME = {lat: 47.3769, lon: 8.5417, height: 408, trueNorth: [0, 1], source: 'ifcSite'}
+
+
+/** @return {object} a model root with an Earth frame and no stamp */
+function locatedModel() {
+  const model = new Group()
+  model.userData[EARTH_FRAME_KEY] = FRAME
+  return model
+}
+
+
+/** @return {object} the parts of a ShareViewer the layer touches */
+function fakeViewer() {
+  const toneMappingPass = {name: 'tone'}
+  const passes = [{name: 'render'}, {name: 'ao'}, toneMappingPass]
+  const composer = {
+    passes,
+    addPass: jest.fn((pass, at) => passes.splice(at, 0, pass)),
+    removePass: jest.fn((pass) => passes.splice(passes.indexOf(pass), 1)),
+  }
+  const canvas = document.createElement('canvas')
+  document.body.appendChild(canvas)
+  return {
+    context: {
+      getRenderer: () => ({domElement: canvas}),
+      getCamera: () => new PerspectiveCamera(),
+    },
+    postProcessor: {getComposer: composer, _toneMappingPass: toneMappingPass},
+  }
+}
+
+
+describe('viewer/earth/earthLayer', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockIsFeatureEnabled.mockReturnValue(true)
+  })
+
+  it('shows the Earth only for a located model, behind the flag, with the look on', () => {
+    const viewer = fakeViewer()
+    expect(canShowEarth(viewer, locatedModel())).toBe(true)
+    expect(canShowEarth(viewer, new Group())).toBe(false)
+    expect(canShowEarth({...viewer, postProcessor: {getComposer: {}, _toneMappingPass: null}}, locatedModel()))
+      .toBe(false)
+    mockIsFeatureEnabled.mockReturnValue(false)
+    expect(canShowEarth(viewer, locatedModel())).toBe(false)
+    expect(earthLayerFor(viewer, locatedModel())).toBeNull()
+    expect(mockCreateHost).not.toHaveBeenCalled()
+  })
+
+  it('composes before tone mapping, on open tiles, and comes out at dispose', () => {
+    const viewer = fakeViewer()
+    const passes = viewer.postProcessor.getComposer.passes
+    const layer = earthLayerFor(viewer, locatedModel())
+    expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'EarthPass', 'tone'])
+    const opts = mockCreateHost.mock.calls[0][0]
+    expect(opts.tiles).toBe('open')
+    // A guest frame asks for a paint: render on demand paints nothing else.
+    opts.onFrame()
+    expect(mockRequestPaint).toHaveBeenCalled()
+    layer.dispose()
+    expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'tone'])
+    expect(mockHost.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the viewer once the guest page fails, so it can drop the layer', () => {
+    const onFailed = jest.fn()
+    const layer = earthLayerFor(fakeViewer(), locatedModel(), {onFailed})
+    expect(onFailed).not.toHaveBeenCalled()
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    mockCreateHost.mock.calls[0][0].onError(new Error('no answer'))
+    expect(onFailed).toHaveBeenCalledWith(layer)
+    expect(console.warn).toHaveBeenCalledWith('Earth layer:', expect.any(Error))
+    console.warn.mockRestore()
+  })
+
+  it('goes before the hover overlay\'s cache pass, so a full paint\'s cache holds it', () => {
+    const render = Object.create(RenderPass.prototype)
+    const ao = {name: 'ao', bakesIntoHoverCache: true}
+    const hover = {name: 'hover'}
+    const tone = {name: 'tone'}
+    expect(earthPassIndex([render, ao, hover, tone], tone)).toBe(2)
+    expect(earthPassIndex([render, hover, tone], tone)).toBe(1)
+    // No RenderPass to anchor to: before tone mapping.
+    expect(earthPassIndex([ao, tone], tone)).toBe(1)
+  })
+
+  it('puts the model\'s origin at its place on Earth, wherever the model is placed', () => {
+    const model = locatedModel()
+    // A placement the viewer made (a recentre): the world moves, the place
+    // on Earth of the model's own origin doesn't.
+    model.position.set(120, -4, 33)
+    const layer = earthLayerFor(fakeViewer(), model)
+    const origin = model.localToWorld(new Vector3())
+    const ecef = origin.applyMatrix4(layer.worldToEcefNow())
+    const expected = geodeticToEcef(FRAME.lat, FRAME.lon, FRAME.height)
+    expect(ecef.distanceTo(new Vector3(...expected))).toBeLessThan(1e-3)
+    // And it's the model's render → ECEF after the placement is undone.
+    const direct = renderToEcefMatrix(FRAME, model.userData)
+    const viaWorld = new Matrix4().multiplyMatrices(layer.worldToEcefNow(), model.matrixWorld)
+    viaWorld.elements.forEach((v, i) => expect(v).toBeCloseTo(direct.elements[i], 6))
+  })
+})

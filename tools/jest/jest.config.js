@@ -27,6 +27,9 @@ export default {
   ],
   moduleNameMapper: {
     '^.+\\.css$': 'identity-obj-proxy',
+    // Its `exports` offer only an `import` condition, which jest's resolver
+    // under jsdom doesn't take (viewer/earth/cesiumGuestHost.js).
+    '^@pablo-mayrgundter/portal-netgl/core$': '<rootDir>/node_modules/@pablo-mayrgundter/portal-netgl/dist/core.js',
   },
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'node'],
   // Coverage is opt-in via `bun run test-src --coverage` (or the dedicated
