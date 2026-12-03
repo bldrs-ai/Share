@@ -3044,6 +3044,37 @@ Two more things land here:
   properties, rehydrates one engine that a second read shares; the 3b
   close over three mesh models under the kill switch).
 
+- **Trying it by hand** (3b-i, 3b-ii and 4 together; a deploy preview
+  of the top of the stack, with `?feature=workspace`). A desktop keeps
+  up to 3 models live and a phone 2, within a byte budget of half
+  `navigator.deviceMemory` up to 4 GiB (`engine/engineBudget.js`).
+  Switch through the drawer, the Open dialog's samples, links, and
+  Back/Forward. The drawer navigates to the model's path with no hash,
+  so a return through it takes the kept camera; a link with its own
+  `#c:` pins the camera instead (3b-i, review round 2).
+  1. *Resume (3b-i):* select and orbit A, open B, return to A: ready in
+     about 0.1 s, same selection, camera and hides.
+  2. *Finish then rest (3b-ii):* leave a large model mid-load for a
+     small one; it finishes, writes its GLB and rests. Returning is a
+     cache hit; returning while it still loads joins that load.
+  3. *Dormant (4):* open 4 or 5 models in a row and return to the
+     first: a cache-hit open with its selection, hides and camera.
+  4. *Eviction keeps the scene (4):* fill the byte budget with large
+     models and return to an early one: the same scene at once, and
+     its first Properties or tree read rehydrates an engine.
+  5. *Link terms win:* return through a link with `#c:`, `#sel:` or
+     `#d:`; the link's terms are shown over the kept state.
+
+  The rollbacks, one pass each: `disableSessionEviction` (3b's close
+  over the count), `disableBackgroundSessions` (one live model under
+  `workspace`), `disableSingleViewer`. The session and engine
+  snapshots the E2Es read (`window.__bldrsModelSessions()`,
+  `window.__bldrsEngineHost.snapshot()`) are installed in test builds
+  only (`BaseRoutes.jsx`), not in a deploy preview; there, the load
+  report's "i" dialog, the browser's task manager and its worker list
+  show the same things. No component renders `dormant`, `paused` or
+  `evicted` yet.
+
 ## 8. Risks and hard parts
 
 - **`Loader.js` is 3,172 lines and stays one file.** The adapter keeps
