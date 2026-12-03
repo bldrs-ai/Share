@@ -233,6 +233,17 @@ export const flags = [
   // before any URL flag, so a `?feature=workspace` link cannot widen the cap.
   // Declared in slice 1b, before anything widens the cap.
   {name: 'disableBackgroundSessions', isActive: false},
+  // OFF-switch for slice 4 of design/tracks/open-t200/layering.md (eviction
+  // and rehydrate, under `workspace`): an engine evicted from a background
+  // session keeps its scene and its reads rehydrate an engine on demand, and
+  // a session over the scene count goes dormant (scene dropped, state kept)
+  // rather than being closed. `?feature=disableSessionEviction` puts slice
+  // 3b's behaviour back for this session (the over-count session closed, an
+  // evicted one dropped and loaded again on its return), for a bug that looks
+  // like an evicted model answering wrong; `isActive: true` here is the PROD
+  // ROLLBACK, read before any URL flag (utils/backgroundSessionsMode.js
+  // #isSessionEvictionOn).
+  {name: 'disableSessionEviction', isActive: false},
   // One viewer for the page (open-205 #2011 decisions 7 and 9; slices 2c–2e
   // of design/tracks/open-t200/layering.md, engine-worker.md §5.2a). 2c: a
   // theme change sets the background and the highlight in place instead of

@@ -21,6 +21,15 @@ const EVICTED = {
   live_engines: '3', form_factor: 'desktop', session_id: SESSION,
 }
 const RESTARTED = {event: 'session_restarted', reason: 'bytes', open_kind: 'in_app', form_factor: 'mobile', session_id: SESSION}
+const DORMANT = {
+  event: 'session_dormant', tier: 'noArtifact', format: 'other', size_class: 'unknown', form_factor: 'desktop',
+  session_id: SESSION,
+}
+const REHYDRATED = {
+  event: 'engine_rehydrated', via: 'sidecar', format: 'step', size_class: '<10MB', ms_bucket: '1-3s',
+  form_factor: 'desktop', session_id: SESSION,
+}
+const UNAVAILABLE = {event: 'engine_rehydrate_unavailable', why: 'noSource', form_factor: 'mobile', session_id: SESSION}
 
 
 /**
@@ -34,7 +43,13 @@ function parse(report) {
 
 describe('privacy/sessionEventReport', () => {
   it('names the GA events the slice\'s Reported Conditions name', () => {
-    expect(SESSION_EVENT_NAMES).toEqual({engine_evicted: 'engine_evicted', session_restarted: 'model_session_restarted'})
+    expect(SESSION_EVENT_NAMES).toEqual({
+      engine_evicted: 'engine_evicted',
+      session_restarted: 'model_session_restarted',
+      session_dormant: 'model_session_dormant',
+      engine_rehydrated: 'engine_rehydrated',
+      engine_rehydrate_unavailable: 'engine_rehydrate_unavailable',
+    })
   })
 
   // Written out, as a base leaf the function bundles; held equal to the
@@ -44,6 +59,10 @@ describe('privacy/sessionEventReport', () => {
       expect(new Set(SESSION_EVENT_FIELDS.engine_evicted.reason)).toEqual(new Set([...Object.values(EvictReason), 'other']))
       expect(SESSION_EVENT_FIELDS.session_restarted.reason).toBe(SESSION_EVENT_FIELDS.engine_evicted.reason)
       expect(new Set(SESSION_EVENT_FIELDS.engine_evicted.tier)).toEqual(new Set([...Object.values(EvictTier), 'other']))
+      // Slice 4's events share the lists, so one fix reaches all of them.
+      expect(SESSION_EVENT_FIELDS.session_dormant.tier).toBe(SESSION_EVENT_FIELDS.engine_evicted.tier)
+      expect(SESSION_EVENT_FIELDS.engine_rehydrated.size_class).toBe(SESSION_EVENT_FIELDS.engine_evicted.size_class)
+      expect(SESSION_EVENT_FIELDS.engine_rehydrated.format).toBe(SESSION_EVENT_FIELDS.engine_evicted.format)
     })
 
     it('size_class: every class utils/sizeClass gives; open_kind: OpenKind\'s', () => {
@@ -65,7 +84,10 @@ describe('privacy/sessionEventReport', () => {
     expect(sessionEventFields('subscribed', {})).toBeNull()
   })
 
-  it.each([['engine_evicted', EVICTED], ['session_restarted', RESTARTED]])('accepts a %s report as it is', (_, report) => {
+  it.each([
+    ['engine_evicted', EVICTED], ['session_restarted', RESTARTED], ['session_dormant', DORMANT],
+    ['engine_rehydrated', REHYDRATED], ['engine_rehydrate_unavailable', UNAVAILABLE],
+  ])('accepts a %s report as it is', (_, report) => {
     expect(parse(report)).toEqual(report)
   })
 

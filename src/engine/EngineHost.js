@@ -137,6 +137,10 @@ export class EngineLease {
     this.isForeground = meta.isForeground !== false
     this.lastForegroundAt = this.isForeground ? host.now() : 0
     this.phase = 'loading'
+    // A rehydrating lease (`purpose: 'rehydrate'`) is not evicted until its
+    // holder first says it is ready (layering.md §4.2): evicting the engine
+    // a read is waiting on would only start the rehydrate over.
+    this.hasBeenReady = false
     this.hasArtifact = false
     this.queuedBytes = 0
     this.evictListeners = []
@@ -160,6 +164,7 @@ export class EngineLease {
     }
     if (typeof phase === 'string') {
       this.phase = phase
+      this.hasBeenReady = this.hasBeenReady || phase === 'ready'
     }
     if (typeof hasArtifact === 'boolean') {
       this.hasArtifact = hasArtifact
@@ -622,8 +627,9 @@ export class EngineHost {
 
   /**
    * The background owner to evict: the lowest tier, then the least recently
-   * on screen. Never an owner any of whose leases is in the foreground, and
-   * never `except` (the incoming load's).
+   * on screen. Never an owner any of whose leases is in the foreground or a
+   * rehydrate not yet ready (layering.md §4.2), and never `except` (the
+   * incoming load's).
    *
    * @param {Map<*, Array<EngineLease>>} owners
    * @param {*} except
@@ -632,7 +638,7 @@ export class EngineHost {
   chooseVictim_(owners, except) {
     let best = null
     for (const [owner, leases] of owners) {
-      if (owner === except || leases.some((lease) => lease.isForeground)) {
+      if (owner === except || leases.some((lease) => lease.isForeground || isRehydrating(lease))) {
         continue
       }
       const tier = tierOf(leases)
@@ -779,6 +785,15 @@ export class EngineHost {
     }
     return engine
   }
+}
+
+
+/**
+ * @param {EngineLease} lease
+ * @return {boolean} a rehydrate whose holder has not said it is ready
+ */
+function isRehydrating(lease) {
+  return lease.purpose === 'rehydrate' && !lease.hasBeenReady
 }
 
 

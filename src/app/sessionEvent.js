@@ -14,6 +14,9 @@ export const SESSION_EVENT_PATH = '/.netlify/functions/session-event'
 export const SESSION_EVENTS = Object.freeze({
   ENGINE_EVICTED: 'engine_evicted',
   SESSION_RESTARTED: 'session_restarted',
+  SESSION_DORMANT: 'session_dormant',
+  ENGINE_REHYDRATED: 'engine_rehydrated',
+  ENGINE_REHYDRATE_UNAVAILABLE: 'engine_rehydrate_unavailable',
 })
 
 

@@ -1,9 +1,11 @@
 import {BufferGeometry, Mesh, MeshBasicMaterial} from 'three'
 import {EngineHost, EvictReason, LeaseState} from '../engine/EngineHost'
+import {attachEngineReads} from '../model/engineModelReads'
 import {addModelToRoot} from '../model/loadEvents'
 import useStore from '../store/useStore'
 import {storeProjection, unbindSession} from '../store/modelProjection'
-import {LoadState, ModelSessionHost, ReturnKind} from './modelSession'
+import {loadedModelState} from './modelStateFields'
+import {LoadState, ModelSessionHost, RehydrateUnavailableError, ReturnKind} from './modelSession'
 
 
 /**
@@ -24,13 +26,17 @@ describe('session/ModelSessionHost', () => {
     Object.defineProperty(window, 'location', {writable: true, value: {...originalLocation, search}})
   }
 
-  /** @return {object} an Engine double */
+  /** @return {object} an Engine double: what a rehydrate opens and reads, too */
   function makeFakeEngine() {
-    const engine = {kind: 'worker', closed: false}
+    const engine = {kind: 'worker', closed: false, capabilities: {gridAxes: true}}
     engine.close = jest.fn(() => {
       engine.closed = true
       return Promise.resolve()
     })
+    engine.open = jest.fn(() => Promise.resolve({modelID: 0, sourceMode: {mode: 'windowed', reason: 'indexReopen'}}))
+    engine.properties = jest.fn((id) => (engine.closed ?
+      Promise.reject(new Error('engine session closed')) : Promise.resolve({expressID: id})))
+    engine.spill = jest.fn(() => Promise.resolve({}))
     return engine
   }
 
@@ -76,47 +82,55 @@ describe('session/ModelSessionHost', () => {
     return new Promise((resolve) => setTimeout(resolve, 0))
   }
 
+  // Slice 4 (layering.md §7 "4"): past the count, the least-loss background
+  // session goes dormant (`dropScene`: scene and engines dropped, state and
+  // key kept), where 3b closed it ('the kill switch', below).
   describe('the scene count', () => {
-    it('with maxScenes 2, three mesh sessions opened in turn leave two, the first closed with its root freed', () => {
+    it('with maxScenes 2, three mesh sessions opened in turn leave two scenes, the first dormant with its root freed', () => {
       engineHost.setLimitsOverride({maxScenes: 2})
       const a = openReady('A')
       const b = openReady('B')
       expect(b.isActive()).toBe(true)
-      expect(a.isClosed, 'kept: under the count').toBe(false)
+      expect(a.loadState, 'kept: under the count').toBe(LoadState.READY)
       const c = openReady('C')
-      expect(a.isClosed).toBe(true)
+      expect(a.loadState).toBe(LoadState.DORMANT)
+      expect(a.isClosed, 'dormant, not closed').toBe(false)
       expect(a.root.children).toHaveLength(0)
       expect([b.isClosed, c.isClosed]).toEqual([false, false])
       expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(2)
+      expect(host.sessions().map((row) => row.stage)).toEqual(['dormant', 'ready', 'ready'])
     })
 
-    it('closes a ready session with no artifact before one still capturing, whichever was on screen last', () => {
+    it('drops a ready session with no artifact before one still capturing, whichever was on screen last', () => {
       engineHost.setLimitsOverride({maxScenes: 3})
       const writing = openReady('writing', {isCacheWriteInFlight: true})
       const meshOnly = openReady('meshOnly')
       openReady('third')
       // `writing` was on screen first, so LRU alone would pick it.
       openReady('fourth')
-      expect(meshOnly.isClosed).toBe(true)
-      expect(writing.isClosed).toBe(false)
+      expect(meshOnly.loadState).toBe(LoadState.DORMANT)
+      expect(writing.loadState).toBe(LoadState.READY)
     })
 
-    it('does not count a session at rest, and counts it again when a return builds its scene', async () => {
+    it('does not count a session at rest or dormant, and counts it again when a return builds its scene', async () => {
       engineHost.setLimitsOverride({maxScenes: 2})
       const a = openReady('A', {glbArtifact: {bytes: 1}})
-      openReady('B')
+      const b = openReady('B')
       await flushMicrotasks()
       expect(a.loadState).toBe(LoadState.CACHED)
       const c = openReady('C')
       expect(a.isClosed, 'no scene to count').toBe(false)
+      expect(b.loadState, 'none to drop either').toBe(LoadState.READY)
       expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(2)
-      // Back to A: its run builds a scene again, so B, the oldest kept, goes.
+      // Back to A: its run builds a scene again, so B, the oldest kept, goes
+      // dormant.
       expect(host.open('A') === a).toBe(true)
-      expect(host.held.size).toBe(2)
-      expect(c.isClosed).toBe(false)
+      expect(b.loadState).toBe(LoadState.DORMANT)
+      expect(c.loadState).toBe(LoadState.READY)
+      expect(host.held.size, 'every session still held').toBe(3)
     })
 
-    it('within a tier, closes the least recently on screen', () => {
+    it('within a tier, drops the least recently on screen', () => {
       engineHost.setLimitsOverride({maxScenes: 2})
       const a = openReady('A')
       const b = openReady('B')
@@ -124,20 +138,20 @@ describe('session/ModelSessionHost', () => {
       // never diffed: a session reaches the whole store.
       expect(host.open('A') === a, 'A shown again').toBe(true)
       openReady('C')
-      expect(b.isClosed).toBe(true)
-      expect(a.isClosed).toBe(false)
+      expect(b.loadState).toBe(LoadState.DORMANT)
+      expect(a.loadState).toBe(LoadState.READY)
     })
 
     // The count runs once the left session has been left, so the one on
     // screen before is a background one by then, and the one being opened is
-    // still loading, the last tier: no session the count could choose loses
-    // less, until 3b-ii keeps a loading one.
-    it('at maxScenes 1 keeps only the session opened', () => {
+    // never chosen.
+    it('at maxScenes 1 keeps a scene for only the session opened', () => {
       engineHost.setLimitsOverride({maxScenes: 1})
       openReady('A')
       const b = openReady('B')
       expect(b.isActive()).toBe(true)
-      expect(host.sessions().map((row) => row.modelKey)).toEqual(['B'])
+      expect(host.sessions().map((row) => [row.modelKey, row.loadState]))
+        .toEqual([['A', LoadState.DORMANT], ['B', LoadState.READY]])
     })
 
     it('outside workspace every switch is a close, as at cap 1', () => {
@@ -297,7 +311,7 @@ describe('session/ModelSessionHost', () => {
       expect(a.loadState).toBe(LoadState.CACHED)
     })
 
-    it('a session waiting to rest rests, state kept, rather than being closed by the scene count', async () => {
+    it('a session waiting to rest goes dormant, state kept, when the scene count needs its scene', async () => {
       engineHost.setLimitsOverride({maxScenes: 2})
       host.whenIdle = () => undefined
       const {session: a, job} = await openLoading('A')
@@ -308,7 +322,7 @@ describe('session/ModelSessionHost', () => {
       job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false})
       host.open('C', {path: '/share/v/p/C.ifc'})
       expect(a.isClosed, 'kept').toBe(false)
-      expect(a.loadState).toBe(LoadState.CACHED)
+      expect(a.loadState).toBe(LoadState.DORMANT)
       expect(a.state.get('selectedElements')).toEqual(['7'])
     })
 
@@ -378,7 +392,7 @@ describe('session/ModelSessionHost', () => {
       expect(await late).toBe(true)
     })
 
-    it('a session evicted while it loads in the background drops its run and scene; the return loads it again', async () => {
+    it('a session evicted while it loads in the background is paused, its scene kept; the return loads it again', async () => {
       engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
       const {session: a, job, lease} = await openLoading('A')
       const b = host.open('B')
@@ -386,13 +400,255 @@ describe('session/ModelSessionHost', () => {
       await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
       await flushMicrotasks()
       expect(lease.state).toBe(LeaseState.EVICTED)
-      expect(a.loadState).toBe(LoadState.EVICTED)
+      expect(a.loadState).toBe(LoadState.PAUSED)
+      expect(host.sessions()[0].stage).toBe('paused')
       expect(job.signal.aborted).toBe(true)
-      expect(a.root.children).toHaveLength(0)
+      expect(a.root.children, 'an eviction never drops a scene').toHaveLength(1)
       expect(await finish).toBe(false)
       expect(host.open('A') === a).toBe(true)
       expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
       expect(a.takeRestartReason()).toBe(EvictReason.COUNT)
+    })
+  })
+
+
+  // Slice 4's own tests (layering.md §7 "4"): dormancy and eviction are two
+  // things with two triggers, held apart here.
+  describe('dormant, not closed', () => {
+    /**
+     * Open `key` with an engine lease and a scene, ready, as an IFC load ends.
+     *
+     * @param {string} key
+     * @return {Promise<{session: object, lease: object}>}
+     */
+    async function openWithEngine(key) {
+      const session = host.open(key, {path: `/share/v/p/${key}.ifc`})
+      const job = session.beginLoad({isAbortable: true})
+      const lease = await job.enginePort().acquire({format: 'ifc', sourceBytes: 1})
+      addModelToRoot(session.root, new Mesh(new BufferGeometry(), new MeshBasicMaterial()))
+      job.markLoaded()
+      job.set({model: {name: key}, isModelReady: true})
+      job.markReady()
+      return {session, lease}
+    }
+
+    // Red with `dropScene()` not called: N+1 roots. Red with `close()` left in
+    // its place: A is no longer held, and its return is a new session with
+    // none of its state.
+    it('with maxScenes N, N+1 opens leave N scenes and one session dormant, its leases released, root freed, state kept', async () => {
+      const N = 2
+      engineHost.setLimitsOverride({maxScenes: N, maxLiveOwners: N + 1})
+      host.whenIdle = () => undefined
+      const {session: a, lease: leaseOfA} = await openWithEngine('A')
+      a.job.set({
+        selectedElements: ['7'], hiddenElements: {9: true},
+        displayOverrides: {model: {scope: {kind: 'model'}, appearance: {shading: 'wireframe'}}},
+      })
+      const keptViewState = {camera: {position: [1, 2, 3]}}
+      a.viewState = keptViewState
+      await openWithEngine('B')
+      const before = a.state.all()
+      await openWithEngine('C')
+      expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(N)
+      expect(a.loadState).toBe(LoadState.DORMANT)
+      expect(leaseOfA.state).toBe(LeaseState.RELEASED)
+      expect(a.leases.size).toBe(0)
+      expect(a.root.children).toHaveLength(0)
+      // Every field but the ones naming what the load brought up (the model,
+      // its tree, its report): those would keep the dropped model reachable.
+      expect(a.state.all()).toEqual({...before, ...loadedModelState()})
+      expect(a.state.get('model')).toBeNull()
+      expect(a.viewState).toBe(keptViewState)
+      // The return is the same session, its state shown again by a run of it.
+      expect(host.open('A') === a).toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
+      expect(useStore.getState().selectedElements).toEqual(['7'])
+    })
+
+    // Red if dormancy hangs off the engine host's count eviction (`dropScene()`
+    // from `onEvict({reason: 'count'})`): A's engine is already gone, so no
+    // count eviction fires and four roots stay.
+    it('dormancy does not hang off eviction: an engine evicted for bytes keeps its root, and the count still drops one', async () => {
+      engineHost.setLimitsOverride({maxScenes: 3, maxLiveOwners: 3})
+      host.whenIdle = () => undefined
+      const {session: a, lease: leaseOfA} = await openWithEngine('A')
+      // B's open is over the byte budget: A, in the background, is evicted.
+      engineHost.setLimitsOverride({maxScenes: 3, maxLiveOwners: 3, budgetBytes: 1})
+      const {session: b} = await openWithEngine('B')
+      await flushMicrotasks()
+      expect(leaseOfA.state).toBe(LeaseState.EVICTED)
+      expect(a.evictedFor).toBe(EvictReason.BYTES)
+      expect(a.root.children, 'evicted for bytes: its root kept').toHaveLength(1)
+      engineHost.setLimitsOverride({maxScenes: 3, maxLiveOwners: 3})
+      const {session: c} = await openWithEngine('C')
+      expect(engineHost.limits().maxLiveOwners - new Set(engineHost.snapshot().map((row) => row.owner)).size,
+        'an engine slot to spare: nothing for the engine host to evict').toBeGreaterThan(0)
+      const evictions = jest.fn()
+      engineHost.setEvictionReporter(evictions)
+      await openWithEngine('D')
+      expect(evictions, 'no engine evicted for D').not.toHaveBeenCalled()
+      expect(a.loadState, 'the least recently foregrounded').toBe(LoadState.DORMANT)
+      expect(a.root.children).toHaveLength(0)
+      expect([b, c].map((session) => session.root.children.length)).toEqual([1, 1])
+      expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(3)
+    })
+
+    it('an onEvict of either reason leaves the session\'s root in place', async () => {
+      engineHost.setLimitsOverride({maxScenes: 4, maxLiveOwners: 1})
+      host.whenIdle = () => undefined
+      const {session: a, lease: leaseOfA} = await openWithEngine('A')
+      const {session: b, lease: leaseOfB} = await openWithEngine('B')
+      await flushMicrotasks()
+      expect(leaseOfA.state, 'over the count').toBe(LeaseState.EVICTED)
+      expect(a.evictedFor).toBe(EvictReason.COUNT)
+      engineHost.setLimitsOverride({maxScenes: 4, maxLiveOwners: 4, budgetBytes: 1})
+      await openWithEngine('C')
+      await flushMicrotasks()
+      expect(leaseOfB.state, 'over the budget').toBe(LeaseState.EVICTED)
+      expect(b.evictedFor).toBe(EvictReason.BYTES)
+      expect([a, b].map((session) => [session.loadState, session.root.children.length]))
+        .toEqual([[LoadState.READY, 1], [LoadState.READY, 1]])
+    })
+
+    it('reports the dormancy once, counted and never as an eviction', () => {
+      const reported = []
+      host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
+      engineHost.setLimitsOverride({maxScenes: 1})
+      openReady('A', {glbArtifact: {bytes: 1}})
+      openReady('B')
+      expect(reported).toEqual([['session_dormant', {tier: 'artifact', format: 'other', size_class: 'unknown'}]])
+    })
+  })
+
+
+  // `ModelSession#reload({keepState})` (layering.md §4.6), on `dropScene()`
+  // and `load(source)`.
+  describe('reload', () => {
+    it('a reload of a ready IFC session leaves one lease and a refilled root, and keeps the state; ' +
+      'the binder detaches before the dispose and attaches after ready', async () => {
+      const loads = []
+      host.configure({
+        load: async (source, ctx) => {
+          const lease = await ctx.engine.acquire({format: 'ifc', sourceBytes: 1})
+          const model = new Mesh(new BufferGeometry(), new MeshBasicMaterial())
+          addModelToRoot(ctx.root, model)
+          loads.push({source, lease})
+          return model
+        },
+      })
+      const a = host.open('A', {path: '/share/v/p/A.ifc'})
+      const source = {url: '/A.ifc'}
+      const first = await a.load(source)
+      a.state.set({selectedElements: ['7'], hiddenElements: {9: true}})
+      const before = a.state.all()
+      // A binder, as Containers/rootBinding.js is: detach at `closing`,
+      // attach at `ready`.
+      const binder = []
+      a.onClosing(() => binder.push(['detach', a.root.children.length]))
+      a.onReady(() => binder.push(['attach', a.root.children.length]))
+      const second = await a.reload({keepState: true})
+      expect(host.held.get(a.id) === a, 'the same session').toBe(true)
+      expect(second).not.toBe(first)
+      expect(loads.map((load) => load.source)).toEqual([source, source])
+      expect(loads[0].lease.state).toBe(LeaseState.RELEASED)
+      expect(a.leases.size).toBe(1)
+      expect([...a.leases][0]).toBe(loads[1].lease)
+      expect(a.root.children).toEqual([second])
+      expect(binder[0], 'detached while the root was still filled').toEqual(['detach', 1])
+      expect(binder[binder.length - 1], 'attached once refilled').toEqual(['attach', 1])
+      const isLoaded = (key) => key in loadedModelState()
+      const keptOf = (state) => Object.fromEntries(Object.entries(state).filter(([key]) => !isLoaded(key)))
+      expect(keptOf(a.state.all())).toEqual(keptOf(before))
+      expect(a.state.get('model')).toBe(second)
+      expect(a.loadState).toBe(LoadState.READY)
+    })
+
+    it('without keepState the state goes back to a new session\'s', async () => {
+      host.configure({load: (_source, ctx) => {
+        const model = new Mesh(new BufferGeometry(), new MeshBasicMaterial())
+        addModelToRoot(ctx.root, model)
+        return Promise.resolve(model)
+      }})
+      const a = host.open('A')
+      await a.load({url: '/A.ifc'})
+      a.state.set({selectedElements: ['7']})
+      await a.reload({keepState: false})
+      expect(a.state.get('selectedElements')).toEqual([])
+    })
+
+    it('a session that loaded nothing through `load` has no source to reload', async () => {
+      const a = openReady('A')
+      await expect(a.reload()).rejects.toThrow('no source')
+      expect(a.root.children, 'nothing dropped').toHaveLength(1)
+    })
+  })
+
+
+  // `?feature=disableSessionEviction`: slice 3b's close past the count, and
+  // its eviction that drops the scene, for one session.
+  describe('the kill switch', () => {
+    beforeEach(() => setSearch('?feature=workspace,disableSessionEviction'))
+
+    it('closes the over-count session, its root freed, as 3b did', () => {
+      engineHost.setLimitsOverride({maxScenes: 2})
+      const a = openReady('A')
+      openReady('B')
+      openReady('C')
+      expect(a.isClosed).toBe(true)
+      expect(a.root.children).toHaveLength(0)
+      expect(host.sessions().map((row) => row.modelKey)).toEqual(['B', 'C'])
+    })
+
+    it('a session waiting to rest rests, state kept, rather than being closed by the scene count', () => {
+      engineHost.setLimitsOverride({maxScenes: 2})
+      host.whenIdle = () => undefined
+      const a = host.open('A', {path: '/share/v/p/A.ifc'})
+      const job = a.beginLoad({isAbortable: true})
+      job.set({selectedElements: ['7']})
+      const b = host.open('B', {path: '/share/v/p/B.ifc'})
+      b.beginLoad({isAbortable: true})
+      job.markLoaded()
+      job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false})
+      host.open('C', {path: '/share/v/p/C.ifc'})
+      expect(a.loadState).toBe(LoadState.CACHED)
+      expect(a.state.get('selectedElements')).toEqual(['7'])
+    })
+
+    it('a kept session whose engine is evicted drops its scene; the return is a run of it again, with the reason', async () => {
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const a = host.open('A')
+      const job = a.beginLoad({isAbortable: true})
+      const lease = await job.enginePort().acquire({format: 'ifc'})
+      job.set({isModelReady: true})
+      job.markReady()
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      expect(a.loadState).toBe(LoadState.EVICTED)
+      expect(host.snapshot().find((row) => row.modelKey === 'A').hasScene).toBe(false)
+      expect(host.open('A') === a).toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
+      expect(a.takeRestartReason()).toBe(EvictReason.COUNT)
+    })
+
+    it('a return while the evicted engine is still closing is a new session', async () => {
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const a = host.open('A')
+      const job = a.beginLoad({isAbortable: true})
+      const lease = await job.enginePort().acquire({format: 'ifc'})
+      let finishClose
+      lease.engine.close = jest.fn(() => new Promise((resolve) => {
+        finishClose = resolve
+      }))
+      job.set({isModelReady: true})
+      job.markReady()
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      const again = host.open('A')
+      expect(again === a).toBe(false)
+      expect(again.takeRestartReason()).toBe(EvictReason.COUNT)
+      finishClose()
     })
   })
 
@@ -446,48 +702,136 @@ describe('session/ModelSessionHost', () => {
   })
 
   describe('onEvict', () => {
-    it('a kept session whose engine is evicted drops its scene; the return is a run of it again, with the reason', async () => {
-      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
-      const a = host.open('A')
-      const job = a.beginLoad({isAbortable: true})
-      const lease = await job.enginePort().acquire({format: 'ifc'})
-      job.set({isModelReady: true})
+    /**
+     * Open `key` as an IFC load does: a lease over its File in OPFS, a model
+     * reading through that lease's engine, and the run ready.
+     *
+     * @param {string} key
+     * @return {Promise<{session: object, lease: object, model: object}>}
+     */
+    async function openIfcReady(key) {
+      const session = host.open(key, {path: `/share/v/p/${key}.ifc`})
+      const job = session.beginLoad({isAbortable: true})
+      const lease = await job.enginePort().acquire({
+        format: 'ifc', sourceBytes: 1, entryHint: `opfs/${key}/`, source: new Blob(['ISO-10303-21;']),
+      })
+      const model = attachEngineReads(new Mesh(new BufferGeometry(), new MeshBasicMaterial()), lease.engine)
+      addModelToRoot(session.root, model)
+      job.markLoaded()
+      job.set({model, isModelReady: true})
       job.markReady()
+      return {session, lease, model}
+    }
+
+    // Slice 4: an eviction, of any reason, keeps the scene; the session
+    // swaps its model's reads to one that rehydrates an engine on demand.
+    it('a kept session whose engine is evicted keeps its scene; the return shows it as it is', async () => {
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {session: a, lease, model} = await openIfcReady('A')
       const b = host.open('B')
       expect(lease.isForeground, 'told it left the screen').toBe(false)
       await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushMicrotasks()
       expect(lease.state).toBe(LeaseState.EVICTED)
-      expect(a.loadState).toBe(LoadState.EVICTED)
-      expect(a.isClosed, 'kept, to say why at the return').toBe(false)
-      expect(host.snapshot().find((row) => row.modelKey === 'A').hasScene).toBe(false)
+      expect(a.loadState, 'still ready').toBe(LoadState.READY)
+      expect(host.sessions()[0].stage).toBe('evicted')
+      expect(host.snapshot().find((row) => row.modelKey === 'A').hasScene, 'an eviction never drops a scene').toBe(true)
+      expect(model.engine.isRehydrating, 'its reads swapped').toBe(true)
       const again = host.open('A')
-      expect(again === a, 'the same session, its state kept').toBe(true)
-      expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
-      expect(a.takeRestartReason()).toBe(EvictReason.COUNT)
+      expect(again === a, 'the same session, its scene kept').toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RESUME)
+      expect(a.takeRestartReason(), 'nothing restarted').toBeNull()
     })
 
-    it('a return while the evicted engine is still closing is a new session too, not the kept one', async () => {
+    it('a return while the evicted engine is still closing shows the kept session, its reads swapped', async () => {
       engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
-      const a = host.open('A')
-      const job = a.beginLoad({isAbortable: true})
-      const lease = await job.enginePort().acquire({format: 'ifc'})
+      const {session: a, lease, model} = await openIfcReady('A')
       // A polite close still waiting on the worker's reply: onEvict comes only
       // once it settles (EngineHost#end_), up to its timeout later.
       let finishClose
       lease.engine.close = jest.fn(() => new Promise((resolve) => {
         finishClose = resolve
       }))
-      job.set({isModelReady: true})
-      job.markReady()
       const b = host.open('B')
       await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
       expect(lease.state).toBe(LeaseState.EVICTED)
       expect(a.evictedFor, 'onEvict not called yet').toBeNull()
       const again = host.open('A')
-      expect(again === a, 'a new session, not A over a dead engine').toBe(false)
-      expect(again.takeRestartReason()).toBe(EvictReason.COUNT)
+      expect(again === a, 'A, not a new session').toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RESUME)
+      expect(model.engine.isRehydrating, 'never a read on the dead engine').toBe(true)
       finishClose()
+    })
+
+    it('an evicted model\'s first read rehydrates one engine, index-only, however many reads ask at once', async () => {
+      const reported = []
+      host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {session: a, lease, model} = await openIfcReady('A')
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      const acquire = jest.spyOn(engineHost, 'acquire')
+      const answers = await Promise.all([model.getItemProperties(7), model.engine.properties(8)])
+      expect(answers).toEqual([{expressID: 7}, {expressID: 8}])
+      expect(acquire).toHaveBeenCalledTimes(1)
+      expect(acquire.mock.calls[0][0]).toEqual(expect.objectContaining({
+        owner: a.id, modelKey: 'A', purpose: 'rehydrate', format: 'ifc', entryHint: 'opfs/A/',
+      }))
+      const rehydrated = [...a.leases][0]
+      expect(rehydrated.engine.open).toHaveBeenCalledWith({file: expect.any(Blob)}, {format: 'ifc'})
+      expect(rehydrated.engine.open.mock.calls[0][1].stream, 'index-only: nothing pumped').toBeUndefined()
+      expect(a.evictedFor).toBeNull()
+      expect(host.sessions()[0].stage).toBe('ready')
+      expect(reported).toEqual([['engine_rehydrated', expect.objectContaining({via: 'sidecar', format: 'ifc'})]])
+      // The next read goes to the live engine: no second rehydrate.
+      await model.getItemProperties(9)
+      expect(acquire).toHaveBeenCalledTimes(1)
+    })
+
+    it('a failed rehydrate is captured once, and the reads after it get its failure', async () => {
+      const captured = jest.fn()
+      host.configure({captureRehydrateFailure: captured})
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {lease, model} = await openIfcReady('A')
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      const failure = Object.assign(new Error('engine: open failed (5)'), {
+        engineFailure: {code: 'openFailure', sourceMode: {mode: 'windowed', reason: 'indexReopen'}},
+      })
+      jest.spyOn(engineHost, 'acquire').mockImplementationOnce(async (meta) => {
+        const rehydrate = await EngineHost.prototype.acquire.call(engineHost, meta)
+        rehydrate.engine.open = jest.fn(() => Promise.reject(failure))
+        return rehydrate
+      })
+      await expect(model.getItemProperties(7)).rejects.toBe(failure)
+      await expect(model.getItemProperties(8)).rejects.toBe(failure)
+      expect(captured).toHaveBeenCalledTimes(1)
+      expect(captured).toHaveBeenCalledWith(failure, {via: 'sidecar', kind: 'openFailure', source: 'windowed'})
+      expect(engineHost.snapshot().filter((row) => row.owner === host.heldOf_('A').id), 'its lease released')
+        .toHaveLength(0)
+    })
+
+    it('a model with no OPFS source cannot rehydrate: counted, never Sentry', async () => {
+      const reported = []
+      const captured = jest.fn()
+      host.configure({reportEvent: (event, fields) => reported.push([event, fields]), captureRehydrateFailure: captured})
+      const a = host.open('A')
+      const job = a.beginLoad({isAbortable: true})
+      // A buffered `{bytes}` open: no File rides on the acquire.
+      const lease = await job.enginePort().acquire({format: 'ifc', sourceBytes: 1})
+      const model = attachEngineReads({}, lease.engine)
+      job.set({model})
+      job.markReady()
+      openReady('B')
+      lease.update({isForeground: false})
+      await engineHost.whenEntryFree('')
+      await expect(model.getItemProperties(7)).rejects.toBeInstanceOf(RehydrateUnavailableError)
+      expect(reported).toEqual([['engine_rehydrate_unavailable', {why: 'noSource'}]])
+      expect(captured).not.toHaveBeenCalled()
     })
 
     it('a session still loading whose engine is evicted gives its run up', async () => {

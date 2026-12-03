@@ -30,6 +30,9 @@ export const MAX_SESSION_EVENT_BYTES = 512
 export const SESSION_EVENT_NAMES = Object.freeze({
   engine_evicted: 'engine_evicted',
   session_restarted: 'model_session_restarted',
+  session_dormant: 'model_session_dormant',
+  engine_rehydrated: 'engine_rehydrated',
+  engine_rehydrate_unavailable: 'engine_rehydrate_unavailable',
 })
 
 /**
@@ -38,6 +41,9 @@ export const SESSION_EVENT_NAMES = Object.freeze({
  * function bundles (sessionEventReport.test.js holds it equal to its source).
  */
 const REASONS = Object.freeze(['count', 'bytes', 'restage', 'other'])
+const TIERS = Object.freeze(['artifact', 'noArtifact', 'capturing', 'loading', 'other'])
+const FORMATS = Object.freeze(['ifc', 'step', 'other'])
+const SIZE_CLASSES = Object.freeze(['<10MB', '10-100MB', '100MB-1GB', '>=1GB', 'unknown'])
 
 /**
  * Each event's own fields and their values; each list's last entry is its
@@ -49,18 +55,43 @@ const REASONS = Object.freeze(['count', 'bytes', 'restage', 'other'])
  *   the eviction, capped.
  * - session_restarted: `reason` as above; `open_kind`
  *   (utils/reportModelOpen.js#modelOpenKind).
+ * - session_dormant (slice 4): a background session over the scene count
+ *   dropped its scene and kept its state (session/modelSession.js
+ *   #goDormant_). Its leases are released, not evicted, so no engine_evicted
+ *   goes with it. `tier` as engine_evicted's; `format` and `size_class` of
+ *   the source its engine opened, `other` and `unknown` for a model with
+ *   none (a mesh format, a GLB cache hit).
+ * - engine_rehydrated (slice 4): an engine opened again for an evicted
+ *   model's reads (ModelSession#ensureEngine), `via` its index sidecar or a
+ *   parse, and how long it took, bucketed.
+ * - engine_rehydrate_unavailable (slice 4): a read that needed the engine
+ *   of a model with no OPFS source to open it from. `why`.
  */
 export const SESSION_EVENT_FIELDS = Object.freeze({
   engine_evicted: Object.freeze({
     reason: REASONS,
-    tier: Object.freeze(['artifact', 'noArtifact', 'capturing', 'loading', 'other']),
-    format: Object.freeze(['ifc', 'step', 'other']),
-    size_class: Object.freeze(['<10MB', '10-100MB', '100MB-1GB', '>=1GB', 'unknown']),
+    tier: TIERS,
+    format: FORMATS,
+    size_class: SIZE_CLASSES,
     live_engines: Object.freeze(['1', '2', '3', '4+', 'unknown']),
   }),
   session_restarted: Object.freeze({
     reason: REASONS,
     open_kind: Object.freeze(['page', 'in_app', 'other']),
+  }),
+  session_dormant: Object.freeze({
+    tier: TIERS,
+    format: FORMATS,
+    size_class: SIZE_CLASSES,
+  }),
+  engine_rehydrated: Object.freeze({
+    via: Object.freeze(['sidecar', 'reparse', 'other']),
+    format: FORMATS,
+    size_class: SIZE_CLASSES,
+    ms_bucket: Object.freeze(['<1s', '1-3s', '3-10s', '>=10s', 'unknown']),
+  }),
+  engine_rehydrate_unavailable: Object.freeze({
+    why: Object.freeze(['noSource', 'entryGone', 'other']),
   }),
 })
 

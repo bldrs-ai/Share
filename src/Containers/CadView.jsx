@@ -92,7 +92,7 @@ import {reportLoadFailure} from './loadFailure'
 import {reportModelOpened, trackModelInteraction} from './modelOpenEvents'
 import {placeModelInScene, reapplyHiddenElements} from './modelPlacement'
 import useModelSessionHost from './useModelSessionHost'
-import {LoadState, ReturnKind} from '../session/modelSession'
+import {LoadState, ReturnKind, isRunDropped} from '../session/modelSession'
 import {applyDisplayOverrides} from '../viewer/display/DisplayController'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
@@ -428,12 +428,10 @@ export default function CadView({
       // worker while the page shows this notice (Codex on #2417). The run is
       // left first, so a lease its acquire is still waiting on (a run that
       // is not abortable, under the kill switch) is released as it lands
-      // instead of being recorded (review of #2417, round 2).
-      sessionHost.active?.job?.leave()
-      sessionHost.active?.releaseLeases()
-      // Likewise the root's content, which the binder took out of the
-      // disposed viewer (above): no next run frees it either (review of
-      // #2427).
+      // instead of being recorded (review of #2417, round 2). Likewise the
+      // root's content, which the binder took out of the disposed viewer
+      // (above): no next run frees it either (review of #2427).
+      // `ModelSession#dropScene` does all of it, in that order.
       sessionHost.active?.dropScene()
       return
     }
@@ -744,15 +742,15 @@ export default function CadView({
 
   /**
    * The end of a run whose view code stopped waiting for its session to be
-   * shown again (LoadJob#whenShown answered false): if the session rested
-   * or was evicted in the background, that is the run's end, not an abort;
-   * else it was left, as before.
+   * shown again (LoadJob#whenShown answered false): if the session rested,
+   * went dormant, or was paused or evicted in the background
+   * (`isRunDropped`), that is the run's end, not an abort; else it was left,
+   * as before.
    *
    * @param {object} job
    */
   function endUnshownRun(job) {
-    const loadState = job.session.loadState
-    if (loadState === LoadState.CACHED || loadState === LoadState.EVICTED) {
+    if (isRunDropped(job.session.loadState)) {
       job.endLoading()
       return
     }
