@@ -308,6 +308,58 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     expect(await displayTerm(page), 'the link\'s #d: term, as it came').toBe('d:wire=0')
   })
 
+  // Codex on #2445, round 5: a search in B, then A's route with no query.
+  // The URL becomes A's one commit before A's session is bound (Share sets
+  // the model path after CadView's effects), so the `[searchParams]` effect
+  // took the query's going for the user clearing it within B, and cleared
+  // the selection B was being left with, in B's session: B came back with
+  // none (store/modelSwitch.js, "Effects across a model switch").
+  test('a search in B, then A by a URL with no `?q=`: each comes back with the selection it was left with', async ({page}) => {
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+    const picked = await pickMiddle(page)
+
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'B')
+    const goBackTo = (url: string) => page.evaluate((target) => {
+      const at = `${location.pathname}${location.search}${location.hash}`
+      const idx = window.history.state?.idx ?? 0
+      window.history.pushState({usr: null, key: `to-${idx + 1}`, idx: idx + 1}, '', target)
+      window.history.pushState({usr: null, key: `at-${idx + 2}`, idx: idx + 2}, '', at)
+      window.history.back()
+    }, url)
+    // A search in B, as the search bar makes one: B's own root matches.
+    const rootInB = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
+    await goBackTo(`${WALL_PATH}${WORKSPACE}&q=${rootInB}`)
+    await expect.poll(() => modelView(page).then((view) => view.anchors), {message: 'B\'s search selected'})
+      .toEqual([rootInB])
+    await expect.poll(() => modelView(page).then((view) => view.sceneSelected.length), {message: 'and painted'})
+      .toBeGreaterThan(0)
+    const inB = await modelView(page)
+
+    await goBackTo(`${BOX_PATH}${WORKSPACE}`)
+    await waitForModelOtherThan(page, 'B')
+    await waitForModelSettled(page)
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.A.deref()
+    }), 'A shown again, not loaded again').toBe(true)
+    await expect.poll(() => modelView(page).then((view) => view.anchors), {message: 'the selection A was left with'})
+      .toEqual(picked)
+
+    // B again, from the search bar: no query in its URL either.
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.B.deref()
+    }), 'B shown again, not loaded again').toBe(true)
+    await expect.poll(() => modelView(page).then((view) => ({anchors: view.anchors, sceneSelected: view.sceneSelected})),
+      {message: 'the selection B was left with, its search\'s, in the state and the scene'})
+      .toEqual({anchors: [rootInB], sceneSelected: inB.sceneSelected})
+  })
+
   // Codex on #2445, round 3: a return put A's kept planes back in the
   // clipper only, so A showed cut while the Section menu showed no cut, and
   // a click on that axis added a second plane. Before that, the switch's

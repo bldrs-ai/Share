@@ -85,3 +85,39 @@ describe('CadView: one view-terms step for a load and a return', () => {
     expect(body.match(/workspace|backgroundSessions|sessionHost|isResume|isReturn|\.session\b/gi)).toBeNull()
   })
 })
+
+
+/**
+ * The other half of the step (store/modelSwitch.js, "Effects across a model
+ * switch"; codex on #2445, rounds 4 and 5): CadView's effects that react to
+ * the URL act only on a change within the model, so on a switch the step
+ * alone decides what the incoming model shows. Without the check, the
+ * `[searchParams]` effect, running in the commit the URL became the next
+ * model's with the left model still shown, cleared the left model's
+ * selection as it was left when the next URL had no query.
+ */
+describe('CadView: URL effects leave a switch to the step', () => {
+  /**
+   * @param {string} deps an effect's dependency list as written
+   * @return {string} the effect's body, from its `useEffect(` to its deps
+   */
+  function effectOn(deps) {
+    const end = SOURCE.indexOf(`}, ${deps})`)
+    expect([deps, end]).not.toEqual([deps, -1])
+    const start = SOURCE.lastIndexOf('useEffect(', end)
+    return SOURCE.slice(start, end)
+  }
+
+  // Break-it: the record moved above an effect that checks, which then
+  // compares against its own commit and never sees the switch.
+  it('records where each commit ends in its last effect', () => {
+    const record = SOURCE.lastIndexOf('useEffect(() => modelSwitch.record())')
+    expect(record).toBeGreaterThan(-1)
+    expect(SOURCE.indexOf('useEffect(', record + 1)).toBe(-1)
+  })
+
+  // Break-it: the check dropped from either effect.
+  it.each(['[searchParams]', '[location, model, rootElement]'])('the %s effect returns first on a switch', (deps) => {
+    expect(effectOn(deps)).toMatch(/^useEffect\(\(\) => \{\s*if \(modelSwitch\.isSwitch\(\)\) \{/)
+  })
+})

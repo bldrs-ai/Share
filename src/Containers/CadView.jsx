@@ -24,6 +24,7 @@ import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '..
 import useStore from '../store/useStore'
 import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
+import {useModelSwitch} from '../store/modelSwitch'
 import {
   expandedIdsForSelection,
   getDescendantExpressIds,
@@ -215,6 +216,10 @@ export default function CadView({
   const stopModelEngagementRef = useRef(null)
   // The path and tree the location watcher last selected from (see there).
   const lastPathSelectionRef = useRef(null)
+  // Whether a commit came with a model switch, for the effects below that
+  // react to the URL (store/modelSwitch.js, "Effects across a model switch").
+  // Recorded by CadView's LAST effect.
+  const modelSwitch = useModelSwitch()
 
   // Two useEffects below can each trigger `onViewer()` — the
   // [viewer]-dep effect fires when `onModelPath` sets a new viewer, and the
@@ -755,9 +760,10 @@ export default function CadView({
    *    caller has built. A query only: a URL without one leaves the selection
    *    (a return's kept one; a load's, which is new and empty or a replay's),
    *    where the [searchParams] effect's `onSearchParams` clears it, which is
-   *    the user taking a query away. On a return the [searchParams] effect
-   *    has run already, against the left model's index, before the resume
-   *    rebuilt this one (codex on #2445, round 3).
+   *    the user taking a query away within a model. That effect does nothing
+   *    across a switch (store/modelSwitch.js), so a query that comes with one
+   *    is applied here, over this model's index (codex on #2445, rounds 3
+   *    and 5).
    * 2. The route's element path (`.../model.ifc/<root>/<id>`).
    * 3. A pick made on the load's preview, and a selection made while it
    *    streamed, painted onto the finished model. Nothing on a return:
@@ -3018,8 +3024,18 @@ export default function CadView({
 
 
   // searchParams changes in parent (ShareRoutes) from user and
-  // programmatic navigation, and in SearchBar.
+  // programmatic navigation, and in SearchBar. Only within a model: a query
+  // that comes or goes with a switch is the incoming model's view-terms
+  // step's to apply (applyViewTerms), over its own index. This effect runs
+  // first in the commit the URL becomes the next model's, with the left
+  // model's session still shown (Share sets `modelPath` after it): a query
+  // gone then cleared the selection the left model was being left with, in
+  // its session, so a return to it showed none (codex on #2445, round 5); a
+  // query arriving searched the left model's index.
   useEffect(() => {
+    if (modelSwitch.isSwitch()) {
+      return
+    }
     onSearchParams()
   }, [searchParams])
 
@@ -3036,6 +3052,17 @@ export default function CadView({
   // Watch for path changes within the model.
   // TODO(pablo): would be nice to have more consistent handling of path parsing.
   useEffect(() => {
+    // Within the model only: on a switch the incoming model's view-terms
+    // step applies the path's element and `#sel:` (applyViewTerms), once its
+    // element lookup is up. Here, the switch's first commit has the next
+    // model's URL over the left model's tree and selection, whose session
+    // the next model's `#sel:` would be written into; its second has a
+    // return's kept tree without its lookup yet. What the URL names is
+    // recorded, so the next change within the model is told from it.
+    if (modelSwitch.isSwitch()) {
+      lastPathSelectionRef.current = {pathname: location.pathname, rootElement}
+      return
+    }
     if (rootElement) {
       // Boundary-anchored suffix split: the bare `filetypeRegex` also matches
       // type names appearing as directory segments (".../main/step/nist/
@@ -3259,6 +3286,11 @@ export default function CadView({
   // sessions directly, for the E2E, before any load goes through them.
   // Same install-on-flag, uninstall-on-unflag shape as the assist hook.
   useEffect(() => (isEngineDevHookAsked ? installEngineDevHook() : undefined), [isEngineDevHookAsked])
+
+  // LAST of CadView's effects, every commit: where this commit leaves the
+  // page (the session shown and the URL's model route), which the next
+  // commit's URL effects tell a switch from (store/modelSwitch.js).
+  useEffect(() => modelSwitch.record())
 
 
   const abs = {position: 'absolute'}
