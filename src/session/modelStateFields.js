@@ -86,8 +86,29 @@ export function modelLoadingState(isLoading) {
 
 
 /**
+ * The Properties slice's per-model field: whether the model has properties
+ * to show at all (a volume, `loader/nrrd.js`, has none), which a load
+ * derives from its model (CadView#loadModel). Per model since slice 3b
+ * (codex on #2445, round 3): a return to a model kept in the background is no
+ * load, so with it page-wide a return from a volume to an IFC model left the
+ * IFC model's Properties panel off.
+ *
+ * @return {object} fresh defaults
+ */
+export function propertiesModelState() {
+  return {isPropertiesEnabled: true}
+}
+
+
+/**
  * The NavTree's per-model fields: its expansion is a set of one model's
- * element ids and type names (open-205 #2019).
+ * element ids and type names (open-205 #2019), and its transient rows
+ * (`transientTreeNodes`, store/NavTreeSlice.js) are keyed by one model's
+ * occurrence paths. The rows joined in slice 3b (codex on #2445, round 3):
+ * a load clears the last model's (CadView#installModelTree), but a return to
+ * a model kept in the background is no load, so page-wide the left model's
+ * rows showed in the returned model's tree, and the returned model's own
+ * were gone.
  *
  * @return {object} fresh defaults
  */
@@ -97,6 +118,7 @@ export function navTreeModelState() {
     defaultExpandedTypes: [],
     expandedElements: [],
     expandedTypes: [],
+    transientTreeNodes: {},
   }
 }
 
@@ -235,16 +257,17 @@ export function editModelState() {
 /**
  * The per-model fields a load brings up, and what forgetting a model resets
  * (store/modelState.js#resetModelState): the model, its tree and report, its
- * artifact and source file, the tree's expansion, the isolation. Not the
- * loading UI, which the run that put it up takes down (LoadJob#endLoading),
- * nor the edit log, which EditSlice keeps per backend; neither was reset by
- * a forget before slice 3a.
+ * artifact and source file, whether it has properties, the tree's
+ * expansion, the isolation. Not the loading UI, which the run that put it up
+ * takes down (LoadJob#endLoading), nor the edit log, which EditSlice keeps
+ * per backend; neither was reset by a forget before slice 3a.
  *
  * @return {object} fresh defaults
  */
 export function loadedModelState() {
   return {
     ...ifcModelState(),
+    ...propertiesModelState(),
     ...navTreeModelState(),
     ...browserModelState(),
     ...isolatorModelState(),

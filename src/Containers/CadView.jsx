@@ -7,7 +7,7 @@ import {fileSuffixBoundaryRegex} from '../Filetype'
 import {useAuth0} from '../Auth0/Auth0Proxy'
 import {gtagEvent, isHostedDemoModel, isRealModelOpen} from '../privacy/analytics'
 import {getRenderMode} from '../privacy/preferences'
-import {resetPlanes as resetCutPlaneState} from '../Components/CutPlane/CutPlaneMenu'
+import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/CutPlaneMenu'
 import {useIsMobile} from '../Components/Hooks'
 import {load} from '../loader/Loader'
 import {loadFailureInfoOf} from '../loader/loadProgress'
@@ -699,8 +699,10 @@ export default function CadView({
    * (`session.viewState`; viewer/rootAttachment.js binds the isolator and
    * paints the selection from the state), the window handlers, and the
    * element lookup and search index, which are the view's and were forgotten
-   * at the switch (forgetLoadedModel). Nothing is placed or framed, and no
-   * open is counted: the model was opened when it first loaded.
+   * at the switch (forgetLoadedModel). Then the same view-terms step a load
+   * ends with (applyViewTerms), given the kept view state. Nothing is placed
+   * or framed, and no open is counted: the model was opened when it first
+   * loaded.
    *
    * @param {object} job the session's kept run (its last LoadJob), current
    *   again now the session is active
@@ -713,7 +715,8 @@ export default function CadView({
     // (onViewerInternal): what waits for `isModelReady` (the `#sel:` and
     // `#d:` writers) then sees it rise once the isolator has the model.
     job.set({isModelReady: false})
-    const binding = bindRoot(job, {viewState: session.viewState})
+    const viewState = session.viewState
+    const binding = bindRoot(job, {viewState})
     if (binding === NO_BINDING) {
       return
     }
@@ -731,43 +734,93 @@ export default function CadView({
     if (!job.isCurrent()) {
       return
     }
-    applyLinkTermsOnReturn(rootElt)
+    applyViewTerms({viewState})
     setIsViewerLoaded(true)
     job.set({isModelReady: true})
   }
 
 
   /**
-   * A return to a kept session can come through a link or a history entry
-   * whose view terms differ from what the model was left with (codex on
-   * #2445, round 2): the URL's terms win, as a load applies them at its end
-   * (onViewerInternal), and the kept state stays for the terms it does not
-   * name. Here, the selection (`#sel:`, or else the path's element, as the
-   * path watcher below reads them: it runs at the URL change, while the
-   * element lookup is still empty from the switch, filled again only by this
-   * resume, so its `#sel:` resolved nothing) and the hides and isolation
-   * (`#d:hide=`, `iso=`). Not here: the camera's `#c:`, which CameraControl
-   * applies as the URL changes and the attach now leaves
-   * (viewer/rootAttachment.js), and `#d:`'s model axes, which
-   * ResidencyControl's effect applies when the store's model changes, as it
-   * does at a return (from the left model's to this one's). Before
-   * `isModelReady` rises, so the `#sel:` and `#d:` writers write what the
-   * link said.
+   * Put the model's view terms up, the URL's over what it was left with: the
+   * ONE step a load ends with (onViewerInternal) and a return to a model kept
+   * in the background resumes with (resumeSession), so a shared link opened
+   * cold and a return through it show the same thing, and a term added for
+   * one reaches the other (owner on #2445; `viewTermsSeam.test.js` holds both
+   * callers to it). Nothing in it is gated on `workspace` or on a kept
+   * session: a return differs only by its inputs, each named below with why.
    *
-   * @param {object|null} rootElt the kept tree
+   * In order, as a load has always applied them:
+   *
+   * 1. The search query (`?q=`): its matches selected, over the index the
+   *    caller has built. A query only: a URL without one leaves the selection
+   *    (a return's kept one; a load's, which is new and empty or a replay's),
+   *    where the [searchParams] effect's `onSearchParams` clears it, which is
+   *    the user taking a query away. On a return the [searchParams] effect
+   *    has run already, against the left model's index, before the resume
+   *    rebuilt this one (codex on #2445, round 3).
+   * 2. The route's element path (`.../model.ifc/<root>/<id>`).
+   * 3. A pick made on the load's preview, and a selection made while it
+   *    streamed, painted onto the finished model. Nothing on a return:
+   *    forgetLoadedModel cleared the preview pick, and the attach painted the
+   *    kept selection (`isSelectionUnpainted` false).
+   * 4. The hides the state holds, put on the model. Not on a return, whose
+   *    attach put them back from `viewState.visibility` already, keeping the
+   *    selection that a hide through the isolator would drop
+   *    (rootAttachment#bindModel_).
+   * 5. `#sel:`, then `#d:`'s hides and isolation (`hide=`, `iso=`): a
+   *    selection link wins over the path's, and isolating leaves the
+   *    selection it finds unpainted, as it does live. Before `isModelReady`
+   *    rises, so the `#sel:` and `#d:` writers write what the link said (the
+   *    round-2 rule, codex on #2445: a return's link terms beat its kept
+   *    state).
+   * 6. `#cp:`, else a return's kept planes, in the scene and the store
+   *    together (CutPlaneMenu#applyCutPlaneTerms).
+   *
+   * Not here, and the same for a load and a return all the same: the
+   * camera's `#c:`, which CameraControl applies as the URL changes, with
+   * `isCameraPinnedByLink` keeping a load's follow and fit off it and a
+   * return's attach from putting the kept pose over it (the kept pose is
+   * put back by the attach, before the root's first paint, not after the
+   * isolator's bind that this step waits for); `#d:`'s model axes, which
+   * ResidencyControl applies as the store's model changes; and `#w:`, which
+   * WalkSession applies as `isModelReady` rises.
+   *
+   * @param {object} [options]
+   * @param {object|null} [options.viewState] a return's kept view state
+   *   (`session.viewState`), null for a load
+   * @param {boolean} [options.isSelectionUnpainted] the load brought its tree
+   *   up at the index, so a selection made while it streamed is not on the
+   *   finished model yet (step 3)
    */
-  function applyLinkTermsOnReturn(rootElt) {
+  function applyViewTerms({viewState = null, isSelectionUnpainted = false} = {}) {
+    const {rootElement: rootElt, model: shownModel} = useStore.getState()
     if (rootElt) {
-      const parts = location.pathname.split(fileSuffixBoundaryRegex)
-      if (readSelectionHash(window.location)) {
-        selectFromSelectionHash()
-      } else if (parts.length === 2 && parts[1] !== '') {
-        selectElementBasedOnFilepath(parts[1])
-      }
+      applySearchQuery()
     }
+    selectElementBasedOnFilepath(modelPath.srcUrl || modelPath.gitpath || (installPrefix + modelPath.filepath))
+    // A pick on the preview (#2043) whose tree came up only now, in onModel —
+    // the index delivered none — resolves against it here.
+    const wasPickedInPreview = previewPickedRef.current
+    resolvePendingPreviewPick()
+    if (isSelectionUnpainted || wasPickedInPreview) {
+      // Selected while geometry streamed, it highlighted nothing on the
+      // model, there being none in the scene to highlight; the preview it was
+      // painted on is gone now: paint it on the finished model.
+      reapplySelectionToGeometry()
+    }
+    previewPickedRef.current = false
+    if (viewState === null) {
+      reapplyHiddenElements(viewer)
+    }
+    // A link's hide / isolate terms win over the above: on a cold load there
+    // is nothing above, and on a re-init the live view link has kept the
+    // terms current once the user changed them (Residency/LiveDisplayLink.jsx).
+    // After the tree is up, which STEP occurrence refs resolve against.
     if (viewer.isolator?.ifcModel) {
+      selectFromSelectionHash()
       applyVisibilityHash(window.location, viewer, rootElt)
     }
+    applyCutPlaneTerms(viewer, shownModel, {location: window.location, keptPlanes: viewState?.planes ?? null})
   }
 
 
@@ -1158,33 +1211,12 @@ export default function CadView({
       job.set({indexedModel: null})
     }
 
-    const pathToLoad = modelPath.srcUrl || modelPath.gitpath || (installPrefix + modelPath.filepath)
-    selectElementBasedOnFilepath(pathToLoad)
-    // A pick on the preview (#2043) whose tree came up only now, in onModel —
-    // the index delivered none — resolves against it here.
-    const wasPickedInPreview = previewPickedRef.current
-    resolvePendingPreviewPick()
-    if (earlyTree !== null || wasPickedInPreview) {
-      // Anything selected while geometry streamed — a tree row, a search, a
-      // link's element path applied as the tree came up, a pick on the parse's
-      // preview meshes — highlighted nothing on the model, there being no
-      // model in the scene to highlight. The preview it was painted on is gone
-      // now: paint it on the finished model.
-      reapplySelectionToGeometry()
-    }
-    previewPickedRef.current = false
-    reapplyHiddenElements(viewer)
-    // A link's hide / isolate terms (`#d:hide=…,iso=…`) win over the above:
-    // on a cold load there is nothing above, and on a re-init the live view
-    // link has kept the terms current once the user changed them
-    // (Residency/LiveDisplayLink.jsx). After onModel, which sets the NavTree
-    // root that STEP occurrence refs resolve against.
-    // The selection goes first: isolating leaves the selection it finds
-    // unpainted, as it does live.
-    if (viewer.isolator?.ifcModel) {
-      selectFromSelectionHash()
-      applyVisibilityHash(window.location, viewer, useStore.getState().rootElement)
-    }
+    // The view terms, the URL's over what the state holds: the one step a
+    // return to a kept model runs too (applyViewTerms). A tree brought up at
+    // the index (earlyTree) had a model behind it only now, so anything
+    // selected while geometry streamed — a tree row, a search, a link's
+    // element path applied as the tree came up — highlighted nothing yet.
+    applyViewTerms({isSelectionUnpainted: earlyTree !== null})
 
     modelPath.title = tmpModelRef.name // maybe undefined
     setIsViewerLoaded(true)
@@ -1674,7 +1706,7 @@ export default function CadView({
       return false
     }
     setupLookupAndParentLinks(rootElt, elementsById)
-    initSearch(m, rootElt)
+    buildSearchIndex(m, rootElt)
     if (tmpProps && (tmpProps.Name || tmpProps.LongName)) {
       rootElt.Name = tmpProps.Name ?? rootElt.Name
       rootElt.LongName = tmpProps.LongName ?? rootElt.LongName
@@ -2306,30 +2338,18 @@ export default function CadView({
 
 
   /**
-   * Index the model starting at the given rootElt, clearing any
-   * previous index data and parses any incoming search params in the
-   * URL.  Enables search bar when done.
-   *
-   * @param {object} m The ShareViewer instance.
-   * @param {object} rootElt Root ifc element for recursive indexing.
-   */
-  function initSearch(m, rootElt) {
-    buildSearchIndex(m, rootElt)
-    onSearchParams()
-  }
-
-
-  /**
-   * Index `rootElt`'s tree for search, alone: a return to a kept session
-   * (resumeSession) has its selection already, which onSearchParams with no
-   * query would clear.
+   * Index `rootElt`'s tree for search, clearing the last model's. The URL's
+   * query is applied over it at the end of the load or the return
+   * (applyViewTerms), not here: a load brings its tree up at the index, long
+   * before that end, and a return has its selection already, which
+   * onSearchParams with no query would clear.
    *
    * @param {object} m
    * @param {object} rootElt
    */
   function buildSearchIndex(m, rootElt) {
     searchIndex.clearIndex()
-    debug().log('CadView#initSearch: ', m, rootElt)
+    debug().log('CadView#buildSearchIndex: ', m, rootElt)
     debug().time('build searchIndex')
     searchIndex.indexElement({properties: m}, rootElt)
     debug().timeEnd('build searchIndex')
@@ -2340,28 +2360,42 @@ export default function CadView({
    * Search for the query in the index and select matching items in UI elts.
    */
   function onSearchParams() {
-    const sp = new URLSearchParams(window.location.search)
-    let query = sp.get('q')
-    if (query) {
-      query = query.trim()
-      if (query === '') {
-        throw new Error('IllegalState: empty search query')
-      }
-      const resultIDs = searchIndex.search(query)
-      selectItemsInScene(resultIDs, false)
-      setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
-      const types = elementTypesMap
-        .filter((t) => t.elements.filter((e) => resultIDs.includes(e.expressID)).length > 0)
-        .map((t) => t.name)
-      if (types.length > 0) {
-        setDefaultExpandedTypes(types)
-      }
-      gtagEvent('search', {
-        search_term: query,
-      })
-    } else {
+    if (!applySearchQuery()) {
       resetSelection()
     }
+  }
+
+
+  /**
+   * Select the URL's search query's matches (`?q=`), if it has one.
+   *
+   * @return {boolean} whether the URL had a query
+   */
+  function applySearchQuery() {
+    const sp = new URLSearchParams(window.location.search)
+    let query = sp.get('q')
+    if (!query) {
+      return false
+    }
+    query = query.trim()
+    if (query === '') {
+      throw new Error('IllegalState: empty search query')
+    }
+    const resultIDs = searchIndex.search(query)
+    selectItemsInScene(resultIDs, false)
+    setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
+    // The store's, not this render's: a load's end and a return run from a
+    // render before the model's types went up.
+    const types = useStore.getState().elementTypesMap
+      .filter((t) => t.elements.filter((e) => resultIDs.includes(e.expressID)).length > 0)
+      .map((t) => t.name)
+    if (types.length > 0) {
+      setDefaultExpandedTypes(types)
+    }
+    gtagEvent('search', {
+      search_term: query,
+    })
+    return true
   }
 
 

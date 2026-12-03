@@ -128,6 +128,37 @@ function displayTerm(page: Page): Promise<string | null> {
 }
 
 
+/**
+ * @param page
+ * @return the cut planes' axes, in the clipper and in the store, and the
+ *   store's active flag (the Section menu's state)
+ */
+function cutState(page: Page): Promise<{scene: string[], store: string[], isActive: boolean}> {
+  return page.evaluate(() => {
+    const s = (window as any).store.getState()
+    return {
+      scene: (s.viewer.clipper?.planes ?? []).map((plane: any) => plane.direction).sort(),
+      store: (s.cutPlanes ?? []).map((plane: any) => plane.direction).sort(),
+      isActive: s.isCutPlaneActive === true,
+    }
+  })
+}
+
+
+/**
+ * Open the Section menu. On a phone under `workspace` the ProjectsDrawer's
+ * container lies over the canvas controls, and intercepts a pointer click on
+ * the Section button (not this slice's to fix; reported on #2445), so the
+ * click goes to the button itself, as its handler receives a tap.
+ *
+ * @param page
+ */
+async function openSectionMenu(page: Page) {
+  await page.getByTestId('control-button-cut-plane').dispatchEvent('click')
+  await expect(page.getByTestId('menu-cut-plane')).toBeVisible()
+}
+
+
 describeMobileAndDesktop('open-t200 3b: background sessions under workspace', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(FOUR_LOADS_TIMEOUT_MS)
@@ -236,6 +267,89 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
     }), {message: 'the link\'s camera, not the pose A was left at'}).toEqual(linkPose)
   })
+
+  // Codex on #2445, round 3: a return put A's kept planes back in the
+  // clipper only, so A showed cut while the Section menu showed no cut, and
+  // a click on that axis added a second plane. Before that, the switch's
+  // reset took the planes off the scene before the leave's detach kept them,
+  // so A came back uncut.
+  test('a return with no `#cp:` shows the cut A was left with, in the scene and the Section menu', async ({page}) => {
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+    await openSectionMenu(page)
+    await page.getByTestId('menu-item-plan').click()
+    await expect(page.getByTestId('menu-cut-plane')).toBeHidden()
+    await expect.poll(() => cutState(page), {message: 'A cut on y'})
+      .toEqual({scene: ['y'], store: ['y'], isActive: true})
+
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'B')
+    expect(await cutState(page), 'B uncut').toEqual({scene: [], store: [], isActive: false})
+
+    await openNext(page, 'B', BOX_LINK, BOX_PATH)
+    expect(new URL(page.url()).hash, 'the return names no planes').not.toContain('cp:')
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.A.deref()
+    }), 'A shown again, not loaded again').toBe(true)
+    await expect.poll(() => cutState(page), {message: 'A\'s cut, in the scene and the store'})
+      .toEqual({scene: ['y'], store: ['y'], isActive: true})
+    await openSectionMenu(page)
+    await expect(page.getByTestId('menu-item-plan'), 'the menu shows it').toHaveAttribute('aria-checked', 'true')
+    // The user's own action: Plan again takes the cut off, rather than adding
+    // a second plane over the one the menu did not know of.
+    await page.getByTestId('menu-item-plan').click()
+    await expect.poll(() => cutState(page), {message: 'Plan toggles A\'s cut off'})
+      .toEqual({scene: [], store: [], isActive: false})
+  })
+
+  // Codex on #2445, round 3: the [searchParams] effect ran the query against
+  // B's index, before the resume rebuilt A's, and the resume never ran it
+  // again. With it, the round-2 rule for `#cp:`: the link's planes over the
+  // kept ones.
+  test('a return through an entry with its own `?q=` and `#cp:` shows them over the kept selection and cut',
+    async ({page}) => {
+      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+
+      // A's kept state: a pick, and a cut on y.
+      const picked = await pickMiddle(page)
+      await openSectionMenu(page)
+      await page.getByTestId('menu-item-plan').click()
+      await expect.poll(() => cutState(page)).toEqual({scene: ['y'], store: ['y'], isActive: true})
+      // The query: the project by its id, which A's own index answers with a
+      // selection other than the kept one.
+      const rootId = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
+      const expected = await page.evaluate((term) =>
+        (window as any).store.getState().searchIndex.search(term).map(String), rootId)
+      expect(expected, 'the query names A\'s project').toEqual([rootId])
+      expect(picked, 'the query selects other than the kept pick').not.toEqual(expected)
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      await page.evaluate(({path, term}) => {
+        const at = `${location.pathname}${location.search}${location.hash}`
+        const idx = window.history.state?.idx ?? 0
+        window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '', `${path}&q=${term}#cp:x=0`)
+        window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
+        window.history.back()
+      }, {path: `${BOX_PATH}${WORKSPACE}`, term: rootId})
+      await waitForModelOtherThan(page, 'B')
+      await waitForModelSettled(page)
+
+      expect(await page.evaluate(() => {
+        const w = window as any
+        return w.store.getState().model === w.__shownModels.A.deref()
+      }), 'A shown again, not loaded again').toBe(true)
+      await expect.poll(() => modelView(page), {message: 'the query\'s selection, from A\'s index'})
+        .toEqual(expect.objectContaining({anchors: expected, elements: expected}))
+      await expect.poll(() => cutState(page), {message: 'the link\'s cut, not the kept one'})
+        .toEqual({scene: ['x'], store: ['x'], isActive: true})
+    })
 
   test('the scene count holds the models kept to maxScenes, a GLB among them, and the closed ones are collected',
     async ({page}) => {

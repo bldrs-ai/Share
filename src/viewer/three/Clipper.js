@@ -83,9 +83,19 @@ export default class Clipper {
    * Called by `CutPlaneMenu` after `convertToShareModel` decoration so
    * the model's geometry / bounds are settled.
    *
+   * The model already bound keeps its `MeshClipper`, planes and all: three
+   * callers bind the same model in no fixed order (CutPlaneMenu's effect as
+   * the store's model changes, rootAttachment#bindModel_ before it puts a
+   * kept model's planes back, CutPlaneMenu#applyCutPlaneTerms before a
+   * link's), and a rebind by whichever came last took down the planes the
+   * others had just put up (codex on #2445, round 3).
+   *
    * @param {object|null} model
    */
   setModel(model) {
+    if (model && this._meshClipper?.model === model) {
+      return
+    }
     if (this._meshClipper) {
       this._meshClipper.dispose()
       this._meshClipper = null
@@ -93,6 +103,12 @@ export default class Clipper {
     if (model) {
       this._meshClipper = new MeshClipper(this.viewer, model, {onPlaneMoved: () => this.onPlaneMoved?.()})
     }
+  }
+
+
+  /** @return {object|null} the model bound (setModel), null with none */
+  get model() {
+    return this._meshClipper?.model ?? null
   }
 
 
