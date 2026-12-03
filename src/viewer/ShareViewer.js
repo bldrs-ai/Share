@@ -588,7 +588,11 @@ export class ShareViewer {
     if (this._earth?.model === model || (model && this._earthFailedFor === model)) {
       return
     }
-    this._earthFailedFor = null
+    // Only another model clears the mark: a detach (null) keeps it, so the
+    // same root re-attached doesn't wait out a failing guest again.
+    if (model) {
+      this._earthFailedFor = null
+    }
     try {
       this._earth?.dispose()
     } catch (e) {

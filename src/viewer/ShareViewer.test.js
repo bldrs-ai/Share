@@ -1239,6 +1239,11 @@ describe('viewer/ShareViewer the Earth layer\'s ground', () => {
     // A re-ground of the same model (an attach, a load's end) leaves it off.
     viewer._syncEarth(model)
     expect(viewer._earthFailedFor).toBe(model)
+    // A detach and a re-attach of the same root leaves it off too.
+    viewer._syncEarth(null)
+    viewer._syncEarth(model)
+    expect(viewer._earthFailedFor).toBe(model)
+    expect(viewer._earth).toBeNull()
     // A stale layer's late failure changes nothing.
     viewer._dropFailedEarth({model: new Group(), dispose: jest.fn()})
     expect(viewer._groundPlane.visible).toBe(true)
