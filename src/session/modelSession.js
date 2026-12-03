@@ -1775,9 +1775,9 @@ export class ModelSessionHost {
    *
    * Asked again once idle: a session that may rest already when it is left
    * asks from inside `leave`, where no session is active yet, so the next
-   * model's load begins after the first ask (slice 4: without this, a model
-   * left for one still loading rested under that load, and so was never
-   * over the scene count to go dormant).
+   * model's load begins after the first ask; without the second, the rest
+   * ran under that load (and, in slice 4, before the scene count could make
+   * it dormant).
    *
    * @param {Function} fn
    * @private
@@ -1979,8 +1979,8 @@ export class ModelSessionHost {
    * one (`onEngineEvicted_`).
    *
    * With `disableSessionEviction` the step is slice 3b's close, and a
-   * session waiting to rest rests first, so its state is kept where the close
-   * would drop it.
+   * session waiting to rest rests instead, so its state is kept where the
+   * close would drop it.
    *
    * @param {ModelSession} incoming
    * @private
@@ -1988,18 +1988,24 @@ export class ModelSessionHost {
   holdSceneCount_(incoming) {
     const maxScenes = this.engineHost?.limits?.().maxScenes ?? 1
     const isDormancyOn = isSessionEvictionOn()
-    if (!isDormancyOn) {
-      for (const session of [...this.held.values()]) {
-        if (session !== incoming && session.mayRest_()) {
-          session.rest_()
-        }
-      }
-    }
     for (;;) {
       // A session at rest or evicted holds no scene (slice 3b-ii).
       const sessions = [...this.held.values()].filter((session) => session === incoming || hasSceneOrRun(session))
       if (sessions.length <= maxScenes) {
         return
+      }
+      // Under the kill switch, over the count, a session waiting to rest
+      // (`scheduleRest_` defers it while the model on screen loads) rests now
+      // rather than being closed: its state is kept, where the close below
+      // would drop it. Only when over: under the count its rest waits, and
+      // does not land on the start of `incoming`'s load (3b-ii). With
+      // dormancy on, the drop below keeps the state too, so the victim is
+      // chosen by tier alone.
+      const waiting = isDormancyOn ? undefined :
+        sessions.find((session) => session !== incoming && session.mayRest_())
+      if (waiting !== undefined) {
+        waiting.rest_()
+        continue
       }
       let victim = null
       for (const session of sessions) {
