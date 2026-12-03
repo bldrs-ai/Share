@@ -89,6 +89,17 @@ describe('viewer/earth/earthLayer', () => {
     expect(mockHost.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('tells the viewer once the guest page fails, so it can drop the layer', () => {
+    const onFailed = jest.fn()
+    const layer = earthLayerFor(fakeViewer(), locatedModel(), {onFailed})
+    expect(onFailed).not.toHaveBeenCalled()
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    mockCreateHost.mock.calls[0][0].onError(new Error('no answer'))
+    expect(onFailed).toHaveBeenCalledWith(layer)
+    expect(console.warn).toHaveBeenCalledWith('Earth layer:', expect.any(Error))
+    console.warn.mockRestore()
+  })
+
   it('goes before the hover overlay\'s cache pass, so a full paint\'s cache holds it', () => {
     const render = Object.create(RenderPass.prototype)
     const ao = {name: 'ao', bakesIntoHoverCache: true}

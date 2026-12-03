@@ -1218,3 +1218,29 @@ function giveIfcLoader(viewer) {
   viewer.ifcLoader = {ifcManager: {ifcAPI}}
   return new WeakRef(ifcAPI)
 }
+
+
+describe('viewer/ShareViewer the Earth layer\'s ground', () => {
+  it('gives the ground back when the Earth guest fails, and doesn\'t ask it again for that model', () => {
+    const viewer = new ShareViewer()
+    viewer._groundPlane = {visible: false, material: {}}
+    viewer._shadowEnabled = true
+    viewer._shadowLevel = 1
+    const model = new Group()
+    const layer = {model, dispose: jest.fn()}
+    viewer._earth = layer
+    viewer._applyShadowLevel()
+    // The Earth is the ground while it shows.
+    expect(viewer._groundPlane.visible).toBe(false)
+    viewer._dropFailedEarth(layer)
+    expect(layer.dispose).toHaveBeenCalledTimes(1)
+    expect(viewer._earth).toBeNull()
+    expect(viewer._groundPlane.visible).toBe(true)
+    // A re-ground of the same model (an attach, a load's end) leaves it off.
+    viewer._syncEarth(model)
+    expect(viewer._earthFailedFor).toBe(model)
+    // A stale layer's late failure changes nothing.
+    viewer._dropFailedEarth({model: new Group(), dispose: jest.fn()})
+    expect(viewer._groundPlane.visible).toBe(true)
+  })
+})

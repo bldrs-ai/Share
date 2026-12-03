@@ -30,8 +30,11 @@ export class EarthLayer {
    * @param {object} viewer the ShareViewer
    * @param {object} model the model root carrying `userData.earthFrame`
    * @param {object} frame its valid Earth frame
+   * @param {Function} [onFailed] `(layer) => void`, once, when the guest
+   *   page fails (refused this origin, never answered, or errored): the
+   *   viewer drops the layer and the model shows as without it
    */
-  constructor(viewer, model, frame) {
+  constructor(viewer, model, frame, onFailed = null) {
     this.viewer = viewer
     this.model = model
     const renderer = viewer.context.getRenderer()
@@ -45,7 +48,10 @@ export class EarthLayer {
       tiles: 'open',
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
-      onError: (e) => console.warn('Earth layer:', e),
+      onError: (e) => {
+        console.warn('Earth layer:', e)
+        onFailed?.(this)
+      },
     })
     this.pass = new EarthPass(this.host, viewer.context.getCamera(), () => this.worldToEcefNow())
     this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
@@ -121,9 +127,9 @@ export function canShowEarth(viewer, model) {
  * @param {object} model
  * @return {?EarthLayer} the layer, or null when {@link canShowEarth} says no
  */
-export function earthLayerFor(viewer, model) {
+export function earthLayerFor(viewer, model, {onFailed} = {}) {
   if (!canShowEarth(viewer, model)) {
     return null
   }
-  return new EarthLayer(viewer, model, validEarthFrame(model.userData[EARTH_FRAME_KEY]))
+  return new EarthLayer(viewer, model, validEarthFrame(model.userData[EARTH_FRAME_KEY]), onFailed)
 }

@@ -251,6 +251,8 @@ export class ShareViewer {
   _groundPlane = null
   // The Earth under the grounded model (`?feature=earth`), or null.
   _earth = null
+  // The model whose Earth guest failed, so it isn't asked again (_syncEarth).
+  _earthFailedFor = null
   _shadowEnabled = LOOKS[DEFAULT_LOOK].shadow === true
   // The shadow's set darkness (the Render panel's opacity), and the share of
   // it shown now: MotionAO fades the shadow on AO's tween (`setShadowLevel`).
@@ -581,9 +583,12 @@ export class ShareViewer {
    * @private
    */
   _syncEarth(model) {
-    if (this._earth?.model === model) {
+    // The same model again (a re-ground), or one whose guest already failed:
+    // a failed guest isn't asked again until another model is grounded.
+    if (this._earth?.model === model || (model && this._earthFailedFor === model)) {
       return
     }
+    this._earthFailedFor = null
     try {
       this._earth?.dispose()
     } catch (e) {
@@ -591,11 +596,34 @@ export class ShareViewer {
     }
     this._earth = null
     try {
-      this._earth = model ? earthLayerFor(this, model) : null
+      this._earth = model ? earthLayerFor(this, model, {onFailed: (layer) => this._dropFailedEarth(layer)}) : null
     } catch (e) {
       console.warn('Earth layer unavailable:', e)
     }
     this._applyShadowLevel()
+  }
+
+
+  /**
+   * The guest page failed: take the layer out and give the ground back, so
+   * the model shows as it does without the Earth.
+   *
+   * @param {object} layer the EarthLayer that failed
+   * @private
+   */
+  _dropFailedEarth(layer) {
+    if (this._earth !== layer) {
+      return
+    }
+    this._earthFailedFor = layer.model
+    try {
+      layer.dispose()
+    } catch (e) {
+      console.warn('Earth layer dispose failed:', e)
+    }
+    this._earth = null
+    this._applyShadowLevel()
+    requestPaint()
   }
 
 
