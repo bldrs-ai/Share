@@ -1,4 +1,4 @@
-import {BoxGeometry, Mesh, MeshBasicMaterial, Scene, Vector2} from 'three'
+import {BoxGeometry, Mesh, MeshBasicMaterial, Scene, Vector2, Vector3} from 'three'
 import {isCollected} from '../../../../utils/gc.fixture'
 import {IfcCamera} from './camera'
 
@@ -82,5 +82,43 @@ describe('viewer/three/context/camera/IfcCamera', () => {
     // What still holds the controls after a real dispose (MotionAO's
     // `controls`, a stale render scope) is stood in for by this reference.
     expect(controls).toBeDefined()
+  })
+
+  // #2438 regression: with one viewer for the page, an open is framed from
+  // the camera the last model left. goHome is the new viewer's camera again.
+  it('goHome puts back a new camera\'s pose, zoom, dolly range and clip planes', () => {
+    const fresh = new IfcCamera(makeContext(new Scene()))
+    // To 1e-6: camera-controls keeps the pose as spherical coordinates.
+    const round = (v) => v.toArray().map((x) => Math.round(x * 1e6) / 1e6)
+    const homeOf = (cam) => ({
+      position: round(cam.cameraControls.getPosition(new Vector3())),
+      target: round(cam.cameraControls.getTarget(new Vector3())),
+      zoom: cam.perspectiveCamera.zoom,
+      minDistance: cam.cameraControls.minDistance,
+      maxDistance: cam.cameraControls.maxDistance,
+      near: cam.perspectiveCamera.near,
+      far: cam.perspectiveCamera.far,
+    })
+    const home = homeOf(fresh)
+    expect(home.position).toEqual([10, 10, 10])
+    expect(home.target).toEqual([0, 0, 0])
+
+    const scene = new Scene()
+    const camera = new IfcCamera(makeContext(scene))
+    const controls = camera.cameraControls
+    // What a model leaves: a pose from below, zoomed, and the limits sized to
+    // a large model by its fit.
+    const big = new Mesh(new BoxGeometry(5000, 5000, 5000), new MeshBasicMaterial())
+    scene.add(big)
+    camera.currentNavMode.fitCameraLimitsToModel(big)
+    controls.setLookAt(-30, -40, -50, 1, 2, 3, false)
+    controls.zoomTo(2, false)
+    controls.update(0)
+    expect(homeOf(camera)).not.toEqual(home)
+
+    camera.goHome()
+    controls.update(0)
+
+    expect(homeOf(camera)).toEqual(home)
   })
 })

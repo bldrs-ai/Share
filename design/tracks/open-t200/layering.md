@@ -1386,7 +1386,8 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
 - **Attach** adds the root to the scene, registers its models for
   picking (`context.items.ifcModels`, which the loader fills today),
   binds the isolator, highlighter and clipper to it, restores `viewState`
-  or fits on a first attach, refits the ground plane, applies the look if
+  or, with none, puts the camera home (unless a `#c:` link pins it) and
+  fits on a first attach, refits the ground plane, applies the look if
   the root's differs, starts its residency motion driver, and asks for a
   paint. **Detach** is the inverse and disposes nothing.
   engine-worker.md §5.2a has the table of what each side owns.
@@ -2370,6 +2371,17 @@ A → B equals a fresh page's B.
     the I and H keys while the next model loads into the kept viewer (a
     viewer per open was disposed then, which stopped them; review of
     #2438).
+  After it landed, the owner found a fourth (Samples in order, then Back to
+  the jet engine: seen from below and behind, its cutaway turned away):
+  the camera. `OrbitControl#fitModelToFrame` and the load's follow keep the
+  camera's direction and only dolly it, so a model's view direction is the
+  camera's at attach, which a new viewer's home pose had always set; a kept
+  viewer framed each open from wherever the last model, or a `#c:` link,
+  left it. Attach with no view state now puts the camera home
+  (`IfcCamera#goHome`: pose, zoom, dolly range, clip planes) unless a `#c:`
+  link pins it (`viewer/rootAttachment.js`); `viewer/openFraming.spec.ts`
+  checks Back to a STEP and to an IFC after the other was left at a link's
+  pose.
   The E2E
   for the way back is `singleViewer.spec.ts`'s last describe: the kill
   switch, and the rollback set in the page (`window.__bldrsStaticFlags`,
