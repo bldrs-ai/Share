@@ -77,6 +77,34 @@ describe('navigateToModel', () => {
       navigateToModel({pathname: '/share/v/new/haus.ifc', search: '?feature=bot'})
       expect(assignCalls).toEqual(['/share/v/new/haus.ifc?feature=bot'])
     })
+
+    // #2453: the search is the model shown's, not the page's. Carried onto
+    // the next model's bare route, the restore step read it as that model's
+    // link term, so B opened with A's search.
+    it('leaves the model shown\'s search behind, keeping the page\'s terms', () => {
+      locationGetter.mockReturnValue({
+        search: '?feature=workspace&q=Wall',
+        assign: (url) => assignCalls.push(url),
+      })
+      navigateToModel('/share/v/p/box.ifc#c:1,2,3')
+      expect(assignCalls).toEqual(['/share/v/p/box.ifc?feature=workspace#c:1,2,3'])
+    })
+
+    it('carries nothing when the search was the only term', () => {
+      locationGetter.mockReturnValue({search: '?q=Wall', assign: (url) => assignCalls.push(url)})
+      navigateToModel('/share/v/p/box.ifc')
+      expect(assignCalls).toEqual(['/share/v/p/box.ifc'])
+    })
+
+    // A link that names its own search is that model's link term: it applies.
+    it('keeps a search the target carries itself', () => {
+      locationGetter.mockReturnValue({
+        search: '?feature=workspace&q=Wall',
+        assign: (url) => assignCalls.push(url),
+      })
+      navigateToModel('/share/v/p/box.ifc?feature=workspace&q=Door')
+      expect(assignCalls).toEqual(['/share/v/p/box.ifc?feature=workspace&q=Door'])
+    })
   })
 
   // open-205 #2021, on by default since step F: an open goes through
@@ -218,6 +246,13 @@ describe('navigateToInMemoryModel', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it('leaves the model shown\'s search behind (#2453)', () => {
+    locationGetter.mockReturnValue({search: '?q=Wall&feature=look', assign})
+    const navigate = jest.fn()
+    navigateToInMemoryModel('/share/v/new/4be9c3dc-e138-47e9-962b-d0cf55cbbc26.ifc', navigate)
+    expect(navigate).toHaveBeenCalledWith('/share/v/new/4be9c3dc-e138-47e9-962b-d0cf55cbbc26.ifc?feature=look')
+  })
+
   // Loader#load arms the guard for every upload; leaving one in-app has to
   // take it down, as navigateToModel does (#2021).
   it('disarms the upload guard', () => {
@@ -272,6 +307,13 @@ describe('homeModelPath', () => {
   it('carries the current query string forward (feature flags)', () => {
     locationGetter = jest.spyOn(window, 'location', 'get')
       .mockReturnValue({pathname: '/share/v/new/uuid.ifc', search: '?feature=bot'})
+    expect(homeModelPath('/share')).toBe(
+      '/share/v/p/index.ifc?feature=bot#c:-57.022,131.828,173.3,37.922,22.64,9.136')
+  })
+
+  it('leaves the model shown\'s search behind (#2453)', () => {
+    locationGetter = jest.spyOn(window, 'location', 'get')
+      .mockReturnValue({pathname: '/share/v/new/uuid.ifc', search: '?q=Wall&feature=bot'})
     expect(homeModelPath('/share')).toBe(
       '/share/v/p/index.ifc?feature=bot#c:-57.022,131.828,173.3,37.922,22.64,9.136')
   })

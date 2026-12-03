@@ -4,6 +4,7 @@
 // singleViewer.spec.ts does.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {Page, expect, test} from '@playwright/test'
+import {SEARCH_BAR_PLACEHOLDER_TEXT} from '../Components/Search/component'
 import {watchEngineWorkers} from '../tests/e2e/engineWorker'
 import {describeMobileAndDesktop} from '../tests/e2e/formFactor'
 import {setupVirtualPathIntercept} from '../tests/e2e/models'
@@ -23,6 +24,7 @@ import {
   waitForModelSettled,
 } from '../tests/e2e/modelSwitch'
 import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
+import {ensureProjectsDrawerOpen} from '../tests/e2e/workspace'
 
 
 /**
@@ -359,6 +361,92 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       {message: 'the selection B was left with, its search\'s, in the state and the scene'})
       .toEqual({anchors: [rootInB], sceneSelected: inB.sceneSelected})
   })
+
+  // #2453: an open built from a bare model path carried the whole page query
+  // forward, the model shown's `?q=` with it, so B opened from the drawer
+  // with A's search applied to its own index (routes/pageQuery.ts). A search
+  // is a view term of its model: B gets its kept selection, A gets its search
+  // back from its own entry, and a link that names its own `?q=` still
+  // applies it.
+  test('a search in A, then B from the drawer: B opens without it, A has it back, a link\'s own `?q=` applies',
+    async ({page}) => {
+      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      // A type both models have, which each one's own index answers.
+      const typesWithMatches = (): Promise<string[]> => page.evaluate(() => {
+        const s = (window as any).store.getState()
+        return s.elementTypesMap.map((t: any) => t.name).filter((name: string) => s.searchIndex.search(name).length > 0)
+      })
+      const matches = (term: string) => page.evaluate((query) =>
+        (window as any).store.getState().searchIndex.search(query).map(String).sort(), term)
+      const typesInA = await typesWithMatches()
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      const typesInB = await typesWithMatches()
+      const term = typesInA.find((name) => typesInB.includes(name))
+      expect(term, 'a type both models have').toBeDefined()
+      const inB = await matches(term as string)
+      expect(await modelView(page).then((view) => view.anchors), 'B is left with no selection').toEqual([])
+
+      await openNext(page, 'B', BOX_LINK, BOX_PATH)
+      expect(await page.evaluate(() => {
+        const w = window as any
+        return w.store.getState().model === w.__shownModels.A.deref()
+      }), 'A shown again, not loaded again').toBe(true)
+      const inA = await matches(term as string)
+
+      // A search in A, as the user makes one.
+      await page.getByTestId('control-button-search').or(page.getByTestId('topbar-search-open')).first().click()
+      const searchInput = page.getByPlaceholder(SEARCH_BAR_PLACEHOLDER_TEXT)
+      await searchInput.fill(term as string)
+      await searchInput.press('Enter')
+      await expect(page).toHaveURL(new RegExp(`[?&]q=${term}`))
+      await expect.poll(() => modelView(page).then((view) => [...view.anchors].sort()), {message: 'A\'s search selected'})
+        .toEqual(inA)
+
+      // B from the drawer.
+      await ensureProjectsDrawerOpen(page)
+      await page.locator('[data-testid^="ungrouped-model-"]').filter({hasText: 'cut-plane-pick'}).click()
+      await waitForModelOtherThan(page, 'A')
+      await waitForModelSettled(page)
+      expect(await page.evaluate(() => {
+        const w = window as any
+        return w.store.getState().model === w.__shownModels.B.deref()
+      }), 'B shown again, not loaded again').toBe(true)
+      expect(await isSameDocument(page), 'in-app').toBe(true)
+      const atB = new URL(page.url())
+      expect(atB.searchParams.get('q'), 'B\'s URL carries no search').toBeNull()
+      expect(atB.searchParams.get('feature'), 'but keeps the page\'s flags').toBe('workspace')
+      // Settled, and no search applied over B's kept (empty) selection.
+      await expect.poll(() => modelView(page).then((view) => ({anchors: view.anchors, sceneSelected: view.sceneSelected})),
+        {message: 'the selection B was left with: none'})
+        .toEqual({anchors: [], sceneSelected: []})
+
+      // Back to A: its own entry has its search.
+      await page.goBack()
+      await waitForModelOtherThan(page, 'B')
+      await waitForModelSettled(page)
+      expect(new URL(page.url()).searchParams.get('q'), 'A\'s entry').toBe(term)
+      await expect.poll(() => modelView(page).then((view) => [...view.anchors].sort()), {message: 'A\'s search, back'})
+        .toEqual(inA)
+
+      // B again, by a link that names its own search: the link's term applies.
+      await page.evaluate((target) => {
+        const at = `${location.pathname}${location.search}${location.hash}`
+        const idx = window.history.state?.idx ?? 0
+        window.history.pushState({usr: null, key: 'link-b', idx: idx + 1}, '', target)
+        window.history.pushState({usr: null, key: 'back-at-a', idx: idx + 2}, '', at)
+        window.history.back()
+      }, `${WALL_PATH}${WORKSPACE}&q=${term}`)
+      await waitForModelOtherThan(page, 'A')
+      await waitForModelSettled(page)
+      await expect.poll(() => modelView(page).then((view) => [...view.anchors].sort()),
+        {message: 'the link\'s search, from B\'s index'})
+        .toEqual(inB)
+    })
 
   // Codex on #2445, round 6: the URL becomes B's link a commit before A is
   // left, and CameraControl applied the link's `#c:` to the page's camera

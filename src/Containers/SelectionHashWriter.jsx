@@ -1,6 +1,7 @@
 import {useEffect, useRef} from 'react'
 import {useLocation} from 'react-router-dom'
 import {fileSuffixBoundaryRegex} from '../Filetype'
+import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
 import useStore from '../store/useStore'
 import {writeSelectionHash} from './selectionHash'
 
@@ -65,7 +66,7 @@ export default function SelectionHashWriter() {
     } else if (modelFile !== shownRef.current.modelFile) {
       return
     }
-    const isSearch = new URLSearchParams(window.location.search).has('q')
+    const isSearch = new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM)
     const anchors = isSearch ? [] : (selectedAnchorIds ?? [])
     // Does the path name a single selection's row? A single occurrence
     // selection is written to the path from its occurrence path (and may be
