@@ -31,6 +31,16 @@ const subsetOfTHREE = {
   },
 }
 const frustumSize = 50
+// The pose and clip planes a new viewer's camera starts with, which every
+// open's framing begins from: OrbitControl#fitModelToFrame and the load's
+// camera follow keep the camera's direction and only dolly and truck it, so
+// this is what sets the view a model is framed from (a three-quarter view
+// from above, along +x +y +z). `goHome` puts them back for an open into a
+// viewer kept from an earlier one (viewer/rootAttachment.js).
+const HOME_POSITION = Object.freeze([10, 10, 10])
+const HOME_TARGET = Object.freeze([0, 0, 0])
+const HOME_NEAR = 1
+const HOME_FAR = 2000
 export class IfcCamera extends IfcComponent {
   constructor(context) {
     super(context)
@@ -40,7 +50,7 @@ export class IfcCamera extends IfcComponent {
     this.context = context
     const dims = this.context.getDimensions()
     const aspect = dims.x / dims.y
-    this.perspectiveCamera = new PerspectiveCamera(45, aspect, 1, 2000)
+    this.perspectiveCamera = new PerspectiveCamera(45, aspect, HOME_NEAR, HOME_FAR)
     this.orthographicCamera = new OrthographicCamera((frustumSize * aspect) / -2, (frustumSize * aspect) / 2, frustumSize / 2, frustumSize / -2, 0.1, 1000)
     this.setupCameras()
     CameraControls.install({THREE: subsetOfTHREE})
@@ -173,16 +183,33 @@ export class IfcCamera extends IfcComponent {
     this.setCameraPositionAndTarget(this.perspectiveCamera)
   }
   setCameraPositionAndTarget(camera) {
-    camera.position.z = 10
-    camera.position.y = 10
-    camera.position.x = 10
-    camera.lookAt(new Vector3(0, 0, 0))
+    camera.position.fromArray(HOME_POSITION)
+    camera.lookAt(new Vector3().fromArray(HOME_TARGET))
   }
   setupControls() {
     this.cameraControls.dampingFactor = 0.2
     this.cameraControls.dollyToCursor = true
     this.cameraControls.infinityDolly = true
-    this.cameraControls.setTarget(0, 0, 0)
+    this.cameraControls.setTarget(...HOME_TARGET)
+  }
+  /**
+   * Put the camera back where a new viewer's starts: the home pose, at once
+   * (any transition in flight is replaced), zoom 1, and the orbit mode's
+   * activation dolly range and the constructor's clip planes. Those limits
+   * matter as much as the pose: the next fit sizes its range from where the
+   * camera sits (OrbitControl#fitCameraLimitsToModel never pulls the range in
+   * under it), and the load's follow only grows `maxDistance` and `far`
+   * (cameraLimits.js#applyCameraLimits), so a range left by a larger model
+   * would otherwise carry over too. The projection is left as it is.
+   */
+  goHome() {
+    const controls = this.cameraControls
+    controls.setLookAt(...HOME_POSITION, ...HOME_TARGET, false)
+    controls.zoomTo(1, false)
+    this.navMode[NavigationModes.Orbit].activateOrbitControls()
+    this.perspectiveCamera.near = HOME_NEAR
+    this.perspectiveCamera.far = HOME_FAR
+    this.perspectiveCamera.updateProjectionMatrix()
   }
 }
 // # sourceMappingURL=camera.js.map
