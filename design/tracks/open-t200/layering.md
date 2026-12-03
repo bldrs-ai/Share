@@ -2808,8 +2808,15 @@ one session; the drawer UI is theirs. With it, the drawer's
     `[searchParams]` effect had cleared the left model's selection as it
     was left (round 5). Live terms take `modelScope()`, the session at
     schedule time: the left model's `#d:` term had written the kept
-    display over a return link's `#d:` (round 4). The sweep of every other
-    such effect, each fixed or safe and why, is in #2445's description.
+    display over a return link's `#d:` (round 4). A component below
+    CadView runs its effects before CadView binds, so it takes the URL
+    half, `isUrlSwitch`: CameraControl had applied the next model's `#c:`
+    in the switch's first commit with the left model still attached, and
+    the leave kept that pose as the left model's (round 6). The next
+    model's `#c:` is now applied as its root is bound (`CadView#bindRoot`),
+    after the leave, and CameraControl forgets the left model's synced
+    token at the switch. The sweep of every other such effect, each fixed
+    or safe and why, is in #2445's description.
   - *`workspaceCapture` stays.* It is the armed "add the next model
     opened to project P", kept in `sessionStorage` across a reload; the
     session list holds what is open, not that intent, so it does not
@@ -2828,7 +2835,9 @@ one session; the drawer UI is theirs. With it, the drawer's
   (desktop and mobile: the restore walk with `#sel:` and `#d:`; a return
   through a link's `#c:`, `#sel:` and `#d:`; a return through a link's
   `#d:` while the left model's display term is live; a search in B then
-  A by a URL with no query, each coming back with its selection; a cut
+  A by a URL with no query, each coming back with its selection; leaving
+  A through a link to B with its own `#c:`, B at the link's pose and A
+  back at its own; a cut
   kept across a return,
   with the Section menu's toggle; a return through a link's `?q=` and
   `#cp:`; and scenes held at 2 over four opens, a GLB among them, with the

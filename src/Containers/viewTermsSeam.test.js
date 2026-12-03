@@ -120,4 +120,11 @@ describe('CadView: URL effects leave a switch to the step', () => {
   it.each(['[searchParams]', '[location, model, rootElement]'])('the %s effect returns first on a switch', (deps) => {
     expect(effectOn(deps)).toMatch(/^useEffect\(\(\) => \{\s*if \(modelSwitch\.isSwitch\(\)\) \{/)
   })
+
+  // Break-it: the bind's camera apply removed (codex on #2445, round 6).
+  // CameraControl applies a `#c:` only within a model, so the step applies a
+  // link's as the root is bound, after the left model's leave.
+  it('applies a link\'s camera as the root is bound', () => {
+    expect(bodyOf('bindRoot')).toMatch(/if \(isCameraPinnedByLink\(\)\) \{\s*onCameraLocation\(window\.location,/)
+  })
 })

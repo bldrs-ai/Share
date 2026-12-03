@@ -58,6 +58,7 @@ import {
 import {isOutOfMemoryError} from '../utils/oom'
 import {isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {hasParams} from '../utils/location'
+import {onLocation as onCameraLocation} from '../Components/Camera/CameraControl'
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
 import {isSingleViewerOn} from '../utils/singleViewerMode'
@@ -551,6 +552,15 @@ export default function CadView({
       isCameraPinned: isCameraPinnedByLink,
       viewState,
     })
+    // The camera's half of the switch step: a `#c:` link's pose, applied as
+    // the root is bound, a load's or a return's, which is after the left
+    // model's leave kept its camera. CameraControl applies a `#c:` only
+    // within a model (store/modelSwitch.js; codex on #2445, round 6). A no-op
+    // for the token already applied (a cold open's, at CameraControl's mount
+    // or here, once).
+    if (isCameraPinnedByLink()) {
+      onCameraLocation(window.location, viewer.context.getCameraControls())
+    }
     return rootBindingRef.current
   }
 

@@ -52,13 +52,22 @@ export function modelScope() {
  * For a component's effects keyed on the URL or the store: whether this
  * commit came with a model switch, against where the LAST commit ended.
  *
+ * `isSwitch` is for CadView, whose `[modelPath]` effect binds the next
+ * session before the effects that check. A component below CadView runs its
+ * effects before CadView's in every commit, so it never sees the bind in the
+ * commit that makes it, and its own record would keep the left session until
+ * it next renders. It takes `isUrlSwitch`, the URL half: the commit the URL
+ * became another model's (or a mount), while the left model is still
+ * attached. The incoming model's terms are then the switch step's, which
+ * runs after the left model's leave (CadView#bindRoot for the camera).
+ *
  * `record` must run as the component's last effect, every commit
  * (`useEffect(() => modelSwitch.record())`, no deps), so each commit ends
  * with the session and route it leaves the page on. An effect that only
  * runs on some commits can't keep that itself: a switch made on a commit it
  * skipped would be read as one at its next run, within the next model.
  *
- * @return {{isSwitch: function(): boolean, record: function(): void}}
+ * @return {{isSwitch: function(): boolean, isUrlSwitch: function(): boolean, record: function(): void}}
  *   `isSwitch` is true on mount too: a view's first open is a switch, whose
  *   step applies the URL
  */
@@ -68,6 +77,7 @@ export function useModelSwitch() {
     let last = null
     ref.current = {
       isSwitch: () => last === null || last.session !== boundSession() || last.route !== shownRoute(),
+      isUrlSwitch: () => last === null || last.route !== shownRoute(),
       record: () => {
         last = {session: boundSession(), route: shownRoute()}
       },

@@ -2,6 +2,7 @@
 import React from 'react'
 import {__getShareViewerMockSingleton} from '../../../__mocks__/shareViewerTestHarness'
 import {act, render, renderHook, screen} from '@testing-library/react'
+import {useNavigate} from 'react-router-dom'
 import useStore from '../../store/useStore'
 import ShareMock from '../../ShareMock'
 import {HASH_DEBOUNCE_WAIT_MS} from '../../utils/debounce'
@@ -255,6 +256,68 @@ describe('CameraControl', () => {
       settle()
       const setPosition = jest.spyOn(controls, 'setPosition')
       expect(onLocation({hash: t1}, controls)).toBe(true)
+      expect(setPosition).toHaveBeenCalledWith(1, 2, 3, true)
+    })
+  })
+
+  // Codex on #2445, round 6 (store/modelSwitch.js, "Effects across a model
+  // switch"): the URL becomes the next model's a commit before the model
+  // still attached is left, and its leave keeps the camera as its view
+  // state. The next model's `#c:` is applied as its root is bound
+  // (CadView#bindRoot), not here.
+  describe('across a model switch', () => {
+    const MODEL_A = '/share/v/p/a.ifc'
+    const MODEL_B = '/share/v/p/b.ifc'
+    let controls
+    let navigate
+
+    /** @return {null} hands the test the router's navigate */
+    function Navigator() {
+      navigate = useNavigate()
+      return null
+    }
+
+    /** @param {string} url both the page's URL and the router's */
+    function go(url) {
+      act(() => {
+        window.history.replaceState(null, '', url)
+        navigate(url)
+      })
+    }
+
+    beforeEach(() => {
+      window.history.replaceState(null, '', MODEL_A)
+      controls = new LiveControls()
+      const viewer = __getShareViewerMockSingleton()
+      jest.spyOn(viewer.context, 'getCameraControls').mockReturnValue(controls)
+      useStore.setState({viewer, isCameraInUrl: true})
+      render(<ShareMock initialEntries={[MODEL_A]}><Navigator/><CameraControl/></ShareMock>)
+    })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+      window.history.replaceState(null, '', '/')
+    })
+
+    it('applies a `#c:` within the model, and none in the commit the URL becomes another model\'s', () => {
+      const setPosition = jest.spyOn(controls, 'setPosition')
+      go(`${MODEL_A}/81/621#c:1,2,3,4,5,6`)
+      expect(setPosition).toHaveBeenCalledWith(1, 2, 3, true)
+      setPosition.mockClear()
+      go(`${MODEL_B}#c:7,7,7,4,5,6`)
+      expect(setPosition).not.toHaveBeenCalled()
+      // Then B's `#c:` within B.
+      go(`${MODEL_B}#c:8,8,8,4,5,6`)
+      expect(setPosition).toHaveBeenCalledWith(8, 8, 8, true)
+    })
+
+    it('forgets the left model\'s synced token at a switch, so the bind applies the next one\'s', () => {
+      go(`${MODEL_A}#c:1,2,3,4,5,6`)
+      // Back to A's entry at the same token, from B.
+      go(`${MODEL_B}`)
+      go(`${MODEL_A}#c:1,2,3,4,5,6`)
+      const setPosition = jest.spyOn(controls, 'setPosition')
+      expect(onLocation(window.location, controls)).toBe(true)
       expect(setPosition).toHaveBeenCalledWith(1, 2, 3, true)
     })
   })

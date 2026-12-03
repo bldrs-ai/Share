@@ -99,6 +99,32 @@ describe('store/modelSwitch', () => {
     expect(seen).toEqual([true, false])
   })
 
+  // For a component below CadView, whose effects run before CadView binds
+  // (CameraControl, codex on #2445, round 6).
+  it('says the URL half: the commit the URL becomes another model\'s, and a mount', () => {
+    const seen = []
+    /**
+     * @param {object} props
+     * @param {number} props.tick
+     * @return {null}
+     */
+    function Below({tick}) {
+      const modelSwitch = useModelSwitch()
+      useEffect(() => {
+        seen.push(modelSwitch.isUrlSwitch())
+      }, [tick, modelSwitch])
+      useEffect(() => modelSwitch.record())
+      return null
+    }
+    const {rerender} = render(<Below tick={0}/>)
+    window.history.replaceState(null, '', `${ROUTE_A}/81#c:1,2,3`)
+    rerender(<Below tick={1}/>)
+    window.history.replaceState(null, '', ROUTE_B)
+    rerender(<Below tick={2}/>)
+    rerender(<Below tick={3}/>)
+    expect(seen).toEqual([true, false, true, false])
+  })
+
   it('a scope is current until the store shows another session', async () => {
     const a = new ModelSession(host, 'A')
     await act(() => bindSession(a))

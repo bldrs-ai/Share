@@ -1,5 +1,6 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useLocation} from 'react-router-dom'
+import {useModelSwitch} from '../../store/modelSwitch'
 import useStore from '../../store/useStore'
 import debug from '../../utils/debug'
 import {
@@ -38,11 +39,27 @@ export default function CameraControl() {
   const location = useLocation()
 
   const cameraControls = viewer.context.getCameraControls()
+  // Whether a commit's URL is another model's than the last commit's
+  // (store/modelSwitch.js, "Effects across a model switch"). Recorded by this
+  // component's last effect.
+  const modelSwitch = useModelSwitch()
 
   useEffect(() => {
     setCameraControls(cameraControls)
+    // Not across a switch. This effect runs in the commit the URL becomes the
+    // next model's, before CadView's `[modelPath]` effect leaves the model
+    // still attached, whose leave keeps the camera as its view state: the
+    // next model's `#c:` applied here was kept as the left model's, and a
+    // return to it with no `#c:` came back at that pose (codex on #2445,
+    // round 6). The next model's `#c:` is applied as its root is bound
+    // (CadView#bindRoot), after the leave. The synced token is the left
+    // model's too: forgotten, so the bind applies whatever the URL says.
+    if (modelSwitch.isUrlSwitch()) {
+      forgetSyncedCameraToken()
+      return
+    }
     onLocation(location, cameraControls)
-  }, [location, cameraControls, setCameraControls])
+  }, [location, cameraControls, setCameraControls, modelSwitch])
 
   // Keyed on the controls and the open, not the location: the live link stays
   // live across navigations within an open (selecting an element changes the
@@ -72,6 +89,9 @@ export default function CameraControl() {
       liveLink.dispose()
     }
   }, [cameraControls, viewer, modelPath])
+
+  // LAST of this component's effects, every commit (store/modelSwitch.js).
+  useEffect(() => modelSwitch.record())
 
   return <div style={{display: 'none'}}>Camera</div>
 }

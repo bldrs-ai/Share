@@ -360,6 +360,45 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       .toEqual({anchors: [rootInB], sceneSelected: inB.sceneSelected})
   })
 
+  // Codex on #2445, round 6: the URL becomes B's link a commit before A is
+  // left, and CameraControl applied the link's `#c:` to the page's camera
+  // then, with A still attached. A's leave kept that pose as A's, so A came
+  // back at B's link pose (store/modelSwitch.js, "Effects across a model
+  // switch"; the link's pose is now applied as B's root is bound).
+  test('leaving A through a link to B with its own `#c:`: B at the link\'s pose, and A back at its own', async ({page}) => {
+    const pose = () => page.evaluate(() => {
+      const controls = (window as any).store.getState().viewer.context.getCameraControls()
+      return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
+    })
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+    const poseInA = await pose()
+
+    const linkPose = [5, 6, 7]
+    expect(poseInA, 'the link names another pose than A\'s').not.toEqual(linkPose)
+    await page.evaluate(({path, at}) => {
+      const here = `${location.pathname}${location.search}${location.hash}`
+      const idx = window.history.state?.idx ?? 0
+      window.history.pushState({usr: null, key: 'link-b', idx: idx + 1}, '', `${path}#c:${at.join(',')},0,0,0`)
+      window.history.pushState({usr: null, key: 'back-at-a', idx: idx + 2}, '', here)
+      window.history.back()
+    }, {path: `${WALL_PATH}${WORKSPACE}`, at: linkPose})
+    await waitForModelOtherThan(page, 'A')
+    await waitForModelSettled(page)
+    await rememberShownModel(page, 'B')
+    await expect.poll(pose, {message: 'B at the link\'s pose'}).toEqual(linkPose)
+
+    // A again, from the search bar: no `#c:`, so the pose it was left at.
+    await openNext(page, 'B', BOX_LINK, BOX_PATH)
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.A.deref()
+    }), 'A shown again, not loaded again').toBe(true)
+    await expect.poll(pose, {message: 'A at the pose it was left at, not B\'s link pose'}).toEqual(poseInA)
+  })
+
   // Codex on #2445, round 3: a return put A's kept planes back in the
   // clipper only, so A showed cut while the Section menu showed no cut, and
   // a click on that axis added a second plane. Before that, the switch's
