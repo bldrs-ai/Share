@@ -188,6 +188,55 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await expect.poll(() => displayTerm(page), {message: 'A\'s #d: term'}).toBe(displayInA)
   })
 
+  // Codex on #2445, round 2: a return through a link or a history entry
+  // whose terms differ from what the model was left with. The entry is
+  // pushed by hand, as a link's would be, and reached with Back.
+  test('a return through an entry with its own `#c:`, `#sel:` and `#d:` shows them over the kept state', async ({page}) => {
+    const workers = watchEngineWorkers(page)
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+
+    // A's kept state: a pick, nothing hidden, and wireframe.
+    const picked = await pickMiddle(page)
+    await page.evaluate(() => (window as any).store.getState().setDisplayOverride({kind: 'model'}, {shading: 'wireframe'}))
+    const rootId = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
+    expect(picked, 'the link names another selection than the kept one').not.toEqual([rootId])
+
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'B')
+    const workersAtB = workers.length
+    const linkPose = [5, 6, 7]
+    await page.evaluate(({path, pose, root, hide}) => {
+      const at = `${location.pathname}${location.search}${location.hash}`
+      const idx = window.history.state?.idx ?? 0
+      window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '',
+        `${path}#c:${pose.join(',')},0,0,0;sel:e${root};d:wire=0,hide=e${hide}`)
+      window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
+      window.history.back()
+    }, {path: `${BOX_PATH}${WORKSPACE}`, pose: linkPose, root: rootId, hide: picked[0]})
+    await waitForModelOtherThan(page, 'B')
+    await waitForModelSettled(page)
+
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+    expect(await page.evaluate(() => {
+      const w = window as any
+      return w.store.getState().model === w.__shownModels.A.deref()
+    }), 'A shown again, not loaded again').toBe(true)
+    expect(workers.length, 'no engine started for the return').toBe(workersAtB)
+    await expect.poll(() => modelView(page), {message: 'the link\'s selection and hides, not the kept ones'})
+      .toEqual(expect.objectContaining({anchors: [rootId], hidden: [picked[0]], sceneHidden: [picked[0]]}))
+    // The display's model axes come from ResidencyControl's effect, which
+    // runs as the store's model changes from B's back to A's.
+    expect(Object.values((await modelView(page)).overrides).map((override: any) => override.appearance.shading),
+      'the link\'s display').toEqual(['shaded'])
+    await expect.poll(() => page.evaluate(() => {
+      const controls = (window as any).store.getState().viewer.context.getCameraControls()
+      return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
+    }), {message: 'the link\'s camera, not the pose A was left at'}).toEqual(linkPose)
+  })
+
   test('the scene count holds the models kept to maxScenes, a GLB among them, and the closed ones are collected',
     async ({page}) => {
       await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})

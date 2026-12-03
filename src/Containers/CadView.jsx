@@ -731,8 +731,43 @@ export default function CadView({
     if (!job.isCurrent()) {
       return
     }
+    applyLinkTermsOnReturn(rootElt)
     setIsViewerLoaded(true)
     job.set({isModelReady: true})
+  }
+
+
+  /**
+   * A return to a kept session can come through a link or a history entry
+   * whose view terms differ from what the model was left with (codex on
+   * #2445, round 2): the URL's terms win, as a load applies them at its end
+   * (onViewerInternal), and the kept state stays for the terms it does not
+   * name. Here, the selection (`#sel:`, or else the path's element, as the
+   * path watcher below reads them: it runs at the URL change, while the
+   * element lookup is still empty from the switch, filled again only by this
+   * resume, so its `#sel:` resolved nothing) and the hides and isolation
+   * (`#d:hide=`, `iso=`). Not here: the camera's `#c:`, which CameraControl
+   * applies as the URL changes and the attach now leaves
+   * (viewer/rootAttachment.js), and `#d:`'s model axes, which
+   * ResidencyControl's effect applies when the store's model changes, as it
+   * does at a return (from the left model's to this one's). Before
+   * `isModelReady` rises, so the `#sel:` and `#d:` writers write what the
+   * link said.
+   *
+   * @param {object|null} rootElt the kept tree
+   */
+  function applyLinkTermsOnReturn(rootElt) {
+    if (rootElt) {
+      const parts = location.pathname.split(fileSuffixBoundaryRegex)
+      if (readSelectionHash(window.location)) {
+        selectFromSelectionHash()
+      } else if (parts.length === 2 && parts[1] !== '') {
+        selectElementBasedOnFilepath(parts[1])
+      }
+    }
+    if (viewer.isolator?.ifcModel) {
+      applyVisibilityHash(window.location, viewer, rootElt)
+    }
   }
 
 

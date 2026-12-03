@@ -187,6 +187,27 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
   })
 
+  // Codex on #2445, round 2: a return through a link or a history entry
+  // whose `#c:` differs from the pose the model was left at.
+  it('a filled root comes back at its kept pose, unless a #c: link pins the camera', async () => {
+    const {viewer, controls} = makeViewer()
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    controls.setLookAt(7, 8, 9, 1, 2, 3)
+    const viewState = viewer.detach(root)
+
+    controls.setLookAt(0, 0, 50, 0, 0, 0)
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+    expect(controls.getPosition().toArray()).toEqual([7, 8, 9])
+    viewer.detach(root)
+
+    // The link's pose, which the UI applied as the URL changed.
+    controls.setLookAt(-3, -4, -5, 1, 2, 3)
+    await viewer.attach(root, {viewState, statePort: storeStatePort, isCameraPinned: () => true})
+    expect(controls.getPosition().toArray()).toEqual([-3, -4, -5])
+    expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
+  })
+
   it('attaching a filled root with no view state binds its model and paints its selection from the state', async () => {
     const {viewer, scene} = makeViewer()
     const {model, tree} = makeModel()
