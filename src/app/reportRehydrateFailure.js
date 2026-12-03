@@ -3,6 +3,15 @@ import {backgroundSessionsMode} from '../utils/backgroundSessionsMode'
 
 
 /**
+ * The failures captured here. `ensureEngine` hands the same error to every
+ * read after it, so a panel that reports its own failed read (the
+ * Properties panel's table build) would report this one again, once per
+ * read: one failure, one event (CLAUDE.md "Reported Conditions").
+ */
+const reported = new WeakSet()
+
+
+/**
  * A failed rehydrate (open-t200 slice 4; engine-worker.md §5.5's Reported
  * Conditions, "Rehydrate failed"): a model that loaded once could not have
  * its engine opened again, from its index sidecar or by a parse, so its
@@ -29,6 +38,9 @@ import {backgroundSessionsMode} from '../utils/backgroundSessionsMode'
  * @param {Function} [deps.capture] Sentry's captureException
  */
 export function reportRehydrateFailure(error, {via, kind, source}, {capture = captureException} = {}) {
+  if (error !== null && typeof error === 'object') {
+    reported.add(error)
+  }
   try {
     capture(error, {
       level: 'error',
@@ -43,4 +55,15 @@ export function reportRehydrateFailure(error, {via, kind, source}, {capture = ca
   } catch {
     // Reporting is best-effort; the reads already have their failure.
   }
+}
+
+
+/**
+ * @param {*} error
+ * @return {boolean} whether `error` is a rehydrate failure already sent to
+ *   Sentry by {@link reportRehydrateFailure}, so a reader's own report of it
+ *   must be skipped
+ */
+export function isReportedRehydrateFailure(error) {
+  return error !== null && typeof error === 'object' && reported.has(error)
 }

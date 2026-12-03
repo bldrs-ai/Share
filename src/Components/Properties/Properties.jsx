@@ -6,6 +6,7 @@ import {useTheme} from '@mui/material/styles'
 import {useIsMobile} from '../Hooks'
 import NoContent from '../NoContent'
 import Toggle from '../Toggle'
+import {isReportedRehydrateFailure} from '../../app/reportRehydrateFailure'
 import useStore from '../../store/useStore'
 import {selectReadModel} from '../../store/IFCSlice'
 import {hexToRgba} from '../../utils/color'
@@ -205,6 +206,11 @@ export default function Properties() {
  * @param {object} element the selected element
  */
 function reportBuildFailure(error, part, element) {
+  // An evicted engine that could not be reopened (open-t200 slice 4) was
+  // reported where it failed, once (session/modelSession.js#ensureEngine).
+  if (isReportedRehydrateFailure(error)) {
+    return
+  }
   captureException(error, {tags: {component: 'Properties', part}, extra: {expressID: element?.expressID}})
 }
 
