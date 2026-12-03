@@ -40,8 +40,26 @@ export function pageSearch(search: string): string {
     return ''
   }
   const kept = search.slice(1).split('&').filter((pair) => {
-    const key = decodeURIComponent(pair.split('=')[0].replace(/\+/g, ' '))
-    return pair !== '' && !MODEL_QUERY_TERMS.includes(key)
+    return pair !== '' && !MODEL_QUERY_TERMS.includes(queryKey(pair))
   })
   return kept.length === 0 ? '' : `?${kept.join('&')}`
+}
+
+
+/**
+ * A pair's key, decoded as URLSearchParams would. A malformed escape in some
+ * other key (`?%FF=1`, a bare `%`) is one browsers accept and URLSearchParams
+ * passes through, but decodeURIComponent throws on it, and every in-app open
+ * goes through pageSearch: such a key is kept as written instead.
+ *
+ * @param pair one `key=value` of a query
+ * @return its key, decoded where it can be
+ */
+function queryKey(pair: string): string {
+  const raw = pair.split('=')[0].replace(/\+/g, ' ')
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
 }

@@ -28,5 +28,10 @@ describe('routes/pageQuery', () => {
     it('matches the key exactly, not a prefix', () => {
       expect(pageSearch('?qa=1&q=Wall')).toBe('?qa=1')
     })
+
+    it('keeps a key it cannot decode, as written, and still drops the search', () => {
+      expect(pageSearch('?%FF=1&q=Wall&feature=workspace')).toBe('?%FF=1&feature=workspace')
+      expect(pageSearch('?%&q=Wall')).toBe('?%')
+    })
   })
 })
