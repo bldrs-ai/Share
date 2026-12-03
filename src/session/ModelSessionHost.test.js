@@ -433,6 +433,33 @@ describe('session/ModelSessionHost', () => {
       expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
       expect(a.takeRestartReason()).toBe(EvictReason.COUNT)
     })
+
+    // Owner's preview test of #2448: a return mid-parse began the parse again
+    // in a new session. Between the lease's eviction and `onEvict` (a polite
+    // close waiting on the worker), the session was neither rejoinable nor
+    // paused, so the return closed it. Red without the fix: a new session.
+    it('a return while its evicted engine is still closing reloads the kept session, as a paused one', async () => {
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {session: a, lease} = await openLoading('A')
+      let finishClose
+      lease.engine.close = jest.fn(() => new Promise((resolve) => {
+        finishClose = resolve
+      }))
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      expect(a.loadState, 'onEvict not called yet').toBe(LoadState.LOADING)
+      const again = host.open('A')
+      expect(again === a, 'A, its state kept, not a new session').toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
+      expect(a.takeRestartReason()).toBe(EvictReason.COUNT)
+      // The return's run, then the close settling: the late onEvict leaves
+      // the new run alone.
+      a.beginLoad({isAbortable: true})
+      finishClose()
+      await flushMicrotasks()
+      expect(a.loadState, 'the return\'s run goes on').toBe(LoadState.LOADING)
+    })
   })
 
 

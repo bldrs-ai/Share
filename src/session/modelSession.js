@@ -1670,6 +1670,28 @@ function sceneTier(session) {
 
 
 /**
+ * Whether a session loading in the background has had its engine evicted,
+ * the session not yet told: the host marks the lease evicted at once and
+ * calls `onEvict` only once the engine's close settles, up to its timeout
+ * later (`ModelSession#evictionReason_`). Told, the session is paused
+ * (`disableSessionEviction`: evicted), and a return is a RELOAD of it. A
+ * return in the window found it neither rejoinable (its engine is going) nor
+ * dropped, so it was closed and a new session opened: its kept state lost,
+ * its parse begun again from nothing rather than from its sidecar (owner's
+ * preview test of #2448, a return to a large IFC mid-parse). It is a RELOAD
+ * too: the run the return begins releases the dying lease, so its late
+ * `onEvict` finds nothing to change.
+ *
+ * @param {ModelSession} session
+ * @return {boolean}
+ */
+function isLoadEvictedUntold(session) {
+  return session.loadState === LoadState.LOADING && session.evictedFor === null &&
+    session.evictionReason_() !== null
+}
+
+
+/**
  * How a session kept in the background is shown again, or null when it
  * cannot be, and the return is a new session: with `disableSessionEviction`,
  * one whose engine was taken while it was ready, the eviction not yet told
@@ -1682,7 +1704,7 @@ function returnKindOf(session) {
   if (session.isClosed) {
     return null
   }
-  if (isRunDropped(session.loadState)) {
+  if (isRunDropped(session.loadState) || isLoadEvictedUntold(session)) {
     return ReturnKind.RELOAD
   }
   if (session.isResumable()) {
@@ -1922,8 +1944,9 @@ export class ModelSessionHost {
         // state kept. From the artifact after a rest or dormancy; from the
         // source (its sidecar, where its parse wrote one) after a load was
         // paused or (3b) evicted, which says why once (`takeRestartReason`).
-        const isRestart = kept.loadState === LoadState.EVICTED || kept.loadState === LoadState.PAUSED
-        kept.restartReason = isRestart ? kept.evictedFor : null
+        const isRestart = kept.loadState === LoadState.EVICTED || kept.loadState === LoadState.PAUSED ||
+          isLoadEvictedUntold(kept)
+        kept.restartReason = isRestart ? kept.evictionReason_() : null
         kept.evictedFor = null
       } else if (returnKind === ReturnKind.RESUME && kept.evictionReason_() !== null) {
         // Shown as it is over an evicted engine (slice 4): its reads
