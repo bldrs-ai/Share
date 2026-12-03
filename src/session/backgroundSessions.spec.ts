@@ -40,6 +40,10 @@ import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
  * its selection, hides, display and camera. A mesh model writes no artifact,
  * so it never rests: a return shows it again without a load (3b-i's resume).
  *
+ * Slice 4 (layering.md §7 "4"): over the scene count a session goes dormant
+ * (the same drop as a rest, for the count) instead of closing;
+ * `disableSessionEviction` puts 3b's close back.
+ *
  * The models are hosted fixtures opened from the search bar, in one
  * document; the feature rides from one open to the next in the query.
  */
@@ -61,6 +65,7 @@ const REST_TIMEOUT_MS = 30_000
  */
 function sessions(page: Page): Promise<{
   id: number, modelKey: string, path: string, loadState: string, stage: string, isActive: boolean, hasScene: boolean,
+  leases: number,
 }[]> {
   return page.evaluate(() => (window as any).__bldrsModelSessions())
 }
@@ -415,24 +420,85 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     expect(shown.loadState).toBe('ready')
   })
 
-  test('the scene count holds the models kept to maxScenes, and the closed ones are collected', async ({page}) => {
-    await page.goto(`${GLB_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
-    await waitForModelSettled(page)
-    await markDocument(page)
-    await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 2, maxLiveOwners: 2}))
-    const withScene = async () => (await sessions(page)).filter((row) => row.hasScene).length
+  // Slice 4 (layering.md §7 "4"): over the scene count a session goes
+  // dormant, its scene and engine dropped and its state kept, where 3b closed
+  // it. A has to be over the count before it rests (3b-ii), so B is held at
+  // its index: while the model on screen is not up, a rest waits
+  // (ModelSession#scheduleRest_), and C's open finds three scenes.
+  test('over the scene count a model goes dormant, its model collected; a return is a cache hit with its selection',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      // The page's second load, the wall's, held at its index.
+      await holdLoadAtIndex(page, 2)
+      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 2, maxLiveOwners: 2}))
+      const row = async (part: string) => (await sessions(page)).find((r) => r.path.includes(part))
+      // A's GLB written, so its return can be a cache hit.
+      await expect.poll(async () => (await row('box.ifc'))?.stage, {message: 'A\'s artifact written'}).toBe('ready')
+      const picked = await pickMiddle(page)
+      const inA = await modelView(page)
+      await rememberShownModel(page, 'A')
+      await rememberModelWeakly(page, 'A')
 
-    // Mesh models: none writes an artifact, so none rests, and only the
-    // count bounds them.
-    await rememberShownModel(page, 'A')
-    await rememberModelWeakly(page, 'A')
-    await openNext(page, 'A', STL_LINK, STL_PATH)
-    expect(await withScene(), 'A kept beside B').toBe(2)
-    await rememberShownModel(page, 'B')
-    await openNext(page, 'B', OBJ_LINK, OBJ_PATH)
-    expect(await withScene(), 'A closed for C').toBe(2)
-    expect((await sessions(page)).map((row) => row.isActive), 'B kept, C shown').toEqual([false, true])
-    expect(await isSameDocument(page), 'in-app switches').toBe(true)
-    expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
-  })
+      // B, held mid-load, then C: three scenes for two, and A, the one that
+      // loses least, goes dormant.
+      await openFromSearchBar(page, WALL_LINK, WALL_PATH)
+      await waitForHeldLoad(page)
+      await openNext(page, 'A', GLB_LINK, GLB_PATH)
+      await rememberShownModel(page, 'C')
+      // What the count counts: a scene, or a run building one (B's, held
+      // before its first geometry).
+      const withScene = async () => (await sessions(page))
+        .filter((r) => r.hasScene || r.loadState === 'loading').length
+      expect(await withScene(), 'two scenes, B\'s and C\'s').toBe(2)
+      expect(await row('box.ifc'), 'A dormant, not closed')
+        .toEqual(expect.objectContaining({loadState: 'dormant', hasScene: false, leases: 0}))
+      expect((await sessions(page)).length, 'A kept in the list').toBe(3)
+      await expect.poll(() => workers[0].closed, {message: 'A\'s engine worker closed'}).toBe(true)
+      // What tells dormant from evicted: an evicted model keeps its scene.
+      expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+      const workersAtC = workers.length
+
+      // Back to A: a cache-hit run of the same session, its selection and
+      // `#sel:` put back, and C, the one that loses least now (B is
+      // loading), dormant for it.
+      await openNext(page, 'C', BOX_LINK, BOX_PATH)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect(workers.length, 'a cache hit: no engine started for the return').toBe(workersAtC)
+      await expect.poll(async () => (await modelView(page)).anchors, {message: 'A\'s selection'}).toEqual(picked)
+      await expect.poll(async () => (await modelView(page)).sceneSelected, {message: 'A\'s selection, in the scene'})
+        .toEqual(inA.sceneSelected)
+      await expect.poll(() => new URL(page.url()).hash, {message: 'A\'s #sel: term'})
+        .toContain(`sel:${picked.map((id: string) => `e${id}`).join(',')}`)
+      expect(await row('box.ifc'), 'A shown again').toEqual(expect.objectContaining({loadState: 'ready', isActive: true}))
+      expect(await withScene(), 'two scenes again').toBe(2)
+      expect((await row('NamedScene.glb'))?.loadState, 'C dormant for A').toBe('dormant')
+      expect((await row('cut-plane-pick.ifc'))?.loadState, 'B still loading').toBe('loading')
+    })
+
+  // The kill switch (`disableSessionEviction`, slice 4's prod rollback)
+  // puts 3b's close back as the scene count's step.
+  test('with disableSessionEviction the scene count closes the models over maxScenes, and they are collected',
+    async ({page}) => {
+      await page.goto(`${GLB_PATH}${WORKSPACE},disableSessionEviction`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 2, maxLiveOwners: 2}))
+      const withScene = async () => (await sessions(page)).filter((row) => row.hasScene).length
+
+      // Mesh models: none writes an artifact, so none rests, and only the
+      // count bounds them.
+      await rememberShownModel(page, 'A')
+      await rememberModelWeakly(page, 'A')
+      await openNext(page, 'A', STL_LINK, STL_PATH)
+      expect(await withScene(), 'A kept beside B').toBe(2)
+      await rememberShownModel(page, 'B')
+      await openNext(page, 'B', OBJ_LINK, OBJ_PATH)
+      expect(await withScene(), 'A closed for C').toBe(2)
+      expect((await sessions(page)).map((row) => row.isActive), 'B kept, C shown').toEqual([false, true])
+      expect(await isSameDocument(page), 'in-app switches').toBe(true)
+      expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+    })
 })

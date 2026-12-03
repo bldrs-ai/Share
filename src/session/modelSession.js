@@ -1723,19 +1723,26 @@ export class ModelSessionHost {
    * may rest without its dispose landing on the shown model's load
    * (`ModelSession#scheduleRest_`).
    *
+   * Asked again once idle: a session that may rest already when it is left
+   * asks from inside `leave`, where no session is active yet, so the next
+   * model's load begins after the first ask (slice 4: without this, a model
+   * left for one still loading rested under that load, and so was never
+   * over the scene count to go dormant).
+   *
    * @param {Function} fn
    * @private
    */
   whenForegroundSettled_(fn) {
     const isSettled = () => this.active === null || this.active.loadState !== LoadState.LOADING
+    const onIdle = () => (isSettled() ? fn() : this.whenForegroundSettled_(fn))
     if (isSettled()) {
-      this.whenIdle(fn)
+      this.whenIdle(onIdle)
       return
     }
     const listener = () => {
       if (isSettled()) {
         this.listeners.delete(listener)
-        this.whenIdle(fn)
+        this.whenIdle(onIdle)
       }
     }
     this.listeners.add(listener)

@@ -311,6 +311,29 @@ describe('session/ModelSessionHost', () => {
       expect(a.loadState).toBe(LoadState.CACHED)
     })
 
+    // Left already able to rest, it asks for its slot from inside `leave`,
+    // before B is active. Red without the second ask when idle: A rests
+    // while B still loads.
+    it('a model left already able to rest waits for the next model\'s load too', async () => {
+      const idle = []
+      host.whenIdle = (fn) => idle.push(fn)
+      const {session: a, job} = await openLoading('A')
+      job.markLoaded()
+      job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false, isModelReady: true})
+      job.markReady()
+      const b = host.open('B', {path: '/share/v/p/B.ifc'})
+      const jobOfB = b.beginLoad({isAbortable: true})
+      while (idle.length > 0) {
+        idle.shift()()
+      }
+      expect(a.loadState, 'not while B loads').toBe(LoadState.READY)
+      jobOfB.set({isModelReady: true})
+      jobOfB.markReady()
+      expect(idle).toHaveLength(1)
+      idle.shift()()
+      expect(a.loadState).toBe(LoadState.CACHED)
+    })
+
     it('a session waiting to rest goes dormant, state kept, when the scene count needs its scene', async () => {
       engineHost.setLimitsOverride({maxScenes: 2})
       host.whenIdle = () => undefined
