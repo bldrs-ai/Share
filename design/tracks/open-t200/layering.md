@@ -2552,6 +2552,10 @@ A → B equals a fresh page's B.
     freed, and measuring those batches threw out of the commit and took
     the tree down (found on #2442 by the signed-in Drive E2E,
     `GoogleDriveConnect.spec.ts`, which now loads a picked file to ready).
+    For the same reason CadView replays a load superseded mid-flight only
+    while it is mounted: an unmounted view replaying its own model through
+    the page's host would close the session the next view opened (round 2
+    of review on #2442).
 
   Tests as specified: `store/modelProjection.test.js` (the unit legs and
   the edit log), `session/modelSession.test.js` (a background session's

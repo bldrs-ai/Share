@@ -238,6 +238,16 @@ export default function CadView({
   const inFlightModelKeyRef = useRef(null)
   const isViewerReloadPendingRef = useRef(false)
   const latestOnViewerRef = useRef(null)
+  // Whether this view is mounted, for the replay above (onViewer's finally).
+  // Set in an effect, so StrictMode's simulated unmount and remount leave it
+  // true.
+  const isMountedRef = useRef(false)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
   // The viewer the load in flight streams into: under the in-app switch a
   // viewer re-created for the SAME model (a theme change) gives that load up
   // too, and onViewer reloads the model into the new one.
@@ -648,8 +658,14 @@ export default function CadView({
         // this one. Either way it wrote nothing after that, an alert
         // included, because it was no longer its session's current job. The
         // replay's beginLoad forgets what a run given up mid-load had
-        // brought up (A → B → A, a theme change mid-load).
-        await latestOnViewerRef.current()
+        // brought up (A → B → A, a theme change mid-load). Only while this
+        // view is mounted: the session host is the page's (open-t200 slice
+        // 3a), so a view unmounted mid-load (a remount across route
+        // families) would replay its own model there and close the session
+        // the next view opened (round 2 of review on #2442).
+        if (isMountedRef.current) {
+          await latestOnViewerRef.current()
+        }
       }
     }
   }

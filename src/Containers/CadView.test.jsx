@@ -1451,6 +1451,38 @@ describe('CadView', () => {
     expect(result.current.alert).toBeNull()
   })
 
+  // Round 2 of review on #2442: the replay above belongs to a mounted view.
+  // A view unmounted while its first load was still unwinding (a cross-family
+  // open remounts CadView) replayed its own model when that load ended,
+  // through the page's session host, and closed the session the next view
+  // had opened.
+  it('replays nothing once it has unmounted, when the superseded load ends', async () => {
+    let failFirstLoad
+    const loadSpy = jest.spyOn(Loader, 'load')
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        failFirstLoad = reject
+      }))
+      .mockImplementation(() => new Promise(() => {}))
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const Sentry = require('@sentry/react')
+    jest.spyOn(Sentry, 'captureException').mockImplementation(() => {})
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => result.current.setAlert(null))
+    await act(() => result.current.setIsOpfsAvailable(false))
+    await act(() => result.current.setModelPath({filepath: '/index.ifc'}))
+    const {unmount} = render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    await actAsyncFlush()
+    await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(1))
+    await act(() => result.current.setModelPath({filepath: '/other.ifc'}))
+    await actAsyncFlush()
+
+    unmount()
+    await actAsyncFlush()
+    await act(() => failFirstLoad(new Error('first load ends')))
+    await actAsyncFlush()
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+  })
+
   // Without OPFS a local file lives only in the memory of the page that
   // opened it (#1906). A /v/new/ route this page doesn't hold — a reload, or
   // the link opened elsewhere — says so instead of fetching a blob URL that
