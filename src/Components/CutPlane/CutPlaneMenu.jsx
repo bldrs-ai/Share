@@ -322,11 +322,14 @@ export function removePlanes(viewer) {
  *   the attach put back from the kept view state, and the store says so. As
  *   the round-2 rule for the other terms (codex on #2445): a link's terms
  *   beat what the model was left with.
- * - Else, on a return, the kept planes (`keptPlanes`: `viewState.planes`,
- *   which rootAttachment#bindModel_ has already put back in the clipper) go
- *   into the store too, as a drag's settle writes them (writeDraggedPlanes):
- *   without it the model showed cut while the Section menu showed no cut,
- *   and a click on that axis added a second plane (codex on #2445, round 3).
+ * - Else, on a return, the kept planes (`keptPlanes`: `viewState.planes`)
+ *   go into the store too, as a drag's settle writes them
+ *   (writeDraggedPlanes): without it the model showed cut while the Section
+ *   menu showed no cut, and a click on that axis added a second plane (codex
+ *   on #2445, round 3). On a resume rootAttachment#bindModel_ has already
+ *   put them back in the clipper (`isKeptInScene`); a return from rest
+ *   (open-t200 slice 3b-ii) attached its root empty and built its model
+ *   since, so they are put in the scene here first, as the attach would.
  * - Else (a load with no `#cp:` term) nothing: the reset at the model change
  *   left none.
  *
@@ -338,8 +341,11 @@ export function removePlanes(viewer) {
  * @param {object} options.location the page's, for the `#cp:` term
  * @param {Array<object>|null} [options.keptPlanes] a return's kept planes,
  *   null for a load
+ * @param {boolean} [options.isKeptInScene] whether the kept planes are in
+ *   the clipper already (a resume's attach put them there); false when the
+ *   model was built after the attach (a return from rest)
  */
-export function applyCutPlaneTerms(viewer, model, {location, keptPlanes = null}) {
+export function applyCutPlaneTerms(viewer, model, {location, keptPlanes = null, isKeptInScene = true}) {
   const clipper = viewer?.clipper
   if (!model || !clipper) {
     return
@@ -363,6 +369,16 @@ export function applyCutPlaneTerms(viewer, model, {location, keptPlanes = null})
   }
   if (!Array.isArray(keptPlanes) || keptPlanes.length === 0) {
     return
+  }
+  if (!isKeptInScene) {
+    clipper.setModel(model)
+    clipper.deleteAllPlanes()
+    for (const {normal, point, direction, offset} of keptPlanes) {
+      clipper.createFromNormalAndCoplanarPoint(
+        new Vector3().fromArray(normal), new Vector3().fromArray(point), direction, offset)
+    }
+    // Planes on means their arrows drag, as the attach turns them on.
+    clipper.setInteractionEnabled(true)
   }
   // The menu's planes only: a Q-shortcut plane (no direction) is cut in the
   // scene but was never in the store, so it is not put there now either.

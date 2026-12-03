@@ -124,6 +124,22 @@ describe('CutPlaneMenu', () => {
       expect(viewer.clipper.deleteAllPlanes).not.toHaveBeenCalled()
     })
 
+    // A return from rest (open-t200 slice 3b-ii) builds its model after the
+    // attach, which put no planes back: the kept planes go in the scene too,
+    // the menu's and a Q-shortcut plane alike, and the menu's in the store.
+    // Red without the `isKeptInScene` branch (the store said x, the scene
+    // was uncut).
+    it('puts a return from rest\'s kept planes in the scene and the store', () => {
+      viewer.clipper.setModel.mockClear()
+      act(() => applyCutPlaneTerms(viewer, model, {
+        location: {hash: ''}, keptPlanes: [KEPT_X, KEPT_FREE], isKeptInScene: false,
+      }))
+      expect(viewer.clipper.setModel).toHaveBeenCalledWith(model)
+      expect(viewer.clipper.createFromNormalAndCoplanarPoint.mock.calls.map((call) => call[2])).toEqual(['x', undefined])
+      expect(useStore.getState().cutPlanes).toEqual([{direction: 'x', offset: 3}])
+      expect(useStore.getState().isCutPlaneActive).toBe(true)
+    })
+
     // The round-2 rule (a return's link terms beat its kept state), for the
     // planes. Red with the kept branch first.
     it('shows a link\'s planes over a return\'s kept ones', () => {

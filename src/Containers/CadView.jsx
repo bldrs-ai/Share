@@ -871,7 +871,8 @@ export default function CadView({
    *    round-2 rule, codex on #2445: a return's link terms beat its kept
    *    state).
    * 6. `#cp:`, else a return's kept planes, in the scene and the store
-   *    together (CutPlaneMenu#applyCutPlaneTerms).
+   *    together (CutPlaneMenu#applyCutPlaneTerms): in the scene already on a
+   *    resume (the attach's), put there on a model this run built.
    *
    * Not here, and the same for a load and a return all the same: the
    * camera's `#c:`, which CameraControl applies as the URL changes, with
@@ -939,7 +940,13 @@ export default function CadView({
       selectFromSelectionHash()
       applyVisibilityHash(window.location, viewer, rootElt)
     }
-    applyCutPlaneTerms(viewer, shownModel, {location: window.location, keptPlanes: viewState?.planes ?? null})
+    applyCutPlaneTerms(viewer, shownModel, {
+      location: window.location,
+      keptPlanes: viewState?.planes ?? null,
+      // A resume's attach put the kept planes in the scene; a model this run
+      // built (a return from rest) has none of them yet.
+      isKeptInScene: !isModelNew,
+    })
   }
 
 
