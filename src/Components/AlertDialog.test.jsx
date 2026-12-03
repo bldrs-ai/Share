@@ -20,6 +20,7 @@ import useStore from '../store/useStore'
 import {trackAlert, trackAlertEvent} from '../utils/alertTracking'
 import {DROP_REFUSED} from '../app/dragAndDrop'
 import {GITHUB_NOT_FOUND_MESSAGE, NotFoundError} from '../loader/notFoundError'
+import {GITHUB_RATE_LIMIT_ALERT} from '../net/github/rateLimit'
 import AlertDialog from './AlertDialog'
 
 
@@ -867,5 +868,32 @@ describe('AlertDialog — NotFoundError', () => {
     expect(screen.getByText(/private repository/)).toBeInTheDocument()
     expect(trackAlertEvent).toHaveBeenCalledWith(GITHUB_NOT_FOUND_MESSAGE, {source: 'github'})
     expect(trackAlert).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('AlertDialog — GitHub rate limit', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    act(() => {
+      useStore.getState().setAlert(null)
+    })
+  })
+
+  it('shows the limit under its own header, with no help footer, counted in analytics only', () => {
+    const message = 'GitHub\'s hourly limit for signed-out requests from your network has been reached.'
+    const onClose = jest.fn()
+    act(() => {
+      useStore.getState().setAlert({type: GITHUB_RATE_LIMIT_ALERT, message})
+    })
+    render(<AlertDialog onClose={onClose}/>, {wrapper: StoreRouteThemeCtx})
+    expect(screen.getByText('GitHub limit reached')).toBeInTheDocument()
+    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(screen.queryByText(/Discord/)).not.toBeInTheDocument()
+    // The constant type, never the message: it carries the reset time.
+    expect(trackAlertEvent).toHaveBeenCalledWith(GITHUB_RATE_LIMIT_ALERT)
+    expect(trackAlert).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('OK'))
+    expect(onClose).toHaveBeenCalled()
   })
 })

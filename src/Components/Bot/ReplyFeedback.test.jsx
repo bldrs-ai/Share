@@ -252,6 +252,11 @@ describe('Bot/ReplyFeedback', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Bad reply'}))
     fireEvent.click(screen.getByTestId('Feedback-Send'))
     await waitFor(() => expect(feedbackEvents().map((p) => p.rating)).toEqual(['up', 'none', 'down']))
+    // The GA event fires before the mock function has stored the post: wait
+    // for the store too, or the post lands in the next test's fresh
+    // __mockFeedback (seen when a change to the GitHub handlers ahead of the
+    // feedback handler shifted MSW's timing).
+    await waitFor(() => expect(stored().map((r) => r.rating)).toContain('down'))
   })
 
   // Codex round 3 on #2313: the panel unmounts when closed or on a phone tab

@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import debug from '../../utils/debug'
 import {getIssueComments} from '../../net/github/Issues'
+import {GitHubRateLimitError, rateLimitMessage} from '../../net/github/rateLimit'
 import {getObjectParams} from '../../utils/location'
 import useStore from '../../store/useStore'
 import ApplicationError from '../ApplicationError'
@@ -37,6 +38,7 @@ export default function Notes() {
   const writeMarkers = useStore((state) => state.writeMarkers)
 
   const toggleSynchSidebar = useStore((state) => state.toggleSynchSidebar)
+  const setSnackMessage = useStore((state) => state.setSnackMessage)
 
   const [hasError, setHasError] = useState(false)
 
@@ -49,6 +51,13 @@ export default function Notes() {
 
   const handleError = (err) => {
     if (!err) {
+      return
+    }
+    // GitHub's hourly limit is expected and self-healing, not a fault to
+    // fix: say what it is and when it ends, as NotesControl and the load
+    // alert do, and keep it out of Sentry (net/github/rateLimit.js).
+    if (err instanceof GitHubRateLimitError) {
+      setSnackMessage({text: `Notes: ${rateLimitMessage(err)}`, autoDismiss: true})
       return
     }
     Sentry.captureException(err)

@@ -353,7 +353,7 @@ describe('OPFS Test Suite', () => {
         'objectUrl',
         'shaHash',
         'originalFilePath',
-        'accessToken',
+        null,
         'owner',
         'repo',
         'branch',
@@ -370,7 +370,7 @@ describe('OPFS Test Suite', () => {
         'owner',
         'repo',
         'branch',
-        'accessToken',
+        null,
         true, // Since onProgress is provided
         'opfs-1',
       )
@@ -399,7 +399,7 @@ describe('OPFS Test Suite', () => {
         'objectUrl',
         'shaHash',
         'originalFilePath',
-        'accessToken',
+        null,
         'owner',
         'repo',
         'branch',
@@ -429,7 +429,7 @@ describe('OPFS Test Suite', () => {
 
       const onLastModifiedGithub = jest.fn()
       await downloadModel(
-        'objectUrl', 'shaHash', 'originalFilePath', 'accessToken',
+        'objectUrl', 'shaHash', 'originalFilePath', null,
         'owner', 'repo', 'branch', jest.fn(), jest.fn(), onLastModifiedGithub,
       )
 
@@ -456,7 +456,7 @@ describe('OPFS Test Suite', () => {
 
       const onLastModifiedGithub = jest.fn()
       await downloadModel(
-        'objectUrl', 'shaHash', 'originalFilePath', 'accessToken',
+        'objectUrl', 'shaHash', 'originalFilePath', null,
         'owner', 'repo', 'branch', jest.fn(), jest.fn(), onLastModifiedGithub,
       )
 
@@ -481,7 +481,7 @@ describe('OPFS Test Suite', () => {
 
       const setOPFSFile = jest.fn()
       const result = await downloadModel(
-        'objectUrl', 'shaHash', 'originalFilePath', 'accessToken',
+        'objectUrl', 'shaHash', 'originalFilePath', null,
         'owner', 'repo', 'branch', setOPFSFile, jest.fn(),
       )
 
@@ -504,7 +504,7 @@ describe('OPFS Test Suite', () => {
 
       const onLastModifiedGithub = jest.fn()
       await downloadModel(
-        'objectUrl', 'shaHash', 'originalFilePath', 'accessToken',
+        'objectUrl', 'shaHash', 'originalFilePath', null,
         'owner', 'repo', 'branch', jest.fn(), jest.fn(), onLastModifiedGithub,
       )
 
@@ -797,7 +797,7 @@ describe('OPFS Test Suite', () => {
       const onProgress = jest.fn()
       const setOpfsFile = jest.fn()
       const download = downloadModel(
-        'objectUrl', 'shaHash', 'model.ifc', 'accessToken',
+        'objectUrl', 'shaHash', 'model.ifc', null,
         'owner', 'repo', 'main', setOpfsFile, onProgress)
       const otherWrite = writeGlbBytesToOPFS(new Uint8Array([1]), 'other.ifc', 'sha2', 'owner', 'repo', 'main')
       // The download is posted once the entry gate lets it (OPFS/entryGate.js),
