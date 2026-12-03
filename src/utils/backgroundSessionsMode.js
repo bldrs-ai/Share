@@ -9,9 +9,8 @@
 // is read from the static flag alone and first, where no `?feature=workspace`
 // link can override it.
 //
-// Slice 1b of design/tracks/open-t200/layering.md declares it with nothing
-// widening the cap: the host holds one live model whatever this says, until
-// slice 3b builds cap N (EngineHost.js, `IS_CAP_N_BUILT`).
+// Slice 1b of design/tracks/open-t200/layering.md declared it; slice 3b
+// widens the cap by it (EngineHost.js#limits, engineBudget.js#budgetLimits).
 import {flags, isFeatureEnabled} from '../FeatureFlags'
 import {viewerPerOpenReason} from './singleViewerMode'
 import {modelPageLoadReason} from './spaModelNavMode'

@@ -1,4 +1,4 @@
-import {isolatorModelState} from '../session/modelStateFields'
+import {hiddenModelState, isolatorModelState} from '../session/modelStateFields'
 
 
 /**
@@ -10,19 +10,19 @@ import {isolatorModelState} from '../session/modelStateFields'
  */
 export default function createIsolatorSlice(set, get) {
   return {
-    hiddenElements: {},
-    // The STEP occurrences hidden, by `occurrenceKey` (path + solid) → true:
-    // what an occurrence row's eye reads. `hiddenElements` has their row ids,
-    // which the copies of a reused sub-assembly share.
-    hiddenOccurrenceKeys: {},
-    // The model path `hiddenElements` belongs to. `CadView#onViewer` clears
-    // the hidden state when a different path loads, and keeps it across a
-    // viewer re-init of the same path (a theme change reloads the model).
-    hiddenElementsModelPath: null,
-    // Whether IfcIsolator#setModel has seeded the current path's scene-graph
-    // loader defaults (overlays the loader hid) into `hiddenElements`. Reset
-    // with the path, so a re-init doesn't seed over the user's own state.
-    sceneGraphDefaultsSeeded: false,
+    // Per model since slice 3b (session/modelStateFields.js#hiddenModelState):
+    // `hiddenElements`; `hiddenOccurrenceKeys`, the STEP occurrences hidden by
+    // `occurrenceKey` (path + solid) → true, what an occurrence row's eye
+    // reads (`hiddenElements` has their row ids, which the copies of a reused
+    // sub-assembly share); `hiddenElementsModelPath`, the model path
+    // `hiddenElements` belongs to (`CadView#onViewer` clears the hidden state
+    // when a different path loads, and keeps it across a viewer re-init of the
+    // same path, a theme change reloading the model); and
+    // `sceneGraphDefaultsSeeded`, whether IfcIsolator#setModel has seeded the
+    // path's scene-graph loader defaults (overlays the loader hid) into
+    // `hiddenElements`, reset with the path so a re-init doesn't seed over the
+    // user's own state.
+    ...hiddenModelState(),
     ...isolatorModelState(),
 
     updateHiddenStatus: (elementId, isHidden) =>

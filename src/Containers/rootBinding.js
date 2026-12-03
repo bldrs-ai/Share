@@ -30,19 +30,24 @@ export class RootBinding {
    * @param {object} viewer the ShareViewer
    * @param {object} [options]
    * @param {Function} [options.isCameraPinned] see ShareViewer#attach
+   * @param {object|null} [options.viewState] what the root's last detach
+   *   returned, for a root attached filled: a return to a session kept in
+   *   the background (slice 3b; CadView#resumeSession)
    */
-  constructor(session, viewer, {isCameraPinned} = {}) {
+  constructor(session, viewer, {isCameraPinned, viewState = null} = {}) {
     this.session = session
     this.viewer = viewer
     this.windowHandlers = {}
     this.isBound = true
     this.stopListening = session.onClosing(() => this.unbind())
-    // No view state, on purpose: in 2b each attach is of the root emptied for
-    // a new run, which the load's follow and CadView's placement frame. The
-    // `session.viewState` unbind keeps is for slices 4 and 2d, which attach a
-    // filled root; restoring it here would put a theme change's old camera
-    // over the reloaded model's framing.
-    viewer.attach(session.root, {statePort: storeStatePort, viewState: null, isCameraPinned})
+    // A run's attach passes no view state, on purpose: each is of the root
+    // emptied for a new run, which the load's follow and CadView's placement
+    // frame; restoring it there would put a theme change's old camera over
+    // the reloaded model's framing. A return to a kept session (slice 3b)
+    // attaches the root filled, with the view state its leave's detach kept.
+    // `attached` settles once the filled root's model is bound
+    // (ShareViewer#attach).
+    this.attached = viewer.attach(session.root, {statePort: storeStatePort, viewState, isCameraPinned})
   }
 
 

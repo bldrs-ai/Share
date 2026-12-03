@@ -24,6 +24,45 @@ export const liveDemands = new Set()
 // Above zero while a paint runs (`runPaint`): the hooks don't count what
 // three mutates inside its own render as a change to paint.
 let paintDepth = 0
+// Above zero while work on a detached root runs (`withoutPaintRequests`):
+// nothing it changes is on screen, so none of the three asks reaches a viewer.
+// Its own counter, not `paintDepth`, which silences `requestBackgroundPaint`
+// alone (open-t200 slice 3b, design/tracks/open-t200/layering.md §7 "3b").
+let quietDepth = 0
+
+
+/**
+ * Run `fn` with every paint ask silenced: work on a model root that no viewer
+ * shows (a background session's batches arriving, its end-of-load assembly,
+ * a residency or visibility change an assistant tool makes to a background
+ * model; open-t200 slice 3b). The asks are page-wide: three's change hooks
+ * (renderDemandHooks.js) patch every `Object3D#add` and `BatchedMesh`
+ * mutator whatever scene the object is in, and `requestPaint` reaches every
+ * live viewer, so without this a background load would repaint the
+ * foreground model, over 33 ms a paint on a large one (`EXPENSIVE_PAINT_MS`),
+ * for geometry nobody can see.
+ *
+ * Synchronous: it silences what `fn` asks before it returns, never what an
+ * await inside it resumes into. Each async step of a background load enters
+ * the scope again (model/detachedWork.js#onRoot).
+ *
+ * @param {Function} fn
+ * @return {*} what `fn` returns
+ */
+export function withoutPaintRequests(fn) {
+  quietDepth++
+  try {
+    return fn()
+  } finally {
+    quietDepth--
+  }
+}
+
+
+/** @return {boolean} whether a `withoutPaintRequests` scope is running */
+export function isPaintRequestQuiet() {
+  return quietDepth > 0
+}
 
 
 /**
@@ -35,6 +74,9 @@ let paintDepth = 0
  * `requestBackgroundPaint` instead, which the load's frame budget spaces.
  */
 export function requestPaint() {
+  if (quietDepth > 0) {
+    return
+  }
   for (const demand of liveDemands) {
     demand.invalidate()
   }
@@ -51,6 +93,9 @@ export function requestPaint() {
  * `renderOnDemandSources.test.js` holds it to that.
  */
 export function requestOverlayPaint() {
+  if (quietDepth > 0) {
+    return
+  }
   for (const demand of liveDemands) {
     demand.invalidateOverlay()
   }
@@ -60,10 +105,11 @@ export function requestOverlayPaint() {
 /**
  * The scene changed as part of ongoing work: paint when the budget allows
  * during a load, on the next frame otherwise. What the three hooks call
- * (renderDemandHooks.js). Ignored while a paint is running.
+ * (renderDemandHooks.js). Ignored while a paint is running, and inside
+ * `withoutPaintRequests`.
  */
 export function requestBackgroundPaint() {
-  if (paintDepth > 0) {
+  if (paintDepth > 0 || quietDepth > 0) {
     return
   }
   for (const demand of liveDemands) {

@@ -143,6 +143,30 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     }
   })
 
+  // Slice 3b's return to a kept model: the hides go back through the
+  // isolator's hide, which takes a hidden element out of the selection.
+  it('attach puts back a hide of the selected element without taking it out of the selection', async () => {
+    const {viewer} = makeViewer()
+    const {model, tree} = makeModel()
+    useStore.setState({rootElement: tree})
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    addModelToRoot(root, model)
+    await viewer.isolator.setModel(model)
+    // What H does to the selection (app/shortcutKeys.js): hidden, and still
+    // the selection, so H shows it again.
+    useStore.setState({selectedElements: ['101']})
+    viewer.isolator.paintSelectionFromState()
+    viewer.isolator.hideElementsById([101])
+    useStore.setState({selectedElements: ['101']})
+    const viewState = viewer.detach(root)
+
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+
+    expect(viewer.isolator.hiddenIds).toEqual([101])
+    expect(useStore.getState().selectedElements).toEqual(['101'])
+  })
+
   // #2438 regression: with one viewer for the page the camera outlives the
   // model, and the next open's follow and fit keep its direction.
   it('a root shown afresh starts from a new viewer\'s camera, unless a #c: link pins it', async () => {

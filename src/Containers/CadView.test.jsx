@@ -542,14 +542,20 @@ describe('CadView', () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => {
       result.current.setModelPath({filepath: `/index.ifc`})
+    })
+
+    const {getByTestId} =
+      render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    // The selection is the open model's (per model since open-t200 slice
+    // 3b, session/modelStateFields.js#selectionModelState), so it is made
+    // once CadView has opened the model's session: a selection set before
+    // that belongs to no model, and the session's bind shows its own.
+    await act(() => {
       result.current.setSelectedElement(targetEltId)
       result.current.setSelectedElements([`${targetEltId}`])
       // Simulate the residue of a prior Conway-direct scene pick.
       result.current.setSelectedInstanceIds([STALE_INSTANCE_ID])
     })
-
-    const {getByTestId} =
-      render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
 
     const eltGrp = getByTestId('element-group')
     const clearSelection = within(eltGrp).getByTitle('Clear')
@@ -744,13 +750,19 @@ describe('CadView', () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => {
       result.current.setModelPath({filepath: `/index.ifc`})
-      result.current.setSelectedElement(targetEltId)
-      result.current.setSelectedElements([targetEltId])
       result.current.setCutPlaneDirections(['y'])
     })
 
     const {getByTestId} =
           render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    // The selection is the open model's (per model since open-t200 slice
+    // 3b, session/modelStateFields.js#selectionModelState), so it is made
+    // once CadView has opened the model's session: a selection set before
+    // that belongs to no model, and the session's bind shows its own.
+    await act(() => {
+      result.current.setSelectedElement(targetEltId)
+      result.current.setSelectedElements([targetEltId])
+    })
 
     const eltGrp = getByTestId('element-group')
     expect(within(eltGrp).getByTitle('Section')).toBeInTheDocument()
@@ -799,15 +811,20 @@ describe('CadView', () => {
     const elementCount = 2
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => result.current.setModelPath({filepath: `/index.ifc`}))
+    const {getByTestId} =
+      render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    // The selection is the open model's (per model since open-t200 slice
+    // 3b, session/modelStateFields.js#selectionModelState), so it is made
+    // once CadView has opened the model's session: a selection set before
+    // that belongs to no model, and the session's bind shows its own.
     await act(async () => {
       await result.current.setSelectedElement(selectedId)
       await result.current.setSelectedElements(selectedIdsAsString)
     })
-    expect(result.current.selectedElement).toBe(selectedId)
+    // The element itself is the selection effect's to fill in by now (its
+    // properties), so only the rows are compared.
+    expect(result.current.selectedElement).not.toBe(null)
     expect(result.current.selectedElements).toBe(selectedIdsAsString)
-
-    const {getByTestId} =
-      render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
 
     const eltGrp = getByTestId('element-group')
     expect(within(eltGrp).getByTitle('Section')).toBeInTheDocument()

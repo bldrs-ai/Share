@@ -448,9 +448,12 @@ export default function CadView({
    * new viewer.
    */
   function onModelPath() {
+    // A return to a session kept in the background (slice 3b): its selection
+    // and its run are its own, kept, so neither is reset nor aborted here.
+    const isReturn = sessionHost.active?.isResumePending === true
     // Don't call first time since component states get set from permalinks
     if (isModelReady) {
-      resetState()
+      resetState({keepSelection: isReturn})
     }
     // One viewer for the page (open-t200 slice 2d): the model switch the
     // [modelPath] effect just made closed the model left, and its root went
@@ -462,7 +465,9 @@ export default function CadView({
     if (kept) {
       // As initViewerCb does: a CadView remounted for the same model gives up
       // the run the previous view started, and its root is shown again.
-      abortLoadInFlight()
+      if (!isReturn) {
+        abortLoadInFlight()
+      }
       // And that run may be this view's own, started by the auth-state effect
       // a moment ago on mount: then the `keptViewerRun` start below meets it
       // still in flight for the same model, which onViewer drops as a
@@ -514,10 +519,13 @@ export default function CadView({
    * its start and again at its end, and an authed retry is the same run.
    *
    * @param {object} job the run (see onViewerInternal)
+   * @param {object} [options]
+   * @param {object|null} [options.viewState] for a root attached filled
+   *   (resumeSession)
    * @return {RootBinding|object} the binding, or NO_BINDING when this
    *   render's viewer has been disposed
    */
-  function bindRoot(job) {
+  function bindRoot(job, {viewState = null} = {}) {
     const current = rootBindingRef.current
     if (current?.isFor(job.session, viewer)) {
       return current
@@ -535,6 +543,7 @@ export default function CadView({
       // cache-hit — which runs no progressive session — showed it correctly).
       // The preview meshes still render; only the camera stays put.
       isCameraPinned: isCameraPinnedByLink,
+      viewState,
     })
     return rootBindingRef.current
   }
@@ -643,10 +652,17 @@ export default function CadView({
     // load starts as soon as this one unwinds. With the kill switch on it
     // runs to its end, its writes dropped once it is not current, and a
     // switch waits behind it, as before.
-    const job = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
-      .beginLoad({isAbortable: isSpaModelNav})
+    //
+    // A return to a session kept in the background (slice 3b, under
+    // `?feature=workspace`) is no run: its scene and state are shown again as
+    // they are (resumeSession), its run kept, so a GLB writer of its still
+    // running writes on.
+    const session = sessionHost.open(modelKey, {path: modelPathFromPathname(location.pathname)})
+    reportSessionRestart(session)
+    const isResume = session.takeResume()
+    const job = isResume ? session.job : session.beginLoad({isAbortable: isSpaModelNav})
     try {
-      await onViewerInternal(job)
+      await (isResume ? resumeSession(job) : onViewerInternal(job))
     } finally {
       onViewerInFlightRef.current = false
       inFlightModelKeyRef.current = null
@@ -670,6 +686,70 @@ export default function CadView({
     }
   }
   latestOnViewerRef.current = onViewer
+
+
+  /**
+   * Show a session kept in the background again (open-t200 slice 3b; under
+   * `?feature=workspace`, utils/backgroundSessionsMode.js): no load. The
+   * store shows its state already (the host's bind at the switch), its
+   * selection, hidden elements and display overrides among them
+   * (session/modelStateFields.js). Here, the view's half: the root attached
+   * filled, with the camera, planes and visibility its leave kept
+   * (`session.viewState`; viewer/rootAttachment.js binds the isolator and
+   * paints the selection from the state), the window handlers, and the
+   * element lookup and search index, which are the view's and were forgotten
+   * at the switch (forgetLoadedModel). Nothing is placed or framed, and no
+   * open is counted: the model was opened when it first loaded.
+   *
+   * @param {object} job the session's kept run (its last LoadJob), current
+   *   again now the session is active
+   */
+  async function resumeSession(job) {
+    const session = job.session
+    const keptModel = session.state.get('model')
+    const rootElt = session.state.get('rootElement')
+    // Not ready for the view until the root is shown, as a load's run begins
+    // (onViewerInternal): what waits for `isModelReady` (the `#sel:` and
+    // `#d:` writers) then sees it rise once the isolator has the model.
+    job.set({isModelReady: false})
+    const binding = bindRoot(job, {viewState: session.viewState})
+    if (binding === NO_BINDING) {
+      return
+    }
+    binding.bindWindowHandler('ondblclick', canvasDoubleClickHandler)
+    applySelectionMaterials(viewer, theme)
+    if (keptModel?.ifcManager) {
+      setKeydownListeners(viewer, selectItemsInScene)
+      binding.bindWindowHandler('onkeydown', window.onkeydown)
+    }
+    if (rootElt) {
+      setupLookupAndParentLinks(rootElt, elementsById)
+      buildSearchIndex(keptModel, rootElt)
+    }
+    await binding.attached
+    if (!job.isCurrent()) {
+      return
+    }
+    setIsViewerLoaded(true)
+    job.set({isModelReady: true})
+  }
+
+
+  /**
+   * Count a model loaded again where a kept session could not be shown
+   * again (its engine was evicted; ModelSessionHost#open), once: GA's
+   * `model_session_restarted`, with the eviction's reason. Expected and
+   * self-healing (the model loads), so never Sentry (CLAUDE.md §"Reported
+   * Conditions").
+   *
+   * @param {object} session the session opened
+   */
+  function reportSessionRestart(session) {
+    const reason = session.takeRestartReason()
+    if (reason !== null) {
+      gtagEvent('model_session_restarted', {reason, open_kind: modelOpenKind(modelPath)})
+    }
+  }
 
 
   /**
@@ -710,8 +790,11 @@ export default function CadView({
    * @param {boolean} options.isSwitch
    * @param {object|null} [options.left] the session left at a switch
    *   (ModelSessionHost#open), null on the first open and on a restart
+   * @param {boolean} [options.isReturn] the switch is to a session kept in the
+   *   background (slice 3b): the store shows its state, which is kept, and
+   *   only the view's half goes (resumeSession brings it back up)
    */
-  function forgetLoadedModel({isSwitch, left = null}) {
+  function forgetLoadedModel({isSwitch, left = null, isReturn = false}) {
     // At a switch the store already shows the next session (open-t200 slice
     // 3a, store/modelProjection.js), so whether the left model was up at its
     // index is read off the left session's own state.
@@ -732,6 +815,9 @@ export default function CadView({
     }
     pendingPreviewPickRef.current = null
     previewPickedRef.current = false
+    if (isReturn) {
+      return
+    }
     forgetModelState({isFullReset: isSpaModelNavOn()})
     if (isSwitch && (wasIndexed || wasPickedInPreview)) {
       forgetIndexedSelection()
@@ -2189,12 +2275,25 @@ export default function CadView({
    * @param {object} rootElt Root ifc element for recursive indexing.
    */
   function initSearch(m, rootElt) {
+    buildSearchIndex(m, rootElt)
+    onSearchParams()
+  }
+
+
+  /**
+   * Index `rootElt`'s tree for search, alone: a return to a kept session
+   * (resumeSession) has its selection already, which onSearchParams with no
+   * query would clear.
+   *
+   * @param {object} m
+   * @param {object} rootElt
+   */
+  function buildSearchIndex(m, rootElt) {
     searchIndex.clearIndex()
     debug().log('CadView#initSearch: ', m, rootElt)
     debug().time('build searchIndex')
     searchIndex.indexElement({properties: m}, rootElt)
     debug().timeEnd('build searchIndex')
-    onSearchParams()
   }
 
 
@@ -2235,12 +2334,21 @@ export default function CadView({
   }
 
 
-  /** Reset global state */
-  function resetState() {
+  /**
+   * Reset global state
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.keepSelection] leave the selection: a return to
+   *   a session kept in the background, whose own selection the store shows
+   *   (slice 3b)
+   */
+  function resetState({keepSelection = false} = {}) {
     // TODO(pablo): use or remove level code
     setLevelInstance(null)
 
-    resetSelection()
+    if (!keepSelection) {
+      resetSelection()
+    }
     // Scene and store only. This call once passed `location` first, which
     // landed in the viewer slot, so its guard failed and nothing reset: after
     // Clear (deselectItems, which deletes the planes itself) the store still

@@ -1,5 +1,5 @@
 import {isBatchedModel} from './batchedModel'
-import {requestPaint} from '../utils/paintRequest'
+import {requestPaintOf} from './loadEvents'
 
 
 /**
@@ -154,7 +154,8 @@ export function applySceneGraphVisibility(model, {hiddenIds, isolatedIds = null}
     }
   }
   visit(model, false, true)
-  // `visible` is no change the render-on-demand hooks see.
-  requestPaint()
+  // `visible` is no change the render-on-demand hooks see. Not while the
+  // model's root is in the background (open-t200 slice 3b).
+  requestPaintOf(model)
   return outlined
 }

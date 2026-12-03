@@ -18,36 +18,36 @@
 // `lease.update`, and what it does to a holder goes out through
 // `lease.onEvict`.
 //
-// Slice 1b is cap 1: one live owner, which is the in-app switch's close as
-// Phase 1a built it. The session host closes the left session before the next
-// load acquires (session/modelSession.js#open), so the host evicts nothing for
-// the count and an `acquire` leaves another owner's lease alone: a session
-// evicted for the count has to close itself, which needs the session's
-// `onEvict` handling of slice 3b (owner, 2026-12-01; engine-worker.md §8.1
-// item 14). Admission
-// against a byte budget, backpressure and the LRU tiers are slice 3b too
-// (`IS_CAP_N_BUILT`), and nothing in this slice widens the cap.
+// Slice 1b was cap 1. Slice 3b builds cap N under `?feature=workspace`
+// (utils/backgroundSessionsMode.js; engine-worker.md §5.2, §7 step 8 item 3):
+// a switch may keep the left model's engines, and admission at every
+// `acquire` holds two bounds, the count of owners holding a counted engine
+// (`maxLiveOwners`) and the byte budget (`budgetBytes`, from the estimate). Past
+// either it evicts a background owner, least loss first (the tiers of §5.2)
+// and then the least recently foregrounded, never the owner on screen; the
+// holder hears of it through `lease.onEvict` after the engine is gone, and the
+// session acts on it (session/modelSession.js#onEngineEvicted). Count eviction
+// runs at every cap, 1 included, now that a session can act on it (owner,
+// 2026-12-01; engine-worker.md §8.1 item 14): at cap 1 the session host has
+// closed the left session before the next load acquires, so there is
+// normally no other owner to evict. Not built here (engine-worker.md §7 step 8
+// item 3 lists them; the PR that built 3b says why each waited): admission on
+// every estimate change, windowed-for-budget, backpressure (`paused`), and the
+// worker's `heldSourceBytes`.
 import {setEntryGate} from '../OPFS/entryGate'
 import {backgroundSessionsMode, isBackgroundSessionsOn} from '../utils/backgroundSessionsMode'
 import {LoadAbortedError, isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {ConwayEngine} from './ConwayEngine'
+import {sizeClass} from '../utils/sizeClass'
 import {ENGINE_CLOSE_TIMEOUT_MS} from './WorkerEngine'
 import {
   ENGINE_BASE_JS_BYTES,
   ENGINE_FLOOR_BYTES,
   ENGINE_JS_BYTES_PER_SOURCE_BYTE,
-  MAX_LIVE_OWNERS_SINGLE,
+  budgetLimits,
 } from './engineBudget'
 import {mainThreadEngineReason} from './engineRoute'
-import {spawnWorkerEngine} from './spawnEngine'
-
-
-/**
- * Whether cap N is built. False until slice 3b: until then the host holds one
- * live owner however `utils/backgroundSessionsMode.js` reads, so declaring the
- * predicate widens nothing.
- */
-export const IS_CAP_N_BUILT = false
+import {engineDeviceSnapshot, spawnWorkerEngine} from './spawnEngine'
 
 
 /** A lease's state (layering.md §4.2). `paused` joins with backpressure (3b). */
@@ -60,12 +60,34 @@ export const LeaseState = Object.freeze({
 
 /**
  * Why the host ended a lease itself, for `lease.onEvict` (layering.md §4.2).
- * `count` and `bytes` join with cap N's admission (slice 3b).
  */
 export const EvictReason = Object.freeze({
   // The OPFS entry the lease reads is about to be replaced under it (§4.7).
   RESTAGE: 'restage',
+  // Admission: one owner too many holds a counted engine (`maxLiveOwners`).
+  COUNT: 'count',
+  // Admission: the live estimates and the incoming load's are over the budget.
+  BYTES: 'bytes',
 })
+
+
+/**
+ * The LRU tiers (engine-worker.md §5.2, "Admission, backpressure, LRU"),
+ * least loss first: an owner is evicted from the lowest tier that has one.
+ * Read from the leases' `phase` and `hasArtifact`, which the session keeps
+ * current (`lease.update`).
+ */
+export const EvictTier = Object.freeze({
+  // Ready, its GLB artifact written: reads fall back to the artifact.
+  ARTIFACT: 'artifact',
+  // Ready, no artifact (no cache key, the write failed, a model it skips).
+  NO_ARTIFACT: 'noArtifact',
+  // Ready, its GLB writer's capture still running: evicting skips the write.
+  CAPTURING: 'capturing',
+  // Still loading: evicting it cancels the load.
+  LOADING: 'loading',
+})
+const TIER_ORDER = [EvictTier.ARTIFACT, EvictTier.NO_ARTIFACT, EvictTier.CAPTURING, EvictTier.LOADING]
 
 
 // The kinds the host counts and may evict: the engines spawnWorkerEngine made.
@@ -149,7 +171,7 @@ export class EngineLease {
    * Be told when the host ends this lease itself. Runs after the engine is
    * gone (its close settled, or timed out).
    *
-   * @param {function({reason: string}): void} cb
+   * @param {function({reason: string, tier: string}): void} cb
    */
   onEvict(cb) {
     if (typeof cb === 'function') {
@@ -179,6 +201,8 @@ export class EngineHost {
    * @param {number} [options.closeTimeoutMs] whenEntryFree's bound on one close
    * @param {function(): number} [options.now]
    * @param {boolean} [options.installGate] register OPFS/entryGate.js's gate
+   * @param {function(): object} [options.device] spawnEngine.js
+   *   #engineDeviceSnapshot: `deviceMemory` and the form factor, for the limits
    */
   constructor({
     spawnWorker = spawnWorkerEngine,
@@ -186,11 +210,17 @@ export class EngineHost {
     closeTimeoutMs = ENGINE_CLOSE_TIMEOUT_MS,
     now = () => Date.now(),
     installGate = true,
+    device = engineDeviceSnapshot,
   } = {}) {
     this.spawnWorker = spawnWorker
     this.makeConwayEngine = makeConwayEngine
     this.closeTimeoutMs = closeTimeoutMs
     this.now = now
+    this.device = device
+    // The test override of `limits()` (setLimitsOverride), or null.
+    this.limitsOverride = null
+    // How an eviction is counted (setEvictionReporter), or null.
+    this.evictionReporter = null
     this.wasmPath = null
     /** @type {Map<number, EngineLease>} every lease not yet ended */
     this.leases = new Map()
@@ -261,6 +291,11 @@ export class EngineHost {
           this.end_(other, LeaseState.RELEASED)
         }
       }
+    }
+    // Admission (engine-worker.md §5.2): room for this owner's engine, made
+    // before the spawn, so the two heaps never coexist past the limits.
+    if (!lease.isUncounted && lease.kind !== 'mainThread') {
+      this.admit_(lease)
     }
     // In the table from here, so whenEntryFree sees a lease still opening.
     this.leases.set(lease.id, lease)
@@ -367,9 +402,10 @@ export class EngineHost {
    * @param {EngineLease} lease
    * @param {string} state LeaseState.RELEASED or LeaseState.EVICTED
    * @param {string} [reason] an EvictReason, for an eviction
+   * @param {string} [tier] the owner's EvictTier, for an eviction
    * @return {Promise<void>}
    */
-  end_(lease, state, reason = undefined) {
+  end_(lease, state, reason = undefined, tier = undefined) {
     if (lease.closing !== null) {
       return lease.closing
     }
@@ -398,7 +434,7 @@ export class EngineHost {
       if (state === LeaseState.EVICTED) {
         for (const cb of lease.evictListeners) {
           try {
-            cb({reason})
+            cb({reason, tier: tier ?? tierOf([lease])})
           } catch (e) {
             console.warn('[engine] onEvict listener failed:', e)
           }
@@ -459,15 +495,17 @@ export class EngineHost {
 
   /**
    * What a switch does to `owner`'s engines (engine-worker.md §5.2): kept in
-   * the background only when cap N is built, the predicate allows it, and
-   * none of the owner's engines is one whose memory comes back only when it
-   * is collected (`inProcess`, `mainThread`: owner, 2026-11-19).
+   * the background only when the predicate allows it
+   * (utils/backgroundSessionsMode.js: `workspace` on, no rollback) and none
+   * of the owner's engines is one whose memory comes back only when it is
+   * collected (`inProcess`, `mainThread`: owner, 2026-11-19). An owner with
+   * no lease (a mesh model, a GLB cache hit) is kept by the predicate alone.
    *
    * @param {*} owner
    * @return {boolean}
    */
   mayKeepInBackground(owner) {
-    if (!IS_CAP_N_BUILT || !isBackgroundSessionsOn()) {
+    if (!isBackgroundSessionsOn()) {
       return false
     }
     for (const lease of this.leases.values()) {
@@ -480,25 +518,169 @@ export class EngineHost {
 
   /**
    * The host's limits, from the same predicate as mayKeepInBackground, so the
-   * two cannot disagree. `maxScenes` is the session host's (layering.md
-   * §4.5); `budgetBytes` is null while there is no budget (cap 1).
+   * two cannot disagree (engineBudget.js#budgetLimits). `maxScenes` is the
+   * session host's (layering.md §4.5, "The scene count is the session
+   * host's"); `budgetBytes` is null outside `workspace`, where there is no
+   * budget. A test build's override (`setLimitsOverride`) wins field by field.
    *
    * @return {{maxLiveOwners: number, maxScenes: number, budgetBytes: (number|null), mode: string}}
    */
   limits() {
-    return {
-      maxLiveOwners: MAX_LIVE_OWNERS_SINGLE,
-      maxScenes: MAX_LIVE_OWNERS_SINGLE,
-      budgetBytes: null,
-      mode: IS_CAP_N_BUILT ? backgroundSessionsMode() : `off:capNotBuilt(${backgroundSessionsMode()})`,
+    const device = this.device?.() ?? {}
+    const computed = budgetLimits({
+      isBackgroundOn: isBackgroundSessionsOn(),
+      deviceMemoryGiB: device.deviceMemoryGiB ?? null,
+      isMobile: device.isMobile === true,
+    })
+    return {...computed, ...(this.limitsOverride ?? {}), mode: backgroundSessionsMode()}
+  }
+
+  /**
+   * Replace some of `limits()`'s numbers, for the eviction E2Es
+   * (engine-worker.md §5.2: "a test-only override of all three numbers,
+   * installed only outside production builds"): BaseRoutes.jsx exposes it on
+   * the test build's `window.__bldrsEngineHost`, as it does `snapshot`. Null
+   * clears it. The predicate is not overridden: a page outside `workspace`
+   * keeps every switch a close whatever the numbers say.
+   *
+   * @param {object|null} override `{maxLiveOwners, maxScenes, budgetBytes}`, any of them
+   */
+  setLimitsOverride(override) {
+    this.limitsOverride = override === null ? null : {...override}
+  }
+
+  /**
+   * Set how an admission eviction is counted: `(params) => void`, with closed
+   * params only (`{reason, tier, format, size_class, live_engines}`). Given
+   * from above (Containers/useModelSessionHost.js sends it to GA as
+   * `engine_evicted`) because the engine layer reaches no analytics or Sentry
+   * SDK (session/sessionImports.test.js walks through here).
+   *
+   * @param {Function|null} reporter
+   */
+  setEvictionReporter(reporter) {
+    this.evictionReporter = reporter
+  }
+
+  /**
+   * Make room for `incoming`'s engine (engine-worker.md §5.2, "Admission,
+   * backpressure, LRU"): while one owner too many would hold a counted engine,
+   * or the live estimates and the incoming load's are over the budget, evict
+   * a background owner by tier and then LRU. An owner is evicted as a unit (a
+   * `.bld` assembly's engines go together). The foreground owner, and the
+   * incoming load's own owner, are never chosen: when nothing else is left the
+   * load goes ahead over the limit, as the owner on screen must load.
+   *
+   * @param {EngineLease} incoming not yet in the table
+   */
+  admit_(incoming) {
+    const {maxLiveOwners, budgetBytes} = this.limits()
+    for (;;) {
+      const owners = this.countedOwners_()
+      const isNewOwner = !owners.has(incoming.owner)
+      const isOverCount = owners.size + (isNewOwner ? 1 : 0) > maxLiveOwners
+      let reason = isOverCount ? EvictReason.COUNT : null
+      if (reason === null && budgetBytes !== null) {
+        let total = this.incomingEstimate_(incoming)
+        for (const leases of owners.values()) {
+          for (const lease of leases) {
+            total += this.estimate_(lease) ?? 0
+          }
+        }
+        reason = total > budgetBytes ? EvictReason.BYTES : null
+      }
+      if (reason === null) {
+        return
+      }
+      const victim = this.chooseVictim_(owners, incoming.owner)
+      if (victim === null) {
+        return
+      }
+      this.evictOwner_(victim, reason, owners.size)
     }
+  }
+
+  /**
+   * @return {Map<*, Array<EngineLease>>} the live counted leases by owner:
+   *   what the count and the budget hold
+   */
+  countedOwners_() {
+    const owners = new Map()
+    for (const lease of this.leases.values()) {
+      if (lease.state === LeaseState.LIVE && !lease.isUncounted && lease.kind !== 'mainThread') {
+        owners.set(lease.owner, [...(owners.get(lease.owner) ?? []), lease])
+      }
+    }
+    return owners
+  }
+
+  /**
+   * The background owner to evict: the lowest tier, then the least recently
+   * on screen. Never an owner any of whose leases is in the foreground, and
+   * never `except` (the incoming load's).
+   *
+   * @param {Map<*, Array<EngineLease>>} owners
+   * @param {*} except
+   * @return {{owner: *, leases: Array<EngineLease>, tier: string}|null}
+   */
+  chooseVictim_(owners, except) {
+    let best = null
+    for (const [owner, leases] of owners) {
+      if (owner === except || leases.some((lease) => lease.isForeground)) {
+        continue
+      }
+      const tier = tierOf(leases)
+      const rank = TIER_ORDER.indexOf(tier)
+      const lastForegroundAt = Math.max(...leases.map((lease) => lease.lastForegroundAt))
+      if (best === null || rank < best.rank || (rank === best.rank && lastForegroundAt < best.lastForegroundAt)) {
+        best = {owner, leases, tier, rank, lastForegroundAt}
+      }
+    }
+    return best
+  }
+
+  /**
+   * Evict every lease of one owner, and count it: expected and self-healing
+   * (the session reopens on its return), so the eviction reporter (GA) only,
+   * never Sentry (engine-worker.md §5.5's Reported Conditions; CLAUDE.md).
+   * Closed params only.
+   *
+   * @param {{owner: *, leases: Array<EngineLease>, tier: string}} victim
+   * @param {string} reason EvictReason.COUNT or EvictReason.BYTES
+   * @param {number} liveOwners before the eviction
+   */
+  evictOwner_({leases, tier}, reason, liveOwners) {
+    const sourceBytes = leases.reduce((sum, lease) => sum + lease.sourceBytes, 0)
+    this.evictionReporter?.({
+      reason,
+      tier,
+      format: leases[0].format ?? 'unknown',
+      size_class: sizeClass(sourceBytes),
+      live_engines: liveOwners,
+    })
+    for (const lease of leases) {
+      this.end_(lease, LeaseState.EVICTED, reason, tier)
+    }
+  }
+
+  /**
+   * The incoming load's estimate, before its engine is up: the floor or its
+   * source's allowance, whichever is larger (no wasm yet).
+   *
+   * @param {EngineLease} lease
+   * @return {number}
+   */
+  incomingEstimate_(lease) {
+    const perByte = ENGINE_JS_BYTES_PER_SOURCE_BYTE[lease.format] ?? ENGINE_JS_BYTES_PER_SOURCE_BYTE.ifc
+    return Math.max(ENGINE_FLOOR_BYTES, ENGINE_BASE_JS_BYTES + (perByte * lease.sourceBytes))
   }
 
   /**
    * The live leases, as plain data (the dev hook `window.__bldrsEngineHost`,
    * E2E): one row per lease whose engine is up, ended leases never.
    *
-   * @return {Array<object>} `[{leaseId, owner, kind, state, phase, estimate, lastForegroundAt}]`
+   * @return {Array<object>} `[{leaseId, owner, kind, state, phase, hasArtifact,
+   *   isForeground, estimate, lastForegroundAt}]`
    */
   snapshot() {
     const rows = []
@@ -512,6 +694,8 @@ export class EngineHost {
         kind: lease.kind,
         state: lease.state,
         phase: lease.phase,
+        hasArtifact: lease.hasArtifact,
+        isForeground: lease.isForeground,
         estimate: this.estimate_(lease),
         lastForegroundAt: lease.lastForegroundAt,
       })
@@ -589,6 +773,25 @@ export class EngineHost {
     }
     return engine
   }
+}
+
+
+/**
+ * An owner's tier (EvictTier): the most its leases would lose, so a `.bld`
+ * assembly with one object still loading is a loading owner.
+ *
+ * @param {Array<EngineLease>} leases
+ * @return {string}
+ */
+function tierOf(leases) {
+  let rank = 0
+  for (const lease of leases) {
+    const tier = lease.phase === 'loading' ? EvictTier.LOADING :
+      lease.phase === 'capturing' ? EvictTier.CAPTURING :
+        lease.hasArtifact ? EvictTier.ARTIFACT : EvictTier.NO_ARTIFACT
+    rank = Math.max(rank, TIER_ORDER.indexOf(tier))
+  }
+  return TIER_ORDER[rank]
 }
 
 

@@ -5,7 +5,7 @@ import {
 } from './batchedInstanceGeometry'
 import {BatchEditKind, onBatchEdit} from './batchedEdit'
 import {forEachActiveInstance} from './batchedInstanceTables'
-import {requestPaint} from '../utils/paintRequest'
+import {requestPaintOf} from './loadEvents'
 
 
 /** Guard against division by zero when the eye sits on an instance. */
@@ -655,7 +655,8 @@ export class ResidencyController {
     // an instance deleted since (three's `setVisibleAt`
     // throws on one, BatchedMesh.js:1162-1164).
     instance.mesh.setVisibleAt(instance.index, visible)
-    requestPaint()
+    // Not while the batch's root is in the background (open-t200 3b).
+    requestPaintOf(instance.mesh)
   }
 }
 

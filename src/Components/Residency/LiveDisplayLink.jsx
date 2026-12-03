@@ -1,4 +1,5 @@
 import {useEffect} from 'react'
+import {modelFileInPath} from '../../Containers/SelectionHashWriter'
 import useStore from '../../store/useStore'
 import {resolvedAppearance} from '../../viewer/display/DisplayController'
 import {createLiveTerm, setDisplayTerm} from '../Share/viewLink'
@@ -49,7 +50,10 @@ export default function LiveDisplayLink() {
     if (!model) {
       return undefined
     }
-    const path = window.location.pathname
+    // The model's route, not the element path below it: a selection changes
+    // the path, and a return to a model kept in the background (open-t200
+    // slice 3b) opens it at its route with none.
+    const path = modelFileInPath(window.location.pathname) ?? window.location.pathname
     const term = createLiveTerm({
       write: () => writeLiveDisplay(model, viewer),
       isEnabled: () => useStore.getState().isModelReady && useStore.getState().isDisplayInUrl,
@@ -69,6 +73,15 @@ export default function LiveDisplayLink() {
       term.start()
     }
     const unsubscribe = useStore.subscribe((state, prev) => {
+      // A live term is written at once when the model becomes ready, not
+      // once it settles: that write is the model's display as it now is (a
+      // return to a model kept in the background, open-t200 slice 3b), and
+      // the `#sel:` writer can add a history entry at the same rise, which a
+      // debounced write would then be dropped for (debounceInHistoryEntry).
+      if (state.isModelReady && !prev.isModelReady && term.isLive()) {
+        term.commit()
+        return
+      }
       if (state.displayOverrides !== prev.displayOverrides ||
           state.hiddenElements !== prev.hiddenElements ||
           state.isolatedElements !== prev.isolatedElements ||
@@ -92,7 +105,9 @@ export default function LiveDisplayLink() {
 
 /**
  * The model routes whose display term the user has made live this session,
- * so a new term for the same route (a viewer re-init) starts live.
+ * so a new term for the same route (a viewer re-init, a return to a model
+ * kept in the background) starts live. Keyed by the model's part of the path
+ * (SelectionHashWriter.jsx#modelFileInPath), whatever element is selected.
  */
 export const livePaths = new Set()
 

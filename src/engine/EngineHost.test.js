@@ -5,7 +5,7 @@
 // engine is close it, read its `kind`, `entryPath` and `lastWasmBytes`, and
 // `init` a main-thread one.
 import {setEntryGate, entryFree} from '../OPFS/entryGate'
-import {EngineHost, EvictReason, IS_CAP_N_BUILT, LeaseState} from './EngineHost'
+import {EngineHost, EvictReason, EvictTier, LeaseState} from './EngineHost'
 import {LoadAbortedError} from '../utils/loadAbort'
 
 
@@ -277,8 +277,10 @@ describe('engine/EngineHost', () => {
     it('evicts a live lease of a holder not on screen whose entry is being replaced, and never the foreground one', async () => {
       const background = makeEngine({entryPath: 'o/r/main/m.ifc.sha1', closesAt: 'once'})
       const foreground = makeEngine({entryPath: 'o/r/main/m.ifc.sha1'})
-      const left = await acquireOn(background, {owner: 2, isForeground: false})
+      // On screen first: at cap 1 the background lease acquired second is the
+      // acquiring owner's, which count eviction never takes (the cap tests).
       const shown = await acquireOn(foreground)
+      const left = await acquireOn(background, {owner: 2, isForeground: false})
       const onEvict = jest.fn()
       left.onEvict(onEvict)
 
@@ -286,7 +288,7 @@ describe('engine/EngineHost', () => {
 
       expect(left.state).toBe(LeaseState.EVICTED)
       expect(background.close).toHaveBeenCalledTimes(1)
-      expect(onEvict).toHaveBeenCalledWith({reason: EvictReason.RESTAGE})
+      expect(onEvict).toHaveBeenCalledWith({reason: EvictReason.RESTAGE, tier: EvictTier.LOADING})
       expect(shown.engine).toBe(foreground)
       expect(foreground.close).not.toHaveBeenCalled()
     })
@@ -335,13 +337,167 @@ describe('engine/EngineHost', () => {
     })
   })
 
-  describe('the cap (cap 1 until slice 3b)', () => {
-    it('keeps nothing in the background and says so in its limits, whatever the predicate reads', async () => {
-      expect(IS_CAP_N_BUILT).toBe(false)
+  // Cap N (slice 3b; engine-worker.md §5.2, "The cap: one predicate" and
+  // "Admission, backpressure, LRU"). The predicate reads `?feature=` from the
+  // location, as it does on the page.
+  /* eslint-disable no-magic-numbers */
+  describe('the cap', () => {
+    let originalLocation
+    const setSearch = (search) => {
+      Object.defineProperty(window, 'location', {writable: true, value: {...originalLocation, search}})
+    }
+    const DESKTOP_8_GIB = {deviceMemoryGiB: 8, isMobile: false}
+    const PHONE_4_GIB = {deviceMemoryGiB: 4, isMobile: true}
+    const GIB = 1024 * 1024 * 1024
+    const MIB = 1024 * 1024
+
+    beforeEach(() => {
+      originalLocation = window.location
+      setSearch('?feature=workspace')
+      host.device = () => DESKTOP_8_GIB
+    })
+    afterEach(() => {
+      Object.defineProperty(window, 'location', {writable: true, value: originalLocation})
+    })
+
+    /**
+     * Acquire a lease for `owner` on screen, then take it to the background
+     * as a switch does, in `phase`.
+     *
+     * @param {*} owner
+     * @param {object} [state] `{phase, hasArtifact}` for lease.update
+     * @param {object} [meta] for acquire
+     * @return {Promise<object>} the lease
+     */
+    async function background(owner, state = {phase: 'ready', hasArtifact: true}, meta = {}) {
+      const lease = await host.acquire({owner, modelKey: `m${owner}`, format: 'ifc', ...meta})
+      lease.update({isForeground: false, ...state})
+      return lease
+    }
+
+    it('outside workspace keeps nothing in the background, and is cap 1 with no budget', async () => {
+      setSearch('')
       await host.acquire({owner: 1, modelKey: 'A'})
       expect(host.mayKeepInBackground(1)).toBe(false)
-      expect(host.limits()).toEqual(expect.objectContaining({maxLiveOwners: 1, maxScenes: 1, budgetBytes: null}))
-      expect(host.limits().mode).toMatch(/^off:capNotBuilt\(/)
+      expect(host.limits()).toEqual({maxLiveOwners: 1, maxScenes: 1, budgetBytes: null, mode: 'off:noWorkspace'})
+    })
+
+    it('under workspace is 3 owners in ½ deviceMemory (at most 4 GiB) on a desktop, 2 in 1 GiB on a phone', () => {
+      expect(host.limits()).toEqual({maxLiveOwners: 3, maxScenes: 3, budgetBytes: 4 * GIB, mode: 'on'})
+      host.device = () => ({deviceMemoryGiB: 4, isMobile: false})
+      expect(host.limits().budgetBytes).toBe(2 * GIB)
+      host.device = () => PHONE_4_GIB
+      expect(host.limits()).toEqual({maxLiveOwners: 2, maxScenes: 2, budgetBytes: 1 * GIB, mode: 'on'})
+      // No deviceMemory (Firefox, Safari): the ceiling.
+      host.device = () => ({deviceMemoryGiB: null, isMobile: false})
+      expect(host.limits().budgetBytes).toBe(4 * GIB)
+    })
+
+    it('a test override replaces the numbers it names, and the kill switch still closes every switch', () => {
+      host.setLimitsOverride({maxLiveOwners: 2})
+      expect(host.limits()).toEqual(expect.objectContaining({maxLiveOwners: 2, maxScenes: 3}))
+      setSearch('?feature=workspace,disableBackgroundSessions')
+      expect(host.mayKeepInBackground(1)).toBe(false)
+      host.setLimitsOverride(null)
+      expect(host.limits().maxLiveOwners).toBe(1)
+    })
+
+    it('keeps a worker owner in the background, never one holding an in-process or main-thread engine', async () => {
+      await host.acquire({owner: 1, modelKey: 'A'})
+      expect(host.mayKeepInBackground(1)).toBe(true)
+      // A mesh model or a cache hit holds no lease: kept by the predicate.
+      expect(host.mayKeepInBackground('mesh')).toBe(true)
+      host.acquireMainThread(2)
+      expect(host.mayKeepInBackground(2)).toBe(false)
+    })
+
+    it('at cap N a switch keeps the left owner\'s engine live in the background', async () => {
+      const left = await background(1)
+      const next = await host.acquire({owner: 2, modelKey: 'B'})
+      expect(left.state).toBe(LeaseState.LIVE)
+      expect(left.engine.closed).toBe(false)
+      expect(next.state).toBe(LeaseState.LIVE)
+    })
+
+    it('one owner past the count evicts a background owner, least loss first: artifact, no artifact, capturing, loading', async () => {
+      const evicted = []
+      // Room for all four while they are made.
+      host.setLimitsOverride({maxLiveOwners: 10})
+      const leases = {
+        loading: await background('loading', {phase: 'loading'}),
+        capturing: await background('capturing', {phase: 'capturing'}),
+        noArtifact: await background('noArtifact', {phase: 'ready', hasArtifact: false}),
+        artifact: await background('artifact', {phase: 'ready', hasArtifact: true}),
+      }
+      for (const [name, lease] of Object.entries(leases)) {
+        lease.onEvict((info) => evicted.push({name, ...info}))
+      }
+      // Four background owners, and the cap drops to 3 under them: admission
+      // is at acquire, so the next one evicts down to two plus itself.
+      host.setLimitsOverride(null)
+      await host.acquire({owner: 'next', modelKey: 'N'})
+      expect(evicted).toEqual([
+        {name: 'artifact', reason: EvictReason.COUNT, tier: EvictTier.ARTIFACT},
+        {name: 'noArtifact', reason: EvictReason.COUNT, tier: EvictTier.NO_ARTIFACT},
+      ])
+      expect(leases.artifact.state).toBe(LeaseState.EVICTED)
+      expect(leases.artifact.engine).toBeNull()
+      expect(leases.capturing.state).toBe(LeaseState.LIVE)
+      expect(leases.loading.state).toBe(LeaseState.LIVE)
+    })
+
+    it('within a tier evicts the least recently on screen, and an owner as a unit', async () => {
+      let clock = 1000
+      host.now = () => clock++
+      const older = await host.acquire({owner: 'older', modelKey: 'a'})
+      const olderSibling = await host.acquire({owner: 'older', modelKey: 'a2'})
+      const newer = await host.acquire({owner: 'newer', modelKey: 'b'})
+      for (const lease of [older, olderSibling, newer]) {
+        lease.update({isForeground: false, phase: 'ready', hasArtifact: true})
+      }
+      host.setLimitsOverride({maxLiveOwners: 2})
+      await host.acquire({owner: 'next', modelKey: 'n'})
+      expect([older.state, olderSibling.state, newer.state]).toEqual([LeaseState.EVICTED, LeaseState.EVICTED, LeaseState.LIVE])
+    })
+
+    it('never evicts the owner on screen, nor the acquiring owner\'s own lease; with no one else it goes over', async () => {
+      host.setLimitsOverride({maxLiveOwners: 1})
+      const onScreen = await host.acquire({owner: 1, modelKey: 'A'})
+      const second = await host.acquire({owner: 2, modelKey: 'B'})
+      second.update({isForeground: false})
+      // A background session acquiring again (its GLB writer, a `.bld`
+      // sibling) is the acquiring owner: its own lease is not the room made.
+      const sibling = await host.acquire({owner: 2, modelKey: 'B2', isForeground: false})
+      expect([onScreen.state, second.state, sibling.state]).toEqual([LeaseState.LIVE, LeaseState.LIVE, LeaseState.LIVE])
+    })
+
+    it('counts eviction at cap 1 too, outside workspace (owner 2026-12-01)', async () => {
+      setSearch('')
+      const left = await background(1)
+      const reasons = []
+      left.onEvict(({reason}) => reasons.push(reason))
+      await host.acquire({owner: 2, modelKey: 'B'})
+      expect(left.state).toBe(LeaseState.EVICTED)
+      expect(reasons).toEqual([EvictReason.COUNT])
+    })
+
+    it('evicts for bytes when the live estimates and the incoming load\'s pass the budget', async () => {
+      host.setLimitsOverride({budgetBytes: 150 * MIB})
+      const big = await background(1, {phase: 'ready', hasArtifact: true}, {sourceBytes: 100 * MIB})
+      const reasons = []
+      big.onEvict(({reason}) => reasons.push(reason))
+      // 30 + 0.6 × 100 MiB held; with the incoming 30 + 0.6 × 60 MiB, 156 MiB.
+      await host.acquire({owner: 2, modelKey: 'B', format: 'ifc', sourceBytes: 60 * MIB})
+      expect(big.state).toBe(LeaseState.EVICTED)
+      expect(reasons).toEqual([EvictReason.BYTES])
+    })
+
+    it('an uncounted or main-thread lease is outside both bounds', async () => {
+      host.setLimitsOverride({maxLiveOwners: 1})
+      const left = await background(1)
+      host.acquireMainThread('viewer')
+      await host.acquire({owner: 2, modelKey: 'B', isUncounted: true})
+      expect(left.state).toBe(LeaseState.LIVE)
     })
 
     it('a main-thread lease is synchronous, outside the count, and has no estimate', () => {
@@ -351,15 +507,13 @@ describe('engine/EngineHost', () => {
     })
 
     it('estimates a worker engine by engine-worker.md §5.2: the floor, or wasm + base + the format\'s allowance', async () => {
-      /* eslint-disable no-magic-numbers */
-      const MIB = 1024 * 1024
       const small = await host.acquire({owner: 1, modelKey: 'A', format: 'ifc', sourceBytes: MIB})
       const large = await host.acquire({owner: 1, modelKey: 'B', format: 'step', sourceBytes: 100 * MIB})
       large.engine.lastWasmBytes = 50 * MIB
       const rows = Object.fromEntries(host.snapshot().map((row) => [row.leaseId, row.estimate]))
       expect(rows[small.id]).toBe(45 * MIB)
       expect(rows[large.id]).toBe((50 + 30 + 300) * MIB)
-      /* eslint-enable no-magic-numbers */
     })
   })
+  /* eslint-enable no-magic-numbers */
 })

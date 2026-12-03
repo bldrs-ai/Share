@@ -1,5 +1,6 @@
 import {Group} from 'three'
 import debug, {WARN} from '../utils/debug'
+import {requestPaint, withoutPaintRequests} from '../utils/paintRequest'
 
 
 /**
@@ -160,5 +161,75 @@ export function modelsOfRoot(root) {
 export function forgetRootModels(root) {
   if (root?.userData) {
     delete root.userData[ROOT_MODELS_KEY]
+  }
+}
+
+
+/**
+ * Whether no viewer shows `root`: a viewer's attach puts it in that viewer's
+ * scene (viewer/rootAttachment.js) and its detach takes it out, so a root
+ * with no parent is a background session's, or a headless one's. A missing
+ * root (a bare parse) counts as shown, so nothing is silenced for it.
+ *
+ * @param {object|null} root
+ * @return {boolean}
+ */
+export function isRootDetached(root) {
+  return root !== null && root !== undefined && root.parent === null
+}
+
+
+/**
+ * Run `fn`, work on `root`, with every paint ask silenced while no viewer
+ * shows the root (utils/paintRequest.js#withoutPaintRequests; open-t200 slice
+ * 3b, design/tracks/open-t200/layering.md §7 "3b"). What a load does to its
+ * root goes through three's change hooks, which ask the page's viewer for a
+ * paint whatever scene the object is in; a background session's batches
+ * would otherwise repaint the model on screen for geometry it cannot show.
+ * Read at each call, so a root attached mid-load paints from that step on.
+ *
+ * @param {object|null} root
+ * @param {Function} fn
+ * @return {*} what `fn` returns
+ */
+export function onRoot(root, fn) {
+  return isRootDetached(root) ? withoutPaintRequests(fn) : fn()
+}
+
+
+/**
+ * Whether `object` is under a session root that no viewer shows: walk up to
+ * the top of its tree, which is a viewer's scene for a model on screen and a
+ * session's root (`createModelRoot`) for one in the background. An object in
+ * no session root (a viewer's own helpers, a tree not yet added anywhere)
+ * answers false.
+ *
+ * @param {object|null} object
+ * @return {boolean}
+ */
+export function isUnderDetachedRoot(object) {
+  let top = object
+  while (top?.parent) {
+    top = top.parent
+  }
+  return top?.userData?.[MODEL_ROOT_KEY] === true
+}
+
+
+/**
+ * `requestPaint()` for a change to `object`, unless the object is under a
+ * session root that no viewer shows (`isUnderDetachedRoot`): the model's own
+ * direct asks (ResidencyController, sceneGraphVisibility.js), which a change
+ * made to a background model (an assistant tool's isolate or residency
+ * budget) must not turn into a paint of the model on screen (open-t200 slice
+ * 3b). Found from the object, since those callers hold a batch or a model
+ * rather than its root; the render-on-demand hooks check the same for the
+ * object they see mutated (viewer/three/renderDemandHooks.js).
+ *
+ * @param {object|null} object
+ */
+export function requestPaintOf(object) {
+  if (!isUnderDetachedRoot(object)) {
+    requestPaint()
   }
 }

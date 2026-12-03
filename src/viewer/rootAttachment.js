@@ -205,7 +205,17 @@ export class RootAttachment {
         return
       }
       if (viewState?.visibility) {
+        // The hides go back on the model through the isolator's hide, which
+        // drops a hidden element from the selection, as a hide does. The
+        // state already says what is selected: a selected element the user
+        // then hid with H stays selected (H toggles it back), and putting the
+        // view back must leave the state as the detach did (slice 3b: a
+        // return to a model kept in the background).
+        const selection = this.statePort?.get?.().selectedElements
         restoreVisibility(isolator, viewState.visibility)
+        if (Array.isArray(selection)) {
+          this.statePort.set({selectedElements: selection})
+        }
       }
       isolator.paintSelectionFromState()
     }

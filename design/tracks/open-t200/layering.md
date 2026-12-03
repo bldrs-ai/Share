@@ -2331,8 +2331,9 @@ A → B equals a fresh page's B.
   `disableSingleViewer`, and the flag being off, forces cap 1. Until 2d
   the flag changes only what a theme change does: a switch still builds a
   viewer, and with the flag on and `workspace` the cap predicate says
-  `on`, which nothing reads as more than one model until 3b's
-  `IS_CAP_N_BUILT`. §4.6 "As built in 2c" has the viewer side. The E2E is
+  `on`, which nothing reads as more than one model until 3b (which
+  removed the `IS_CAP_N_BUILT` constant this said waited for it: the cap
+  is now `EngineHost#limits().maxLiveOwners`). §4.6 "As built in 2c" has the viewer side. The E2E is
   `Containers/themeInPlace.spec.ts`; it adds a mid-load leg, with and
   without `disableSpaModelNav`: with a viewer per theme change and that
   kill switch, a theme change mid-load left the load streaming into the
@@ -2676,6 +2677,98 @@ one session; the drawer UI is theirs. With it, the drawer's
     is fetched from GitHub again (no polling, no freshness re-checks);
     only the user's explicit writes go to GitHub. The fix is a separate
     PR, in progress (#2439 at the time of writing), not 3b's.
+
+- **As built, 3b-i** (the PR after #2442). 3b ships in two PRs: this
+  one is everything above but decision 12, which is 3b-ii's (finishing
+  in the background needs the lease handed to the GLB writer, and the
+  rest state, which are a change of their own). Built as specified: the
+  paint scope, the cap on the lease API with count eviction and the
+  session's `onEvict` at every cap including 1, the scene count, the
+  drawer's surface, the rollback (`disableBackgroundSessions`, through
+  `backgroundSessionsMode`), and the tests named above. Where the spec
+  was silent or the code disagreed:
+  - *The scope reaches a load through its root.* `model/loadEvents.js`
+    has `onRoot(root, fn)` (runs `fn` in `withoutPaintRequests` while
+    the root has no parent, `isUnderDetachedRoot`) and
+    `requestPaintOf(object)`, which `ResidencyController` and
+    `sceneGraphVisibility` call in place of `requestPaint`; the engine
+    load takes a `scope` (`createEngineModelLoad({scope})`, passed by
+    `ShareIfcLoader` and `Loader.js`) that wraps each batch delivery.
+    The hooks check the counter too (`renderDemandHooks.js`).
+  - *The limits are the engine host's.* `EngineHost#limits()` is
+    `engineBudget.js#budgetLimits` over the predicate and a device
+    snapshot (desktop: 3 owners, half of `deviceMemory` capped at 4 GiB;
+    phone: 2 owners, 1 GiB; outside `workspace`: 1, 1 scene, no budget),
+    with `setLimitsOverride` for tests and the test build's
+    `window.__bldrsEngineHost.setLimits`. Admission (`admit_`) runs at
+    `acquire`, before the lease is in the table: count first, then bytes
+    (the incoming estimate is the floor or its source's allowance). The
+    victim is a whole owner, chosen by tier
+    (`EvictTier`: artifact < no artifact < capturing < loading), then
+    least recently on screen; never an owner with a lease in the
+    foreground, and never the acquiring owner, so when nothing else is
+    left the load goes ahead over the limit. `mainThread` and uncounted
+    leases are outside both bounds. The evict callback gets
+    `{reason, tier}`.
+  - *The eviction's GA event is injected.* `EngineHost` importing
+    `privacy/analytics` pulled Sentry into the session layer's import
+    graph (`sessionImports.test.js`), so `useModelSessionHost` sets
+    `engineHost.setEvictionReporter`, which sends `engine_evicted`
+    (`reason`, `tier`, `format`, `size_class`, `live_engines`).
+  - *A session left while loading is closed in 3b-i.* `ModelSessionHost`
+    keeps a left session only when it is resumable (ready, its engine
+    not evicted) and `EngineHost#mayKeepInBackground` says so; anything
+    else is closed as at cap 1. Finishing in the background is 3b-ii.
+  - *A kept session whose engine is evicted is shown again by a new
+    load.* `onEvict` on a ready background session records
+    `evictedFor` and leaves the scene; a loading one gives its run up.
+    A return to an evicted session closes it and opens a new one
+    carrying `restartReason`, which CadView reports as GA
+    `model_session_restarted` (`reason`, `open_kind`). Slice 4's
+    rehydrate is what would spare the reload.
+  - *The scene count runs once the left session is left,* in
+    `ModelSessionHost#open` (`holdSceneCount_`), with the engine's
+    tiers read off the session (`sceneTier`: its load state, its
+    `isCacheWriteInFlight`, its `glbArtifact`), then least recently on
+    screen. The incoming session is never chosen; at `maxScenes: 1` the
+    left one is.
+  - *Selection, hides and display are per model.* For a return to show
+    A's, `selectionModelState()`, `hiddenModelState()` and
+    `displayModelState()` (`modelStateFields.js`) join
+    `modelStateDefaults` and leave `loadedModelState`, so a forget does
+    not reset them and a new session starts from their defaults. One
+    visible change outside `workspace` too: a display override no
+    longer carries from one model to the next.
+  - *A return is a resume, not a load.* `ModelSession#takeResume` tells
+    CadView's `onViewer` to bind the kept job's root again with its
+    `viewState` (`rootBinding`'s new option), rebuild the search index
+    (`buildSearchIndex`, not `initSearch`: its `onSearchParams` clears
+    the selection), and raise `isModelReady` again, which the `#sel:`
+    writer waits for. `forgetLoadedModel({isReturn})` and `onModelPath`
+    skip the store reset and the selection reset on a return.
+  - *Two fixes the restore E2E found.* `rootAttachment#bindModel_` put
+    the visibility back through the isolator, which takes a hidden
+    element out of the selection; it now keeps the selection across
+    that. `LiveDisplayLink` keyed its liveness by the full path, which
+    a `#sel:` element path changes, and its debounced write was dropped
+    by the `#sel:` writer's history entry; it now keys by the model's
+    path and writes a live term at once when the model becomes ready.
+  - *`workspaceCapture` stays.* It is the armed "add the next model
+    opened to project P", kept in `sessionStorage` across a reload; the
+    session list holds what is open, not that intent, so it does not
+    replace it.
+  - *Test-build hook:* `window.__bldrsModelSessions()` returns
+    `ModelSessionHost#snapshot()` (`modelKey`, `isActive`, `hasScene`).
+
+  Tests: `utils/paintRequest.test.js`,
+  `viewer/three/backgroundRootPaint.test.js` (the real engine load held
+  at its pump), `engine/EngineHost.test.js` ("the cap"),
+  `session/ModelSessionHost.test.js` (the scene count, the drawer's
+  surface, `onEvict`), `viewer/rootAttachment.test.js`,
+  `Components/Residency/LiveDisplayLink.test.jsx`, and the E2E
+  `session/backgroundSessions.spec.ts` (desktop and mobile: the restore
+  walk with `#sel:` and `#d:`, and scenes held at 2 over four opens, a
+  GLB among them, with the closed models collected).
 
 ### 4. Eviction and rehydrate
 

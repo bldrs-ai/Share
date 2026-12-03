@@ -29,6 +29,7 @@ import {trackSubscriptionFromToken} from './app/subscriptionTracking'
 import useStore from './store/useStore'
 import {viewerCounts} from './viewer/viewerCounts'
 import {getEngineHost} from './engine/EngineHost'
+import {getModelSessionHost} from './session/modelSession'
 import useShareTheme from './theme/Theme'
 import debug from './utils/debug'
 import {navWith} from './app/navigate'
@@ -185,8 +186,19 @@ export default function BaseRoutes({testElt = null}) {
       window.store = useStore
       // The engine host's leases as plain data, for the E2E (open-t200 slice
       // 1b, engine/EngineHost.js#snapshot): test builds only, like the store.
+      // `setLimits` is the eviction E2Es' override of the cap's numbers
+      // (slice 3b; engine-worker.md §5.2: "installed only outside production
+      // builds").
       const engineHost = getEngineHost()
-      window.__bldrsEngineHost = {snapshot: () => engineHost.snapshot(), limits: () => engineHost.limits()}
+      window.__bldrsEngineHost = {
+        snapshot: () => engineHost.snapshot(),
+        limits: () => engineHost.limits(),
+        setLimits: (override) => engineHost.setLimitsOverride(override),
+      }
+      // The page's model sessions as plain data (slice 3b,
+      // session/modelSession.js#ModelSessionHost#snapshot): which hold a
+      // scene, for the scene-count E2E.
+      window.__bldrsModelSessions = () => getModelSessionHost().snapshot()
       // The viewers this page built and the roots they showed (layering.md §8,
       // "StrictMode"; viewer/viewerCounts.js).
       window.__bldrsViewerCounts = () => ({...viewerCounts})

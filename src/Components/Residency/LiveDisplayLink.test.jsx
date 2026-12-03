@@ -109,6 +109,19 @@ describe('Residency/LiveDisplayLink', () => {
     expect(window.location.hash).toBe('#d:res=40')
   })
 
+  it('a live term is written at once when the model becomes ready, before another entry can be made', async () => {
+    render(<LiveDisplayLink/>)
+    await setResidency(40)
+    noteUserDisplayChange()
+    await settle()
+    await act(() => useStore.getState().setIsModelReady(false))
+    await setResidency(30)
+    await act(() => useStore.getState().setIsModelReady(true))
+    // No settle: a `#sel:` write at the same rise makes a new history entry,
+    // where a debounced write would be dropped.
+    expect(window.location.hash).toBe('#d:res=30')
+  })
+
   it('drops a pending write when the model changes, rather than write it into the next model\'s link', async () => {
     render(<LiveDisplayLink/>)
     await setResidency(40)
@@ -118,6 +131,23 @@ describe('Residency/LiveDisplayLink', () => {
     await act(() => useStore.getState().setModel({userData: {}}))
     await settle()
     expect(window.location.hash).toBe('#d:res=60')
+  })
+
+  // Open-t200 slice 3b: a return to a model kept in the background opens its
+  // route with no element in it, where the user made the term live at an
+  // element's path.
+  it('stays live for the model whatever element path it was made live at', async () => {
+    window.history.replaceState(null, '', '/share/v/p/index.ifc/81/621#d:res=60')
+    const {unmount} = render(<LiveDisplayLink/>)
+    await setResidency(40)
+    noteUserDisplayChange()
+    await settle()
+    unmount()
+    window.history.replaceState(null, '', '/share/v/p/index.ifc')
+    render(<LiveDisplayLink/>)
+    await setResidency(30)
+    await settle()
+    expect(window.location.hash).toBe('#d:res=30')
   })
 
   it('stays live through a re-init of the same model', async () => {

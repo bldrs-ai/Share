@@ -1,5 +1,5 @@
 import {isVisibleInitially} from '../Components/NavTree/hashState'
-import {navTreeModelState} from '../session/modelStateFields'
+import {navTreeModelState, selectionModelState} from '../session/modelStateFields'
 
 
 /**
@@ -29,17 +29,17 @@ export default function createNavTreeSlice(set, get) {
     toggleIsNavTreeVisible: () =>
       set((state) => ({isNavTreeVisible: !state.isNavTreeVisible})),
 
-    selectedElement: null,
+    // The selection's fields are per model (session/modelStateFields.js
+    // #selectionModelState), declared there; what each one is, here.
+    ...selectionModelState(),
     setSelectedElement: (elt) => set(() => ({selectedElement: elt})),
 
-    selectedElements: [],
     setSelectedElements: (elts) => set(() => ({selectedElements: elts})),
     // The ids the user actually picked, without the descendants that
     // `elementSelection` adds so a parent's geometry highlights in the
     // scene. Surfaces that answer "what is selected?" — NavTree row
     // highlight, Properties, the TopBar crumb — read this; the scene
     // reads `selectedElements`.
-    selectedAnchorIds: [],
     setSelectedAnchorIds: (ids) => set(() => ({selectedAnchorIds: ids})),
 
     // Synthetic IfcInstanceMap instance IDs (one per Conway
@@ -52,7 +52,6 @@ export default function createNavTreeSlice(set, get) {
     // instance's triangles. Empty when the per-instance map is not
     // available (today's web-ifc-three path) or when Shift-click
     // selects the whole IFC element.
-    selectedInstanceIds: [],
     setSelectedInstanceIds: (ids) => set(() => ({selectedInstanceIds: ids})),
 
     // Whether `selectedInstanceIds` are a scene pick's exact instances, as
@@ -62,7 +61,6 @@ export default function createNavTreeSlice(set, get) {
     // end-of-load repaint read it, so a pick of one body keeps to that body
     // while a selected occurrence takes rows that arrive later
     // (streamingBatchPick.js; codex rounds 2 and 3 on #2084).
-    selectedInstancesExact: false,
     setSelectedInstancesExact: (isExact) => set(() => ({selectedInstancesExact: isExact})),
 
     // The geometry (shell) express id a ROOT-LEVEL STEP scene pick hit, or
@@ -74,14 +72,12 @@ export default function createNavTreeSlice(set, get) {
     // IncrementalBatchedBuilder#isLoadSelected_; codex on #2088), which a
     // preview pick before its shell has streamed in has nothing else to go
     // on. Set by the pick funnels, cleared by every `selectItemsInScene`.
-    selectedRootGeometryId: null,
     setSelectedRootGeometryId: (id) => set(() => ({selectedRootGeometryId: id})),
 
     // STEP occurrence path (NAUO express ids) of the selected occurrence, or
     // null. A reused part's occurrences share one `selectedElements` expressID,
     // so this is what lets the NavTree highlight the one clicked/picked node
     // instead of every reuse. Null for IFC and single-occurrence parts.
-    selectedOccurrencePath: null,
     setSelectedOccurrencePath: (path) => set(() => ({selectedOccurrencePath: path})),
 
     // Express id of the selected ephemeral solid (a multibody STEP part's
@@ -91,7 +87,6 @@ export default function createNavTreeSlice(set, get) {
     // selection is the part or one body inside it — this is the second half
     // of the (occurrencePath, solid expressID) identity. Consumers: NavTree
     // row highlight/scroll, per-solid hide (H), permalink round-trip.
-    selectedSolidExpressId: null,
     setSelectedSolidExpressId: (id) => set(() => ({selectedSolidExpressId: id})),
 
     // Transient NavTree rows for anonymous below-product geometry

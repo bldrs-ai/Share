@@ -3,6 +3,7 @@ import {recentsLedger} from '../connections/persistence'
 import {getEngineHost} from '../engine/EngineHost'
 import {load} from '../loader/Loader'
 import {LoadReporter} from '../loader/loadProgress'
+import {gtagEvent} from '../privacy/analytics'
 import {getModelSessionHost} from '../session/modelSession'
 import {storeProjection} from '../store/modelProjection'
 
@@ -42,9 +43,14 @@ import {storeProjection} from '../store/modelProjection'
 export default function useModelSessionHost(onForget) {
   const onForgetRef = useRef(onForget)
   onForgetRef.current = onForget
+  const engineHost = getEngineHost()
+  // Admission's evictions, counted in GA (EngineHost#evictOwner_): expected
+  // and self-healing, so never Sentry. Set here, as the session's reporter
+  // is, because the engine layer reaches no analytics SDK.
+  engineHost.setEvictionReporter((params) => gtagEvent('engine_evicted', params))
   const host = getModelSessionHost().configure({
     makeReport: (options) => new LoadReporter(options),
-    engineHost: getEngineHost(),
+    engineHost,
     load,
     env: {recents: recentsLedger},
     projection: storeProjection,

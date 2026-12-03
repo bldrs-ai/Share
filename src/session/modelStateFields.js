@@ -18,12 +18,11 @@ import {EMPTY_EDIT_LOG, canRedo, canUndo, isDirty} from './edit/editLog'
  *
  * Not per-model, on purpose: the workspace's projects, ungrouped models and
  * drawer (`WorkspaceSlice`, `workspaceCapture`), which are per workspace and
- * survive a switch; the search index, one object cleared in place
- * (store/modelState.js); hidden elements, keyed per model already
- * (`claimHiddenElementsForModel`); and the selection, cleared through
- * CadView's selection funnel at a switch (its restore is #2019's, slice 3b).
- * #1704 is to fold `selectedAnchorIds` into `selectedElements`; neither is
- * migrated here (layering.md §7, "3a").
+ * survive a switch; and the search index, one object cleared in place
+ * (store/modelState.js). The selection, the hidden elements and the display
+ * overrides joined in slice 3b, so a return to a model kept in the background
+ * shows them again (#2019's restore; layering.md §7, "3b"). #1704 is to fold
+ * `selectedAnchorIds` into `selectedElements`; neither is migrated here.
  */
 
 
@@ -137,6 +136,62 @@ export function isolatorModelState() {
 
 
 /**
+ * The NavTree slice's selection: what is selected in the model, its rows,
+ * anchors, instances and occurrence (store/NavTreeSlice.js has what each one
+ * is). Per model since slice 3b (layering.md §7, "3b"): a return to a kept
+ * session shows its own selection, and its `#sel:` term with it
+ * (SelectionHashWriter.jsx), and the session the user left keeps it. Not in
+ * `loadedModelState`: a forget at a switch does not reset it (the new
+ * session starts from these defaults, its bind shows them), and a run of the
+ * same model given up and replayed (a theme change mid-load) keeps the
+ * selection, as it did when it was page-wide.
+ *
+ * @return {object} fresh defaults
+ */
+export function selectionModelState() {
+  return {
+    selectedElement: null,
+    selectedElements: [],
+    selectedAnchorIds: [],
+    selectedInstanceIds: [],
+    selectedInstancesExact: false,
+    selectedRootGeometryId: null,
+    selectedOccurrencePath: null,
+    selectedSolidExpressId: null,
+  }
+}
+
+
+/**
+ * The isolator slice's hidden elements (store/IfcIsolatorSlice.js), and the
+ * model path they belong to, which `claimHiddenElementsForModel` checks. Per
+ * model since slice 3b, beside the selection and for the same reasons: the
+ * claim's path check still keeps a theme change's replay from dropping them.
+ *
+ * @return {object} fresh defaults
+ */
+export function hiddenModelState() {
+  return {
+    hiddenElements: {},
+    hiddenOccurrenceKeys: {},
+    hiddenElementsModelPath: null,
+    sceneGraphDefaultsSeeded: false,
+  }
+}
+
+
+/**
+ * The display overrides (view-140, store/DisplaySlice.js), whose `#d:` term
+ * is the model's. Per model since slice 3b, beside the selection.
+ *
+ * @return {object} fresh defaults
+ */
+export function displayModelState() {
+  return {displayOverrides: {}}
+}
+
+
+/**
  * The log's fields as EditSlice shows them: the log and the booleans derived
  * from it, kept in step on every change so a component can select one
  * without re-deriving it.
@@ -208,6 +263,9 @@ export function modelStateDefaults() {
     ...loadedModelState(),
     ...loadingModelState(),
     ...editModelState(),
+    ...selectionModelState(),
+    ...hiddenModelState(),
+    ...displayModelState(),
   }
 }
 
