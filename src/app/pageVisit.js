@@ -1,9 +1,8 @@
-import {shouldInitGa} from '../index/ga'
 import {formFactor} from '../privacy/clientCapabilities'
 import {UTM_MEDIUMS, UTM_SOURCES, parsePageVisitReport} from '../privacy/pageVisitReport'
 import {viewRouteKind} from '../routes/localOnly'
 import {processExternalUrl} from '../routes/routes'
-import {pageSession, withVisitorId} from './modelOpenCount'
+import {pageSession, sendFirstPartyReport} from './modelOpenCount'
 
 
 /**
@@ -224,35 +223,15 @@ export function reportPageVisit(env = {}) {
   if (sentThisPage) {
     return false
   }
-  try {
-    const hostEnv = {}
-    for (const key of ['hostname', 'isWebdriver', 'enableInPreview']) {
-      if (key in env) {
-        hostEnv[key] = env[key]
-      }
-    }
-    if (!shouldInitGa(hostEnv)) {
-      return false
-    }
-    sentThisPage = true
-    const nav = env.nav ?? globalThis.navigator
-    const body = JSON.stringify(withVisitorId(pageVisitReport(env), {...env, nav}))
-    // The function's own check, run here too: a report it would refuse is
-    // never sent, whatever a later change to the builders does.
-    if (!parsePageVisitReport(body, env.nowMs)) {
-      return false
-    }
-    if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(PAGE_VISIT_PATH, body)) {
-      return true
-    }
-    if (typeof globalThis.fetch === 'function') {
-      globalThis.fetch(PAGE_VISIT_PATH, {method: 'POST', body, keepalive: true}).catch(() => null)
-      return true
-    }
-  } catch (_) {
-    // Best-effort: a report that can't be sent is dropped.
-  }
-  return false
+  return sendFirstPartyReport({
+    path: PAGE_VISIT_PATH,
+    build: () => {
+      // Once past the host rule, as a reload is what may send another.
+      sentThisPage = true
+      return pageVisitReport(env)
+    },
+    parse: parsePageVisitReport,
+  }, env)
 }
 
 

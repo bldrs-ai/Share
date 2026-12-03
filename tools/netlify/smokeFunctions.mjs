@@ -217,6 +217,14 @@ export const PROBES = [
     strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_funnel_step'}],
   },
   {
+    name: 'session-event',
+    scenario: 'session-event/invalid-report',
+    method: 'POST',
+    body: {},
+    accept: [{status: HTTP_BAD_REQUEST, body: 'invalid_session_event'}],
+    strict: [{status: HTTP_BAD_REQUEST, body: 'invalid_session_event'}],
+  },
+  {
     name: 'pro-module',
     scenario: 'pro-module/unauthenticated',
     method: 'GET',

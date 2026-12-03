@@ -140,6 +140,8 @@ export class EngineLease {
     this.hasArtifact = false
     this.queuedBytes = 0
     this.evictListeners = []
+    /** @type {string|null} an EvictReason once evicted, set as the lease ends */
+    this.endReason = null
     /** @type {Promise<void>|null} the engine's close, once ended */
     this.closing = null
   }
@@ -410,6 +412,10 @@ export class EngineHost {
       return lease.closing
     }
     lease.state = state
+    // Read now by a holder that must not wait for `onEvict`, which runs only
+    // once the close settles (up to the close timeout): a kept session asked
+    // to show its model again in between (ModelSession#evictionReason_).
+    lease.endReason = reason ?? null
     const engine = lease.engine
     const entry = this.entryOf_(lease)
     lease.engine = null

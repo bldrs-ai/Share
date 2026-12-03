@@ -149,6 +149,15 @@ page-visit's rules exactly. They are enums only, `form_factor` and the page
 sign-in method or an email. The page maps a value off a list to its
 catch-all, so a new caller value is counted as `other` rather than lost.
 
+The same shape, a kind and its enum fields, carries one more report that is
+not a funnel step: the model-session events of open-t200 slice 3b
+(`engine_evicted`, `model_session_restarted`), through the `session-event`
+function (`netlify/functions/session-event.js`,
+`src/privacy/sessionEventReport.js`, `app/sessionEvent.js`). Both functions
+share one handler (`netlify/functions/_lib/enumReportFunction.js`) and one
+parser (`src/privacy/enumReport.js`), and every first-party report is sent
+by `app/modelOpenCount.js#sendFirstPartyReport`.
+
 The checkout reference is `app/funnelStep.js#visitorCheckoutReference`: the
 visitor id in `gaClientReference.js`'s encoding, in place of the GA cookie
 id it carried before #2354. Where no id is kept (counting off, GPC, a host

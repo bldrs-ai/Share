@@ -2710,11 +2710,25 @@ one session; the drawer UI is theirs. With it, the drawer's
     left the load goes ahead over the limit. `mainThread` and uncounted
     leases are outside both bounds. The evict callback gets
     `{reason, tier}`.
-  - *The eviction's GA event is injected.* `EngineHost` importing
-    `privacy/analytics` pulled Sentry into the session layer's import
-    graph (`sessionImports.test.js`), so `useModelSessionHost` sets
-    `engineHost.setEvictionReporter`, which sends `engine_evicted`
-    (`reason`, `tier`, `format`, `size_class`, `live_engines`).
+  - *The counts go through a first-party report, and its sender is
+    injected.* Browser GA is off since #2354, so `gtagEvent` would reach
+    nobody: `engine_evicted` (`reason`, `tier`, `format`, `size_class`,
+    `live_engines` bucketed) and `model_session_restarted` (`reason`,
+    `open_kind`) go through the cookieless `session-event` function
+    (`app/sessionEvent.js`, `privacy/sessionEventReport.js`), which
+    shares funnel-step's handler and parser (codex on #2445). The engine
+    layer reaches no reporting module (and `EngineHost` importing one
+    pulled Sentry into the session layer's graph,
+    `sessionImports.test.js`), so `useModelSessionHost` sets
+    `engineHost.setEvictionReporter(reportEngineEviction)`.
+  - *An eviction is seen at once, not at `onEvict`.* The host calls
+    `onEvict` only once the engine's close settles, up to its timeout
+    later; the lease is marked evicted (with `endReason`) as it ends, and
+    `ModelSession#evictionReason_` reads it, so a return in that window
+    is a restart, never the model over a dead engine (codex on #2445).
+  - *A kept model's interaction count is quiet in the background.* Its
+    `trackModelInteraction` listener stays on the shared viewer for its
+    return, counting only while its session is shown (codex on #2445).
   - *A session left while loading is closed in 3b-i.* `ModelSessionHost`
     keeps a left session only when it is resumable (ready, its engine
     not evicted) and `EngineHost#mayKeepInBackground` says so; anything
@@ -2723,8 +2737,8 @@ one session; the drawer UI is theirs. With it, the drawer's
     load.* `onEvict` on a ready background session records
     `evictedFor` and leaves the scene; a loading one gives its run up.
     A return to an evicted session closes it and opens a new one
-    carrying `restartReason`, which CadView reports as GA
-    `model_session_restarted` (`reason`, `open_kind`). Slice 4's
+    carrying `restartReason`, which CadView reports as
+    `model_session_restarted`. Slice 4's
     rehydrate is what would spare the reload.
   - *The scene count runs once the left session is left,* in
     `ModelSessionHost#open` (`holdSceneCount_`), with the engine's

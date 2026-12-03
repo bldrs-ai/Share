@@ -37,6 +37,7 @@
 // engines, usually zero (a mesh format, a GLB cache hit) or one (an IFC or a
 // STEP), and more for a `.bld` assembly, whose objects each parse in their
 // own; the engine host owns the engines themselves.
+import {EvictReason, LeaseState} from '../engine/EngineHost'
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
 import {createModelRoot} from '../model/loadEvents'
 import {disposeModelRoot} from '../model/disposeRoot'
@@ -468,7 +469,29 @@ export class ModelSession {
    * @return {boolean}
    */
   isResumable() {
-    return !this.isClosed && this.loadState === LoadState.READY && this.evictedFor === null
+    return !this.isClosed && this.loadState === LoadState.READY && this.evictionReason_() === null
+  }
+
+  /**
+   * Why one of this session's engines was evicted, or null. `evictedFor` is
+   * set by `onEvict`, which the engine host calls only once the engine's
+   * close has settled: a polite close can take up to its timeout. The lease
+   * is marked evicted at once, so it is read here too, or a return in that
+   * window would show the model over a dead engine (codex on #2445).
+   *
+   * @return {string|null} an EvictReason
+   * @private
+   */
+  evictionReason_() {
+    if (this.evictedFor !== null) {
+      return this.evictedFor
+    }
+    for (const lease of this.leases) {
+      if (lease.state === LeaseState.EVICTED) {
+        return lease.endReason ?? EvictReason.COUNT
+      }
+    }
+    return null
   }
 
   /**
@@ -1023,7 +1046,7 @@ export class ModelSessionHost {
       this.onForget?.({isSwitch: true, left, isReturn: true})
       return kept
     }
-    const restartReason = kept?.evictedFor ?? null
+    const restartReason = kept?.evictionReason_() ?? null
     kept?.close()
     const session = new ModelSession(this, modelKey, {path})
     session.view = this.view

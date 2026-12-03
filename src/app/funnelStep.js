@@ -1,9 +1,9 @@
-import {shouldInitGa} from '../index/ga'
 import {formFactor} from '../privacy/clientCapabilities'
 import {FUNNEL_STEP_FIELDS, parseFunnelStepReport} from '../privacy/funnelStepReport'
+import {enumFields} from '../privacy/enumReport'
 import {encodeGaClientReference} from '../privacy/gaClientReference'
 import {visitorId} from '../privacy/visitorId'
-import {pageSession, withVisitorId} from './modelOpenCount'
+import {pageSession, sendFirstPartyReport} from './modelOpenCount'
 
 
 /**
@@ -37,15 +37,7 @@ export function funnelStepReport(step, fields = {}, {nav = globalThis.navigator}
   if (!Object.prototype.hasOwnProperty.call(FUNNEL_STEP_FIELDS, step)) {
     return null
   }
-  const report = {step}
-  for (const [field, allowed] of Object.entries(FUNNEL_STEP_FIELDS[step])) {
-    const value = fields?.[field]
-    // The catch-all is each list's last entry (`other`, `none`, `unknown`).
-    report[field] = allowed.includes(value) ? value : allowed[allowed.length - 1]
-  }
-  report.form_factor = formFactor(nav)
-  report.session_id = pageSession()
-  return report
+  return {step, ...enumFields(FUNNEL_STEP_FIELDS[step], fields), form_factor: formFactor(nav), session_id: pageSession()}
 }
 
 
@@ -71,38 +63,11 @@ export function funnelStepReport(step, fields = {}, {nav = globalThis.navigator}
  * @return {boolean} whether a report was handed to the browser
  */
 export function reportFunnelStepVisit(step, fields = {}, env = {}) {
-  try {
-    const hostEnv = {}
-    for (const key of ['hostname', 'isWebdriver', 'enableInPreview']) {
-      if (key in env) {
-        hostEnv[key] = env[key]
-      }
-    }
-    if (!shouldInitGa(hostEnv)) {
-      return false
-    }
-    const nav = env.nav ?? globalThis.navigator
-    const report = funnelStepReport(step, fields, {nav})
-    if (!report) {
-      return false
-    }
-    const body = JSON.stringify(withVisitorId(report, {...env, nav}))
-    // The function's own check, run here too: a report it would refuse is
-    // never sent.
-    if (!parseFunnelStepReport(body, env.nowMs)) {
-      return false
-    }
-    if (typeof nav?.sendBeacon === 'function' && nav.sendBeacon(FUNNEL_STEP_PATH, body)) {
-      return true
-    }
-    if (typeof globalThis.fetch === 'function') {
-      globalThis.fetch(FUNNEL_STEP_PATH, {method: 'POST', body, keepalive: true}).catch(() => null)
-      return true
-    }
-  } catch (_) {
-    // Best-effort: a step that can't be sent is dropped.
-  }
-  return false
+  return sendFirstPartyReport({
+    path: FUNNEL_STEP_PATH,
+    build: () => funnelStepReport(step, fields, {nav: env.nav ?? globalThis.navigator}),
+    parse: parseFunnelStepReport,
+  }, env)
 }
 
 

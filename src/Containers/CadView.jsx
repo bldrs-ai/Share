@@ -35,6 +35,7 @@ import debug from '../utils/debug'
 import {disablePageReloadApprovalCheck} from '../utils/event'
 import {groupElementsByTypes} from '../utils/ifc'
 import {navWith} from '../app/navigate'
+import {SESSION_EVENTS, reportSessionEvent} from '../app/sessionEvent'
 import {labelForGeometryId} from '../utils/geometryLabels'
 import {
   findRootLevelOwnerNode,
@@ -737,17 +738,18 @@ export default function CadView({
 
   /**
    * Count a model loaded again where a kept session could not be shown
-   * again (its engine was evicted; ModelSessionHost#open), once: GA's
-   * `model_session_restarted`, with the eviction's reason. Expected and
-   * self-healing (the model loads), so never Sentry (CLAUDE.md §"Reported
-   * Conditions").
+   * again (its engine was evicted; ModelSessionHost#open), once:
+   * `model_session_restarted`, with the eviction's reason, through the
+   * cookieless session-event report (app/sessionEvent.js; browser GA is off
+   * since #2354). Expected and self-healing (the model loads), so never
+   * Sentry (CLAUDE.md §"Reported Conditions").
    *
    * @param {object} session the session opened
    */
   function reportSessionRestart(session) {
     const reason = session.takeRestartReason()
     if (reason !== null) {
-      gtagEvent('model_session_restarted', {reason, open_kind: modelOpenKind(modelPath)})
+      reportSessionEvent(SESSION_EVENTS.SESSION_RESTARTED, {reason, open_kind: modelOpenKind(modelPath)})
     }
   }
 
@@ -1169,8 +1171,10 @@ export default function CadView({
       driveDownloadRef.current : undefined
     meterDirectLinkLoad(modelPath, driveDownload)
     // Removed when the session closes, as well as with the viewer's camera:
-    // the single-viewer step keeps the viewer past a session (§4.10).
-    job.session.bindCloser(trackModelInteraction(viewer))
+    // the single-viewer step keeps the viewer past a session (§4.10). Kept
+    // in the background with its session, counting only while it is shown.
+    const session = job.session
+    session.bindCloser(trackModelInteraction(viewer, {isShown: () => session.isActive()}))
   }
 
 

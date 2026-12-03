@@ -203,6 +203,29 @@ describe('session/ModelSessionHost', () => {
       expect(again.takeRestartReason()).toBe(EvictReason.COUNT)
     })
 
+    it('a return while the evicted engine is still closing is a new session too, not the kept one', async () => {
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const a = host.open('A')
+      const job = a.beginLoad({isAbortable: true})
+      const lease = await job.enginePort().acquire({format: 'ifc'})
+      // A polite close still waiting on the worker's reply: onEvict comes only
+      // once it settles (EngineHost#end_), up to its timeout later.
+      let finishClose
+      lease.engine.close = jest.fn(() => new Promise((resolve) => {
+        finishClose = resolve
+      }))
+      job.set({isModelReady: true})
+      job.markReady()
+      const b = host.open('B')
+      await b.beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      expect(a.evictedFor, 'onEvict not called yet').toBeNull()
+      const again = host.open('A')
+      expect(again === a, 'a new session, not A over a dead engine').toBe(false)
+      expect(again.takeRestartReason()).toBe(EvictReason.COUNT)
+      finishClose()
+    })
+
     it('a session still loading whose engine is evicted gives its run up', async () => {
       const a = host.open('A')
       const job = a.beginLoad({isAbortable: true})
