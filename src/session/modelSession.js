@@ -184,11 +184,14 @@ export class LoadJob {
   }
 
   /**
-   * The view shows this run's root again (CadView's rejoinSession): its view
-   * code waiting in `whenShown` goes on.
+   * The view shows this run's root again (CadView's rejoinSession and
+   * resumeSession): its view code waiting in `whenShown` goes on, and its
+   * reporter, turned to the background at the leave (leaveView_), holds
+   * the page's console tee and Sentry scope again (codex on #2446).
    */
   joinView() {
     this.isViewJoined = true
+    this.report?.toForeground?.()
     this.session.settleViewWaiters_()
   }
 

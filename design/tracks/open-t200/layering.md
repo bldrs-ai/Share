@@ -2805,7 +2805,10 @@ one session; the drawer UI is theirs. With it, the drawer's
     isolator, and in `onViewerInternal` after the index's tree and
     after `onModel`), and goes on if the user comes back. Its reporter
     turns to the background at the leave (`LoadReporter#toBackground`:
-    the console tee and Sentry scope are the next run's).
+    the console tee and Sentry scope are the next run's), and back on a
+    return (`LoadJob#joinView` → `LoadReporter#toForeground`, review of
+    #2446: the rejoined run's warnings reach its report, and its failure
+    capture carries its own phase).
   - *Rest.* `LoadJob#markLoaded` (as `load` resolves) marks the run
     loaded; once the session is in the background, loaded, its GLB
     writer done (`isCacheWriteInFlight` down) with an artifact

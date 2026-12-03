@@ -2141,6 +2141,30 @@ describe('loadProgress', () => {
       left.end()
     })
 
+    // A return to that session while it still loads (codex on #2446). Red
+    // without toForeground: the rejoined run's warnings miss its report,
+    // and its failure capture rides on the last foreground load's scope.
+    it('a run turned to the background and shown again takes the console back and stamps its own failure', () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const left = beginReport({fileInfo: 'left.ifc'})
+        left.progress({phase: 'dataParse', completed: 1, total: 10, elapsedMs: 50})
+        left.toBackground()
+        const next = new LoadReporter({fileInfo: 'next.ifc', sink: recordingSink()})
+        next.progress({phase: 'geometry', completed: 1, total: 10, elapsedMs: 50})
+        next.toBackground()
+
+        left.toForeground()
+        expect(consoleTeeHolder()).toBe(left)
+        left.attachFailureContext()
+        expect(setTag).toHaveBeenCalledWith('load.phase', 'dataParse')
+        next.end()
+        left.end()
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
+
     // A deferred build that finishes after the user left the model (or after
     // a theme change reloaded it) is not that open's. Red with the late cap
     // going to GA whatever the sink said: the open had armed GA, and the cap

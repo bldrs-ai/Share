@@ -192,7 +192,7 @@ describe('session/ModelSessionHost', () => {
     it('turns the left run\'s reporter to the background, which the next run\'s holds the page for', async () => {
       const reports = []
       host.configure({makeReport: (options) => {
-        const report = {...options, dispose: jest.fn(), toBackground: jest.fn()}
+        const report = {...options, dispose: jest.fn(), toBackground: jest.fn(), toForeground: jest.fn()}
         reports.push(report)
         return report
       }})
@@ -202,6 +202,11 @@ describe('session/ModelSessionHost', () => {
       openReady('B')
       expect(reports[0].toBackground).toHaveBeenCalledTimes(1)
       expect(reports[0].dispose, 'still reporting its load').not.toHaveBeenCalled()
+      // Back while it loads: the rejoined run holds the page again (codex on
+      // #2446).
+      expect(host.open('A').takeReturn()).toBe(ReturnKind.REJOIN)
+      job.joinView()
+      expect(reports[0].toForeground).toHaveBeenCalledTimes(1)
     })
 
     it('rests once its load and its GLB write are done: engine released, scene freed, state kept but the load\'s', async () => {
