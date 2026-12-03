@@ -1,5 +1,6 @@
 import {assertDefined} from '../../utils/assert'
 import {getGitHub, postGitHub, patchGitHub} from './Http'
+import {keptRead, keptReadKey} from './keptReads'
 
 
 /**
@@ -47,10 +48,12 @@ export async function getIssue(repository, issueNumber, accessToken = '') {
  * @param {string} [accessToken]
  * @return {Array} Array of issues response from GH
  */
-export async function getIssues(repository, accessToken = '') {
+export function getIssues(repository, accessToken = '') {
   assertDefined(...arguments)
-  const res = await getGitHub(repository, 'issues', {}, accessToken)
-  return res.data
+  // Kept for the page (keptReads.js): NotesControl re-asks on every model,
+  // drawer toggle and note selection. A note written through Http.js forgets it.
+  const q = keptReadKey({owner: repository.orgName, repo: repository.name, route: 'issues', accessToken})
+  return keptRead(q, async () => (await getGitHub(repository, 'issues', {}, accessToken)).data)
 }
 
 
@@ -62,10 +65,13 @@ export async function getIssues(repository, accessToken = '') {
  * @param {string} [accessToken]
  * @return {Array}
  */
-export async function getIssueComments(repository, issueNumber, accessToken = '') {
+export function getIssueComments(repository, issueNumber, accessToken = '') {
   assertDefined(...arguments)
-  const res = await getGitHub(repository, 'issues/{issueNumber}/comments', {issueNumber}, accessToken)
-  return res.data
+  // Kept for the page, like getIssues: Notes re-asks each time a note is
+  // selected again. A comment written through Http.js forgets it.
+  const route = 'issues/{issueNumber}/comments'
+  const q = keptReadKey({owner: repository.orgName, repo: repository.name, route, args: {issueNumber}, accessToken})
+  return keptRead(q, async () => (await getGitHub(repository, route, {issueNumber}, accessToken)).data)
 }
 
 

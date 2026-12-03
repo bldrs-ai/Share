@@ -1,5 +1,6 @@
 import {useEffect} from 'react'
 import {modelFileInPath} from '../../Containers/SelectionHashWriter'
+import {modelScope} from '../../store/modelSwitch'
 import useStore from '../../store/useStore'
 import {resolvedAppearance} from '../../viewer/display/DisplayController'
 import {createLiveTerm, setDisplayTerm} from '../Share/viewLink'
@@ -54,9 +55,22 @@ export default function LiveDisplayLink() {
     // the path, and a return to a model kept in the background (open-t200
     // slice 3b) opens it at its route with none.
     const path = modelFileInPath(window.location.pathname) ?? window.location.pathname
+    // The session the store shows now, this term's (store/modelSwitch.js,
+    // "Effects across a model switch").
+    const scope = modelScope()
     const term = createLiveTerm({
       write: () => writeLiveDisplay(model, viewer),
-      isEnabled: () => useStore.getState().isModelReady && useStore.getState().isDisplayInUrl,
+      // Only while the store shows THIS term's session. A switch writes the
+      // next model's state into the store synchronously, and this
+      // subscriber hears it before React re-renders and this effect's cleanup
+      // drops the term: a return to a model kept in the background (open-t200
+      // slice 3b) binds its session already ready, so a live term of the left
+      // model saw the rise and wrote the kept model's display over the
+      // incoming link's `#d:` before ResidencyControl and CadView's view-terms
+      // step had read it (codex on #2445, round 4). Read when a write is
+      // scheduled and when it fires, as every live term's switch is
+      // (viewLink.js#createLiveTerm).
+      isEnabled: () => scope.isCurrent() && useStore.getState().isModelReady && useStore.getState().isDisplayInUrl,
     })
     // Either way the user makes it live, the route stays live for the session.
     const {start, commit} = term

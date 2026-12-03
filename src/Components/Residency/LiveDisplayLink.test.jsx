@@ -1,6 +1,8 @@
 /* eslint-disable no-magic-numbers */
 import React from 'react'
 import {act, render} from '@testing-library/react'
+import {ModelSession, ModelSessionHost} from '../../session/modelSession'
+import {bindSession, storeProjection, unbindSession} from '../../store/modelProjection'
 import useStore from '../../store/useStore'
 import {HASH_DEBOUNCE_WAIT_MS} from '../../utils/debounce'
 import {ResidencyMetric} from '../../model/ResidencyController'
@@ -131,6 +133,48 @@ describe('Residency/LiveDisplayLink', () => {
     await act(() => useStore.getState().setModel({userData: {}}))
     await settle()
     expect(window.location.hash).toBe('#d:res=60')
+  })
+
+  // Codex on #2445, round 4: a return to a model kept in the background
+  // (open-t200 slice 3b) binds its session in the store synchronously,
+  // already ready, while this model's term is still subscribed: the term
+  // must not write the kept model's display into the link it was opened by
+  // (store/modelSwitch.js, "Effects across a model switch").
+  it('writes nothing while the store shows another session, as a switch binds the next one', async () => {
+    const host = new ModelSessionHost({projection: storeProjection})
+    const left = new ModelSession(host, 'left')
+    await act(() => bindSession(left))
+    await act(() => {
+      useStore.getState().setModel({userData: {}})
+      useStore.getState().setIsModelReady(true)
+    })
+    render(<LiveDisplayLink/>)
+    await setResidency(40)
+    noteUserDisplayChange()
+    await settle()
+    expect(window.location.hash).toBe('#d:res=40')
+    // The link back to the kept model, with its own `#d:`.
+    window.history.replaceState(null, '', '/share/v/p/other.ifc#d:res=60')
+    const kept = new ModelSession(host, 'kept')
+    kept.state.set({
+      model: {userData: {}},
+      isModelReady: true,
+      displayOverrides: {model: {scope: {kind: 'model'}, appearance: {residency: {percent: 30, metric: ResidencyMetric.OCCUPANCY}}}},
+    })
+    try {
+      // In one act, as the session host's leave and bind are one synchronous
+      // call: the store's subscribers hear both writes before React
+      // re-renders and this term's effect is cleaned up.
+      await act(() => {
+        unbindSession()
+        bindSession(kept)
+      })
+      expect(window.location.hash).toBe('#d:res=60')
+      await settle()
+      expect(window.location.hash).toBe('#d:res=60')
+    } finally {
+      await act(() => unbindSession())
+    }
   })
 
   // Open-t200 slice 3b: a return to a model kept in the background opens its

@@ -1,7 +1,9 @@
 import {assertDefined} from '../../utils/assert'
 import {HTTP_NOT_MODIFIED} from '../http'
 import {checkCache, updateCache} from './Cache'
+import {forgetKeptReads} from './keptReads'
 import {octokit} from './OctokitExport'
+import {sendUnlessRateLimited} from './rateLimit'
 
 
 /**
@@ -47,7 +49,7 @@ export async function getGitHubResource(repository, path, args = {}, useCache = 
 
   try {
     // Use octokit to fetch the resource
-    const response = await requestWithTimeout(
+    const response = await sendUnlessRateLimited(accessToken, () => requestWithTimeout(
       octokit.request(`GET /repos/{org}/{repo}/${path}`, {
         org: repository.orgName,
         repo: repository.name,
@@ -55,7 +57,7 @@ export async function getGitHubResource(repository, path, args = {}, useCache = 
         // Octokit will encode the path when it makes the request, so we need to decode it here.
         path: decodeURI(args.path),
       }),
-    )
+    ))
 
     // If we used cache logic and got a fresh 200 OK, update cache
     if (useCache) {
@@ -114,11 +116,12 @@ export async function getGitHub(repository, path, args = {}, accessToken = '') {
 
   // we must use a try catch here because octokit throws an error on any status !== 200
   try {
-    const response = await requestWithTimeout(octokit.request(`GET /repos/{org}/{repo}/${path}`, {
-      org: repository.orgName,
-      repo: repository.name,
-      ...args,
-    }))
+    const response = await sendUnlessRateLimited(accessToken, () => requestWithTimeout(
+      octokit.request(`GET /repos/{org}/{repo}/${path}`, {
+        org: repository.orgName,
+        repo: repository.name,
+        ...args,
+      })))
 
     // Update cache with new data and ETag
     await updateCache(cacheKey, response)
@@ -162,11 +165,12 @@ export async function getGitHubNoCache(repository, path, args = {}, accessToken 
     args.headers = {}
   }
 
-  const response = await requestWithTimeout(octokit.request(`GET /repos/{org}/{repo}/${path}`, {
-    org: repository.orgName,
-    repo: repository.name,
-    ...args,
-  }))
+  const response = await sendUnlessRateLimited(accessToken, () => requestWithTimeout(
+    octokit.request(`GET /repos/{org}/{repo}/${path}`, {
+      org: repository.orgName,
+      repo: repository.name,
+      ...args,
+    })))
 
   return response
 }
@@ -189,11 +193,17 @@ export async function postGitHub(repository, path, args = {}, accessToken = '') 
       ...args.headers,
     }
   }
-  return await requestWithTimeout(octokit.request(`POST /repos/{org}/{repo}/${path}`, {
-    org: repository.orgName,
-    repo: repository.name,
-    ...args,
-  }))
+  try {
+    return await requestWithTimeout(octokit.request(`POST /repos/{org}/{repo}/${path}`, {
+      org: repository.orgName,
+      repo: repository.name,
+      ...args,
+    }))
+  } finally {
+    // The user's own write: what the page kept of this family is stale now
+    // (keptReads.js). Also after a failure, which may have landed anyway.
+    forgetKeptReads(repository.orgName, repository.name, [path])
+  }
 }
 
 
@@ -214,11 +224,17 @@ export async function deleteGitHub(repository, path, args = {}, accessToken = ''
       ...args.headers,
     }
   }
-  return await requestWithTimeout(octokit.request(`DELETE /repos/{org}/{repo}/${path}`, {
-    org: repository.orgName,
-    repo: repository.name,
-    ...args,
-  }))
+  try {
+    return await requestWithTimeout(octokit.request(`DELETE /repos/{org}/{repo}/${path}`, {
+      org: repository.orgName,
+      repo: repository.name,
+      ...args,
+    }))
+  } finally {
+    // The user's own write: what the page kept of this family is stale now
+    // (keptReads.js). Also after a failure, which may have landed anyway.
+    forgetKeptReads(repository.orgName, repository.name, [path])
+  }
 }
 
 
@@ -239,11 +255,15 @@ export async function patchGitHub(repository, path, args = {}, accessToken = '')
       ...args.headers,
     }
   }
-  return await requestWithTimeout(octokit.request(`PATCH /repos/${repository.orgName}/${repository.name}/${path}`, {
-    org: repository.orgName,
-    repo: repository.name,
-    ...args,
-  }))
+  try {
+    return await requestWithTimeout(octokit.request(`PATCH /repos/${repository.orgName}/${repository.name}/${path}`, {
+      org: repository.orgName,
+      repo: repository.name,
+      ...args,
+    }))
+  } finally {
+    forgetKeptReads(repository.orgName, repository.name, [path])
+  }
 }
 
 

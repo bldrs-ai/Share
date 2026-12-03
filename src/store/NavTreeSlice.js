@@ -96,7 +96,8 @@ export default function createNavTreeSlice(set, get) {
     // they are never persisted to the GLB cache, so a reload only recreates
     // the one a permalink names. Keyed additively with per-id dedup because
     // the same piece can arrive from several sources (pick then permalink).
-    transientTreeNodes: {},
+    // Per model (session/modelStateFields.js#navTreeModelState), so its
+    // initial value is spread in above.
     addTransientTreeNodes: (pathKey, nodes) => set((state) => {
       const existing = state.transientTreeNodes[pathKey] ?? []
       const incomingById = new Map(nodes.map((node) => [node.expressID, node]))

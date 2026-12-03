@@ -1,4 +1,5 @@
 import {isVisibleInitially} from '../Components/Properties/hashState'
+import {propertiesModelState} from '../session/modelStateFields'
 
 
 /**
@@ -10,7 +11,8 @@ import {isVisibleInitially} from '../Components/Properties/hashState'
  */
 export default function createPropertiesSlice(set, get) {
   return {
-    isPropertiesEnabled: true,
+    // Per model (session/modelStateFields.js#propertiesModelState).
+    ...propertiesModelState(),
     setIsPropertiesEnabled: (is) => set(() => ({isPropertiesEnabled: is})),
 
     isPropertiesVisible: isVisibleInitially(),

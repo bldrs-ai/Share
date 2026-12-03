@@ -3,6 +3,7 @@ import {prefixObjectKeys} from '../utils/objects'
 import {isOutOfMemoryError} from '../utils/oom'
 import {EngineOpenFailureError, STATUS_UNRECOGNIZED_FORMAT} from '../engine/engineOpenFailure'
 import {UnsupportedSchemaError} from '../engine/unsupportedSchema'
+import {GitHubRateLimitError} from '../net/github/rateLimit'
 
 
 /*
@@ -25,6 +26,9 @@ export const LOAD_FAILURE_REASONS = Object.freeze({
   // UTF-16 save, an HTML error page, …): conway#742's UNRECOGNIZED_FORMAT.
   // Split out of `parse` because it is the user's file, not an engine bug.
   UNRECOGNIZED_FORMAT: 'unrecognized_format',
+  // GitHub refused the load's API request: the caller's hourly budget is
+  // spent (net/github/rateLimit.js). Neither the file's nor Share's fault.
+  GITHUB_RATE_LIMIT: 'github_rate_limit',
   OTHER: 'other',
 })
 
@@ -126,6 +130,9 @@ export function classifyLoadFailure(error) {
   }
   if (error instanceof UnsupportedSchemaError) {
     return LOAD_FAILURE_REASONS.UNSUPPORTED_SCHEMA
+  }
+  if (error instanceof GitHubRateLimitError) {
+    return LOAD_FAILURE_REASONS.GITHUB_RATE_LIMIT
   }
   // Only the status picks the class, never the reason text (free text; see
   // the closed-set note at the top). Any other engine status stays `parse`

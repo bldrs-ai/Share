@@ -6,6 +6,7 @@ import {loadFailureParams, omitUndefined} from '../loader/loadAnalytics'
 import {loadFailureInfoOf} from '../loader/loadProgress'
 import {ARCHIVE_UNREADABLE} from '../loader/modelArchive'
 import {NotFoundError} from '../loader/notFoundError'
+import {GITHUB_RATE_LIMIT_ALERT, GitHubRateLimitError, rateLimitMessage} from '../net/github/rateLimit'
 import {UnsupportedSchemaError, unsupportedSchemaAlert} from '../engine/unsupportedSchema'
 import {ZipArchiveError} from '../loader/zipArchive'
 import {
@@ -114,6 +115,14 @@ export function reportLoadFailure(e, {
     // message names no file and is what analytics counts; `dialogText`
     // may name the entries inside, for the dialog alone.
     setAlert({type: ARCHIVE_UNREADABLE, message: e.message, dialogText: e.dialogText})
+  } else if (e instanceof GitHubRateLimitError) {
+    // GitHub's hourly budget is spent (60 an hour for a signed-out network).
+    // Not a defect and self-healing, so no Sentry: say what it is, when it
+    // resets and what raises it. Octokit's own text read "HttpError: API rate
+    // limit exceeded for <the user's IP>…" under an Error header, with the
+    // Discord footer, and went to Sentry twice. Counted in the first-party
+    // load report above (reason_class github_rate_limit).
+    setAlert({type: GITHUB_RATE_LIMIT_ALERT, message: rateLimitMessage(e)})
   } else if (e instanceof EngineOpenFailureError) {
     // conway said why the open failed (conway#742): a short form of the
     // reason in place of the raw "OpenModel returned -1". Still a real
@@ -204,6 +213,7 @@ export function reportLoadFailure(e, {
   // (SHARE-1XP, notFoundError.js): AlertDialog counts it in GA.
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
+      !(e instanceof GitHubRateLimitError) &&
       !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
     report?.attachFailureContext()
     // A load that stalled before it failed says so on this event only

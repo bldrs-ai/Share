@@ -2755,11 +2755,38 @@ one session; the drawer UI is theirs. With it, the drawer's
     longer carries from one model to the next.
   - *A return is a resume, not a load.* `ModelSession#takeResume` tells
     CadView's `onViewer` to bind the kept job's root again with its
-    `viewState` (`rootBinding`'s new option), rebuild the search index
-    (`buildSearchIndex`, not `initSearch`: its `onSearchParams` clears
-    the selection), and raise `isModelReady` again, which the `#sel:`
-    writer waits for. `forgetLoadedModel({isReturn})` and `onModelPath`
-    skip the store reset and the selection reset on a return.
+    `viewState` (`rootBinding`'s new option), rebuild the element lookup
+    and search index, run the view-terms step below, and raise
+    `isModelReady` again, which the `#sel:` writer waits for.
+    `forgetLoadedModel({isReturn})` and `onModelPath` skip the store
+    reset and the selection reset on a return.
+  - *One view-terms step for a load and a return* (owner, review of
+    #2445). `CadView#applyViewTerms` puts up the URL's terms over what the
+    state and the kept view state hold, in the order a load always
+    applied them: `?q=`, the element path, a preview pick, the state's
+    hides, `#sel:`, `#d:`'s hides and isolation, and `#cp:`
+    (`CutPlaneMenu#applyCutPlaneTerms`, which took the `#cp:` apply out of
+    the menu's `[model]` effect). A load's end and `resumeSession` both
+    call it; a return differs only by its inputs (`viewState`: its hides
+    are on already, and its kept planes fill in a URL with no `#cp:`; no
+    preview pick to paint). Nothing in it is gated on `workspace`, so a
+    cold open of a shared link runs the same code (owner, on #1657).
+    `Containers/viewTermsSeam.test.js` holds both callers to it and
+    neither to a term of its own. Outside it, and the same for both: the
+    camera's `#c:` (CameraControl as the URL changes; the attach's kept
+    pose goes in before the root's first paint, unless the link pins it),
+    `#d:`'s model axes (ResidencyControl as the store's model changes),
+    and `#w:` (WalkSession as `isModelReady` rises). Round 3 of codex's
+    review found the two terms the resume had patched alone: a return's
+    kept planes reached the clipper but not the store, and a `?q=` on a
+    return ran against the left model's index. `Clipper#setModel` keeps the
+    planes of the model already bound, since the menu's effect, the
+    attach and the step each bind it in no fixed order. Two more fields
+    joined the per-model state, each one a load re-derived and a return
+    did not: `isPropertiesEnabled` (`propertiesModelState`), which a
+    return from a volume left off, and the NavTree's `transientTreeNodes`
+    (`navTreeModelState`), whose left model's rows showed in the returned
+    model's tree.
   - *Two fixes the restore E2E found.* `rootAttachment#bindModel_` put
     the visibility back through the isolator, which takes a hidden
     element out of the selection; it now keeps the selection across
@@ -2767,6 +2794,29 @@ one session; the drawer UI is theirs. With it, the drawer's
     a `#sel:` element path changes, and its debounced write was dropped
     by the `#sel:` writer's history entry; it now keys by the model's
     path and writes a live term at once when the model becomes ready.
+  - *Effects across a model switch* (coordinator's rule after codex
+    rounds 4 and 5, `store/modelSwitch.js`). An effect or subscriber that
+    reacts to the URL or the store acts only on a change within its own
+    model; on a switch it does nothing and the view-terms step (with the
+    attach for the camera) decides. A switch spans two commits: the URL
+    becomes the next model's first, with the left model's session still
+    shown (Share sets `modelPath` after CadView's effects), then CadView's
+    `[modelPath]` effect binds the next session. `useModelSwitch` tells
+    both from where the last commit ended (session and the URL's model
+    route), recorded by CadView's last effect; CadView's `[searchParams]`
+    and `[location, model, rootElement]` effects return first on one. The
+    `[searchParams]` effect had cleared the left model's selection as it
+    was left (round 5). Live terms take `modelScope()`, the session at
+    schedule time: the left model's `#d:` term had written the kept
+    display over a return link's `#d:` (round 4). A component below
+    CadView runs its effects before CadView binds, so it takes the URL
+    half, `isUrlSwitch`: CameraControl had applied the next model's `#c:`
+    in the switch's first commit with the left model still attached, and
+    the leave kept that pose as the left model's (round 6). The next
+    model's `#c:` is now applied as its root is bound (`CadView#bindRoot`),
+    after the leave, and CameraControl forgets the left model's synced
+    token at the switch. The sweep of every other such effect, each fixed
+    or safe and why, is in #2445's description.
   - *`workspaceCapture` stays.* It is the armed "add the next model
     opened to project P", kept in `sessionStorage` across a reload; the
     session list holds what is open, not that intent, so it does not
@@ -2779,10 +2829,19 @@ one session; the drawer UI is theirs. With it, the drawer's
   at its pump), `engine/EngineHost.test.js` ("the cap"),
   `session/ModelSessionHost.test.js` (the scene count, the drawer's
   surface, `onEvict`), `viewer/rootAttachment.test.js`,
-  `Components/Residency/LiveDisplayLink.test.jsx`, and the E2E
-  `session/backgroundSessions.spec.ts` (desktop and mobile: the restore
-  walk with `#sel:` and `#d:`, and scenes held at 2 over four opens, a
-  GLB among them, with the closed models collected).
+  `Components/Residency/LiveDisplayLink.test.jsx`,
+  `store/modelSwitch.test.jsx`, `Containers/viewTermsSeam.test.js`, `CutPlaneMenu.test.jsx`
+  (`applyCutPlaneTerms`), and the E2E `session/backgroundSessions.spec.ts`
+  (desktop and mobile: the restore walk with `#sel:` and `#d:`; a return
+  through a link's `#c:`, `#sel:` and `#d:`; a return through a link's
+  `#d:` while the left model's display term is live; a search in B then
+  A by a URL with no query, each coming back with its selection; leaving
+  A through a link to B with its own `#c:`, B at the link's pose and A
+  back at its own; a cut
+  kept across a return,
+  with the Section menu's toggle; a return through a link's `?q=` and
+  `#cp:`; and scenes held at 2 over four opens, a GLB among them, with the
+  closed models collected).
 
 - **As built, 3b-ii** (the PR after 3b-i): decision 12 under
   `workspace`, as the coordinator chose for it (option D). *Rest drops

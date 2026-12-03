@@ -90,11 +90,11 @@ export class RootAttachment {
     models.forEach((model) => this.register_(model))
     this.attachView_()
     // A `#c:` link pins the camera whether the root comes back filled or
-    // shown afresh: the UI has applied, or will apply, the link's pose
-    // (Camera/CameraControl.jsx) as the URL changed, a few renders before
-    // this attach, and the kept pose must not overwrite it (a return through
-    // a link or a history entry to a model kept in the background; codex on
-    // #2445, round 2). The kept pose is for a return that names none.
+    // shown afresh: the UI applies the link's pose as it binds the root
+    // (Containers/CadView.jsx#bindRoot, after the left model's leave), and
+    // the kept pose must not overwrite it (a return through a link or a
+    // history entry to a model kept in the background; codex on #2445,
+    // rounds 2 and 6). The kept pose is for a return that names none.
     const isPinned = this.isCameraPinned()
     if (viewState?.camera && !isPinned) {
       restoreCamera(viewer, viewState.camera)

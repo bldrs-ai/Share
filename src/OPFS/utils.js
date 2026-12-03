@@ -267,7 +267,10 @@ export function downloadToOPFS(
  * @param {string} content The base 64 content of the object to be downloaded.
  * @param {string} shaHash TODO(pablo): give a reference for how we use these.
  * @param {string} originalFilePath The original file path of the model.
- * @param {string} accessToken Access token for authentication.
+ * @param {{hash: string, date: number}|null} commit the latest commit that
+ *   touched the file on the branch, asked by the page (loader/urls.js
+ *   #gitHubFileCommit), or null when it couldn't be had. The worker names the
+ *   entry by it and asks GitHub nothing itself.
  * @param {string} owner The owner of the repository.
  * @param {string} repo The repository name.
  * @param {string} branch The branch name.
@@ -279,15 +282,15 @@ export function writeBase64Model(
   content,
   shaHash,
   originalFilePath,
-  accessToken,
+  commit,
   owner,
   repo,
   branch,
   setOpfsFile) {
-  assertDefined(content, shaHash, originalFilePath, accessToken, owner, repo, branch, setOpfsFile)
+  assertDefined(content, shaHash, originalFilePath, owner, repo, branch, setOpfsFile)
   return awaitTerminalWorkerEvent(
     modelEntryKey(owner, repo, branch, originalFilePath),
-    (requestId) => opfsWriteBase64Model(content, shaHash, originalFilePath, owner, repo, branch, accessToken, requestId),
+    (requestId) => opfsWriteBase64Model(content, shaHash, originalFilePath, owner, repo, branch, commit, requestId),
     {setOpfsFile})
 }
 
@@ -360,7 +363,10 @@ function awaitTerminalWorkerEvent(entryKey, kickoff, {setOpfsFile, onProgress, o
  * @param {string} objectUrl The URL of the object to be downloaded.
  * @param {string} shaHash TODO(pablo): give a reference for how we use these.
  * @param {string} originalFilePath The original file path of the model.
- * @param {string} accessToken Access token for authentication.
+ * @param {{hash: string, date: number}|null} commit the latest commit that
+ *   touched the file on the branch, asked by the page (loader/urls.js
+ *   #gitHubFileCommit), or null when it couldn't be had. The worker names the
+ *   entry by it and asks GitHub nothing itself.
  * @param {string} owner The owner of the repository.
  * @param {string} repo The repository name.
  * @param {string} branch The branch name.
@@ -373,19 +379,19 @@ export function downloadModel(
   objectUrl,
   shaHash,
   originalFilePath,
-  accessToken,
+  commit,
   owner,
   repo,
   branch,
   setOpfsFile,
   onProgress,
   onLastModifiedGithub = null) {
-  assertDefined(objectUrl, shaHash, originalFilePath, accessToken, owner, repo, branch, setOpfsFile, onProgress)
+  assertDefined(objectUrl, shaHash, originalFilePath, owner, repo, branch, setOpfsFile, onProgress)
   return awaitTerminalWorkerEvent(
     modelEntryKey(owner, repo, branch, originalFilePath),
     (requestId) =>
       opfsDownloadModel(
-        objectUrl, shaHash, originalFilePath, owner, repo, branch, accessToken, !!(onProgress), requestId),
+        objectUrl, shaHash, originalFilePath, owner, repo, branch, commit, !!(onProgress), requestId),
     {setOpfsFile, onProgress, onLastModifiedGithub})
 }
 
