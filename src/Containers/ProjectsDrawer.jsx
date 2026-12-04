@@ -28,7 +28,10 @@ import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIG
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {labelForModelPath} from '../app/modelDisplayName'
-import {navigateToModel} from '../app/navigate'
+import {defaultModelPathname, navToDefault, navigateToModel} from '../app/navigate'
+import modelKeyOfPath from '../routes/modelKeyOfPath'
+import {getModelSessionHost} from '../session/modelSession'
+import {closeRemovedModels} from './drawerRemoval'
 import {TooltipIconButton} from '../Components/Buttons'
 import HorizonResizerButton from '../Components/SideDrawer/HorizonResizerButton'
 import LogoMenu from '../Components/Workspace/LogoMenu'
@@ -138,6 +141,7 @@ export default function ProjectsDrawer() {
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
   const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
   const drawerWidth = useStore((state) => state.workspaceDrawerWidth)
+  const appPrefix = useStore((state) => state.appPrefix)
   const setDrawerWidth = useStore((state) => state.setWorkspaceDrawerWidth)
 
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
@@ -212,6 +216,42 @@ export default function ProjectsDrawer() {
   }, [isMobile, setIsCollapsed])
 
   const onCollapse = useCallback(() => setIsCollapsed(true), [setIsCollapsed])
+
+  // After a removal: close the models no entry holds any more (#2455,
+  // drawerRemoval.js), so a reopen is at the defaults. The one on screen
+  // closes as it is left, so leave it for where the app goes when no model
+  // is chosen, the home model (`navToDefault`). The store's removal has
+  // already run (zustand's set is synchronous), so the lists read here are
+  // the ones left.
+  const onEntriesRemoved = (paths) => {
+    const {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft} = useStore.getState()
+    const isShownClosed = closeRemovedModels(
+      paths, {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft}, getModelSessionHost())
+    if (!isShownClosed) {
+      return
+    }
+    // The home model itself removed (Codex on #2456, round 2): the
+    // navigation below lands on the same model, so neither Share.jsx (same
+    // identity, same modelPath) nor CadView's [modelPath] effect would open
+    // it again, and the close deferred to its leave would never run. So it
+    // is closed now, before the navigation: the store stops showing its
+    // selection, so nothing writes it into the new URL as a `#sel:` term
+    // (the path's element segments go, the selection would stay), which the
+    // reopen would read as a link term. Then a fresh route object for the
+    // same model runs CadView's [modelPath] effect, whose open builds a new
+    // session at the defaults, with only the navigation's default camera in
+    // the URL, as any other removed model on screen gets.
+    const shownKey = currentModelPath === null ? null : modelKeyOfPath(currentModelPath)
+    const isHomeShown = shownKey !== null && shownKey === modelKeyOfPath(defaultModelPathname(appPrefix))
+    if (isHomeShown) {
+      getModelSessionHost().close(shownKey)
+    }
+    navToDefault(navigate, appPrefix)
+    if (isHomeShown) {
+      const {modelPath, setModelPath} = useStore.getState()
+      setModelPath({...modelPath})
+    }
+  }
 
   const onAddModel = (projectId) => {
     armWorkspaceCapture(projectId, location.pathname)
@@ -525,6 +565,7 @@ export default function ProjectsDrawer() {
                       onClick={(event) => {
                         event.stopPropagation()
                         removeWorkspaceProject(project.id)
+                        onEntriesRemoved(project.models.map((model) => model.path))
                       }}
                     >
                       <CloseIcon fontSize='inherit'/>
@@ -567,6 +608,7 @@ export default function ProjectsDrawer() {
                               onClick={(event) => {
                                 event.stopPropagation()
                                 removeWorkspaceModel(project.id, model.id)
+                                onEntriesRemoved([model.path])
                               }}
                             >
                               <CloseIcon fontSize='inherit'/>
@@ -661,8 +703,12 @@ export default function ProjectsDrawer() {
         ))}
         <MenuItem
           onClick={() => {
+            const removed = ungroupedModels.find((model) => model.id === rowMenu.modelId)
             removeUngroupedModel(rowMenu.modelId)
             setRowMenu(null)
+            if (removed !== undefined) {
+              onEntriesRemoved([removed.path])
+            }
           }}
           data-testid='ungrouped-remove'
         >

@@ -17,8 +17,13 @@ import path from 'path'
  * errs on the safe side.
  */
 const SRC = path.join(__dirname, '..')
-// The store slice that defines the setter, and the one writer.
-const ALLOWED = new Set(['store/RepositorySlice.js', 'Share.jsx'])
+// The store slice that defines the setter, and the one writer. And the
+// ProjectsDrawer's one exception (#2456): removing the home model while it
+// is on screen closes it and lands on it again, which no route change can
+// say, so it sets a fresh route result for the same model. That IS a new
+// open (the model was closed; decision 1 counts a return as one too), and
+// only of the hosted demo, which no per-open count reports (isRealModelOpen).
+const ALLOWED = new Set(['store/RepositorySlice.js', 'Share.jsx', 'Containers/ProjectsDrawer.jsx'])
 
 
 /**

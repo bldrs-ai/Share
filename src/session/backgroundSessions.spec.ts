@@ -271,6 +271,28 @@ async function openSectionMenu(page: Page) {
 
 
 /**
+ * Remove a model's Ungrouped entry, as the user does: the row's menu, then
+ * Remove. On a phone the drawer opens full width over the canvas, so it is
+ * put away again after.
+ *
+ * @param page
+ * @param label the row's text
+ */
+async function removeFromUngrouped(page: Page, label: string) {
+  await ensureProjectsDrawerOpen(page)
+  const row = page.locator('[data-testid^="ungrouped-model-"]').filter({hasText: label})
+  const testId = await row.getAttribute('data-testid')
+  await page.getByTestId(`ungrouped-menu-${(testId as string).replace('ungrouped-model-', '')}`).click()
+  await page.getByTestId('ungrouped-remove').click()
+  await expect(row, `${label}'s entry gone`).toHaveCount(0)
+  // Full width only on a phone (ProjectsDrawer.spec.ts).
+  if ((await page.getByTestId('ProjectsDrawer').boundingBox())?.width === page.viewportSize()?.width) {
+    await page.getByTestId('projects-collapse-toggle').click()
+  }
+}
+
+
+/**
  * Open the NavTree and expand it down to the row of a STEP occurrence.
  *
  * @param page
@@ -293,6 +315,43 @@ async function treeRowAt(page: Page, path: number[]) {
   const row = panel.locator(`[data-occurrence-path="${path.join('/')}"]`)
   await expect(row).toHaveCount(1)
   return row
+}
+
+
+/**
+ * Open box.ifc (A) cold through a link with its own camera, cut, selection,
+ * hide and display (`#c:`, `#cp:`, `#sel:`, `#d:`), then the wall (B), and
+ * wait for A to rest: A's session kept with that view, its GLB written.
+ *
+ * @param page
+ * @return the link's pose, A's project id the link selected, and the
+ *   element it hid
+ */
+async function openALinkedThenB(page: Page): Promise<{linkPose: number[], rootId: string, hiddenId: string}> {
+  // Ids for the link, from a first visit: the project, and a pick.
+  await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+  await waitForModelSettled(page)
+  const hiddenId = (await pickMiddle(page))[0]
+  const rootId = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
+  expect(hiddenId, 'the hide names another element than the selection').not.toBe(rootId)
+
+  const linkPose = [5, 6, 7]
+  await page.goto(`${BOX_PATH}${WORKSPACE}#c:${linkPose.join(',')},0,0,0;cp:x=0;sel:e${rootId};d:wire=1,hide=e${hiddenId}`,
+    {waitUntil: 'domcontentloaded'})
+  await waitForModelSettled(page)
+  await markDocument(page)
+  await rememberShownModel(page, 'A')
+  await expect.poll(() => modelView(page), {message: 'the link\'s selection and hide'})
+    .toEqual(expect.objectContaining({anchors: [rootId], hidden: [hiddenId], sceneHidden: [hiddenId]}))
+  await expect.poll(() => cutState(page), {message: 'the link\'s cut'}).toEqual({scene: ['x'], store: ['x'], isActive: true})
+  expect(Object.values((await modelView(page)).overrides).map((override: any) => override.appearance.shading),
+    'the link\'s display').toEqual(['wireframe'])
+  await expect.poll(() => cameraPosition(page), {message: 'the link\'s camera'}).toEqual(linkPose)
+
+  await openNext(page, 'A', WALL_LINK, WALL_PATH)
+  await rememberShownModel(page, 'B')
+  await waitForRest(page, 0)
+  return {linkPose, rootId, hiddenId}
 }
 
 
@@ -1071,6 +1130,104 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect((await sessions(page)).map((row) => row.isActive), 'B kept, C shown').toEqual([false, true])
       expect(await isSameDocument(page), 'in-app switches').toBe(true)
       expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+    })
+
+  // #2455, the owner's decision (a) (2026-12-04, design/reqs/workspace.md
+  // "Rules"): removing a model's last drawer entry closes it. A model only
+  // switched away from comes back as it was left (the tests above); a closed
+  // one reopens from its GLB at the defaults. The issue's steps: open through
+  // a link with terms, close every open model, open it again. Recents list a
+  // GitHub model only with a GitHub connection, so the reopen is the search
+  // bar's, the same `navigateToModel` of the model's bare path.
+  test('every model removed from the drawer is closed: the reopen is a cache hit at the defaults, nothing kept of its view',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await openALinkedThenB(page)
+
+      // A, in the background, closes at once; B, on screen, as it is left
+      // for the home model.
+      await removeFromUngrouped(page, 'box.ifc')
+      expect((await sessions(page)).map((row) => row.path), 'A closed, not kept').toEqual([WALL_PATH])
+      await removeFromUngrouped(page, 'cut-plane-pick')
+      await expect(page, 'off to the home model').toHaveURL(new RegExp(HOME_PATH))
+      await waitForModelOtherThan(page, 'B')
+      await waitForModelSettled(page)
+      await rememberShownModel(page, 'home')
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect((await sessions(page)).map((row) => row.path), 'B closed as it was left, not kept')
+        .toEqual([HOME_PATH])
+      const workersAtHome = workers.length
+
+      // A again: a new session's load, of the GLB A's leave left in OPFS.
+      await openNext(page, 'home', BOX_LINK, BOX_PATH)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect(workers.length, 'a cache hit: no engine started for the reopen').toBe(workersAtHome)
+      await expect.poll(() => modelView(page), {message: 'no selection, nothing hidden, no display override'})
+        .toEqual(expect.objectContaining({anchors: [], hidden: [], overrides: {}, sceneSelected: [], sceneHidden: []}))
+      expect(await cutState(page), 'no cut').toEqual({scene: [], store: [], isActive: false})
+      expect(await refitMove(page), 'the camera the load framed, not the link\'s pose A was left at').toBeLessThan(0.01)
+      expect(new URL(page.url()).hash, 'no terms of A\'s back in the URL').not.toMatch(/cp:|sel:|d:/)
+    })
+
+  test('a model removed from the drawer, reopened through a link, shows the link\'s own terms and nothing kept',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      const {linkPose} = await openALinkedThenB(page)
+      await removeFromUngrouped(page, 'box.ifc')
+      expect((await sessions(page)).map((row) => row.path), 'A closed').toEqual([WALL_PATH])
+      const workersAtB = workers.length
+
+      // A link of its own: a camera and a cut on another axis, nothing else.
+      const otherPose = [8, 9, 10]
+      expect(otherPose).not.toEqual(linkPose)
+      await backTo(page, `${BOX_PATH}${WORKSPACE}#c:${otherPose.join(',')},0,0,0;cp:y=0`)
+      await waitForModelOtherThan(page, 'B')
+      await waitForModelSettled(page)
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect(workers.length, 'a cache hit').toBe(workersAtB)
+      await expect.poll(() => cameraPosition(page), {message: 'the link\'s camera'}).toEqual(otherPose)
+      await expect.poll(() => cutState(page), {message: 'the link\'s cut, not the one A was closed with'})
+        .toEqual({scene: ['y'], store: ['y'], isActive: true})
+      expect(await modelView(page), 'none of the selection, hide or display A was closed with')
+        .toEqual(expect.objectContaining({anchors: [], hidden: [], overrides: {}, sceneSelected: [], sceneHidden: []}))
+    })
+
+  // Codex on #2456, round 2: the home model removed while on screen. The
+  // drawer's landing place is the same model, so the removal itself must
+  // open it again, as a new session at the defaults.
+  test('the home model removed from the drawer while on screen opens again at the defaults, a cache hit',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'home')
+      // Its GLB written, so the reopen can be a cache hit.
+      await expect.poll(() => page.evaluate(() => {
+        const s = (window as any).store.getState()
+        return s.glbArtifact !== null && s.isCacheWriteInFlight !== true
+      }), {message: 'the home model\'s GLB written', timeout: REST_TIMEOUT_MS}).toBe(true)
+      const sessionBefore = (await sessions(page))[0].id
+
+      // The user's own state on it: a pick, hidden (app/shortcutKeys.js).
+      const picked = await pickMiddle(page)
+      await page.locator('#viewer-container canvas').first().focus()
+      await page.keyboard.press('KeyH')
+      await expect.poll(async () => (await modelView(page)).hidden, {message: 'the pick is hidden'}).toEqual(picked)
+      const workersBefore = workers.length
+
+      await removeFromUngrouped(page, 'index')
+      await waitForModelOtherThan(page, 'home')
+      await waitForModelSettled(page)
+      expect(await isSameDocument(page), 'an in-app open').toBe(true)
+      expect(new URL(page.url()).pathname).toBe(HOME_PATH)
+      const rows = await sessions(page)
+      expect(rows.map((row) => row.path), 'one session, of the home model').toEqual([HOME_PATH])
+      expect(rows[0].id, 'a new session, not the removed one').not.toBe(sessionBefore)
+      expect(workers.length, 'a cache hit: no engine started').toBe(workersBefore)
+      await expect.poll(() => modelView(page), {message: 'no selection, nothing hidden'})
+        .toEqual(expect.objectContaining({anchors: [], hidden: [], sceneSelected: [], sceneHidden: []}))
+      expect(new URL(page.url()).hash, 'no terms of the removed view in the URL').not.toMatch(/cp:|sel:|d:/)
     })
 
   // Review of #2448: a leave kept STEP occurrence hides and isolation with

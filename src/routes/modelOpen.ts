@@ -4,8 +4,8 @@
  * design/new/in-app-model-switch.md §5).
  *
  * **An open is one `setModelPath`.** Share.jsx's route effect is the only
- * writer of the store's `modelPath`, and it sets a new route result only
- * when the route names another model (`modelIdentity`, plus kind, provider
+ * writer of the store's `modelPath` (but for the drawer's one case below),
+ * and it sets a new route result only when the route names another model (`modelIdentity`, plus kind, provider
  * and uploaded-ness). So:
  * - in-app A → B → A is three opens, the second A a new route result, as
  *   decided on #2011 (decision 1: returning to a model counts as a new open);
@@ -15,6 +15,10 @@
  *   same model, reloaded for the user's look, not opened by them);
  * - selecting an element changes the path but not the model, so Share keeps
  *   the route result and it is the same open;
+ * - the home model removed from the drawer while on screen is closed and
+ *   opened again at once; no route change says so, so the drawer sets a
+ *   fresh route result for it (ProjectsDrawer.jsx, #2456): a new open, as
+ *   the model was closed;
  * - on a page load the page and its first open coincide, so a dedupe keyed
  *   per open behaves as one keyed per page did whenever every open is a page
  *   load (the `?feature=disableSpaModelNav` kill switch).

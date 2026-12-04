@@ -30,11 +30,22 @@ export function navToDefault(navigate, appPrefix) {
   const cameraHash = `#${HASH_PREFIX_CAMERA}:-57.022,131.828,173.3,37.922,22.64,9.136`
   // `window.location`, spelled out: this is the global, not the router's
   // location. That distinction is what broke #1784 one level down.
-  navWith(navigate, `${appPrefix}/v/p/index.ifc`, {
+  navWith(navigate, defaultModelPathname(appPrefix), {
     // The page's query, not the failed model's search (routes/pageQuery.ts).
     search: pageSearch(window.location.search),
     hash: cameraHash,
   })
+}
+
+
+/**
+ * The in-app path `navToDefault` goes to, with no query or hash.
+ *
+ * @param {string} appPrefix e.g. '/share'
+ * @return {string}
+ */
+export function defaultModelPathname(appPrefix) {
+  return `${appPrefix}/v/p/index.ifc`
 }
 
 

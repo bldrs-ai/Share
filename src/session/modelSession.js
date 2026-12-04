@@ -571,6 +571,9 @@ export class ModelSession {
     /** @type {LoadJob|null} the run that may write; replaced per run */
     this.job = null
     this.isClosed = false
+    // Closed, never kept, when it is left: the drawer removed its last entry
+    // while it was on screen (`ModelSessionHost#closeRemoved`, #2455).
+    this.isClosedAtLeave = false
     // Behind the `loadState` accessors, which tell the host's subscribers
     // (the drawer's list) and the leases (their LRU tier) of each change.
     this.loadState_ = LoadState.LOADING
@@ -1943,7 +1946,11 @@ export class ModelSessionHost {
    */
   open(modelKey, {path = null} = {}) {
     const left = this.active
-    if (left !== null && left.modelKey === modelKey && left.view === this.view) {
+    // A session marked to close (`closeRemoved`) is never taken over by an
+    // open of its own model: the drawer removed it while it was on screen,
+    // and the model it lands on is the same one when that is the home model
+    // (Codex on #2456, round 2), so the open closes it and builds a new one.
+    if (left !== null && left.modelKey === modelKey && left.view === this.view && !left.isClosedAtLeave) {
       return left
     }
     // The active session's own model under a view bound since (a remount
@@ -2106,7 +2113,8 @@ export class ModelSessionHost {
     }
     // Ready with its engine (slice 3b-i), or still loading with its run
     // current (3b-ii: it finishes its load and its GLB write, then rests).
-    const isKept = mayKeep && !session.isClosed && (session.isResumable() || session.isRejoinable()) &&
+    const isKept = mayKeep && !session.isClosed && !session.isClosedAtLeave &&
+      (session.isResumable() || session.isRejoinable()) &&
       this.engineHost?.mayKeepInBackground?.(session.id) === true
     if (isKept) {
       session.leaveView_()
@@ -2221,6 +2229,42 @@ export class ModelSessionHost {
       session.close()
     }
     return true
+  }
+
+  /**
+   * Close the session of `modelKey`: the drawer removed the last entry that
+   * held that model (#2455; owner's decision (a), 2026-12-04,
+   * design/reqs/workspace.md). A closed session is no longer held, so the
+   * model's next open is a new session with no kept view state, a GLB cache
+   * hit at the defaults, or at its link's own terms (the precedence link >
+   * kept > defaults, with nothing kept). The close leaves the OPFS artifact
+   * where it is.
+   *
+   * By key, not by the path the session was opened at: two paths can open
+   * one model (a Drive file by id and by URL), and the host keeps one session
+   * for it. The drawer derives the key from its entries' paths
+   * (routes/modelKeyOfPath.ts).
+   *
+   * One in the background is closed now. The active one is not closed under
+   * the view, which would leave the route naming a model the view no longer
+   * shows: it is closed, never kept, when it is left (`isClosedAtLeave`,
+   * read by `leave`), which the caller's navigation away does.
+   *
+   * @param {string} modelKey
+   * @return {boolean} whether it is the active session, so the caller must
+   *   navigate away for it to close
+   */
+  closeRemoved(modelKey) {
+    const session = this.heldOf_(modelKey)
+    if (session === null) {
+      return false
+    }
+    if (session === this.active) {
+      session.isClosedAtLeave = true
+      return true
+    }
+    session.close()
+    return false
   }
 
   /**
