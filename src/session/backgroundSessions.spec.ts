@@ -7,7 +7,7 @@ import {Page, expect, test} from '@playwright/test'
 import {SEARCH_BAR_PLACEHOLDER_TEXT} from '../Components/Search/component'
 import {watchEngineWorkers} from '../tests/e2e/engineWorker'
 import {describeMobileAndDesktop} from '../tests/e2e/formFactor'
-import {setupVirtualPathIntercept} from '../tests/e2e/models'
+import {setupVirtualPathIntercept, waitForModelReady} from '../tests/e2e/models'
 import {
   BOX_LINK,
   BOX_PATH,
@@ -57,6 +57,14 @@ const STL_PATH = '/share/v/gh/bldrs-ai/test-models/main/stl/slotted_disk.stl'
 const STL_LINK = 'https://github.com/bldrs-ai/test-models/main/stl/slotted_disk.stl'
 const OBJ_PATH = '/share/v/gh/bldrs-ai/test-models/main/obj/cut-plane-pick.obj'
 const OBJ_LINK = 'https://github.com/bldrs-ai/test-models/main/obj/cut-plane-pick.obj'
+// NIST's AS1: two copies of an l-bracket sub-assembly, each holding three
+// nut-bolt sub-assemblies, so one nut part is placed six times, and a copy's
+// rows share their NAUO ids with the other's (design/new/step-occurrence-selection.md).
+const STEP_PATH = '/share/v/gh/bldrs-ai/test-models/main/step/nist/as1-colorless.stp'
+const STEP_NAME = 'as1-colorless'
+// A STEP parse behind a Conway wasm boot, as Properties.stepCacheHit.spec.ts
+// waits for one.
+const STEP_READY_TIMEOUT_MS = 60_000
 // A GLB write on a fixture takes well under this; a rest follows at once.
 const REST_TIMEOUT_MS = 30_000
 
@@ -262,6 +270,98 @@ async function openSectionMenu(page: Page) {
 }
 
 
+/**
+ * Open the NavTree and expand it down to the row of a STEP occurrence.
+ *
+ * @param page
+ * @param path the occurrence's NAUO ids, root to leaf
+ * @return the occurrence's row
+ */
+async function treeRowAt(page: Page, path: number[]) {
+  const panel = page.getByTestId('NavTreePanel')
+  if (!await panel.isVisible()) {
+    await page.getByTestId('control-button-navigation').click()
+  }
+  await expect(panel).toBeVisible()
+  // From the root's own row, whose path is empty.
+  for (let depth = 0; depth < path.length; depth++) {
+    const row = panel.locator(`[data-occurrence-path="${path.slice(0, depth).join('/')}"]`)
+    if (await row.getAttribute('data-is-expanded') === 'false') {
+      await row.getByTestId('NavTreeNodeToggle').click()
+    }
+  }
+  const row = panel.locator(`[data-occurrence-path="${path.join('/')}"]`)
+  await expect(row).toHaveCount(1)
+  return row
+}
+
+
+/**
+ * Close the NavTree, which covers the scene on a phone.
+ *
+ * @param page
+ */
+async function closeTree(page: Page) {
+  if (await page.getByTestId('NavTreePanel').isVisible()) {
+    await page.getByTestId('control-button-navigation').click()
+  }
+  await expect(page.getByTestId('NavTreePanel')).not.toBeVisible()
+}
+
+
+/**
+ * Which of a STEP model's leaf occurrences the scene draws, by occurrence
+ * path: each leaf row's instances, resolved by its path on the model shown,
+ * and read off the batches as drawn. By path, not instance id, so a model
+ * loaded again is compared by what the user sees, whatever its batches
+ * number.
+ *
+ * @param page
+ * @return the leaves' '.'-joined paths, drawn and not, sorted
+ */
+function leafOccurrences(page: Page): Promise<{shown: string[], hidden: string[]}> {
+  return page.evaluate(() => {
+    const {viewer, rootElement} = (window as any).store.getState()
+    const drawn = new Map()
+    viewer.isolator.ifcModel.traverse((obj: any) => {
+      if (obj.isBatchedMesh && obj.instanceOccurrenceIds) {
+        for (let batchId = 0; batchId < obj.instanceOccurrenceIds.length; batchId++) {
+          drawn.set(obj.instanceOccurrenceIds[batchId], obj.getVisibleAt(batchId))
+        }
+      }
+    })
+    const shown: string[] = []
+    const hidden: string[] = []
+    const visit = (node: any) => {
+      const children = node.children ?? []
+      if (children.length === 0 && Array.isArray(node.occurrencePath) && node.occurrencePath.length > 0) {
+        const ids = viewer.getInstanceIdsForOccurrencePath(0, node.occurrencePath)
+        if (ids.length > 0) {
+          (ids.some((id: number) => drawn.get(id) === true) ? shown : hidden).push(node.occurrencePath.join('.'))
+        }
+      }
+      children.forEach(visit)
+    }
+    visit(rootElement)
+    return {shown: shown.sort(), hidden: hidden.sort()}
+  })
+}
+
+
+/**
+ * Back to the STEP model from the ProjectsDrawer's list, as a user returns.
+ *
+ * @param page
+ * @param left the name the model shown now was remembered as
+ */
+async function backToStepFromDrawer(page: Page, left: string) {
+  await ensureProjectsDrawerOpen(page)
+  await page.locator('[data-testid^="ungrouped-model-"]').filter({hasText: STEP_NAME}).click()
+  await waitForModelOtherThan(page, left)
+  await waitForModelSettled(page)
+}
+
+
 describeMobileAndDesktop('open-t200 3b: background sessions under workspace', () => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(FOUR_LOADS_TIMEOUT_MS)
@@ -272,6 +372,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await setupVirtualPathIntercept(page, GLB_PATH, '')
     await setupVirtualPathIntercept(page, STL_PATH, '')
     await setupVirtualPathIntercept(page, OBJ_PATH, '')
+    await setupVirtualPathIntercept(page, STEP_PATH, '')
   })
 
   test('a model left rests once cached; a return is a cache-hit run of it with its selection, `#sel:`, hides, display and camera',
@@ -970,5 +1071,114 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect((await sessions(page)).map((row) => row.isActive), 'B kept, C shown').toEqual([false, true])
       expect(await isSameDocument(page), 'in-app switches').toBe(true)
       expect(await modelsStillReachableAfterGc(page), 'A\'s model must be garbage-collected').toEqual([])
+    })
+
+  // Review of #2448: a leave kept STEP occurrence hides and isolation with
+  // the instance ids of the load it left (viewer/three/visibilityState.js),
+  // and a return from rest is a new run of the model. A cache hit's batches
+  // carry the ids of the load that wrote its artifact, which is the one the
+  // state was kept from, so these held before the fix too; the dormant test
+  // below is the return whose ids differ. What comes back is checked by
+  // occurrence path, which is what the user sees, a reused nut's six
+  // placements apart.
+  test('a STEP model left with two of a reused nut\'s occurrences hidden rests, and a return shows just those hidden',
+    async ({page}) => {
+      await page.goto(`${STEP_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      const whole = await leafOccurrences(page)
+      // One nut in each copy of the l-bracket sub-assembly, under different
+      // nut-bolt rows: the nut's other four placements stay.
+      const hide = [[6217, 1921, 1916], [3810, 1932, 1916]]
+      for (const path of hide) {
+        await (await treeRowAt(page, path)).getByTestId('hide-icon').click()
+      }
+      await closeTree(page)
+      const hidden = hide.map((path) => path.join('.')).sort()
+      await expect.poll(() => leafOccurrences(page), {message: 'just those two nuts hidden'})
+        .toEqual({shown: whole.shown.filter((path) => !hidden.includes(path)), hidden})
+      const inA = await leafOccurrences(page)
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      await waitForRest(page, 0)
+
+      await backToStepFromDrawer(page, 'B')
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      await expect.poll(() => leafOccurrences(page), {message: 'the same two nuts hidden, and no other part'})
+        .toEqual(inA)
+    })
+
+  test('a STEP model left isolated to one occurrence of a reused nut rests, and a return shows just that one',
+    async ({page}) => {
+      await page.goto(`${STEP_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      const whole = await leafOccurrences(page)
+      // The user's own isolate: the nut's row selected, then I
+      // (app/shortcutKeys.js).
+      const isolate = [6217, 1927, 1916]
+      await (await treeRowAt(page, isolate)).getByTestId('NavTreeNodeLabel').click()
+      await closeTree(page)
+      await page.locator('#viewer-container canvas').first().focus()
+      await page.keyboard.press('KeyI')
+      const shown = [isolate.join('.')]
+      await expect.poll(() => leafOccurrences(page), {message: 'A isolated to that nut'})
+        .toEqual({shown, hidden: whole.shown.filter((path) => !shown.includes(path))})
+      const inA = await leafOccurrences(page)
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      await waitForRest(page, 0)
+
+      await backToStepFromDrawer(page, 'B')
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      await expect.poll(() => leafOccurrences(page), {message: 'isolated to the same nut, and no other part'})
+        .toEqual(inA)
+    })
+
+  // The same, for a return that loads the model again: a session that goes
+  // dormant over the scene count before its GLB is written has no artifact,
+  // so its return parses the file anew, and the worker's geometry arrives in
+  // no fixed order. The hides were kept under the first load's instance ids,
+  // which named other parts on the second (a nut's hide came back on a bolt,
+  // or on another nut, in three runs of four), until the snapshot kept them
+  // by occurrence path (viewer/three/visibilityState.js).
+  test('a STEP model gone dormant before its GLB is written comes back, parsed again, with the same occurrences hidden',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      // The page's first artifact write, the STEP model's, held.
+      await holdCacheWrite(page, 1)
+      await page.goto(`${STEP_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelReady(page, STEP_READY_TIMEOUT_MS)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      // One scene: the next model's sends A dormant.
+      await page.evaluate(() => (window as any).__bldrsEngineHost.setLimits({maxScenes: 1, maxLiveOwners: 2}))
+      const whole = await leafOccurrences(page)
+      const hide = [[6217, 1921, 1916], [3810, 1932, 1916]]
+      for (const path of hide) {
+        await (await treeRowAt(page, path)).getByTestId('hide-icon').click()
+      }
+      await closeTree(page)
+      const hidden = hide.map((path) => path.join('.')).sort()
+      await expect.poll(() => leafOccurrences(page), {message: 'just those two nuts hidden'})
+        .toEqual({shown: whole.shown.filter((path) => !hidden.includes(path)), hidden})
+      const inA = await leafOccurrences(page)
+
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+      const stepRow = async () => (await sessions(page)).find((row) => row.path.includes(STEP_NAME))
+      expect(await stepRow(), 'A dormant, with no artifact written')
+        .toEqual(expect.objectContaining({loadState: 'dormant', hasScene: false}))
+      const workersAtB = workers.length
+
+      await backToStepFromDrawer(page, 'B')
+      expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      expect(workers.length, 'no artifact: an engine parses A again').toBeGreaterThan(workersAtB)
+      await expect.poll(() => leafOccurrences(page), {message: 'the same two nuts hidden, and no other part'})
+        .toEqual(inA)
     })
 })
