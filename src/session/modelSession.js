@@ -1107,16 +1107,24 @@ export class ModelSession {
       this.host.notify_()
       return lease
     }, (error) => {
-      if (this.rehydrating_ === attempt) {
+      // An attempt forgotten meanwhile (forgetRehydrate_: a dropScene, a new
+      // run, a close) is another scene's: whatever it failed with is dropped,
+      // never cached over the scene that replaced it nor reported (codex on
+      // #2448).
+      const isCurrent = this.rehydrating_ === attempt
+      if (isCurrent) {
         this.rehydrating_ = null
       }
-      if (isRestaged(attempt.lease)) {
+      if (isCurrent && isRestaged(attempt.lease)) {
         // Given up for its entry's restage: the read that asked retries once
         // (rehydratingEngine.js) and is told the source is gone.
         this.rehydrateSource = null
         this.isSourceReplaced_ = true
       }
       attempt.lease?.release()
+      if (!isCurrent) {
+        throw new LoadAbortedError()
+      }
       if (!(error instanceof LoadAbortedError)) {
         this.rehydrateFailure_ = error
         const mode = error?.engineFailure?.sourceMode ?? error?.sourceMode ?? null
@@ -1159,7 +1167,20 @@ export class ModelSession {
     // No `stream`: the open ends at the index and nothing is pumped
     // (engineHandler.js#openModel), which finds the sidecar beside the entry.
     // A failed open throws with its `engineFailure` (WorkerEngine#open).
-    const opened = await lease.engine.open({file: source.file}, {format: source.format})
+    let opened
+    try {
+      opened = await lease.engine.open({file: source.file}, {format: source.format})
+    } catch (error) {
+      // Released (forgetRehydrate_) or evicted while the open was pending:
+      // the engine's close rejects the open with a plain `ENGINE_CLOSED`
+      // error (WorkerEngine#close). That is this attempt given up, as the
+      // checks after a resolved open say, not a failed rehydrate: nothing to
+      // cache, nothing for Sentry (codex on #2448).
+      if (isDropped() || lease.state !== LeaseState.LIVE) {
+        throw new LoadAbortedError()
+      }
+      throw error
+    }
     if (isDropped() || lease.state !== LeaseState.LIVE) {
       throw new LoadAbortedError()
     }

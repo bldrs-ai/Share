@@ -953,6 +953,46 @@ describe('session/ModelSessionHost', () => {
       expect(reported).toEqual([['engine_rehydrate_unavailable', {why: 'entryGone'}]])
     })
 
+    // Codex on #2448 (r4793318413): a rehydrate released while its open was
+    // pending (dropScene, beginLoad) has that open rejected with a plain
+    // `Error(ENGINE_CLOSED)` (WorkerEngine#close), which was taken for a failed
+    // rehydrate: cached as the session's failure after forgetRehydrate_ had
+    // cleared it, so the next scene's reads got it, and sent to Sentry. Red
+    // without the cancellation in rehydrate_ and the stale check in
+    // ensureEngine.
+    it.each(['dropScene', 'beginLoad'])('a rehydrate released by %s while its open is pending is given up: ' +
+      'nothing cached, never Sentry', async (release) => {
+      const captured = jest.fn()
+      host.configure({captureRehydrateFailure: captured})
+      engineHost.setLimitsOverride({maxLiveOwners: 1, maxScenes: 3})
+      const {session: a, lease, model} = await openIfcReady('A')
+      await host.open('B').beginLoad({isAbortable: true}).enginePort().acquire({format: 'ifc'})
+      await flushMicrotasks()
+      expect(lease.state).toBe(LeaseState.EVICTED)
+      let failOpen
+      jest.spyOn(engineHost, 'acquire').mockImplementationOnce(async (meta) => {
+        const rehydrate = await EngineHost.prototype.acquire.call(engineHost, meta)
+        rehydrate.engine.open = jest.fn(() => new Promise((resolve, reject) => {
+          failOpen = reject
+        }))
+        return rehydrate
+      })
+      const read = model.getItemProperties(7)
+      read.catch(() => null)
+      await flushMicrotasks()
+      expect(failOpen, 'the rehydrate is opening').toBeDefined()
+      if (release === 'dropScene') {
+        a.dropScene()
+      } else {
+        a.beginLoad({isAbortable: true})
+      }
+      // What WorkerEngine#close does to an open still waiting on the worker.
+      failOpen(new Error('engine closed'))
+      await expect(read).rejects.toBeInstanceOf(LoadAbortedError)
+      expect(captured, 'never Sentry').not.toHaveBeenCalled()
+      expect(a.rehydrateFailure_, 'nothing cached for the next scene').toBeNull()
+    })
+
     it('a read from a scene since dropped is given up, not rehydrated or counted', async () => {
       const reported = []
       host.configure({reportEvent: (event, fields) => reported.push([event, fields])})
