@@ -737,6 +737,48 @@ describe('session/ModelSessionHost', () => {
       expect(host.sessions().map((row) => row.modelKey)).toEqual(['B'])
     })
 
+    // #2455: the drawer's Remove of a model's last entry closes it, so its
+    // next open is a new session with no kept state.
+    it('closePath closes a kept session opened at the path: no longer held, its leases released, its reopen a new session',
+      async () => {
+        const a = host.open('A', {path: '/share/v/p/A.ifc'})
+        const job = a.beginLoad({isAbortable: true})
+        const lease = await job.enginePort().acquire({format: 'ifc'})
+        job.set({isModelReady: true, selectedElements: ['7']})
+        job.markReady()
+        openReady('B')
+        expect(host.closePath('/share/v/p/A.ifc'), 'not the one on screen').toBe(false)
+        expect(a.isClosed).toBe(true)
+        expect(lease.state).toBe(LeaseState.RELEASED)
+        expect(host.sessions().map((row) => row.modelKey)).toEqual(['B'])
+        const reopened = host.open('A', {path: '/share/v/p/A.ifc'})
+        expect(reopened === a, 'a new session').toBe(false)
+        expect(reopened.takeReturn(), 'no return: a load at the defaults').toBeNull()
+        expect(useStore.getState().selectedElements).toEqual([])
+      })
+
+    it('closePath marks the session on screen, which closes rather than being kept when it is left', () => {
+      const a = openReady('A')
+      a.job.set({selectedElements: ['7']})
+      expect(host.closePath('/share/v/p/A.glb'), 'the one on screen').toBe(true)
+      expect(a.isClosed, 'not closed under the view').toBe(false)
+      expect(a.isActive()).toBe(true)
+      openReady('B')
+      expect(a.isClosed, 'closed at its leave, not kept').toBe(true)
+      expect(host.sessions().map((row) => row.modelKey)).toEqual(['B'])
+      const reopened = host.open('A', {path: '/share/v/p/A.glb'})
+      expect(reopened === a).toBe(false)
+      expect(useStore.getState().selectedElements).toEqual([])
+    })
+
+    it('closePath leaves the sessions of other paths, and says false for a path none was opened at', () => {
+      const a = openReady('A')
+      const b = openReady('B')
+      expect(host.closePath('/share/v/p/C.ifc')).toBe(false)
+      expect(a.isClosed || b.isClosed).toBe(false)
+      expect(host.sessions().map((row) => row.modelKey)).toEqual(['A', 'B'])
+    })
+
     it('foreground(A) makes A active without a new load, and the store shows its state again', () => {
       const a = openReady('A')
       a.job.set({selectedElements: ['7']})

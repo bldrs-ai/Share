@@ -28,7 +28,9 @@ import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIG
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {labelForModelPath} from '../app/modelDisplayName'
-import {navigateToModel} from '../app/navigate'
+import {navToDefault, navigateToModel} from '../app/navigate'
+import {getModelSessionHost} from '../session/modelSession'
+import {closeRemovedModels} from './drawerRemoval'
 import {TooltipIconButton} from '../Components/Buttons'
 import HorizonResizerButton from '../Components/SideDrawer/HorizonResizerButton'
 import LogoMenu from '../Components/Workspace/LogoMenu'
@@ -138,6 +140,7 @@ export default function ProjectsDrawer() {
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
   const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
   const drawerWidth = useStore((state) => state.workspaceDrawerWidth)
+  const appPrefix = useStore((state) => state.appPrefix)
   const setDrawerWidth = useStore((state) => state.setWorkspaceDrawerWidth)
 
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
@@ -212,6 +215,21 @@ export default function ProjectsDrawer() {
   }, [isMobile, setIsCollapsed])
 
   const onCollapse = useCallback(() => setIsCollapsed(true), [setIsCollapsed])
+
+  // After a removal: close the models no entry holds any more (#2455,
+  // drawerRemoval.js), so a reopen is at the defaults. The one on screen
+  // closes as it is left, so leave it for where the app goes when no model
+  // is chosen, the home model (`navToDefault`). The store's removal has
+  // already run (zustand's set is synchronous), so the lists read here are
+  // the ones left.
+  const onEntriesRemoved = (paths) => {
+    const {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft} = useStore.getState()
+    const isShownClosed = closeRemovedModels(
+      paths, {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft}, getModelSessionHost())
+    if (isShownClosed) {
+      navToDefault(navigate, appPrefix)
+    }
+  }
 
   const onAddModel = (projectId) => {
     armWorkspaceCapture(projectId, location.pathname)
@@ -525,6 +543,7 @@ export default function ProjectsDrawer() {
                       onClick={(event) => {
                         event.stopPropagation()
                         removeWorkspaceProject(project.id)
+                        onEntriesRemoved(project.models.map((model) => model.path))
                       }}
                     >
                       <CloseIcon fontSize='inherit'/>
@@ -567,6 +586,7 @@ export default function ProjectsDrawer() {
                               onClick={(event) => {
                                 event.stopPropagation()
                                 removeWorkspaceModel(project.id, model.id)
+                                onEntriesRemoved([model.path])
                               }}
                             >
                               <CloseIcon fontSize='inherit'/>
@@ -661,8 +681,12 @@ export default function ProjectsDrawer() {
         ))}
         <MenuItem
           onClick={() => {
+            const removed = ungroupedModels.find((model) => model.id === rowMenu.modelId)
             removeUngroupedModel(rowMenu.modelId)
             setRowMenu(null)
+            if (removed !== undefined) {
+              onEntriesRemoved([removed.path])
+            }
           }}
           data-testid='ungrouped-remove'
         >

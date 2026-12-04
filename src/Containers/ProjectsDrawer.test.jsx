@@ -3,7 +3,8 @@ import {act, fireEvent, render, screen, waitForElementToBeRemoved, within} from 
 import ShareMock from '../ShareMock'
 import useStore from '../store/useStore'
 import {ID_RESIZE_HANDLE_X} from '../Components/SideDrawer/HorizonResizerButton'
-import {navigateToModel} from '../app/navigate'
+import {navToDefault, navigateToModel} from '../app/navigate'
+import {getModelSessionHost} from '../session/modelSession'
 import {useIsMobile} from '../Components/Hooks'
 import ProjectsDrawer from './ProjectsDrawer'
 import {CONTROL_MARGIN, CONTROL_SIZE, TOP_BAR_HEIGHT} from './layoutConstants'
@@ -11,7 +12,13 @@ import {CONTROL_MARGIN, CONTROL_SIZE, TOP_BAR_HEIGHT} from './layoutConstants'
 
 // navigateToModel does a full page load; the real one would tear down
 // jsdom's location. Its own suite covers the query-preserving behaviour.
-jest.mock('../app/navigate', () => ({navigateToModel: jest.fn()}))
+jest.mock('../app/navigate', () => ({navToDefault: jest.fn(), navigateToModel: jest.fn()}))
+// The page's session host: a removal closes the model its last entry named
+// (#2455). Its closePath answers true for the path on screen.
+jest.mock('../session/modelSession', () => {
+  const host = {shownPath: null, closePath: jest.fn()}
+  return {getModelSessionHost: () => host}
+})
 jest.mock('../Components/Hooks', () => ({useIsMobile: jest.fn(() => false)}))
 
 
@@ -19,6 +26,8 @@ describe('ProjectsDrawer', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     useIsMobile.mockReturnValue(false)
+    getModelSessionHost().shownPath = null
+    getModelSessionHost().closePath.mockImplementation((path) => path === getModelSessionHost().shownPath)
     localStorage.clear()
     act(() => {
       useStore.setState({
@@ -568,6 +577,83 @@ describe('ProjectsDrawer', () => {
     fireEvent.click(screen.getByLabelText('Remove model tower.ifc'))
     expect(screen.queryByText('tower.ifc')).toBeNull()
     expect(useStore.getState().workspaceProjects[0].models).toHaveLength(0)
+  })
+
+  // #2455, the owner's decision (a): removing a model's last entry closes
+  // its session, so a reopen is at the defaults.
+  describe('a removal closes the model', () => {
+    it('Remove model closes it, and Remove in Ungrouped closes its own', () => {
+      act(() => {
+        useStore.getState().createWorkspaceProject('A')
+        useStore.getState().addUngroupedModel({label: 'shared.ifc', path: '/share/v/x/shared.ifc'})
+      })
+      const projectId = useStore.getState().workspaceProjects[0].id
+      act(() => {
+        useStore.getState().addWorkspaceModel(projectId, {label: 'tower.ifc', path: '/share/v/new/tower.ifc'})
+      })
+      render(<ShareMock initialEntries={['/share']}><ProjectsDrawer/></ShareMock>)
+
+      fireEvent.click(screen.getByLabelText('Remove model tower.ifc'))
+      expect(getModelSessionHost().closePath).toHaveBeenCalledWith('/share/v/new/tower.ifc')
+
+      const modelId = useStore.getState().ungroupedModels[0].id
+      fireEvent.click(screen.getByTestId(`ungrouped-menu-${modelId}`))
+      fireEvent.click(screen.getByTestId('ungrouped-remove'))
+      expect(getModelSessionHost().closePath).toHaveBeenLastCalledWith('/share/v/x/shared.ifc')
+      expect(navToDefault, 'neither was on screen').not.toHaveBeenCalled()
+    })
+
+    it('leaves the model open while another entry holds it', () => {
+      act(() => {
+        useStore.getState().createWorkspaceProject('A')
+      })
+      const projectId = useStore.getState().workspaceProjects[0].id
+      act(() => {
+        useStore.getState().addWorkspaceModel(projectId, {label: 'tower.ifc', path: '/share/v/new/tower.ifc'})
+        useStore.getState().createWorkspaceProject('B')
+      })
+      const otherId = useStore.getState().workspaceProjects[1].id
+      act(() => {
+        useStore.getState().addWorkspaceModel(otherId, {label: 'tower.ifc', path: '/share/v/new/tower.ifc'})
+      })
+      render(<ShareMock initialEntries={['/share']}><ProjectsDrawer/></ShareMock>)
+
+      // Both projects list it; the first project's row.
+      fireEvent.click(screen.getAllByLabelText('Remove model tower.ifc')[0])
+      expect(useStore.getState().workspaceProjects.map((project) => project.models.length)).toEqual([0, 1])
+      expect(getModelSessionHost().closePath).not.toHaveBeenCalled()
+    })
+
+    it('deleting a project closes the models only it held', () => {
+      act(() => {
+        useStore.getState().createWorkspaceProject('Doomed')
+      })
+      const projectId = useStore.getState().workspaceProjects[0].id
+      act(() => {
+        useStore.getState().addWorkspaceModel(projectId, {label: 'a.ifc', path: '/share/v/new/a.ifc'})
+        useStore.getState().addWorkspaceModel(projectId, {label: 'b.ifc', path: '/share/v/new/b.ifc'})
+        useStore.getState().createWorkspaceProject('Kept')
+      })
+      const keptId = useStore.getState().workspaceProjects[1].id
+      act(() => {
+        useStore.getState().addWorkspaceModel(keptId, {label: 'b.ifc', path: '/share/v/new/b.ifc'})
+      })
+      render(<ShareMock initialEntries={['/share']}><ProjectsDrawer/></ShareMock>)
+
+      fireEvent.click(screen.getByLabelText('Delete project Doomed'))
+      expect(getModelSessionHost().closePath.mock.calls.map(([path]) => path)).toEqual(['/share/v/new/a.ifc'])
+    })
+
+    it('removing the model on screen leaves it for the home model', () => {
+      getModelSessionHost().shownPath = '/share/v/x/shared.ifc'
+      render(<ShareMock initialEntries={['/share/v/x/shared.ifc']}><ProjectsDrawer/></ShareMock>)
+
+      const modelId = useStore.getState().ungroupedModels[0].id
+      fireEvent.click(screen.getByTestId(`ungrouped-menu-${modelId}`))
+      fireEvent.click(screen.getByTestId('ungrouped-remove'))
+      expect(getModelSessionHost().closePath).toHaveBeenCalledWith('/share/v/x/shared.ifc')
+      expect(navToDefault).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('deletes a project', () => {

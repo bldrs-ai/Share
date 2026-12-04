@@ -571,6 +571,9 @@ export class ModelSession {
     /** @type {LoadJob|null} the run that may write; replaced per run */
     this.job = null
     this.isClosed = false
+    // Closed, never kept, when it is left: the drawer removed its last entry
+    // while it was on screen (`ModelSessionHost#closePath`, #2455).
+    this.isClosedAtLeave = false
     // Behind the `loadState` accessors, which tell the host's subscribers
     // (the drawer's list) and the leases (their LRU tier) of each change.
     this.loadState_ = LoadState.LOADING
@@ -2106,7 +2109,8 @@ export class ModelSessionHost {
     }
     // Ready with its engine (slice 3b-i), or still loading with its run
     // current (3b-ii: it finishes its load and its GLB write, then rests).
-    const isKept = mayKeep && !session.isClosed && (session.isResumable() || session.isRejoinable()) &&
+    const isKept = mayKeep && !session.isClosed && !session.isClosedAtLeave &&
+      (session.isResumable() || session.isRejoinable()) &&
       this.engineHost?.mayKeepInBackground?.(session.id) === true
     if (isKept) {
       session.leaveView_()
@@ -2221,6 +2225,43 @@ export class ModelSessionHost {
       session.close()
     }
     return true
+  }
+
+  /**
+   * Close the sessions opened at `path`: the drawer removed the last entry
+   * that held that model (#2455; owner's decision (a), 2026-12-04,
+   * design/reqs/workspace.md). A closed session is no longer held, so the
+   * model's next open is a new session with no kept view state, a GLB cache
+   * hit at the defaults, or at its link's own terms (the precedence link >
+   * kept > defaults, with nothing kept). The close leaves the OPFS artifact
+   * where it is.
+   *
+   * One in the background is closed now. The active one is not closed under
+   * the view, which would leave the route naming a model the view no longer
+   * shows: it is closed, never kept, when it is left (`isClosedAtLeave`,
+   * read by `leave`), which the caller's navigation away does. Matched by
+   * path, not key, as the drawer's entries record it
+   * (workspace/modelPath.ts#modelPathFromPathname, which CadView's opens
+   * record too).
+   *
+   * @param {string} path
+   * @return {boolean} whether the active session is one of them, so the
+   *   caller must navigate away for it to close
+   */
+  closePath(path) {
+    let isActive = false
+    for (const session of [...this.held.values()]) {
+      if (session.path !== path) {
+        continue
+      }
+      if (session === this.active) {
+        session.isClosedAtLeave = true
+        isActive = true
+      } else {
+        session.close()
+      }
+    }
+    return isActive
   }
 
   /**
