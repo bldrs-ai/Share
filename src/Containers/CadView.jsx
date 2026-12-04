@@ -100,7 +100,7 @@ import {applyDisplayOverrides} from '../viewer/display/DisplayController'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
 import {isWebGLUnavailableError} from '../viewer/webglUnavailable'
-import {restorePlanes} from '../viewer/rootAttachment'
+import {hasKeptVisibility, restoreKeptVisibility, restorePlanes} from '../viewer/rootAttachment'
 import WebglUnavailable from '../Components/WebglUnavailable'
 import {reportClientCapability} from '../privacy/clientCapabilities'
 
@@ -1376,8 +1376,8 @@ export default function CadView({
   /**
    * Step 4 of applyViewTerms for a load whose state was kept from an earlier
    * load of the model (a return to a session at rest, slice 3b-ii,
-   * `ReturnKind.RELOAD`): put its selection, hides and display on the model
-   * this load brought up; the URL's `#sel:` and `#d:` terms win over them
+   * `ReturnKind.RELOAD`): put its selection, hides, isolation and display
+   * on the model this load brought up; the URL's `#sel:` and `#d:` terms win over them
    * (the step's next), as on any load. A pick's exact instance ids are the
    * last load's, which a cache hit's batches need not number alike, so the
    * selection goes back by its rows. Residency comes back by itself:
@@ -1402,6 +1402,18 @@ export default function CadView({
     // back after the hides, and its paint (as rootAttachment#attach does).
     const selection = useStore.getState().selectedElements
     reapplyHiddenElements(viewer)
+    // The leave's snapshot of the hides and the isolation, as the attach puts
+    // it on a filled root: the state's hides alone left a model isolated when
+    // it was left whole on return (codex on #2448, round 2). The state's
+    // hides above stay for a run left before its model was in (an empty
+    // snapshot), whose hides were made on its tree at the index. A `#d:`
+    // link's hide and iso still win, in the step's next term.
+    if (viewer.isolator?.ifcModel && hasKeptVisibility(viewState?.visibility)) {
+      restoreKeptVisibility(viewer.isolator, viewState.visibility, {
+        get: () => useStore.getState(),
+        set: (partial) => useStore.setState(partial),
+      })
+    }
     if (Array.isArray(selection) && selection.length > 0 && viewer.isolator?.ifcModel) {
       useStore.setState({selectedElements: selection})
       viewer.isolator.paintSelectionFromState()

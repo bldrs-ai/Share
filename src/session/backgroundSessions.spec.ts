@@ -320,6 +320,35 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect(await cameraPosition(page), 'the camera A was left with').toEqual(cameraInA)
     })
 
+  // Codex on #2448, round 2: a return from rest put the state's hides back
+  // but not the isolation the leave kept (`viewState.visibility`), which only
+  // a filled root's attach restored, so a model left isolated came back whole.
+  test('a model left isolated rests, and a return from rest shows it isolated, its selection kept', async ({page}) => {
+    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await markDocument(page)
+    await rememberShownModel(page, 'A')
+    const isolation = () => page.evaluate(() => {
+      const isolator = (window as any).store.getState().viewer.isolator
+      return {isOn: isolator.tempIsolationModeOn === true, ids: [...(isolator.isolatedIds ?? [])].map(String).sort()}
+    })
+    // The user's own isolate: a pick, then I (app/shortcutKeys.js).
+    const picked = await pickMiddle(page)
+    await page.locator('#viewer-container canvas').first().focus()
+    await page.keyboard.press('KeyI')
+    await expect.poll(isolation, {message: 'A isolated to its pick'}).toEqual({isOn: true, ids: [...picked].sort()})
+
+    await openNext(page, 'A', WALL_LINK, WALL_PATH)
+    await rememberShownModel(page, 'B')
+    expect((await isolation()).isOn, 'B whole').toBe(false)
+    await waitForRest(page, 0)
+
+    await openNext(page, 'B', BOX_LINK, BOX_PATH)
+    expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+    await expect.poll(isolation, {message: 'A isolated as it was left'}).toEqual({isOn: true, ids: [...picked].sort()})
+    expect((await modelView(page)).anchors, 'its selection kept').toEqual(picked)
+  })
+
   test('a return through an entry with its own `#c:`, `#sel:` and `#d:` shows them over the kept state', async ({page}) => {
     await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)

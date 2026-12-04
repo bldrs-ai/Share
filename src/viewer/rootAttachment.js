@@ -210,17 +210,7 @@ export class RootAttachment {
         return
       }
       if (viewState?.visibility) {
-        // The hides go back on the model through the isolator's hide, which
-        // drops a hidden element from the selection, as a hide does. The
-        // state already says what is selected: a selected element the user
-        // then hid with H stays selected (H toggles it back), and putting the
-        // view back must leave the state as the detach did (slice 3b: a
-        // return to a model kept in the background).
-        const selection = this.statePort?.get?.().selectedElements
-        restoreVisibility(isolator, viewState.visibility)
-        if (Array.isArray(selection)) {
-          this.statePort.set({selectedElements: selection})
-        }
+        restoreKeptVisibility(isolator, viewState.visibility, this.statePort)
       }
       isolator.paintSelectionFromState()
     }
@@ -233,6 +223,43 @@ export class RootAttachment {
     viewer.groundModel?.(model)
     requestPaint()
   }
+}
+
+
+/**
+ * Put the hides and isolation a detach kept back on the isolator's model:
+ * what the attach of a filled root does, and what a load into a root
+ * attached empty does at its end with its kept view state
+ * (Containers/CadView.jsx#applyViewTerms, a return to a session at rest).
+ *
+ * The hides go back on the model through the isolator's hide, which drops a
+ * hidden element from the selection, as a hide does. The state already says
+ * what is selected: a selected element the user then hid with H stays
+ * selected (H toggles it back), and putting the view back must leave the
+ * state as the detach did (slice 3b: a return to a model kept in the
+ * background).
+ *
+ * @param {object} isolator IfcIsolator, bound to the model
+ * @param {object} visibility from a detach's view state
+ * @param {object} [statePort] `{get, set}` over the model's state
+ */
+export function restoreKeptVisibility(isolator, visibility, statePort) {
+  const selection = statePort?.get?.().selectedElements
+  restoreVisibility(isolator, visibility)
+  if (Array.isArray(selection)) {
+    statePort.set({selectedElements: selection})
+  }
+}
+
+
+/**
+ * @param {object|null|undefined} visibility from a detach's view state
+ * @return {boolean} whether it holds a hide or an isolation: a root detached
+ *   before its model was in it keeps none (NO_VISIBILITY)
+ */
+export function hasKeptVisibility(visibility) {
+  return Boolean(visibility) && (visibility.isolation !== null ||
+    visibility.hiddenIds.length > 0 || visibility.hiddenOccurrences.length > 0)
 }
 
 

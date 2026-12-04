@@ -154,3 +154,18 @@ describe('CadView: the kept camera is decided where the root is bound', () => {
     expect(bodyOf('watchCameraTakenDuringLoad')).not.toMatch(/isCameraTakenDuringLoadRef\.current = (?!true\b)/)
   })
 })
+
+
+/**
+ * A return from rest (slice 3b-ii) reloads into a root attached empty, so the
+ * step puts back what the attach puts on a filled root, through the attach's
+ * own code: the kept hides and isolation, and the kept cut planes (codex on
+ * #2448, rounds 1 and 2: each was missed, the model came back whole or
+ * uncut).
+ */
+describe('CadView: a return from rest gets the attach\'s kept view', () => {
+  // Break-it: either restore dropped from the step's kept-state term.
+  it.each(['restoreKeptVisibility', 'restorePlanes'])('putKeptStateOnModel calls %s', (name) => {
+    expect(calls(bodyOf('putKeptStateOnModel'), name)).toBe(true)
+  })
+})
