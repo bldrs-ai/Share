@@ -2817,6 +2817,14 @@ one session; the drawer UI is theirs. With it, the drawer's
     after the leave, and CameraControl forgets the left model's synced
     token at the switch. The sweep of every other such effect, each fixed
     or safe and why, is in #2445's description.
+  - *The next model's URL carries the page's query, not the model's*
+    (#2453). An open built from a bare model path (the drawer's rows,
+    the search bar's links, `homeModelPath`) carried the whole query
+    forward for the page's flags, the model shown's `?q=` with it, so
+    the restore step read A's search as B's link term. The carried
+    query now drops the model's own terms (`routes/pageQuery.ts`,
+    `MODEL_QUERY_TERMS`), and a path given with its own query is taken
+    whole, so a link's own `?q=` still applies.
   - *`workspaceCapture` stays.* It is the armed "add the next model
     opened to project P", kept in `sessionStorage` across a reload; the
     session list holds what is open, not that intent, so it does not

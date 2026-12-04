@@ -1,5 +1,6 @@
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {isLocalOnlyPath} from '../routes/localOnly'
+import {pageSearch} from '../routes/pageQuery'
 import {disablePageReloadApprovalCheck} from '../utils/event'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
 
@@ -30,7 +31,8 @@ export function navToDefault(navigate, appPrefix) {
   // `window.location`, spelled out: this is the global, not the router's
   // location. That distinction is what broke #1784 one level down.
   navWith(navigate, `${appPrefix}/v/p/index.ifc`, {
-    search: window.location.search,
+    // The page's query, not the failed model's search (routes/pageQuery.ts).
+    search: pageSearch(window.location.search),
     hash: cameraHash,
   })
 }
@@ -66,7 +68,9 @@ export function isTempModelPath(pathname) {
 export function homeModelPath(appPrefix) {
   const prefix = appPrefix ||
     `${window.location.pathname.startsWith('/Share') ? '/Share' : ''}/share`
-  const search = window.location.search || ''
+  // The page's query, not the model's: a search in the model left is its
+  // own (routes/pageQuery.ts, #2453).
+  const search = pageSearch(window.location.search || '')
   const cameraHash = `#${HASH_PREFIX_CAMERA}:-57.022,131.828,173.3,37.922,22.64,9.136`
   return `${prefix}/v/p/index.ifc${search}${cameraHash}`
 }
@@ -136,7 +140,11 @@ export function navWith(navigate, path, options = {
  * @return {string}
  */
 function withCurrentSearch(path) {
-  const currentSearch = (typeof window !== 'undefined' && window.location && window.location.search) || ''
+  // The page's part only: the model shown's own terms (its `?q=` search)
+  // stay with it, and the next model takes its search from its own link, or
+  // what it was left with (routes/pageQuery.ts; #2453: B opened from the
+  // drawer with A's search).
+  const currentSearch = pageSearch((typeof window !== 'undefined' && window.location && window.location.search) || '')
   if (currentSearch === '' || path.includes('?')) {
     return path
   }

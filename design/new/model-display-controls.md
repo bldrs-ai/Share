@@ -530,6 +530,50 @@ The Share dialog's Cut planes switch removes `#cp:` from the page's location
 `useLocation()` object. History freezes that object outside production, and
 it lags the page after in-place writes.
 
+### 6.5 Reading it back — one apply step for a link, a load and a return
+
+§6.4 is the writing half. This section is the reading half. It is a
+standing design rule (owner, 2026-12-03), not a note on one PR. Every
+way a model's view reaches the screen goes through **one** "apply link
+terms + restore per-model UI state" step:
+
+- a **cold link open**, in any tab, signed in or not, with or without a
+  workspace;
+- a **load** from the Open dialog, a drop, or the drawer;
+- a **return** to a kept session under `?feature=workspace`: a resume, a
+  rejoin of a load still running, or a cache-hit return from rest or
+  dormancy (Track `open-t200`, #2315).
+
+The step covers every per-model term: camera `#c:`, selection `#sel:`,
+display and hide / isolate `#d:`, cut planes `#cp:`, search `?q=`, and any
+term added later. A term that one path restores and another doesn't is a
+bug in the step, not a missing patch on that path. This rule was set after
+the 3b review (#2445) found cut planes and `?q=` restored on a load but not
+on a resume. Each had been patched into the resume path one feature at a
+time.
+
+**Hard requirement, with named exceptions.** The paths may differ only in
+their inputs:
+
+1. **Precedence.** A term the link names wins. A kept session's state
+   fills in terms the link doesn't name. The model's own defaults (the
+   load's fit, the Display menu's seed) fill in the rest. A drawer click
+   carries no hash, so a return through the drawer takes the kept state.
+   An incoming link to a kept model takes the link's terms.
+2. **Work already held.** A resume skips what it already has: the parse,
+   the index, a fit whose range it kept. The kept camera carries its
+   dolly range and clip planes as well as its pose (#2448). Otherwise
+   it comes back against the last model's range.
+
+Each exception is a parameter of the one step, with its reason in a comment
+beside it, the way an IFC/STEP difference is data (CLAUDE.md). The step
+itself has no workspace-only branch. Only its caller is workspace-only. That
+is what lets a link opened by someone with no workspace land on exactly what
+the sender saw (the workspace's link-recipient direction,
+[`../reqs/workspace.md`](../reqs/workspace.md) §"Decisions so far", 2026-12-03). A seam test runs the same
+terms through a load and a resume and compares the result. A term added to
+the load then cannot silently miss a return.
+
 
 ## 7. Epic + stories
 
