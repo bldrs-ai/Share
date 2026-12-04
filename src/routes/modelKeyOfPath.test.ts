@@ -1,5 +1,8 @@
+import fs from 'fs'
+import path from 'path'
 import modelIdentity from './modelIdentity'
-import modelKeyOfPath from './modelKeyOfPath'
+import modelKeyOfPath, {MODEL_ROUTES} from './modelKeyOfPath'
+import {LOCAL_ONLY_ROUTE} from './localOnly'
 import {handleRoute} from './routes'
 import type {RouteParams} from './routes'
 
@@ -19,6 +22,16 @@ describe('routes/modelKeyOfPath', () => {
     }
     return modelIdentity(route)
   }
+
+  it('knows every model route ShareRoutes.jsx mounts, so a new one is not skipped by Remove', () => {
+    // A route mounted there and missing here opens a model whose drawer
+    // Remove never closes it: nothing fails, so this is the tripwire.
+    const source = fs.readFileSync(path.join(__dirname, '..', 'ShareRoutes.jsx'), 'utf8')
+    const mounted = [...source.matchAll(/path=\{?[`'](v\/[^`']+)[`']\}?/g)]
+      .map((match) => match[1].replace('${LOCAL_ONLY_ROUTE}', LOCAL_ONLY_ROUTE))
+    expect(mounted.length).toBeGreaterThan(0)
+    expect([...mounted].sort()).toEqual(MODEL_ROUTES.map((route) => route.pattern).sort())
+  })
 
   it('gives the key the view keys the session by, for each model route', () => {
     // As Share.jsx parses them: the route's own prefix and params.

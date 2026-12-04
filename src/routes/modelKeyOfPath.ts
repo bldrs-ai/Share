@@ -8,10 +8,11 @@ import type {RouteParams} from './routes'
  * The model routes ShareRoutes.jsx mounts under the app prefix, as React
  * Router patterns: each is matched here as it is there, so `handleRoute`
  * gets the same `pathPrefix` and params the view's parse gets. Keep in step
- * with ShareRoutes.jsx. The legacy `/v/new/*` is redirected to `local-only`
+ * with ShareRoutes.jsx (modelKeyOfPath.test.ts reads its `v/…` routes and
+ * fails when the two lists differ). The legacy `/v/new/*` is redirected to `local-only`
  * there, and `handleRoute` parses it the same (routes/localOnly.ts).
  */
-const MODEL_ROUTES = [
+export const MODEL_ROUTES = [
   {kind: 'local-only', pattern: 'v/local-only/*'},
   {kind: 'new', pattern: 'v/new/*'},
   {kind: 'p', pattern: 'v/p/*'},
