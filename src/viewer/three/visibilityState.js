@@ -16,6 +16,18 @@
  *
  * One thing a snapshot does NOT bring back: a selection that a hide pruned
  * (`hideElementsById` drops hidden ids from `selectedElements`).
+ *
+ * STEP occurrences are kept by ref, not by instance id: their occurrence
+ * path (with its solid), or a top-level product's row for its own geometry
+ * (an empty path), resolved against the model bound when the snapshot is put
+ * back (`IfcIsolator#keptOccurrenceInstanceIds`), as a `#d:` link's refs
+ * are. Instance ids are per load: a load of the same file numbers its batches
+ * in the order its geometry arrived, so ids kept from one load named other
+ * parts on the next (a return that loads the model again, `ReturnKind.RELOAD`
+ * with no artifact to read; review of #2448). Only an entry no ref names
+ * exactly (`inexact`, or no path) keeps its ids: there is nothing else to
+ * resolve it by. IFC hides and isolation are by element id, which every load
+ * of the file shares.
  */
 
 
@@ -29,12 +41,13 @@ export function captureVisibility(isolator) {
   // `#d:` link writes as `e<row>`, and none (null) an occurrence hidden
   // without one, which it can't write (`IfcIsolator#hideOccurrences`).
   // `inexact` keeps such an entry out of the link once restored (#2001).
+  // Its instances only where it has no ref (see above).
   const hiddenOccurrences = [...isolator.hiddenOccurrencePaths.entries()].map(
     ([key, {nodeId, occurrencePath, solidExpressId, inexact}]) => ({
       nodeId,
       occurrencePath: occurrencePath ? [...occurrencePath] : null,
       solidExpressId,
-      instanceIds: [...(isolator.hiddenOccurrences.get(key) ?? [])],
+      ...(hasExactRef({occurrencePath, inexact}) ? {} : {instanceIds: [...(isolator.hiddenOccurrences.get(key) ?? [])]}),
       ...(inexact === true ? {inexact: true} : {}),
     }))
   // Which rows each product hide hid with it: restoring the hides in one
@@ -50,10 +63,11 @@ export function captureVisibility(isolator) {
       // as its rows (`IfcIsolator#splitProductOccurrences`, #1924): its own
       // geometry as an empty-path entry carrying its instances, its children
       // by path. Every caller of `isolateOccurrences` passes a path, so
-      // every isolated occurrence is in the list.
-      const occurrences = (isolator.isolatedOccurrences ?? []).map((occurrence) => ({
+      // every isolated occurrence is in the list. Its instances only where it
+      // has no ref, as for the hides.
+      const occurrences = (isolator.isolatedOccurrences ?? []).map(({instanceIds, ...occurrence}) => ({
         ...occurrence,
-        ...(Array.isArray(occurrence.instanceIds) ? {instanceIds: [...occurrence.instanceIds]} : {}),
+        ...(Array.isArray(instanceIds) && !hasExactRef(occurrence) ? {instanceIds: [...instanceIds]} : {}),
       }))
       isolation = {occurrences}
     } else {
@@ -76,7 +90,7 @@ export function restoreVisibility(isolator, snapshot) {
     isolator.hideElementsById(snapshot.hiddenIds)
   }
   if (snapshot.hiddenOccurrences.length > 0) {
-    isolator.hideOccurrences(snapshot.hiddenOccurrences)
+    isolator.hideOccurrences(snapshot.hiddenOccurrences.map((occurrence) => onBoundModel(isolator, occurrence)))
     if (typeof isolator.restoreProductHideParts === 'function') {
       isolator.restoreProductHideParts(snapshot.productHideParts)
     }
@@ -89,9 +103,32 @@ export function restoreVisibility(isolator, snapshot) {
     isolator.isolateElementsById(isolation.ids)
     return
   }
-  // Each occurrence resolves its instances by path, or carries them where
-  // its path doesn't: a product's own geometry, or an `inexact` entry.
-  isolator.isolateOccurrences(isolation.occurrences)
+  // Each occurrence's instances on the model bound now, by its ref.
+  isolator.isolateOccurrences(isolation.occurrences.map((occurrence) => onBoundModel(isolator, occurrence)))
+}
+
+
+/**
+ * @param {object} occurrence `{occurrencePath, inexact?}`
+ * @return {boolean} whether a ref names exactly its instances: a path (an
+ *   empty one is a top-level product's own geometry, by its row), and not
+ *   `inexact`
+ */
+function hasExactRef({occurrencePath, inexact}) {
+  return Array.isArray(occurrencePath) && inexact !== true
+}
+
+
+/**
+ * @param {object} isolator IfcIsolator, bound to the model
+ * @param {object} occurrence a snapshot's entry
+ * @return {object} the entry with its instances on the model bound now
+ */
+function onBoundModel(isolator, occurrence) {
+  if (typeof isolator.keptOccurrenceInstanceIds !== 'function') {
+    return occurrence
+  }
+  return {...occurrence, instanceIds: isolator.keptOccurrenceInstanceIds(occurrence)}
 }
 
 

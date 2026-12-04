@@ -1623,6 +1623,43 @@ export default class IfcIsolator {
 
 
   /**
+   * A hidden or isolated occurrence's instances on the model bound now,
+   * resolved from its ref as a `#d:` link's are (visibilityHash): its path
+   * (with its solid), or, for an empty path, the top-level product's own
+   * root-level geometry by its row. What a view state kept is put back this
+   * way, not by the ids it was captured with (visibilityState.js): instance
+   * ids are per load, and a load of the same file numbers its batches in the
+   * order its geometry arrived, so a return that loads the model again
+   * (`ReturnKind.RELOAD` without an artifact: a session gone dormant or
+   * paused before its GLB was written) had the ids name other parts.
+   *
+   * An entry no ref names exactly (`inexact`, or no path at all) keeps the
+   * ids it carries: there is nothing else to resolve it by. So does every
+   * entry on a viewer without the occurrence resolvers.
+   *
+   * @param {object} occurrence `{nodeId, occurrencePath, solidExpressId,
+   *   inexact?, instanceIds?}`, as captured
+   * @return {Array<number>} its instances, and its descendants'
+   */
+  keptOccurrenceInstanceIds({nodeId, occurrencePath, solidExpressId, inexact, instanceIds}) {
+    const held = Array.isArray(instanceIds) ? instanceIds : []
+    if (inexact === true || !Array.isArray(occurrencePath)) {
+      return held
+    }
+    if (occurrencePath.length === 0) {
+      if (typeof this.viewer.getRootLevelInstances !== 'function') {
+        return held
+      }
+      return this.productRootLevelOccurrence(nodeId, this.statePort.get().rootElement)?.instanceIds ?? []
+    }
+    if (typeof this.viewer.getInstanceIdsForOccurrencePath !== 'function') {
+      return held
+    }
+    return this._occurrenceInstanceIds({occurrencePath, solidExpressId})
+  }
+
+
+  /**
    * @param {object} occurrence `{occurrencePath, solidExpressId}`, or the whole
    *   root's `{instanceIds}`
    * @return {Array<number>} its instances, and its descendants'
