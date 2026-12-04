@@ -572,7 +572,7 @@ export class ModelSession {
     this.job = null
     this.isClosed = false
     // Closed, never kept, when it is left: the drawer removed its last entry
-    // while it was on screen (`ModelSessionHost#closePath`, #2455).
+    // while it was on screen (`ModelSessionHost#closeRemoved`, #2455).
     this.isClosedAtLeave = false
     // Behind the `loadState` accessors, which tell the host's subscribers
     // (the drawer's list) and the leases (their LRU tier) of each change.
@@ -2228,40 +2228,39 @@ export class ModelSessionHost {
   }
 
   /**
-   * Close the sessions opened at `path`: the drawer removed the last entry
-   * that held that model (#2455; owner's decision (a), 2026-12-04,
+   * Close the session of `modelKey`: the drawer removed the last entry that
+   * held that model (#2455; owner's decision (a), 2026-12-04,
    * design/reqs/workspace.md). A closed session is no longer held, so the
    * model's next open is a new session with no kept view state, a GLB cache
    * hit at the defaults, or at its link's own terms (the precedence link >
    * kept > defaults, with nothing kept). The close leaves the OPFS artifact
    * where it is.
    *
+   * By key, not by the path the session was opened at: two paths can open
+   * one model (a Drive file by id and by URL), and the host keeps one session
+   * for it. The drawer derives the key from its entries' paths
+   * (routes/modelKeyOfPath.ts).
+   *
    * One in the background is closed now. The active one is not closed under
    * the view, which would leave the route naming a model the view no longer
    * shows: it is closed, never kept, when it is left (`isClosedAtLeave`,
-   * read by `leave`), which the caller's navigation away does. Matched by
-   * path, not key, as the drawer's entries record it
-   * (workspace/modelPath.ts#modelPathFromPathname, which CadView's opens
-   * record too).
+   * read by `leave`), which the caller's navigation away does.
    *
-   * @param {string} path
-   * @return {boolean} whether the active session is one of them, so the
-   *   caller must navigate away for it to close
+   * @param {string} modelKey
+   * @return {boolean} whether it is the active session, so the caller must
+   *   navigate away for it to close
    */
-  closePath(path) {
-    let isActive = false
-    for (const session of [...this.held.values()]) {
-      if (session.path !== path) {
-        continue
-      }
-      if (session === this.active) {
-        session.isClosedAtLeave = true
-        isActive = true
-      } else {
-        session.close()
-      }
+  closeRemoved(modelKey) {
+    const session = this.heldOf_(modelKey)
+    if (session === null) {
+      return false
     }
-    return isActive
+    if (session === this.active) {
+      session.isClosedAtLeave = true
+      return true
+    }
+    session.close()
+    return false
   }
 
   /**
