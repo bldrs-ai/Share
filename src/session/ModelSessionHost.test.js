@@ -771,6 +771,22 @@ describe('session/ModelSessionHost', () => {
       expect(useStore.getState().selectedElements).toEqual([])
     })
 
+    // Codex on #2456, round 2: the home model removed on screen; the drawer
+    // lands on the same model, whose open must not take the marked session
+    // over.
+    it('an open of the marked session\'s own model closes it and builds a new one at the defaults', () => {
+      const a = openReady('A')
+      a.job.set({selectedElements: ['7']})
+      expect(host.closeRemoved('A')).toBe(true)
+      const reopened = host.open('A', {path: '/share/v/p/A.glb'})
+      expect(reopened === a, 'a new session').toBe(false)
+      expect(a.isClosed).toBe(true)
+      expect(reopened.isActive()).toBe(true)
+      expect(reopened.takeReturn(), 'no return: a load').toBeNull()
+      expect(useStore.getState().selectedElements).toEqual([])
+      expect(host.sessions().map((row) => row.modelKey)).toEqual(['A'])
+    })
+
     it('closeRemoved leaves the other sessions, and says false for a key the host holds none of', () => {
       const a = openReady('A')
       const b = openReady('B')

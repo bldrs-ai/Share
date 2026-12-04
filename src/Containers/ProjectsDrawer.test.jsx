@@ -13,12 +13,16 @@ import {CONTROL_MARGIN, CONTROL_SIZE, TOP_BAR_HEIGHT} from './layoutConstants'
 
 // navigateToModel does a full page load; the real one would tear down
 // jsdom's location. Its own suite covers the query-preserving behaviour.
-jest.mock('../app/navigate', () => ({navToDefault: jest.fn(), navigateToModel: jest.fn()}))
+jest.mock('../app/navigate', () => ({
+  defaultModelPathname: (appPrefix) => `${appPrefix}/v/p/index.ifc`,
+  navToDefault: jest.fn(),
+  navigateToModel: jest.fn(),
+}))
 // The page's session host: a removal closes the model its last entry named
 // (#2455), by its session key. Its closeRemoved answers true for the key of
 // the path on screen.
 jest.mock('../session/modelSession', () => {
-  const host = {shownPath: null, closeRemoved: jest.fn()}
+  const host = {shownPath: null, closeRemoved: jest.fn(), close: jest.fn()}
   return {getModelSessionHost: () => host}
 })
 jest.mock('../Components/Hooks', () => ({useIsMobile: jest.fn(() => false)}))
@@ -40,6 +44,8 @@ describe('ProjectsDrawer', () => {
         expandedProjectIds: [],
         isWorkspaceDrawerCollapsed: false,
         ungroupedModels: [],
+        appPrefix: null,
+        modelPath: null,
       })
     })
   })
@@ -646,6 +652,46 @@ describe('ProjectsDrawer', () => {
       fireEvent.click(screen.getByLabelText('Delete project Doomed'))
       expect(getModelSessionHost().closeRemoved.mock.calls.map(([key]) => key))
         .toEqual([modelKeyOfPath('/share/v/new/a.ifc')])
+    })
+
+    // Codex on #2456, round 2: the home model's own removal lands on it, so
+    // nothing would open it again; a fresh route object for it does.
+    it('removing the home model on screen closes it now and opens it again, by a fresh route for the same model', () => {
+      const home = '/share/v/p/index.ifc'
+      const routeOfHome = {downloadUrl: new URL('http://localhost/index.ifc'), kind: 'file'}
+      act(() => {
+        useStore.setState({appPrefix: '/share', modelPath: routeOfHome})
+      })
+      getModelSessionHost().shownPath = home
+      render(<ShareMock initialEntries={[home]}><ProjectsDrawer/></ShareMock>)
+
+      const modelId = useStore.getState().ungroupedModels[0].id
+      fireEvent.click(screen.getByTestId(`ungrouped-menu-${modelId}`))
+      fireEvent.click(screen.getByTestId('ungrouped-remove'))
+      // Closed now, before the navigation, which lands on it again.
+      expect(getModelSessionHost().close).toHaveBeenCalledWith(modelKeyOfPath(home))
+      expect(getModelSessionHost().close.mock.invocationCallOrder[0])
+        .toBeLessThan(navToDefault.mock.invocationCallOrder[0])
+      expect(navToDefault).toHaveBeenCalledTimes(1)
+      const routeAfter = useStore.getState().modelPath
+      expect(routeAfter === routeOfHome, 'a fresh route object').toBe(false)
+      expect(routeAfter).toEqual(routeOfHome)
+    })
+
+    it('removing another model on screen leaves the route to the navigation', () => {
+      const routeOfShown = {downloadUrl: new URL('http://localhost/shared.ifc'), kind: 'file'}
+      act(() => {
+        useStore.setState({appPrefix: '/share', modelPath: routeOfShown})
+      })
+      getModelSessionHost().shownPath = '/share/v/p/shared.ifc'
+      render(<ShareMock initialEntries={['/share/v/p/shared.ifc']}><ProjectsDrawer/></ShareMock>)
+
+      const modelId = useStore.getState().ungroupedModels[0].id
+      fireEvent.click(screen.getByTestId(`ungrouped-menu-${modelId}`))
+      fireEvent.click(screen.getByTestId('ungrouped-remove'))
+      expect(navToDefault).toHaveBeenCalledTimes(1)
+      expect(useStore.getState().modelPath === routeOfShown).toBe(true)
+      expect(getModelSessionHost().close, 'closed as the navigation leaves it').not.toHaveBeenCalled()
     })
 
     it('removing the model on screen leaves it for the home model', () => {

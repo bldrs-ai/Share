@@ -1946,7 +1946,11 @@ export class ModelSessionHost {
    */
   open(modelKey, {path = null} = {}) {
     const left = this.active
-    if (left !== null && left.modelKey === modelKey && left.view === this.view) {
+    // A session marked to close (`closeRemoved`) is never taken over by an
+    // open of its own model: the drawer removed it while it was on screen,
+    // and the model it lands on is the same one when that is the home model
+    // (Codex on #2456, round 2), so the open closes it and builds a new one.
+    if (left !== null && left.modelKey === modelKey && left.view === this.view && !left.isClosedAtLeave) {
       return left
     }
     // The active session's own model under a view bound since (a remount

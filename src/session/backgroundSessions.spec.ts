@@ -1090,4 +1090,42 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect(await modelView(page), 'none of the selection, hide or display A was closed with')
         .toEqual(expect.objectContaining({anchors: [], hidden: [], overrides: {}, sceneSelected: [], sceneHidden: []}))
     })
+
+  // Codex on #2456, round 2: the home model removed while on screen. The
+  // drawer's landing place is the same model, so the removal itself must
+  // open it again, as a new session at the defaults.
+  test('the home model removed from the drawer while on screen opens again at the defaults, a cache hit',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'home')
+      // Its GLB written, so the reopen can be a cache hit.
+      await expect.poll(() => page.evaluate(() => {
+        const s = (window as any).store.getState()
+        return s.glbArtifact !== null && s.isCacheWriteInFlight !== true
+      }), {message: 'the home model\'s GLB written', timeout: REST_TIMEOUT_MS}).toBe(true)
+      const sessionBefore = (await sessions(page))[0].id
+
+      // The user's own state on it: a pick, hidden (app/shortcutKeys.js).
+      const picked = await pickMiddle(page)
+      await page.locator('#viewer-container canvas').first().focus()
+      await page.keyboard.press('KeyH')
+      await expect.poll(async () => (await modelView(page)).hidden, {message: 'the pick is hidden'}).toEqual(picked)
+      const workersBefore = workers.length
+
+      await removeFromUngrouped(page, 'index')
+      await waitForModelOtherThan(page, 'home')
+      await waitForModelSettled(page)
+      expect(await isSameDocument(page), 'an in-app open').toBe(true)
+      expect(new URL(page.url()).pathname).toBe(HOME_PATH)
+      const rows = await sessions(page)
+      expect(rows.map((row) => row.path), 'one session, of the home model').toEqual([HOME_PATH])
+      expect(rows[0].id, 'a new session, not the removed one').not.toBe(sessionBefore)
+      expect(workers.length, 'a cache hit: no engine started').toBe(workersBefore)
+      await expect.poll(() => modelView(page), {message: 'no selection, nothing hidden'})
+        .toEqual(expect.objectContaining({anchors: [], hidden: [], sceneSelected: [], sceneHidden: []}))
+      expect(new URL(page.url()).hash, 'no terms of the removed view in the URL').not.toMatch(/cp:|sel:|d:/)
+    })
 })

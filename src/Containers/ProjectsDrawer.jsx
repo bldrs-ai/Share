@@ -28,7 +28,8 @@ import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIG
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
 import {modelPathFromPathname} from '../workspace/modelPath'
 import {labelForModelPath} from '../app/modelDisplayName'
-import {navToDefault, navigateToModel} from '../app/navigate'
+import {defaultModelPathname, navToDefault, navigateToModel} from '../app/navigate'
+import modelKeyOfPath from '../routes/modelKeyOfPath'
 import {getModelSessionHost} from '../session/modelSession'
 import {closeRemovedModels} from './drawerRemoval'
 import {TooltipIconButton} from '../Components/Buttons'
@@ -226,8 +227,29 @@ export default function ProjectsDrawer() {
     const {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft} = useStore.getState()
     const isShownClosed = closeRemovedModels(
       paths, {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft}, getModelSessionHost())
-    if (isShownClosed) {
-      navToDefault(navigate, appPrefix)
+    if (!isShownClosed) {
+      return
+    }
+    // The home model itself removed (Codex on #2456, round 2): the
+    // navigation below lands on the same model, so neither Share.jsx (same
+    // identity, same modelPath) nor CadView's [modelPath] effect would open
+    // it again, and the close deferred to its leave would never run. So it
+    // is closed now, before the navigation: the store stops showing its
+    // selection, so nothing writes it into the new URL as a `#sel:` term
+    // (the path's element segments go, the selection would stay), which the
+    // reopen would read as a link term. Then a fresh route object for the
+    // same model runs CadView's [modelPath] effect, whose open builds a new
+    // session at the defaults, with only the navigation's default camera in
+    // the URL, as any other removed model on screen gets.
+    const shownKey = currentModelPath === null ? null : modelKeyOfPath(currentModelPath)
+    const isHomeShown = shownKey !== null && shownKey === modelKeyOfPath(defaultModelPathname(appPrefix))
+    if (isHomeShown) {
+      getModelSessionHost().close(shownKey)
+    }
+    navToDefault(navigate, appPrefix)
+    if (isHomeShown) {
+      const {modelPath, setModelPath} = useStore.getState()
+      setModelPath({...modelPath})
     }
   }
 
