@@ -469,11 +469,12 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       const inB = await matches(term as string)
       expect(await modelView(page).then((view) => view.anchors), 'B is left with no selection').toEqual([])
 
+      // Each return below is to a model at rest, a cache-hit run of its
+      // session (3b-ii), so each is remembered again once shown.
+      await waitForRest(page, 0)
       await openNext(page, 'B', BOX_LINK, BOX_PATH)
-      expect(await page.evaluate(() => {
-        const w = window as any
-        return w.store.getState().model === w.__shownModels.A.deref()
-      }), 'A shown again, not loaded again').toBe(true)
+      expect(await isSameDocument(page), 'in-app').toBe(true)
+      await rememberShownModel(page, 'A')
       const inA = await matches(term as string)
 
       // A search in A, as the user makes one.
@@ -486,14 +487,12 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
         .toEqual(inA)
 
       // B from the drawer.
+      await waitForRest(page, 1)
       await ensureProjectsDrawerOpen(page)
       await page.locator('[data-testid^="ungrouped-model-"]').filter({hasText: 'cut-plane-pick'}).click()
       await waitForModelOtherThan(page, 'A')
       await waitForModelSettled(page)
-      expect(await page.evaluate(() => {
-        const w = window as any
-        return w.store.getState().model === w.__shownModels.B.deref()
-      }), 'B shown again, not loaded again').toBe(true)
+      await rememberShownModel(page, 'B')
       expect(await isSameDocument(page), 'in-app').toBe(true)
       const atB = new URL(page.url())
       expect(atB.searchParams.get('q'), 'B\'s URL carries no search').toBeNull()
@@ -507,6 +506,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       await page.goBack()
       await waitForModelOtherThan(page, 'B')
       await waitForModelSettled(page)
+      await rememberShownModel(page, 'A')
       expect(new URL(page.url()).searchParams.get('q'), 'A\'s entry').toBe(term)
       await expect.poll(() => modelView(page).then((view) => [...view.anchors].sort()), {message: 'A\'s search, back'})
         .toEqual(inA)
