@@ -394,10 +394,16 @@ export function makeMeasureModel({units = 'm', quantities = true} = {}) {
  *
  * Placements in emission order (= batch id): 500, 100, 100, 200.
  *
+ * @param {object} [opts]
+ * @param {Array<number>} [opts.order] the placements above in the order a
+ *   load emits them, as indices into that list: another load of the same
+ *   file, whose instance ids name other placements (a worker's geometry
+ *   arrives in no fixed order)
  * @return {object} `{model, tree, batch}`
  */
-export function makeStepModel() {
-  const placements = [[500, []], [100, [10, 11]], [100, [10, 12]], [200, [20]]]
+export function makeStepModel({order = [0, 1, 2, 3]} = {}) {
+  const all = [[500, []], [100, [10, 11]], [100, [10, 12]], [200, [20]]]
+  const placements = order.map((index) => all[index])
   const flatMeshes = placements.map(([expressID, occurrencePath], i) => ({
     expressID,
     geometries: [{
@@ -438,10 +444,13 @@ export function makeStepModel() {
  *   Top 1 (path []) › A 30 [30] › Sub 10 [30,10] › Bolt 11 [30,10,11]
  *                   › B 40 [40] › Sub 10 [40,10] › Bolt 11 [40,10,11]
  *
+ * @param {object} [opts]
+ * @param {Array<number>} [opts.order] the two copies in the order a load
+ *   emits them, as in {@link makeStepModel}
  * @return {object} `{model, tree, batch}`
  */
-export function makeReusedStepModel() {
-  const paths = [[30, 10, 11], [40, 10, 11]]
+export function makeReusedStepModel({order = [0, 1]} = {}) {
+  const paths = order.map((index) => [[30, 10, 11], [40, 10, 11]][index])
   const flatMeshes = paths.map((occurrencePath, i) => ({
     expressID: 100,
     geometries: [{
