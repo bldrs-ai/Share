@@ -1357,7 +1357,12 @@ export async function load(source, ctx = makeLoadContext()) {
         return undefined
       })
     }
-    scheduleIdleWork(runWriter)
+    // `window.__bldrsTestHoldCacheWrite`, a test hook only (never set in the
+    // app; e2e modelSwitch.ts#holdCacheWrite): a promise the writer waits on
+    // after its idle slot, so an E2E can leave a model whose load has
+    // resolved while its write is still to come (open-t200 slice 3b-ii).
+    const holdWrite = globalThis.__bldrsTestHoldCacheWrite
+    scheduleIdleWork(typeof holdWrite === 'function' ? () => holdWrite().then(runWriter) : runWriter)
   } else if (engine) {
     // No writer follows, so the writer's spill (above) never comes: a GLB
     // cache lookup that failed (a hash or OPFS error, which leaves no cache

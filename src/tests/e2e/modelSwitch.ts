@@ -178,6 +178,34 @@ export async function holdLoadAtIndex(page: Page, nth: number) {
 
 
 /**
+ * Hold the `nth` GLB cache write (1 = the page's first) until the test lets
+ * it go (`window.__bldrsTestReleaseCacheWrite`); every other write runs as
+ * usual. Loader.js's writer awaits `__bldrsTestHoldCacheWrite` after its idle
+ * slot, so the load has resolved and the write is still to come. Call
+ * before `page.goto`.
+ *
+ * @param page
+ * @param nth
+ */
+export async function holdCacheWrite(page: Page, nth: number) {
+  await page.addInitScript((heldWrite) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any
+    let writes = 0
+    w.__bldrsTestHoldCacheWrite = () => {
+      writes++
+      if (writes !== heldWrite) {
+        return Promise.resolve()
+      }
+      return new Promise<void>((resolve) => {
+        w.__bldrsTestReleaseCacheWrite = resolve
+      })
+    }
+  }, nth)
+}
+
+
+/**
  * Wait until the held load is parked at its index.
  *
  * @param page

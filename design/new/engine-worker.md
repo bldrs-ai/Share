@@ -955,7 +955,7 @@ What a session needs that is not the host's:
 | The session needs | State |
 |---|---|
 | a set of leases, not one `engine`, and an engine port for its loads | not built: `session.engine` is bound after the load, to the top model's connection only (`modelSession.js#bindEngine`). A `.bld` assembly's child engines are closed only by the viewer's dispose. Slice 1b |
-| `rehydrateSource`: the OPFS `File`, an in-memory upload's `File` (`inMemoryUploads`, #1906), or null | not built. Returned by the load (`LoadResult`, layering.md §4.3). Slice 4 |
+| `rehydrateSource`: the OPFS `File`, an in-memory upload's `File` (`inMemoryUploads`, #1906), or null | built in slice 4, not as a `LoadResult` field: `engineModelLoad.js` gives the engine acquire the `File` it opens (`source`), and `LoadJob#enginePort` records it on the session for the current run, with the entry hint, format and size; null when the load had no `File` (a reload of it then reports `engine_rehydrate_unavailable {why: 'noSource'}`). layering.md §7 "As built, 4" |
 | `root` and `viewState`, attached and detached by the viewer | not built: **the scene is the viewer's** (below). Slices 2a, 2b |
 | a load that touches no module-level per-load state | not built (below). Slices R, 2a, 3a |
 | its own per-model state, which a background load writes | not built: the job writes into the store or nowhere. Slice 3a |

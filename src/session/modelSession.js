@@ -31,21 +31,39 @@
 // (`sessions`, `subscribe`); a return to a kept session shows its scene and
 // state again without a new load (CadView's resume).
 //
+// Slice 4 (layering.md §7 "4"; `isSessionEvictionOn`): an engine the engine
+// host evicts leaves its session's scene and state in place, and the model's
+// reads rehydrate an engine when one is needed (`ensureEngine`,
+// session/rehydratingEngine.js). A session over the scene count goes dormant
+// (`dropScene`): its scene and engines go, its state stays, and a return is
+// a run of it, a GLB cache hit where it has an artifact. Rest (3b-ii) is the
+// same drop, taken when a finished session is idle in the background.
+//
 // Naming: not the workspace's "session" (a conversation over models,
 // design/new/workspace-sessions.md §2) and not `WorkerEngine` (one model's
 // engine worker, engine/WorkerEngine.js). A model session holds leases on
 // engines, usually zero (a mesh format, a GLB cache hit) or one (an IFC or a
 // STEP), and more for a `.bld` assembly, whose objects each parse in their
 // own; the engine host owns the engines themselves.
-import {EvictReason, LeaseState} from '../engine/EngineHost'
+import {EvictReason, EvictTier, LeaseState} from '../engine/EngineHost'
+import {SourceModeReason} from '../engine/sourcePolicy'
+import {isSessionEvictionOn} from '../utils/backgroundSessionsMode'
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
+import {sizeClass} from '../utils/sizeClass'
 import {createModelRoot} from '../model/loadEvents'
 import {disposeModelRoot} from '../model/disposeRoot'
+import {attachEngineReads} from '../model/engineModelReads'
 import {makeLoadContext} from '../loader/loadContext'
 import {appliedOps} from './edit/editLog'
 import {ModelState} from './modelState'
-import {modelLoadingState} from './modelStateFields'
+import {loadedModelState, modelLoadingState, modelStateDefaults} from './modelStateFields'
+import {makeRehydratingEngine} from './rehydratingEngine'
 
+
+// The longest a background session waits for an idle page before it rests
+// anyway (`whenPageIdle`): a page busy for that long still gets the memory
+// back.
+const REST_IDLE_TIMEOUT_MS = 2000
 
 /**
  * `ModelSession#loadState`, the shape engine-worker.md §5.2's `EngineHost`
@@ -55,7 +73,60 @@ export const LoadState = Object.freeze({
   LOADING: 'loading',
   READY: 'ready',
   FAILED: 'failed',
+  // At rest in the background (slice 3b-ii, decision 12): its load and GLB
+  // write finished, then its engine and scene were dropped; its state
+  // (selection, hides, display, the edit log, the view state) is kept, and a
+  // return is a run of the same session from the artifact, a cache hit
+  // (`ModelSession#rest_`).
+  CACHED: 'cached',
+  // Over the scene count (slice 4, `ModelSessionHost#holdSceneCount_`): its
+  // engines and scene dropped, its state kept, as at rest; a return is a run
+  // of the same session, a GLB cache hit where it has an artifact
+  // (`ModelSession#dropScene`). Not an eviction: the session host decides it.
+  DORMANT: 'dormant',
+  // A background load whose engine the engine host evicted (slice 4, tier
+  // `loading`): its run given up, its partial scene kept until a return,
+  // which loads it again, from the index sidecar where its parse wrote one,
+  // and reports why ("paused — will resume", engine-worker.md §5.3).
+  PAUSED: 'paused',
+  // Slice 3b's eviction, kept behind `disableSessionEviction`: in the
+  // background with its engine taken and its scene dropped; a return loads
+  // it again and reports why (`ModelSession#onEngineEvicted_`).
+  EVICTED: 'evicted',
   CLOSED: 'closed',
+})
+
+
+/**
+ * Whether a session in `loadState` has no run to finish in the background:
+ * at rest, dormant, paused or evicted. A view's run left waiting on such a
+ * session ends there, rather than as an abort (CadView#endUnshownRun), and
+ * a return is a new run of it (`ReturnKind.RELOAD`).
+ *
+ * @param {string} loadState
+ * @return {boolean}
+ */
+export function isRunDropped(loadState) {
+  return loadState === LoadState.CACHED || loadState === LoadState.DORMANT ||
+    loadState === LoadState.PAUSED || loadState === LoadState.EVICTED
+}
+
+
+/**
+ * How the view's next run shows a session the host made active again
+ * (`ModelSession#takeReturn`).
+ */
+export const ReturnKind = Object.freeze({
+  // Ready with its scene and engine: shown as it is, no run (slice 3b-i).
+  RESUME: 'resume',
+  // Still loading in the background, or loaded with its view's finish
+  // waiting for it (slice 3b-ii): the root shown again, the run in flight
+  // carried on.
+  REJOIN: 'rejoin',
+  // At rest, dormant, paused or evicted (`isRunDropped`): a new run of the
+  // same session, a GLB cache hit where it has an artifact, with the
+  // session's state kept.
+  RELOAD: 'reload',
 })
 
 
@@ -89,6 +160,19 @@ export class LoadJob {
     // Set once the run is left (leave): a lease that lands for it after that
     // is released at once (ModelSession#recordLease), abortable or not.
     this.hasLeft = false
+    // Set once the loader has handed the run its model (`markLoaded`),
+    // before the view puts it on screen: what a session finishing in the
+    // background rests on (slice 3b-ii).
+    this.isLoaded = false
+    // The view's promise for this run (CadView's onViewer), which a return to
+    // the session while the run is in the background waits on again
+    // (`ReturnKind.REJOIN`). Null for a headless run.
+    this.viewRun = null
+    // Whether the view shows this run's root: false from its session's leave
+    // until a return has bound the root again (`joinView`), so the run's own
+    // view code, waiting in `whenShown`, never goes on into a view that has
+    // not shown its root yet.
+    this.isViewJoined = true
   }
 
   /** @return {AbortSignal|undefined} handed down the load (utils/loadAbort.js) */
@@ -119,6 +203,74 @@ export class LoadJob {
    */
   isCurrent() {
     return this.session.isActive() && this.isRunCurrent()
+  }
+
+  /**
+   * Wait until this run may make the view's writes: at once when it may
+   * (`isCurrent`). A run of a session kept in the background (slice 3b-ii,
+   * decision 12) waits here, its load and GLB write going on, until the
+   * session is shown again (true), or the run stops being its session's
+   * (false: it rested, its engine was evicted, the session closed, or
+   * another run began). Anything else answers false at once.
+   *
+   * @return {Promise<boolean>}
+   */
+  whenShown() {
+    if (this.isCurrent() && this.isViewJoined) {
+      return Promise.resolve(true)
+    }
+    if (!this.isRunCurrent()) {
+      return Promise.resolve(false)
+    }
+    return new Promise((resolve) => {
+      this.session.viewWaiters_.add({job: this, resolve})
+    })
+  }
+
+  /**
+   * The view shows this run's root again (CadView's rejoinSession and
+   * resumeSession): its view code waiting in `whenShown` goes on, and its
+   * reporter, turned to the background at the leave (leaveView_), holds
+   * the page's console tee and Sentry scope again (codex on #2446).
+   */
+  joinView() {
+    this.isViewJoined = true
+    this.report?.toForeground?.()
+    this.session.settleViewWaiters_()
+  }
+
+  /**
+   * Run the view's code for this run (CadView's onViewerInternal), as
+   * `viewRun`, the promise a rejoin waits on. Every view run starts here, the
+   * first and a rejoin's fallback alike (codex on #2446, round 2), so each
+   * gets the same end: should it end while its session is kept in the
+   * background with no model loaded (it failed, or unwound at an auth
+   * wait), no run will finish the session, so it is closed rather than
+   * left LOADING with its lease and a partial scene, offered as rejoinable.
+   * A return then loads the model in a new session, whose failure is the
+   * shown model's and is reported.
+   *
+   * @param {Function} start `(job) => Promise`, the view code
+   * @return {Promise} the view run
+   */
+  runView(start) {
+    const run = start(this)
+    this.viewRun = run
+    run.finally(() => this.session.closeIfAbandoned_(this)).catch(() => undefined)
+    return run
+  }
+
+  /**
+   * The loader has handed the run its model (CadView's loadModel, as `load`
+   * resolves), whether or not the session is shown: a session in the
+   * background rests from here once its GLB writer is done (decision 12).
+   */
+  markLoaded() {
+    if (this.isRunCurrent()) {
+      this.isLoaded = true
+      this.session.noteStage_()
+      this.session.scheduleRest_()
+    }
   }
 
   /**
@@ -203,11 +355,28 @@ export class LoadJob {
   enginePort() {
     if (this.port === undefined) {
       const session = this.session
-      this.port = session.host.engineHost.portFor({
+      const port = session.host.engineHost.portFor({
         owner: session.id,
         modelKey: session.modelKey,
         onLease: (lease) => session.recordLease(lease, this),
       })
+      // The model's own engine (not a `.bld` child's, which `child` ports
+      // acquire) records what it opened, for a rehydrate after an eviction
+      // (slice 4): only an OPFS-staged File, which the engine finds its
+      // index sidecar beside and which costs nothing to hold.
+      this.port = {
+        ...port,
+        acquire: async (meta = {}) => {
+          const lease = await port.acquire(meta)
+          if (this.isRunCurrent() && typeof meta.entryHint === 'string' && isBlobLike(meta.source)) {
+            session.rehydrateSource = {
+              file: meta.source, format: meta.format ?? null, sourceBytes: meta.sourceBytes ?? 0,
+              entryHint: meta.entryHint,
+            }
+          }
+          return lease
+        },
+      }
     }
     return this.port
   }
@@ -230,10 +399,10 @@ export class LoadJob {
    */
   beginReport({fileInfo, onStall}) {
     this.report?.dispose()
-    // Foreground when the view shows this run's session. Slice 3b keeps only
-    // a session that is ready, so every run that begins a report is the
-    // active session's; a background run's (slice 3b-ii) is not. A host
-    // given no `makeReport` (a headless caller) reports nothing.
+    // Foreground when the view shows this run's session: every run begins
+    // in the active session, and one whose session is left while it loads
+    // turns to the background then (`leaveView_`, slice 3b-ii). A host given
+    // no `makeReport` (a headless caller) reports nothing.
     const makeReport = this.session.host.makeReport
     this.report = makeReport ?
       makeReport({fileInfo, onStall, sink: this, isForeground: this.session.isActive()}) : null
@@ -264,6 +433,7 @@ export class LoadJob {
     if (this.isRunCurrent()) {
       this.isComplete = true
       this.session.loadState = LoadState.READY
+      this.session.emitReady_()
     }
   }
 
@@ -335,6 +505,7 @@ export class LoadJob {
   /** Give the run up. A no-op without a controller or once aborted. */
   abort() {
     this.controller?.abort()
+    this.session.settleViewWaiters_()
   }
 
   /**
@@ -352,6 +523,7 @@ export class LoadJob {
     this.hasLeft = true
     this.abort()
     this.report?.dispose()
+    this.session.settleViewWaiters_()
   }
 }
 
@@ -392,6 +564,8 @@ export class ModelSession {
     this.state.subscribe((changed) => {
       if ('isCacheWriteInFlight' in changed || 'glbArtifact' in changed) {
         this.syncLeases_()
+        this.noteStage_()
+        this.scheduleRest_()
       }
     })
     /** @type {LoadJob|null} the run that may write; replaced per run */
@@ -400,17 +574,52 @@ export class ModelSession {
     // Behind the `loadState` accessors, which tell the host's subscribers
     // (the drawer's list) and the leases (their LRU tier) of each change.
     this.loadState_ = LoadState.LOADING
+    // `stage()` as the host's subscribers were last told it (`noteStage_`).
+    this.lastStage_ = LoadState.LOADING
     // When the session was last made active (`ModelSessionHost#activate_`):
     // the scene count's LRU, as `lastForegroundAt` is the engine host's.
     this.lastForegroundAt = 0
-    // Set by the host when it makes a kept session active again: the view's
-    // next run shows the kept scene instead of loading (`takeResume`).
-    this.isResumePending = false
+    // Set by the host when it makes a kept session active again: how the
+    // view's next run shows it (a `ReturnKind`, `takeReturn`).
+    this.pendingReturn = null
+    // The view's waits on this session (`LoadJob#whenShown`,
+    // `whenLeftView`), settled as it is shown, left, rested or closed.
+    /** @type {Set<{job: LoadJob, resolve: Function}>} */
+    this.viewWaiters_ = new Set()
+    /** @type {Set<Function>} */
+    this.leftViewWaiters_ = new Set()
+    // A rest asked for and not yet run (`scheduleRest_`).
+    this.isRestScheduled_ = false
     // Why the engine host took this session's engine (`lease.onEvict`), or
-    // null. A model whose engine is gone cannot answer its reads (slice 4
-    // builds the rehydrate), so a session it happened to is not kept, and a
-    // return to one is a new load (`ModelSessionHost#open`).
+    // null; cleared once a rehydrate brings one back (`ensureEngine`). From
+    // slice 4 the scene and state stay and the model's reads rehydrate; with
+    // `disableSessionEviction` a session it happened to is not kept, and a
+    // return to it is a new load (`ModelSessionHost#open`).
     this.evictedFor = null
+    // What a rehydrate opens (`ensureEngine`): the OPFS File the run's engine
+    // opened, with its format, size and entry, as its engine port saw them
+    // (`LoadJob#enginePort`); null when the source was not staged in OPFS (a
+    // buffered `{bytes}` open, which was transferred away), and between runs.
+    this.rehydrateSource = null
+    // The rehydrate in flight, `{promise, lease}`, which every read shares;
+    // and the failure of the last one, which the reads after it are given
+    // rather than a second attempt (one failure, one Sentry event), until the
+    // scene goes or another run begins.
+    this.rehydrating_ = null
+    this.rehydrateFailure_ = null
+    // The scene a rehydrating read model was made for (`swapEvictedReads_`):
+    // a read from one made before the last drop or run is for a model no
+    // longer shown, and is given up rather than rehydrated or reported.
+    this.sceneGeneration_ = 0
+    // Its OPFS entry was replaced under it (a restage): nothing left to
+    // rehydrate from, until the next run (`ensureEngine`).
+    this.isSourceReplaced_ = false
+    // What `load` last loaded, for `reload` (layering.md §4.6).
+    this.source = null
+    // Told when a run of this session has put its model up (`LoadJob#markReady`):
+    // what a binder attaches a reloaded root on (`reload`, layering.md §4.6).
+    /** @type {Set<Function>} */
+    this.readyListeners = new Set()
     // Set on a session made for a model whose kept session could not be
     // shown again (its engine was evicted): the reason, for the view to
     // report the restart once (`takeRestartReason`).
@@ -447,6 +656,36 @@ export class ModelSession {
     return !this.isClosed && this.host.active === this
   }
 
+  /**
+   * Decision 12's stage, for the drawer: the load state, with `caching` for
+   * a session whose model is up (or loaded in the background) while its
+   * GLB writer runs. A run loaded in the background with no writer running
+   * reads `ready`: its model is there, and a return shows it without a load
+   * (`ReturnKind.REJOIN`), though its load state stays LOADING until its
+   * view code finishes on screen. That is a model that writes no artifact
+   * (a mesh format) or whose write failed, so it never rests, and one
+   * whose write is done, just before it rests (`cached`). Never `loading`
+   * once loaded (review of #2446, round 2). A ready session whose engine was
+   * evicted (slice 4) reads `evicted` until a read rehydrates one: its scene
+   * is shown as it is, and its next engine read is slower.
+   *
+   * @return {string} `loading`, `caching`, `ready`, `cached`, `dormant`,
+   *   `paused`, `evicted`, `failed` or `closed`
+   */
+  stage() {
+    if (this.loadState_ === LoadState.READY && this.evictionReason_() !== null) {
+      return LoadState.EVICTED
+    }
+    const isLoadedInBackground = this.loadState_ === LoadState.LOADING && this.job?.isLoaded === true &&
+      !this.isActive()
+    const isLoadedRun = this.loadState_ === LoadState.READY ||
+      (this.loadState_ === LoadState.LOADING && this.job?.isLoaded === true)
+    if (isLoadedRun && this.state.get('isCacheWriteInFlight') === true) {
+      return 'caching'
+    }
+    return isLoadedInBackground ? LoadState.READY : this.loadState_
+  }
+
   /** @return {string} a LoadState */
   get loadState() {
     return this.loadState_
@@ -459,17 +698,49 @@ export class ModelSession {
     }
     this.loadState_ = loadState
     this.syncLeases_()
+    this.scheduleRest_()
     this.host.notify_()
   }
 
   /**
+   * `job`'s view run has ended (`LoadJob#runView`): close the session if it
+   * is kept in the background, `job` is still its run, and no model was
+   * loaded.
+   *
+   * @param {LoadJob} job
+   * @private
+   */
+  closeIfAbandoned_(job) {
+    if (!this.isClosed && !this.isActive() && this.job === job && !job.isLoaded &&
+      this.loadState === LoadState.LOADING) {
+      this.host.close(this.modelKey)
+    }
+  }
+
+  /**
+   * Tell the host's subscribers (the drawer) when `stage()` changed without
+   * a load state change: the run loaded (`LoadJob#markLoaded`), or its GLB
+   * writer started or ended (codex on #2446, round 2).
+   *
+   * @private
+   */
+  noteStage_() {
+    if (this.stage() !== this.lastStage_) {
+      this.host.notify_()
+    }
+  }
+
+  /**
    * Whether the view may show this session again as it is, without a load:
-   * it is open, its model is on screen, and its engine was not taken.
+   * it is open and its model is on screen. From slice 4 whether or not its
+   * engine was evicted: the scene is kept and the reads rehydrate. With
+   * `disableSessionEviction`, only with its engine (3b).
    *
    * @return {boolean}
    */
   isResumable() {
-    return !this.isClosed && this.loadState === LoadState.READY && this.evictionReason_() === null
+    return !this.isClosed && this.loadState === LoadState.READY &&
+      (isSessionEvictionOn() || this.evictionReason_() === null)
   }
 
   /**
@@ -495,14 +766,148 @@ export class ModelSession {
   }
 
   /**
-   * Whether the view's next run is a return to this kept session; once.
+   * Whether this session, left in the background, may be shown again with
+   * its run in flight (`ReturnKind.REJOIN`): it is still loading, or loaded
+   * with the view's finish waiting for it, under the view bound now (the
+   * waiting finish is that view's own code), with its engine.
    *
    * @return {boolean}
    */
-  takeResume() {
-    const isPending = this.isResumePending
-    this.isResumePending = false
-    return isPending
+  isRejoinable() {
+    return !this.isClosed && this.loadState === LoadState.LOADING && this.job !== null &&
+      this.job.isRunCurrent() && !this.job.hasLeft && this.evictionReason_() === null &&
+      this.view === this.host.view
+  }
+
+  /**
+   * How the view's next run shows this session, made active again by the
+   * host (a `ReturnKind`), or null for a load; once.
+   *
+   * @return {string|null}
+   */
+  takeReturn() {
+    const kind = this.pendingReturn
+    this.pendingReturn = null
+    return kind
+  }
+
+  /**
+   * Resolve when this session leaves the view (`ModelSessionHost#leave`) or
+   * closes: at once when it is not the active one. CadView's onViewer stops
+   * waiting on a run there, so the next model's load does not wait for one
+   * that finishes in the background (slice 3b-ii).
+   *
+   * @return {Promise<void>}
+   */
+  whenLeftView() {
+    if (!this.isActive()) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => this.leftViewWaiters_.add(resolve))
+  }
+
+  /** @private */
+  settleLeftView_() {
+    const waiters = [...this.leftViewWaiters_]
+    this.leftViewWaiters_.clear()
+    waiters.forEach((resolve) => resolve())
+  }
+
+  /**
+   * Answer the view's `whenShown` waits that can be answered now: shown
+   * again (true), or the run no longer the session's (false).
+   *
+   * @private
+   */
+  settleViewWaiters_() {
+    for (const waiter of [...this.viewWaiters_]) {
+      if (waiter.job.isCurrent() && waiter.job.isViewJoined) {
+        this.viewWaiters_.delete(waiter)
+        waiter.resolve(true)
+      } else if (!waiter.job.isRunCurrent() || waiter.job.hasLeft) {
+        this.viewWaiters_.delete(waiter)
+        waiter.resolve(false)
+      }
+    }
+  }
+
+  /**
+   * Whether this session, in the background, has finished what decision 12
+   * says it finishes before it rests: its run loaded its model, its GLB
+   * writer is done and left an artifact to come back from, and nothing of
+   * the model lives only in the scene (no edit applied: an edited model
+   * writes no artifact of its edits, model-edit.md). Its engine was not
+   * taken (that is an eviction, `onEngineEvicted_`).
+   *
+   * @return {boolean}
+   * @private
+   */
+  mayRest_() {
+    return !this.isClosed && !this.isActive() && this.host.held.has(this.id) &&
+      this.job?.isLoaded === true && this.job.isRunCurrent() &&
+      (this.loadState === LoadState.LOADING || this.loadState === LoadState.READY) &&
+      this.state.get('isCacheWriteInFlight') !== true && this.state.get('glbArtifact') !== null &&
+      appliedOps(this.state.get('editLog')).length === 0 && this.evictionReason_() === null
+  }
+
+  /**
+   * Rest once the conditions hold (`mayRest_`), but not before the model on
+   * screen is up and the page is idle (`ModelSessionHost#whenForegroundSettled_`):
+   * the rest disposes the scene and terminates the worker, a main-thread
+   * cost that, run at the leave, landed on the start of the next model's
+   * load (~150 ms of its ready on the Momentum A/B, the same as a close at
+   * the switch; review on #2446). Waiting also lets the GLB writer that
+   * clears its in-flight flag leave its `finally`, whose source spill must
+   * not meet an engine already let go. The conditions are read again when
+   * it runs: a return in between keeps the session as it is.
+   *
+   * @private
+   */
+  scheduleRest_() {
+    if (this.isRestScheduled_ || !this.mayRest_()) {
+      return
+    }
+    this.isRestScheduled_ = true
+    this.host.whenForegroundSettled_(() => {
+      this.isRestScheduled_ = false
+      if (this.mayRest_()) {
+        this.rest_()
+      }
+    })
+  }
+
+  /**
+   * Rest (decision 12, option D on #2445's follow-up): `dropScene()`, taken
+   * by a session that finished its load and GLB write in the background, so
+   * a return, a GLB cache-hit run of this session (`ReturnKind.RELOAD`),
+   * shows its kept state again.
+   *
+   * @private
+   */
+  rest_() {
+    this.dropScene()
+    this.loadState = LoadState.CACHED
+  }
+
+  /**
+   * Go dormant (slice 4, layering.md §4.5 "The scene count is the session
+   * host's"): `dropScene()`, taken because the scene count is over, and
+   * counted once (engine-worker.md §5.5, "Session dropped to the scene
+   * tier"): its leases are released, not evicted, so the engine host counts
+   * nothing of it.
+   *
+   * @private
+   */
+  goDormant_() {
+    const tier = SCENE_TIERS[sceneTier(this)]
+    const source = this.rehydrateSource
+    this.dropScene()
+    this.loadState = LoadState.DORMANT
+    this.host.reportEvent?.('session_dormant', {
+      tier,
+      format: source?.format ?? 'other',
+      size_class: source ? sizeClass(source.sourceBytes) : 'unknown',
+    })
   }
 
   /**
@@ -550,12 +955,23 @@ export class ModelSession {
 
   /**
    * The engine host took one of this session's engines (`lease.onEvict`:
-   * admission's count or budget, or the OPFS entry it reads being replaced).
-   * The engine is gone; the scene and the state stay. A run still loading
-   * can go no further and is given up. The session is not kept past its
-   * next leave, and a return to it is a new load, reported then
-   * (`ModelSessionHost#open`): reading the model again from its artifact is
-   * slice 4's rehydrate.
+   * admission's count or budget, or the OPFS entry it reads being replaced),
+   * whatever the reason. The engine is gone; the scene and the state stay,
+   * and never go from here: dropping a scene is the scene count's
+   * (`ModelSessionHost#holdSceneCount_`), a bound of its own (layering.md
+   * §4.5). So:
+   *
+   * - a model on screen or ready in the background swaps its reads to one
+   *   that rehydrates an engine on demand (`swapEvictedReads_`), and a
+   *   return shows it as it is (`ReturnKind.RESUME`);
+   * - a run still loading can go no further and is given up. In the
+   *   background the session is paused ("paused — will resume"): its
+   *   partial scene stays until a return loads it again, which reports why
+   *   (`takeRestartReason`).
+   *
+   * With `disableSessionEviction`, slice 3b's: in the background the scene
+   * and the run go with the engine (`LoadState.EVICTED`), and a return
+   * loads it again and reports why.
    *
    * @param {object} lease the EngineLease
    * @param {{reason: string}} info
@@ -566,10 +982,238 @@ export class ModelSession {
       return
     }
     this.evictedFor = reason
+    if (reason === EvictReason.RESTAGE) {
+      this.rehydrateSource = null
+      this.isSourceReplaced_ = true
+    }
+    const isBackground = !this.isActive() && this.host.held.has(this.id)
+    if (!isSessionEvictionOn()) {
+      if (this.loadState_ === LoadState.LOADING) {
+        this.job?.leave()
+      }
+      if (isBackground) {
+        this.dropScene()
+        this.loadState = LoadState.EVICTED
+        return
+      }
+      this.host.notify_()
+      return
+    }
     if (this.loadState_ === LoadState.LOADING) {
       this.job?.leave()
+      if (isBackground) {
+        this.loadState = LoadState.PAUSED
+        return
+      }
+    } else {
+      this.swapEvictedReads_()
     }
     this.host.notify_()
+  }
+
+  /**
+   * Point the session's model at a read model that rehydrates an engine on
+   * demand (session/rehydratingEngine.js), in place of an engine that is no
+   * longer one of its live leases'. Idempotent: run by `onEngineEvicted_`,
+   * and by a return in the window before it (the lease is marked evicted at
+   * once, `onEvict` runs only once the engine's close settles:
+   * `evictionReason_`). A model with no engine (a mesh format, a GLB cache
+   * hit) reads from what it carries and is left as it is.
+   *
+   * @private
+   */
+  swapEvictedReads_() {
+    const liveEngines = new Set([...this.leases].map((lease) => lease.engine).filter(Boolean))
+    for (const key of ['model', 'indexedModel']) {
+      const model = this.state.get(key)
+      const engine = model?.engine
+      if (engine && !engine.isRehydrating && !liveEngines.has(engine)) {
+        const generation = this.sceneGeneration_
+        attachEngineReads(model, makeRehydratingEngine(engine, () => this.ensureEngine(generation),
+          () => this.host.engineHost?.reconcile?.()))
+      }
+    }
+  }
+
+  /**
+   * The model's live engine lease, rehydrated if it has none (layering.md
+   * §4.5, engine-worker.md §5.3 "Rehydrate, lazily"): an engine acquired with
+   * `purpose: 'rehydrate'` (the engine host evicts none such until its first
+   * `update({phase: 'ready'})`), opened index-only from the source the run's
+   * engine opened (`rehydrateSource`), from the index sidecar that load wrote
+   * where there is one, else by a parse; never pumped, since the geometry is
+   * already in the scene. One rehydrate however many reads ask at once.
+   *
+   * Reported (CLAUDE.md "Reported Conditions"; engine-worker.md §5.5): a
+   * rehydrate is counted on success (`engine_rehydrated`, sidecar or
+   * re-parse), an impossible one too (`engine_rehydrate_unavailable`); a
+   * failed one is captured here, once, on the page (`captureRehydrateFailure`,
+   * Sentry: a model that loaded once and cannot be reopened is a bug), and
+   * the reads after it are given that failure until the scene goes or a new
+   * run begins.
+   *
+   * The OPFS entry being replaced (`whenEntryFree`'s `restage`, layering.md
+   * §4.7) ends the source too: the File the run opened is a snapshot of the
+   * entry, which reads fail on once it is written, and a parse of the new
+   * entry would answer for another version of the model than the one shown.
+   * So a restage, of a live lease or of a rehydrate still opening, makes the
+   * reads after it unavailable (`entryGone`), counted, never Sentry. The
+   * restage is not held for a rehydrate (codex on #2448): the write is the
+   * foreground's staging, which would wait on a background open (a whole
+   * parse, where there is no sidecar) of a source it is about to replace.
+   *
+   * @param {number} [generation] the scene the asking read model was made
+   *   for (`swapEvictedReads_`); a read from an earlier one is given up
+   *   (`LoadAbortedError`)
+   * @return {Promise<object>} the live EngineLease
+   */
+  ensureEngine(generation = this.sceneGeneration_) {
+    if (generation !== this.sceneGeneration_ || this.isClosed) {
+      return Promise.reject(new LoadAbortedError())
+    }
+    for (const lease of this.leases) {
+      if (lease.state === LeaseState.LIVE && lease.engine && lease.modelKey === this.modelKey) {
+        return Promise.resolve(lease)
+      }
+    }
+    if (this.rehydrating_ !== null) {
+      return this.rehydrating_.promise
+    }
+    if (this.rehydrateFailure_ !== null) {
+      return Promise.reject(this.rehydrateFailure_)
+    }
+    if ([...this.leases].some(isRestaged)) {
+      this.rehydrateSource = null
+      this.isSourceReplaced_ = true
+    }
+    const source = this.rehydrateSource
+    if (source === null) {
+      const error = new RehydrateUnavailableError()
+      this.rehydrateFailure_ = error
+      this.host.reportEvent?.('engine_rehydrate_unavailable', {why: this.isSourceReplaced_ ? 'entryGone' : 'noSource'})
+      return Promise.reject(error)
+    }
+    const attempt = {lease: null}
+    const startedAt = this.host.now()
+    attempt.promise = this.rehydrate_(source, attempt).then((lease) => {
+      this.rehydrating_ = null
+      this.evictedFor = null
+      this.host.reportEvent?.('engine_rehydrated', {
+        via: lease.rehydratedFrom,
+        format: source.format ?? 'other',
+        size_class: sizeClass(source.sourceBytes),
+        ms_bucket: msBucket(this.host.now() - startedAt),
+      })
+      this.host.notify_()
+      return lease
+    }, (error) => {
+      // An attempt forgotten meanwhile (forgetRehydrate_: a dropScene, a new
+      // run, a close) is another scene's: whatever it failed with is dropped,
+      // never cached over the scene that replaced it nor reported (codex on
+      // #2448).
+      const isCurrent = this.rehydrating_ === attempt
+      if (isCurrent) {
+        this.rehydrating_ = null
+      }
+      if (isCurrent && isRestaged(attempt.lease)) {
+        // Given up for its entry's restage: the read that asked retries once
+        // (rehydratingEngine.js) and is told the source is gone.
+        this.rehydrateSource = null
+        this.isSourceReplaced_ = true
+      }
+      attempt.lease?.release()
+      if (!isCurrent) {
+        throw new LoadAbortedError()
+      }
+      if (!(error instanceof LoadAbortedError)) {
+        this.rehydrateFailure_ = error
+        const mode = error?.engineFailure?.sourceMode ?? error?.sourceMode ?? null
+        this.host.captureRehydrateFailure?.(error, {
+          via: rehydrateVia(mode),
+          kind: error?.engineFailure?.code ?? error?.name ?? 'Error',
+          source: mode?.mode ?? 'unknown',
+        })
+      }
+      throw error
+    })
+    this.rehydrating_ = attempt
+    return attempt.promise
+  }
+
+  /**
+   * Acquire and open the rehydrate's engine (`ensureEngine`).
+   *
+   * @param {object} source `rehydrateSource`
+   * @param {{lease: (object|null)}} attempt where the lease is put as it
+   *   lands, so a failure or a drop meanwhile releases it
+   * @return {Promise<object>} the lease, its model open at the index
+   * @private
+   */
+  async rehydrate_(source, attempt) {
+    const lease = await this.host.engineHost.acquire({
+      owner: this.id,
+      modelKey: this.modelKey,
+      entryHint: source.entryHint,
+      format: source.format,
+      sourceBytes: source.sourceBytes,
+      purpose: 'rehydrate',
+      isForeground: this.isActive(),
+    })
+    attempt.lease = lease
+    const isDropped = () => this.isClosed || this.rehydrating_ !== attempt
+    if (isDropped()) {
+      throw new LoadAbortedError()
+    }
+    // No `stream`: the open ends at the index and nothing is pumped
+    // (engineHandler.js#openModel), which finds the sidecar beside the entry.
+    // A failed open throws with its `engineFailure` (WorkerEngine#open).
+    let opened
+    try {
+      opened = await lease.engine.open({file: source.file}, {format: source.format})
+    } catch (error) {
+      // Released (forgetRehydrate_) or evicted while the open was pending:
+      // the engine's close rejects the open with a plain `ENGINE_CLOSED`
+      // error (WorkerEngine#close). That is this attempt given up, as the
+      // checks after a resolved open say, not a failed rehydrate: nothing to
+      // cache, nothing for Sentry (codex on #2448).
+      if (isDropped() || lease.state !== LeaseState.LIVE) {
+        throw new LoadAbortedError()
+      }
+      throw error
+    }
+    if (isDropped() || lease.state !== LeaseState.LIVE) {
+      throw new LoadAbortedError()
+    }
+    lease.rehydratedFrom = rehydrateVia(opened?.sourceMode) === 'sidecar' ? 'sidecar' : 'reparse'
+    if (lease.rehydratedFrom === 'reparse') {
+      // A parse may have buffered the whole file: let it go to windows over
+      // the File, as the load's writer does (Loader.js#spillEngineSource).
+      // Best-effort: a refusal keeps it resident.
+      lease.engine.spill?.(source.file)?.catch?.(() => null)
+    }
+    this.leases.add(lease)
+    lease.onEvict?.((info) => this.onEngineEvicted_(lease, info))
+    // Ready from here: the engine host may evict it again (EngineHost#admit_).
+    lease.update({phase: 'ready'})
+    this.syncLeases_()
+    return lease
+  }
+
+  /**
+   * Forget the rehydrate state of the scene that goes (`dropScene`,
+   * `beginLoad`): a rehydrate in flight is given up and its lease released,
+   * and a failure is forgotten with the scene it was for.
+   *
+   * @private
+   */
+  forgetRehydrate_() {
+    const attempt = this.rehydrating_
+    this.rehydrating_ = null
+    attempt?.lease?.release()
+    this.rehydrateFailure_ = null
+    this.rehydrateSource = null
+    this.isSourceReplaced_ = false
+    this.sceneGeneration_++
   }
 
   /**
@@ -583,6 +1227,12 @@ export class ModelSession {
   leaveView_() {
     this.emitClosing_()
     this.syncLeases_()
+    if (this.job !== null) {
+      this.job.isViewJoined = false
+      // A run still loading goes on in the background (slice 3b-ii): its
+      // reporter gives the page-wide console tee and Sentry scope up.
+      this.job.report?.toBackground?.()
+    }
   }
 
   /**
@@ -645,6 +1295,7 @@ export class ModelSession {
     if (typeof this.host.load !== 'function') {
       throw new Error('ModelSession#load: the host was given no loader')
     }
+    this.source = source
     const isOwnRun = job === null
     const run = isOwnRun ? this.beginLoad({isAbortable: true}) : job
     const attemptReport = report !== undefined ? report :
@@ -695,16 +1346,22 @@ export class ModelSession {
     const job = new LoadJob(this, {isAbortable})
     this.job = job
     this.loadState = LoadState.LOADING
+    // A run of a session already loading (a theme change, the authed retry):
+    // its new run has not loaded yet.
+    this.noteStage_()
     // The previous run's engines go before this one acquires: a theme change
     // and the authed retry run again in the same session, and the viewer that
     // used to free the old run's engine at its dispose holds none any more
     // (layering.md §4.2, "A new run supersedes the last one's engine").
+    // A rehydrate of the last run's model goes with them.
     this.releaseLeases()
+    this.forgetRehydrate_()
+    this.evictedFor = null
     // Likewise its scene content: the new run starts from an empty root
     // rather than drawing the last one's model again beside its own (a theme
     // change rebuilds the viewer, then runs again here; the authed retry runs
     // again into the same viewer).
-    this.dropScene()
+    this.clearRoot_()
     if (previous !== null) {
       // A run starts with no cache write of its session's in flight. The
       // previous run's GLB writer clears the flag through its run's state
@@ -783,13 +1440,95 @@ export class ModelSession {
   /**
    * Tell the closing listeners, then free the root's content
    * (model/disposeRoot.js), leaving it empty for a next run: at each run's
-   * start, and when the view gives up its viewer with no run to follow (no
-   * WebGL). Slice 4 grows this into layering.md §4.6's `dropScene()` (the
-   * leases released too), for `reload` and the scene tier.
+   * start (`beginLoad`), and as the last step of `dropScene`.
+   *
+   * @private
+   */
+  clearRoot_() {
+    this.emitClosing_()
+    disposeModelRoot(this.root)
+  }
+
+  /**
+   * Drop the scene and keep the session (layering.md §4.5, §4.6, §4.9): tell
+   * the closing listeners first (a binder detaches the root: a root is never
+   * disposed while attached), give the run up, release every lease (a worker
+   * terminated) and a rehydrate in flight, free the root's content, run
+   * what was bound for the model shown (its next run binds it again,
+   * `bindCloser`), and reset the fields that name what the load brought up
+   * (`loadedModelState`: the model, its tree, its report, its artifact slot),
+   * so nothing the session holds keeps the dropped model. The rest of the
+   * state (the selection, hides, display, edit log, the loading line) and
+   * `viewState` stay, and the session stays held under its key, so a return
+   * is a run of it that shows them again (`ReturnKind.RELOAD`).
+   *
+   * One path for every drop that keeps the session: a rest (`rest_`), the
+   * scene count's dormancy (`goDormant_`), `reload`, slice 3b's eviction
+   * behind `disableSessionEviction`, and a view that gives up its viewer
+   * with no run to follow (no WebGL). The load state is the caller's.
    */
   dropScene() {
     this.emitClosing_()
+    this.job?.leave()
+    this.releaseLeases()
+    this.forgetRehydrate_()
     disposeModelRoot(this.root)
+    this.runClosers_()
+    this.state.set(loadedModelState())
+  }
+
+  /**
+   * Rebuild the scene without a page reload (layering.md §4.6, agreed with
+   * the create-t300 session; its first user is create's replay, model-edit.md
+   * L3): `dropScene()`, then a run of `load(source)` on the same session from
+   * the source it last loaded, into the same root. A binder detaches at the
+   * drop's `closing` and attaches again on `ready` (`onReady`). With
+   * `keepState` the session's state stays as `dropScene` leaves it, so the
+   * selection, hides, display and edit log survive (and `viewState`);
+   * without it the state goes back to a new session's defaults.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.keepState]
+   * @return {Promise<object>} the model, as `load` resolves it
+   */
+  reload({keepState = true} = {}) {
+    if (this.isClosed) {
+      return Promise.reject(new Error('ModelSession#reload: the session is closed'))
+    }
+    if (this.source === null) {
+      // Only a run through `load` records its source; the view's own runs
+      // call the loader directly (CadView#loadModel), so a reload of one
+      // has none until the view loads through `load`.
+      return Promise.reject(new Error('ModelSession#reload: no source was loaded through this session'))
+    }
+    this.dropScene()
+    if (!keepState) {
+      this.state.set(modelStateDefaults())
+      this.viewState = null
+    }
+    return this.load(this.source)
+  }
+
+  /**
+   * Be told when a run of this session has put its model up (`ready`).
+   *
+   * @param {Function} listener `() => void`
+   * @return {Function} stops telling it
+   */
+  onReady(listener) {
+    this.readyListeners.add(listener)
+    return () => this.readyListeners.delete(listener)
+  }
+
+  /** @private */
+  emitReady_() {
+    for (const listener of [...this.readyListeners]) {
+      try {
+        listener()
+      } catch (e) {
+        console.warn('ModelSession: a ready listener failed:', e)
+      }
+    }
   }
 
   /** @private */
@@ -815,6 +1554,18 @@ export class ModelSession {
     }
   }
 
+  /** @private */
+  runClosers_() {
+    for (const closer of this.closers) {
+      try {
+        closer()
+      } catch (e) {
+        console.warn('ModelSession: a closer failed:', e)
+      }
+    }
+    this.closers = []
+  }
+
   /**
    * Close the session: tell its closing listeners (the binder detaches the
    * root), give its run up, run what was bound to it, release its engine
@@ -832,24 +1583,91 @@ export class ModelSession {
     this.emitClosing_()
     this.closingListeners.clear()
     this.job?.leave()
-    for (const closer of this.closers) {
-      try {
-        closer()
-      } catch (e) {
-        console.warn('ModelSession#close: a closer failed:', e)
-      }
-    }
-    this.closers = []
+    // A view still waiting on this session (a finish in the background, a
+    // run raced against its leave) stops waiting.
+    this.settleViewWaiters_()
+    this.settleLeftView_()
+    this.runClosers_()
     // A worker is terminated; a main-thread engine closes its model and
     // drops its Conway object, which lets its heap be collected once nothing
     // else holds the model.
     this.releaseLeases()
+    this.forgetRehydrate_()
+    this.readyListeners.clear()
     // The root's content, last: at a switch this runs before the viewer it
     // was shown in is disposed (CadView's [modelPath] effect closes, then
     // rebuilds), and that viewer frees only its own things (layering.md §4.9).
     disposeModelRoot(this.root)
     this.host.sessionClosed_(this)
   }
+}
+
+
+/** A rehydrate with nothing to open: the run's source was not staged in OPFS. */
+export class RehydrateUnavailableError extends Error {
+  /** */
+  constructor() {
+    super('ModelSession#ensureEngine: no source to rehydrate the engine from')
+    this.name = 'RehydrateUnavailableError'
+  }
+}
+
+
+/**
+ * @param {object|null|undefined} lease
+ * @return {boolean} whether the engine host ended `lease` because its OPFS
+ *   entry is being replaced (`EngineHost#whenEntryFree`)
+ */
+function isRestaged(lease) {
+  return lease?.state === LeaseState.EVICTED && lease.endReason === EvictReason.RESTAGE
+}
+
+
+/** {@link sceneTier}'s ranks by the engine host's names for them (EvictTier). */
+const SCENE_TIERS = Object.freeze([EvictTier.ARTIFACT, EvictTier.NO_ARTIFACT, EvictTier.CAPTURING, EvictTier.LOADING])
+
+
+/**
+ * A duration as `engine_rehydrated`'s `ms_bucket` (privacy/sessionEventReport.js).
+ *
+ * @param {number} ms
+ * @return {string}
+ */
+function msBucket(ms) {
+  /* eslint-disable no-magic-numbers */
+  if (!Number.isFinite(ms) || ms < 0) {
+    return 'unknown'
+  }
+  if (ms < 1000) {
+    return '<1s'
+  }
+  if (ms < 3000) {
+    return '1-3s'
+  }
+  return ms < 10000 ? '3-10s' : '>=10s'
+  /* eslint-enable no-magic-numbers */
+}
+
+
+/**
+ * @param {object|null} sourceMode an engine open's (engine/sourcePolicy.js)
+ * @return {string} `sidecar` for an open from the index sidecar, `reparse`
+ *   for a parse, `unknown` for an open that said neither
+ */
+function rehydrateVia(sourceMode) {
+  if (!sourceMode) {
+    return 'unknown'
+  }
+  return sourceMode.reason === SourceModeReason.INDEX_REOPEN ? 'sidecar' : 'reparse'
+}
+
+
+/**
+ * @param {*} source
+ * @return {boolean} whether it is a Blob or File (not bytes)
+ */
+function isBlobLike(source) {
+  return typeof source?.slice === 'function' && typeof source?.size === 'number' && !ArrayBuffer.isView(source)
 }
 
 
@@ -869,6 +1687,62 @@ function sceneTier(session) {
     return 2
   }
   return session.state.get('glbArtifact') !== null ? 0 : 1
+}
+
+
+/**
+ * Whether a session loading in the background has had its engine evicted,
+ * the session not yet told: the host marks the lease evicted at once and
+ * calls `onEvict` only once the engine's close settles, up to its timeout
+ * later (`ModelSession#evictionReason_`). Told, the session is paused
+ * (`disableSessionEviction`: evicted), and a return is a RELOAD of it. A
+ * return in the window found it neither rejoinable (its engine is going) nor
+ * dropped, so it was closed and a new session opened: its kept state lost,
+ * its parse begun again from nothing rather than from its sidecar (owner's
+ * preview test of #2448, a return to a large IFC mid-parse). It is a RELOAD
+ * too: the run the return begins releases the dying lease, so its late
+ * `onEvict` finds nothing to change.
+ *
+ * @param {ModelSession} session
+ * @return {boolean}
+ */
+function isLoadEvictedUntold(session) {
+  return session.loadState === LoadState.LOADING && session.evictedFor === null &&
+    session.evictionReason_() !== null
+}
+
+
+/**
+ * How a session kept in the background is shown again, or null when it
+ * cannot be, and the return is a new session: with `disableSessionEviction`,
+ * one whose engine was taken while it was ready, the eviction not yet told
+ * (`ModelSession#evictionReason_`).
+ *
+ * @param {ModelSession} session
+ * @return {string|null} a ReturnKind
+ */
+function returnKindOf(session) {
+  if (session.isClosed) {
+    return null
+  }
+  if (isRunDropped(session.loadState) || isLoadEvictedUntold(session)) {
+    return ReturnKind.RELOAD
+  }
+  if (session.isResumable()) {
+    return ReturnKind.RESUME
+  }
+  return session.isRejoinable() ? ReturnKind.REJOIN : null
+}
+
+
+/**
+ * @param {ModelSession} session
+ * @return {boolean} whether it holds a scene or builds one: what the scene
+ *   count counts. One at rest, dormant or evicted (3b) holds neither; a
+ *   paused one keeps the scene its load had built.
+ */
+function hasSceneOrRun(session) {
+  return session.loadState === LoadState.PAUSED || !isRunDropped(session.loadState)
 }
 
 
@@ -917,6 +1791,8 @@ export class ModelSessionHost {
     this.load = null
     this.env = {}
     this.projection = null
+    this.reportEvent = null
+    this.captureRehydrateFailure = null
     /** @type {ModelSession|null} the session the view is bound to */
     this.active = null
     // The view bound last (`bindView`): a remount binds the next view before
@@ -929,7 +1805,41 @@ export class ModelSessionHost {
     /** @type {Set<Function>} `subscribe`'s */
     this.listeners = new Set()
     this.now = options.now ?? (() => Date.now())
+    // `(fn) => void`: run `fn` once the page is idle (a background rest,
+    // `whenForegroundSettled_`); tests inject their own.
+    this.whenIdle = options.whenIdle ?? whenPageIdle
     this.configure(options)
+  }
+
+  /**
+   * Run `fn` once the session on screen is not loading (none, or its load
+   * ended either way) and then the page is idle: when a background session
+   * may rest without its dispose landing on the shown model's load
+   * (`ModelSession#scheduleRest_`).
+   *
+   * Asked again once idle: a session that may rest already when it is left
+   * asks from inside `leave`, where no session is active yet, so the next
+   * model's load begins after the first ask; without the second, the rest
+   * ran under that load (and, in slice 4, before the scene count could make
+   * it dormant).
+   *
+   * @param {Function} fn
+   * @private
+   */
+  whenForegroundSettled_(fn) {
+    const isSettled = () => this.active === null || this.active.loadState !== LoadState.LOADING
+    const onIdle = () => (isSettled() ? fn() : this.whenForegroundSettled_(fn))
+    if (isSettled()) {
+      this.whenIdle(onIdle)
+      return
+    }
+    const listener = () => {
+      if (isSettled()) {
+        this.listeners.delete(listener)
+        this.whenIdle(onIdle)
+      }
+    }
+    this.listeners.add(listener)
   }
 
   /**
@@ -957,10 +1867,18 @@ export class ModelSessionHost {
    * @param {object} [options.projection] `{bind(session), unbind(), write(partial)}`:
    *   shows the active session in the store (store/modelProjection.js), and
    *   writes through it while a session is active (ModelSession#writeState)
+   * @param {Function} [options.reportEvent] `(event, fields) => void`: counts
+   *   an expected, self-healing session event (`session_dormant`,
+   *   `engine_rehydrated`, `engine_rehydrate_unavailable`), closed fields
+   *   only (app/sessionEvent.js). Injected: this layer reaches no reporting
+   *   module
+   * @param {Function} [options.captureRehydrateFailure] `(error, {kind,
+   *   source}) => void`: a failed rehydrate, to Sentry
+   *   (app/reportRehydrateFailure.js)
    * @return {ModelSessionHost} this
    */
-  configure({onForget, makeReport, engineHost, load, env, projection} = {}) {
-    const given = {onForget, makeReport, engineHost, load, env, projection}
+  configure({onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure} = {}) {
+    const given = {onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure}
     for (const [key, value] of Object.entries(given)) {
       if (value !== undefined) {
         this[key] = value
@@ -1039,9 +1957,29 @@ export class ModelSessionHost {
     // new session here too.
     this.leave(left, {mayKeep: left?.modelKey !== modelKey})
     const kept = this.heldOf_(modelKey)
-    if (kept !== null && kept.isResumable()) {
+    const returnKind = kept === null ? null : returnKindOf(kept)
+    if (returnKind !== null) {
+      if (returnKind === ReturnKind.RELOAD) {
+        // Its run, or its engine and scene, went in the background; the run
+        // the view begins reads the model again into the same session, its
+        // state kept. From the artifact after a rest or dormancy; from the
+        // source (its sidecar, where its parse wrote one) after a load was
+        // paused or (3b) evicted, which says why once (`takeRestartReason`).
+        const isRestart = kept.loadState === LoadState.EVICTED || kept.loadState === LoadState.PAUSED ||
+          isLoadEvictedUntold(kept)
+        kept.restartReason = isRestart ? kept.evictionReason_() : null
+        kept.evictedFor = null
+      } else if (returnKind === ReturnKind.RESUME && kept.evictionReason_() !== null) {
+        // Shown as it is over an evicted engine (slice 4): its reads
+        // rehydrate one, even in the window before `onEvict` is told.
+        kept.swapEvictedReads_()
+      }
       kept.view = this.view
-      kept.isResumePending = true
+      kept.pendingReturn = returnKind
+      if (returnKind === ReturnKind.RELOAD) {
+        // It builds a scene again.
+        this.holdSceneCount_(kept)
+      }
       this.activate_(kept)
       this.onForget?.({isSwitch: true, left, isReturn: true})
       return kept
@@ -1077,20 +2015,42 @@ export class ModelSessionHost {
    * The scene count (layering.md §4.5, "The scene count is the session
    * host's"), before the new session's load acquires: while the sessions
    * holding or building a scene, `incoming` with them, are more than
-   * `limits().maxScenes`, close the background one that loses least. Going
-   * first is what makes room for the engine host's own admission, so it
-   * chooses no second owner while the two limits are equal. A mesh session
-   * holds no lease, so only this bounds it.
+   * `limits().maxScenes`, make the background one that loses least dormant
+   * (slice 4, `ModelSession#goDormant_`: its scene and engines dropped, its
+   * state kept). Going first is what makes room for the engine host's own
+   * admission, so it chooses no second owner while the two limits are equal.
+   * A mesh session holds no lease, so only this bounds it. This is the only
+   * place a scene is dropped for the count: an engine eviction never drops
+   * one (`onEngineEvicted_`).
+   *
+   * With `disableSessionEviction` the step is slice 3b's close, and a
+   * session waiting to rest rests instead, so its state is kept where the
+   * close would drop it.
    *
    * @param {ModelSession} incoming
    * @private
    */
   holdSceneCount_(incoming) {
     const maxScenes = this.engineHost?.limits?.().maxScenes ?? 1
+    const isDormancyOn = isSessionEvictionOn()
     for (;;) {
-      const sessions = [...this.held.values()]
+      // A session at rest or evicted holds no scene (slice 3b-ii).
+      const sessions = [...this.held.values()].filter((session) => session === incoming || hasSceneOrRun(session))
       if (sessions.length <= maxScenes) {
         return
+      }
+      // Under the kill switch, over the count, a session waiting to rest
+      // (`scheduleRest_` defers it while the model on screen loads) rests now
+      // rather than being closed: its state is kept, where the close below
+      // would drop it. Only when over: under the count its rest waits, and
+      // does not land on the start of `incoming`'s load (3b-ii). With
+      // dormancy on, the drop below keeps the state too, so the victim is
+      // chosen by tier alone.
+      const waiting = isDormancyOn ? undefined :
+        sessions.find((session) => session !== incoming && session.mayRest_())
+      if (waiting !== undefined) {
+        waiting.rest_()
+        continue
       }
       let victim = null
       for (const session of sessions) {
@@ -1105,7 +2065,11 @@ export class ModelSessionHost {
       if (victim === null) {
         return
       }
-      victim.close()
+      if (isDormancyOn) {
+        victim.goDormant_()
+      } else {
+        victim.close()
+      }
     }
   }
 
@@ -1140,7 +2104,9 @@ export class ModelSessionHost {
     if (session === null || session === undefined) {
       return
     }
-    const isKept = mayKeep && !session.isClosed && session.isResumable() &&
+    // Ready with its engine (slice 3b-i), or still loading with its run
+    // current (3b-ii: it finishes its load and its GLB write, then rests).
+    const isKept = mayKeep && !session.isClosed && (session.isResumable() || session.isRejoinable()) &&
       this.engineHost?.mayKeepInBackground?.(session.id) === true
     if (isKept) {
       session.leaveView_()
@@ -1152,20 +2118,27 @@ export class ModelSessionHost {
       session.syncLeases_()
       this.projection?.unbind()
     }
+    session.settleLeftView_()
+    // Its rest waits for this: a session is in the background only once it
+    // is not the active one.
+    session.scheduleRest_()
     this.notify_()
   }
 
   /**
    * The drawer's list (layering.md §4.5, "The drawer's surface"): every
-   * session the host holds, in the order opened. Plain data.
+   * session the host holds, in the order opened. Plain data. `stage` is
+   * decision 12's: loading → caching → cached (at rest) → evicted, and
+   * ready or failed.
    *
-   * @return {Array<{modelKey: string, path: (string|null), loadState: string, isActive: boolean}>}
+   * @return {Array<{modelKey: string, path: (string|null), loadState: string, stage: string, isActive: boolean}>}
    */
   sessions() {
     return [...this.held.values()].map((session) => ({
       modelKey: session.modelKey,
       path: session.path,
       loadState: session.loadState,
+      stage: session.stage(),
       isActive: session.isActive(),
     }))
   }
@@ -1181,7 +2154,9 @@ export class ModelSessionHost {
     return [...this.held.values()].map((session) => ({
       id: session.id,
       modelKey: session.modelKey,
+      path: session.path,
       loadState: session.loadState,
+      stage: session.stage(),
       isActive: session.isActive(),
       hasScene: session.root.children.length > 0,
       leases: session.leases.size,
@@ -1203,6 +2178,11 @@ export class ModelSessionHost {
 
   /** @private */
   notify_() {
+    // What the subscribers are told is every session's stage as it is now
+    // (ModelSession#noteStage_ compares against it).
+    for (const session of this.held.values()) {
+      session.lastStage_ = session.stage()
+    }
     for (const listener of [...this.listeners]) {
       try {
         listener()
@@ -1302,4 +2282,20 @@ export function getModelSessionHost() {
  */
 export function resetModelSessionHostForTest() {
   pageSessionHost = null
+}
+
+
+/**
+ * The host's default `whenIdle`: `requestIdleCallback`, bounded so a busy
+ * page still rests its background sessions, or a macrotask where there is
+ * none (Safari before 18, jsdom).
+ *
+ * @param {Function} fn
+ */
+function whenPageIdle(fn) {
+  if (typeof globalThis.requestIdleCallback === 'function') {
+    globalThis.requestIdleCallback(() => fn(), {timeout: REST_IDLE_TIMEOUT_MS})
+    return
+  }
+  setTimeout(fn, 0)
 }

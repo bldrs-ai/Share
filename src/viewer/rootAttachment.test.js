@@ -208,6 +208,33 @@ describe('viewer/ShareViewer#attach and #detach', () => {
     expect(controls.getTarget().toArray()).toEqual([1, 2, 3])
   })
 
+  // Owner's preview test of #2448: the jet-engine sample, left for the
+  // robot-hand sample (its link pose a few centimetres off a small model),
+  // came back zoomed far in. A resume runs no placement, so the range and
+  // clip planes the next model's fit left were applied to the kept pose.
+  it('a filled root comes back with the dolly range and clip planes it was left with', async () => {
+    const {viewer, controls} = makeViewer()
+    const perspective = viewer.IFC.context.ifcCamera.perspectiveCamera
+    perspective.updateProjectionMatrix = jest.fn()
+    const setLimits = ([minDistance, maxDistance, near, far]) => {
+      Object.assign(controls, {minDistance, maxDistance})
+      Object.assign(perspective, {near, far})
+    }
+    const limits = () => [controls.minDistance, controls.maxDistance, perspective.near, perspective.far]
+    const root = createModelRoot()
+    await viewer.attach(root, {statePort: storeStatePort})
+    setLimits([0.1, 100, 0.05, 150])
+    controls.setLookAt(5, 5, 6, 0, 0, 0)
+    const viewState = viewer.detach(root)
+
+    // The next model's fit: a range far smaller than the kept pose's distance.
+    setLimits([0.003, 3, 0.0015, 5])
+    await viewer.attach(root, {viewState, statePort: storeStatePort})
+    expect(limits()).toEqual([0.1, 100, 0.05, 150])
+    expect(perspective.updateProjectionMatrix).toHaveBeenCalled()
+    expect(controls.getPosition().toArray()).toEqual([5, 5, 6])
+  })
+
   it('attaching a filled root with no view state binds its model and paints its selection from the state', async () => {
     const {viewer, scene} = makeViewer()
     const {model, tree} = makeModel()

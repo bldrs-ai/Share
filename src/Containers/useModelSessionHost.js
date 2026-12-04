@@ -1,6 +1,7 @@
 import {useEffect, useRef} from 'react'
 import {recentsLedger} from '../connections/persistence'
-import {reportEngineEviction} from '../app/sessionEvent'
+import {reportRehydrateFailure} from '../app/reportRehydrateFailure'
+import {reportEngineEviction, reportSessionEvent} from '../app/sessionEvent'
 import {getEngineHost} from '../engine/EngineHost'
 import {load} from '../loader/Loader'
 import {LoadReporter} from '../loader/loadProgress'
@@ -56,6 +57,11 @@ export default function useModelSessionHost(onForget) {
     load,
     env: {recents: recentsLedger},
     projection: storeProjection,
+    // Slice 4's conditions (engine-worker.md §5.5): a session gone dormant
+    // and a rehydrate, counted through the same cookieless report; a failed
+    // rehydrate, to Sentry.
+    reportEvent: reportSessionEvent,
+    captureRehydrateFailure: reportRehydrateFailure,
   })
   const isMountedRef = useRef(false)
   useEffect(() => {

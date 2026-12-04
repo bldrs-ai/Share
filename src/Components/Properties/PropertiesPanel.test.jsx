@@ -3,6 +3,7 @@ import {act, fireEvent, render, renderHook, screen, waitFor} from '@testing-libr
 import {captureException} from '@sentry/react'
 import {RouteThemeCtx} from '../../Share.fixture'
 import useStore from '../../store/useStore'
+import {reportRehydrateFailure} from '../../app/reportRehydrateFailure'
 import {MockModel} from '../../utils/IfcMock.test'
 import {PROPERTIES_UNAVAILABLE_MESSAGE} from './Properties'
 import PropertiesPanel, {PROPERTIES_RENDER_FAILED_MESSAGE} from './PropertiesPanel'
@@ -110,6 +111,20 @@ describe('PropertiesPanel contains a failure to show properties', () => {
     expect(captureException).toHaveBeenCalledWith(
       expect.objectContaining({message: 'Unknown reference type'}),
       expect.objectContaining({tags: {component: 'Properties', part: 'table'}, extra: {expressID: 1}}))
+  })
+
+  // Red without the panel's check: the rehydrate failure, captured once
+  // where it failed, is captured again for every read that gets it.
+  it('a table whose engine could not be rehydrated shows the message, and is not reported a second time', async () => {
+    await select(2)
+    render(<PropertiesPanel/>, {wrapper: RouteThemeCtx})
+    expect(await screen.findByText('Second')).toBeInTheDocument()
+    const failure = new Error('engine session closed')
+    reportRehydrateFailure(failure, {via: 'sidecar', kind: 'Error', source: 'windowed'}, {capture: () => undefined})
+    createPropertyTable.mockImplementation(() => Promise.reject(failure))
+    await select(1)
+    expect(await screen.findByText(PROPERTIES_UNAVAILABLE_MESSAGE)).toBeInTheDocument()
+    expect(captureException).not.toHaveBeenCalled()
   })
 
   it('a failure at the swap to the finished model is retried with that model', async () => {

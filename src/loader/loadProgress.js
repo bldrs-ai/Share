@@ -160,9 +160,11 @@ export class LoadReporter {
    *   The state writer of layering.md §4.3. NO_SINK when absent.
    * @param {boolean} [opts.isForeground] whether this run holds the page-wide
    *   state: the console tee (consoleTee.js) and Sentry's scope. A
-   *   background run (a load the user is not looking at; none yet, until
-   *   slice 3b) gets its engine's own log (`engineLog`) but not the page's
-   *   console, and carries its load state on each of its own captures.
+   *   background run (a load the user is not looking at: a session left
+   *   while it loads, slice 3b-ii, `toBackground`; back with `toForeground`
+   *   on a return) gets its engine's own log (`engineLog`) but not the
+   *   page's console, and carries its load state on each of its own
+   *   captures.
    */
   constructor({fileInfo, onStall, sink = NO_SINK, isForeground = true}) {
     this.fileInfo = fileInfo
@@ -430,6 +432,39 @@ export class LoadReporter {
       if (collapsed !== '') {
         this.diagnostics.set(collapsed, (this.diagnostics.get(collapsed) ?? 0) + count)
       }
+    }
+  }
+
+  /**
+   * The run goes on in the background: its session was left while it loads
+   * and kept (open-t200 slice 3b-ii). The page-wide state is the next run's
+   * from here, so give the console tee up (the engine's own log still
+   * counts) and carry this run's load state on its own Sentry captures, as a
+   * run begun in the background does. Idempotent.
+   */
+  toBackground() {
+    if (!this.isForeground) {
+      return
+    }
+    this.isForeground = false
+    releaseConsoleTee(this)
+  }
+
+  /**
+   * The run is shown again: the user came back to its session while it
+   * still loads (slice 3b-ii, LoadJob#joinView). The page-wide state is this
+   * run's again, as for a run begun on screen: it takes the console tee back
+   * while its capture window is open, and its failure stamps Sentry's scope
+   * (attachFailureContext), so CadView's capture carries this load's phase,
+   * not the last foreground load's (codex on #2446). Idempotent.
+   */
+  toForeground() {
+    if (this.isForeground) {
+      return
+    }
+    this.isForeground = true
+    if (this.isCapturing) {
+      takeConsoleTee(this)
     }
   }
 

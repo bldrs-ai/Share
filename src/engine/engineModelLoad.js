@@ -154,7 +154,8 @@ export function makeLoadReads() {
  *   what the file's SUFFIX names, so a label only (see the file header);
  *   null when the caller did not say
  * @param {function(object): Promise<object>} options.acquire `({purpose,
- *   format, sourceBytes}) => Promise<EngineLease>` (engine/EngineHost.js): the
+ *   format, sourceBytes, source}) => Promise<EngineLease>` (engine/EngineHost.js;
+ *   `source` only for a File, the one the load opens): the
  *   lease whose `engine` the load runs on, initialised. Called again only for
  *   the windowed retry after a buffered open ran out of memory (`purpose:
  *   'retry'`), which only an engine that reports a source mode can ask for
@@ -322,8 +323,12 @@ export function createEngineModelLoad({format = null, acquire, report = null, sc
 
     // A spawn is not cancellable: a lease whose engine comes up after the
     // abort is released here, before it is wired or opened.
+    // A File source rides along, so its holder can open the same file again
+    // index-only after an eviction (session/modelSession.js#ensureEngine,
+    // open-t200 slice 4): a File is a reference, not the bytes.
+    const sourceFile = isBlobLike(buffer) ? buffer : null
     const acquireLive = async (purpose) => {
-      const acquiring = acquire({purpose, format, sourceBytes})
+      const acquiring = acquire({purpose, format, sourceBytes, ...(sourceFile === null ? {} : {source: sourceFile})})
       try {
         lease = await untilAborted(acquiring)
       } catch (e) {

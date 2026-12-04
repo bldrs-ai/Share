@@ -393,6 +393,39 @@ describe('engine/EngineHost', () => {
       expect(host.limits().budgetBytes).toBe(4 * GIB)
     })
 
+    // layering.md §4.2: "A rehydrating lease is not evicted until its first
+    // update({phase: 'ready'})" (slice 4). Red without the check: the
+    // rehydrate a read waits on is taken for the next owner.
+    it('does not evict a rehydrate until its holder says it is ready', async () => {
+      host.setLimitsOverride({maxLiveOwners: 2})
+      const rehydrating = await background(1, {phase: 'loading'}, {purpose: 'rehydrate'})
+      // The same tier, and on screen after it: by tier and LRU alone the
+      // rehydrate would go first.
+      const other = await background(2, {phase: 'loading'})
+      await host.acquire({owner: 3, modelKey: 'm3', format: 'ifc'})
+      expect(rehydrating.state, 'the rehydrate, though LRU would choose it').toBe(LeaseState.LIVE)
+      expect(other.state).toBe(LeaseState.EVICTED)
+      rehydrating.update({phase: 'ready'})
+      await host.acquire({owner: 4, modelKey: 'm4', format: 'ifc'})
+      expect(rehydrating.state, 'ready: evictable as any other').toBe(LeaseState.EVICTED)
+    })
+
+    // Codex on #2448: a load let in over the limits because the only owner
+    // left to evict was a rehydrate still opening must not stay over them
+    // until some later acquire. Red without the re-admission on ready: the
+    // other owner stays live, two engines for a cap of one.
+    it('evicts down to the limits when a rehydrate it could not evict reports ready, the rehydrate kept', async () => {
+      host.setLimitsOverride({maxLiveOwners: 1})
+      const rehydrating = await background(1, {phase: 'loading'}, {purpose: 'rehydrate'})
+      const over = await background(2)
+      expect(over.state, 'let in over the cap: nothing else to evict').toBe(LeaseState.LIVE)
+      rehydrating.update({phase: 'ready'})
+      expect(over.state).toBe(LeaseState.EVICTED)
+      expect(rehydrating.state, 'its reads are what it opened for').toBe(LeaseState.LIVE)
+      rehydrating.update({phase: 'ready'})
+      expect(rehydrating.state, 'once, on the first ready').toBe(LeaseState.LIVE)
+    })
+
     it('a test override replaces the numbers it names, and the kill switch still closes every switch', () => {
       host.setLimitsOverride({maxLiveOwners: 2})
       expect(host.limits()).toEqual(expect.objectContaining({maxLiveOwners: 2, maxScenes: 3}))

@@ -78,3 +78,23 @@ export function backgroundSessionsMode() {
   const reason = singleModelReason()
   return reason === null ? 'on' : `off:${reason}`
 }
+
+
+/**
+ * Whether slice 4's eviction and dormancy are on (design/tracks/open-t200/
+ * layering.md §7 "4"): a background session whose engine is evicted keeps
+ * its scene and rehydrates an engine for the reads that need one, and one
+ * over the scene count goes dormant, its state kept. Off, both are slice
+ * 3b's: the over-count session is closed, an evicted one dropped and loaded
+ * again on its return. Only meaningful while background sessions are on
+ * ({@link isBackgroundSessionsOn}); the static flag is the prod rollback and
+ * is read first, as for `disableBackgroundSessions`.
+ *
+ * @return {boolean}
+ */
+export function isSessionEvictionOn() {
+  if (flags?.find((f) => f.name === 'disableSessionEviction')?.isActive) {
+    return false
+  }
+  return !isFeatureEnabled('disableSessionEviction')
+}

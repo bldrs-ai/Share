@@ -210,30 +210,11 @@ export class RootAttachment {
         return
       }
       if (viewState?.visibility) {
-        // The hides go back on the model through the isolator's hide, which
-        // drops a hidden element from the selection, as a hide does. The
-        // state already says what is selected: a selected element the user
-        // then hid with H stays selected (H toggles it back), and putting the
-        // view back must leave the state as the detach did (slice 3b: a
-        // return to a model kept in the background).
-        const selection = this.statePort?.get?.().selectedElements
-        restoreVisibility(isolator, viewState.visibility)
-        if (Array.isArray(selection)) {
-          this.statePort.set({selectedElements: selection})
-        }
+        restoreKeptVisibility(isolator, viewState.visibility, this.statePort)
       }
       isolator.paintSelectionFromState()
     }
-    if (viewState?.planes?.length > 0) {
-      viewer.clipper.setModel(model)
-      for (const {normal, point, direction, offset} of viewState.planes) {
-        viewer.clipper.createFromNormalAndCoplanarPoint(
-          new Vector3().fromArray(normal), new Vector3().fromArray(point), direction, offset)
-      }
-      // Planes on means their arrows drag: the cut-plane menu and the Q key
-      // both turn interaction on with a plane (CutPlaneMenu.jsx, MeshClipper).
-      viewer.clipper.setInteractionEnabled(true)
-    }
+    restorePlanes(viewer, model, viewState?.planes)
     // The look's material settings, which a load applies at its end
     // (Containers/modelPlacement.js); a root attached already filled (slice
     // 4's reload, cap N's return to a model) skips that end, and the look may
@@ -246,9 +227,72 @@ export class RootAttachment {
 
 
 /**
+ * Put the hides and isolation a detach kept back on the isolator's model:
+ * what the attach of a filled root does, and what a load into a root
+ * attached empty does at its end with its kept view state
+ * (Containers/CadView.jsx#applyViewTerms, a return to a session at rest).
+ *
+ * The hides go back on the model through the isolator's hide, which drops a
+ * hidden element from the selection, as a hide does. The state already says
+ * what is selected: a selected element the user then hid with H stays
+ * selected (H toggles it back), and putting the view back must leave the
+ * state as the detach did (slice 3b: a return to a model kept in the
+ * background).
+ *
+ * @param {object} isolator IfcIsolator, bound to the model
+ * @param {object} visibility from a detach's view state
+ * @param {object} [statePort] `{get, set}` over the model's state
+ */
+export function restoreKeptVisibility(isolator, visibility, statePort) {
+  const selection = statePort?.get?.().selectedElements
+  restoreVisibility(isolator, visibility)
+  if (Array.isArray(selection)) {
+    statePort.set({selectedElements: selection})
+  }
+}
+
+
+/**
+ * @param {object|null|undefined} visibility from a detach's view state
+ * @return {boolean} whether it holds a hide or an isolation: a root detached
+ *   before its model was in it keeps none (NO_VISIBILITY)
+ */
+export function hasKeptVisibility(visibility) {
+  return Boolean(visibility) && (visibility.isolation !== null ||
+    visibility.hiddenIds.length > 0 || visibility.hiddenOccurrences.length > 0)
+}
+
+
+/**
+ * Put cut planes a detach kept back in the scene, on `model`: what the
+ * attach of a filled root does, and what a load into a root attached empty
+ * does at its end for the planes its kept view state holds
+ * (Containers/CadView.jsx#applyViewTerms, a return to a session at rest).
+ * World positions, as captured: the model comes back where it was.
+ *
  * @param {object} viewer
- * @return {object|null} `{position, target, zoom, projection}`, each vector as
- *   an array; null without camera controls (a viewer torn down)
+ * @param {object} model
+ * @param {Array<object>|null|undefined} planes from a detach's view state
+ */
+export function restorePlanes(viewer, model, planes) {
+  if (!Array.isArray(planes) || planes.length === 0 || !viewer.clipper) {
+    return
+  }
+  viewer.clipper.setModel(model)
+  for (const {normal, point, direction, offset} of planes) {
+    viewer.clipper.createFromNormalAndCoplanarPoint(
+      new Vector3().fromArray(normal), new Vector3().fromArray(point), direction, offset)
+  }
+  // Planes on means their arrows drag: the cut-plane menu and the Q key
+  // both turn interaction on with a plane (CutPlaneMenu.jsx, MeshClipper).
+  viewer.clipper.setInteractionEnabled(true)
+}
+
+
+/**
+ * @param {object} viewer
+ * @return {object|null} `{position, target, zoom, projection, limits}`, each
+ *   vector as an array; null without camera controls (a viewer torn down)
  */
 function captureCamera(viewer) {
   const controls = viewer.context.getCameraControls()
@@ -266,7 +310,36 @@ function captureCamera(viewer) {
     target: target.toArray(),
     zoom: viewer.context.getCamera?.()?.zoom ?? 1,
     projection: viewer.IFC?.context?.ifcCamera?.projection ?? null,
+    limits: captureLimits(controls, viewer.IFC?.context?.ifcCamera?.perspectiveCamera),
   }
+}
+
+
+/**
+ * The dolly range and clip planes the model's fit sized
+ * (three/cameraLimits.js#applyCameraLimits writes them on the perspective
+ * camera and the controls). They belong with the pose: the viewer's camera is
+ * the page's (single viewer), so by a return the next model's fit, or
+ * `goHome`'s defaults (1–300, near/far 1/2000), are on it. A return that
+ * runs no placement (CadView#resumeSession) would otherwise show the kept
+ * pose against another model's range: from a small model to a large one, the
+ * kept pose sits past `far`, and the first wheel step clamps the dolly to
+ * `maxDistance`, deep inside the model (owner's preview test of #2448: the
+ * jet-engine sample after the robot-hand sample's link pose).
+ *
+ * @param {object} controls camera-controls
+ * @param {object} [camera] the perspective camera
+ * @return {object|null} `{minDistance, maxDistance, near, far}`, or null
+ *   when they can't be read (a test double)
+ */
+function captureLimits(controls, camera) {
+  const limits = {
+    minDistance: controls.minDistance,
+    maxDistance: controls.maxDistance,
+    near: camera?.near,
+    far: camera?.far,
+  }
+  return Object.values(limits).every(Number.isFinite) ? limits : null
 }
 
 
@@ -283,6 +356,18 @@ function restoreCamera(viewer, camera) {
   const controls = viewer.context.getCameraControls()
   if (!controls) {
     return
+  }
+  // Before the pose, as goHome and the fits do: camera-controls clamps the
+  // dolly to the range on the next user input, not at setLookAt.
+  const perspective = ifcCamera?.perspectiveCamera
+  if (camera.limits) {
+    controls.minDistance = camera.limits.minDistance
+    controls.maxDistance = camera.limits.maxDistance
+    if (perspective) {
+      perspective.near = camera.limits.near
+      perspective.far = camera.limits.far
+      perspective.updateProjectionMatrix?.()
+    }
   }
   controls.setLookAt(...camera.position, ...camera.target, false)
   controls.zoomTo?.(camera.zoom, false)

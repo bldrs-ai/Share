@@ -137,6 +137,10 @@ export class EngineLease {
     this.isForeground = meta.isForeground !== false
     this.lastForegroundAt = this.isForeground ? host.now() : 0
     this.phase = 'loading'
+    // A rehydrating lease (`purpose: 'rehydrate'`) is not evicted until its
+    // holder first says it is ready (layering.md §4.2): evicting the engine
+    // a read is waiting on would only start the rehydrate over.
+    this.hasBeenReady = false
     this.hasArtifact = false
     this.queuedBytes = 0
     this.evictListeners = []
@@ -159,7 +163,12 @@ export class EngineLease {
       this.isForeground = isForeground
     }
     if (typeof phase === 'string') {
+      const wasRehydrating = isRehydrating(this)
       this.phase = phase
+      this.hasBeenReady = this.hasBeenReady || phase === 'ready'
+      if (wasRehydrating && !isRehydrating(this)) {
+        this.host.readmit_(this)
+      }
     }
     if (typeof hasArtifact === 'boolean') {
       this.hasArtifact = hasArtifact
@@ -577,17 +586,30 @@ export class EngineHost {
    * incoming load's own owner, are never chosen: when nothing else is left the
    * load goes ahead over the limit, as the owner on screen must load.
    *
-   * @param {EngineLease} incoming not yet in the table
+   * The same pass runs again when a rehydrate first reports ready
+   * (`EngineLease#update`), with that lease as `incoming`: a load let in over
+   * the limits because the only owners left to evict were rehydrates still
+   * opening (`isRehydrating`) is evicted down to them now, rather than at the
+   * next acquire, which may never come (codex on #2448). The rehydrate itself
+   * is not chosen then: its reads are what it was opened for. Once they have
+   * settled, `reconcile()` runs it with no lease incoming and no owner spared
+   * but the foreground (codex on #2448, round 2): a rehydrate a background
+   * session's read asked for goes then, if it is what is over.
+   *
+   * @param {EngineLease|null} incoming the lease being admitted, not yet in
+   *   the table; a live one, already counted, for the re-run; or null for
+   *   `reconcile`
    */
   admit_(incoming) {
     const {maxLiveOwners, budgetBytes} = this.limits()
+    const isCounted = incoming === null || this.leases.get(incoming.id) === incoming
     for (;;) {
       const owners = this.countedOwners_()
-      const isNewOwner = !owners.has(incoming.owner)
+      const isNewOwner = incoming !== null && !owners.has(incoming.owner)
       const isOverCount = owners.size + (isNewOwner ? 1 : 0) > maxLiveOwners
       let reason = isOverCount ? EvictReason.COUNT : null
       if (reason === null && budgetBytes !== null) {
-        let total = this.incomingEstimate_(incoming)
+        let total = isCounted ? 0 : this.incomingEstimate_(incoming)
         for (const leases of owners.values()) {
           for (const lease of leases) {
             total += this.estimate_(lease) ?? 0
@@ -598,12 +620,34 @@ export class EngineHost {
       if (reason === null) {
         return
       }
-      const victim = this.chooseVictim_(owners, incoming.owner)
+      const victim = this.chooseVictim_(owners, incoming?.owner)
       if (victim === null) {
         return
       }
       this.evictOwner_(victim, reason, owners.size)
     }
+  }
+
+  /**
+   * Admission again for a rehydrate that has just reported ready (`admit_`).
+   *
+   * @param {EngineLease} lease
+   */
+  readmit_(lease) {
+    if (lease.state === LeaseState.LIVE && this.leases.get(lease.id) === lease && !lease.isUncounted &&
+      lease.kind !== 'mainThread') {
+      this.admit_(lease)
+    }
+  }
+
+  /**
+   * Evict down to the limits now, with nothing incoming (`admit_`): what a
+   * holder calls once the reads a rehydrate was spared for have settled
+   * (session/rehydratingEngine.js), so nothing it let in over the limits
+   * stays over them.
+   */
+  reconcile() {
+    this.admit_(null)
   }
 
   /**
@@ -622,8 +666,9 @@ export class EngineHost {
 
   /**
    * The background owner to evict: the lowest tier, then the least recently
-   * on screen. Never an owner any of whose leases is in the foreground, and
-   * never `except` (the incoming load's).
+   * on screen. Never an owner any of whose leases is in the foreground or a
+   * rehydrate not yet ready (layering.md §4.2), and never `except` (the
+   * incoming load's).
    *
    * @param {Map<*, Array<EngineLease>>} owners
    * @param {*} except
@@ -632,7 +677,7 @@ export class EngineHost {
   chooseVictim_(owners, except) {
     let best = null
     for (const [owner, leases] of owners) {
-      if (owner === except || leases.some((lease) => lease.isForeground)) {
+      if (owner === except || leases.some((lease) => lease.isForeground || isRehydrating(lease))) {
         continue
       }
       const tier = tierOf(leases)
@@ -779,6 +824,15 @@ export class EngineHost {
     }
     return engine
   }
+}
+
+
+/**
+ * @param {EngineLease} lease
+ * @return {boolean} a rehydrate whose holder has not said it is ready
+ */
+function isRehydrating(lease) {
+  return lease.purpose === 'rehydrate' && !lease.hasBeenReady
 }
 
 

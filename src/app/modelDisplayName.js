@@ -10,7 +10,11 @@
  */
 
 
-import {loadAllRecentFiles} from '../connections/persistence'
+import {
+  loadAllRecentFiles,
+  takePendingModelNameUpdate,
+  updateRecentFileModelTitle,
+} from '../connections/persistence'
 
 
 /**
@@ -42,6 +46,22 @@ export function recentEntryForPath(pathname) {
     return loadAllRecentFiles().find((f) => f.sharePath === pathname || f.id === segment)
   } catch {
     return undefined
+  }
+}
+
+
+/**
+ * Record the name read from a model on its recents entry, once, for the open
+ * that asked for it (`setPendingModelNameUpdate`): the entry of the route
+ * shown, never another's (`takePendingModelNameUpdate` has why).
+ *
+ * @param {string} pathname the route of the model shown
+ * @param {string} modelTitle the name the loader read from it
+ */
+export function recordRecentModelTitle(pathname, modelTitle) {
+  const entry = recentEntryForPath(pathname)
+  if (entry && takePendingModelNameUpdate(entry.id)) {
+    updateRecentFileModelTitle(entry.id, modelTitle)
   }
 }
 
