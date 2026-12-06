@@ -89,3 +89,35 @@ export const SHELL_MOTION_MS = 280
  * changes the sheet's height; a shorter one is a tap and does nothing.
  */
 export const SHEET_DRAG_THRESHOLD = 24
+
+
+/** The path dropdown's width on a desktop (§2.2; the mocks' 320px, as Properties) */
+export const PATH_DROPDOWN_WIDTH = 320
+
+
+/**
+ * The path dropdown's tallest (the mocks' 420px). The tree takes it all,
+ * since its virtualized list needs a definite height to measure; results
+ * shrink to fit.
+ */
+export const PATH_DROPDOWN_MAX_HEIGHT = 420
+
+
+/**
+ * The path dropdown's height on a phone: the mocks' 420px where the screen
+ * has it, else most of what is left under the top bar, so the scene stays
+ * visible under it.
+ */
+export const PATH_DROPDOWN_HEIGHT_PHONE = `min(${PATH_DROPDOWN_MAX_HEIGHT}px, 60vh)`
+
+
+/** The path dropdown's rows (the list/tree switch, a result, Up to parent), from the mocks */
+export const PATH_ROW_HEIGHT = 28
+
+
+/**
+ * The most search results the list draws at once. A search for a type
+ * (`IfcWall`, say) can match thousands of elements, which a plain list
+ * can't draw quickly; the rest are named by a line under it.
+ */
+export const PATH_RESULTS_MAX = 200

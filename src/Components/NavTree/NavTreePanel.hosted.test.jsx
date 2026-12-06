@@ -1,0 +1,183 @@
+/* eslint-disable no-magic-numbers */
+// Express ids and occurrence paths are fixture data, named by the trees they build.
+import React from 'react'
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react'
+import ShareMock from '../../ShareMock'
+import useStore from '../../store/useStore'
+import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES, TITLE} from './NavTreePanel'
+
+
+// The new shell's options on NavTreePanel (design/new/interface-shell.md
+// §2.2, Slice 5): `rootId`, `isHosted` and the host's `navigationMode`. The
+// panel without them is the old shell's, unchanged; the first test pins
+// that.
+
+// jsdom lays nothing out: the panel measures its box with a ResizeObserver
+// and the list's height with clientHeight, so both are given sizes here.
+const WIDTH = 300
+const HEIGHT = 600
+let resizeCallbacks
+
+
+/**
+ * @param {number} expressID
+ * @param {string} name
+ * @param {Array} [children]
+ * @return {object} An IFC-shaped spatial node
+ */
+function node(expressID, name, children = []) {
+  return {expressID, type: 'IFCOBJECT', Name: {value: name}, children}
+}
+
+
+const TOGETHER = node(396, 'Together')
+const STOREY = node(154, 'Level 1', [TOGETHER, node(400, 'Wall A')])
+const ROOT = node(89, 'Project', [node(112, 'Site', [node(139, 'Building', [STOREY])])])
+
+
+/** @return {Array<string>} The labels of the rows drawn, in order */
+function rowLabels() {
+  return screen.queryAllByTestId('NavTreeNode').map((row) => row.getAttribute('data-node-label'))
+}
+
+
+/**
+ * @param {object} props NavTreePanel's props beyond the required ones
+ * @return {object} the render
+ */
+function renderPanel(props = {}) {
+  const result = render(
+    <ShareMock>
+      <NavTreePanel model={{}} pathPrefix='/share/v/p' selectWithShiftClickEvents={jest.fn()} {...props}/>
+    </ShareMock>)
+  // The ResizeObserver's first report, which draws the list.
+  act(() => {
+    resizeCallbacks.forEach((callback) => callback([{contentRect: {width: WIDTH, height: HEIGHT}}]))
+  })
+  return result
+}
+
+
+describe('NavTreePanel, hosted and rooted', () => {
+  let initial
+
+
+  beforeAll(() => {
+    initial = useStore.getState()
+    // Shadows jsdom's Element.prototype.clientHeight (always 0).
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {configurable: true, get: () => HEIGHT})
+  })
+
+  afterAll(() => {
+    delete HTMLElement.prototype.clientHeight
+  })
+
+  beforeEach(() => {
+    resizeCallbacks = []
+    // Records each observer's callback, for the test to report a size.
+    window.ResizeObserver = jest.fn((callback) => {
+      resizeCallbacks.push(callback)
+      return {observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn()}
+    })
+    window.requestAnimationFrame = (callback) => setTimeout(callback, 0)
+    useStore.setState({
+      rootElement: ROOT,
+      elementTypesMap: [
+        {name: 'IFCBUILDINGSTOREY', elements: [STOREY]},
+        {name: 'IFCWALL', elements: [node(400, 'Wall A')]},
+      ],
+      expandedElements: ['89', '112', '139', '154'],
+      expandedTypes: [],
+      selectedElements: [],
+      selectedAnchorIds: [],
+      selectedOccurrencePath: null,
+      selectedSolidExpressId: null,
+      transientTreeNodes: {},
+      viewer: {isolator: {canBeHidden: () => false}},
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    useStore.setState(initial, true)
+    delete window.ResizeObserver
+  })
+
+
+  it('without the new props, is the old panel: its title, its toggle, rooted at the model', () => {
+    renderPanel()
+    expect(screen.getByText(TITLE)).toBeInTheDocument()
+    expect(screen.getByLabelText('spatial-tree')).toBeInTheDocument()
+    expect(rowLabels()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
+    // No row index: that is only for the hosted tree's arrow keys.
+    expect(document.querySelector('[data-row-index]')).toBeNull()
+  })
+
+  it('roots the tree at the node rootId names', () => {
+    renderPanel({rootId: '154'})
+    expect(rowLabels()).toEqual(['Level 1', 'Together', 'Wall A'])
+  })
+
+  it('falls back to the model\'s root for a rootId no node has', () => {
+    renderPanel({rootId: '9999'})
+    expect(rowLabels()[0]).toBe('Project')
+  })
+
+  it('hosted, draws only the tree and follows the host\'s mode, with the type names prettified', () => {
+    const {rerender} = renderPanel({isHosted: true, navigationMode: NAV_MODE_SPATIAL, rootId: '154'})
+    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(screen.queryByLabelText('spatial-tree')).toBeNull()
+    expect(screen.getByRole('group', {name: 'Model structure'})).toBeInTheDocument()
+    rerender(
+      <ShareMock>
+        <NavTreePanel
+          model={{}}
+          pathPrefix='/share/v/p'
+          selectWithShiftClickEvents={jest.fn()}
+          isHosted
+          navigationMode={NAV_MODE_TYPES}
+          rootId='154'
+        />
+      </ShareMock>)
+    // The types tree ignores the root.
+    expect(rowLabels()).toEqual(['Building Storey', 'Wall'])
+  })
+
+  it('hosted, moves between rows with the arrow keys, opening and closing them', async () => {
+    renderPanel({isHosted: true, rootId: '154'})
+    const label = (name) => within(document.querySelector(`[data-node-label="${name}"]`))
+      .getByTestId('NavTreeNodeLabel')
+    label('Level 1').focus()
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowDown'})
+    await act(async () => {})
+    expect(document.activeElement).toBe(label('Together'))
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowDown'})
+    await act(async () => {})
+    expect(document.activeElement).toBe(label('Wall A'))
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowUp'})
+    await act(async () => {})
+    expect(document.activeElement).toBe(label('Together'))
+    // Left on a leaf steps out to its parent.
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowLeft'})
+    await act(async () => {})
+    expect(document.activeElement).toBe(label('Level 1'))
+    // Left on an open row closes it; Right opens it again, then steps in.
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowLeft'})
+    expect(useStore.getState().expandedElements).not.toContain('154')
+    expect(rowLabels()).toEqual(['Level 1'])
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowRight'})
+    expect(useStore.getState().expandedElements).toContain('154')
+    fireEvent.keyDown(document.activeElement, {key: 'ArrowRight'})
+    await act(async () => {})
+    expect(document.activeElement).toBe(label('Together'))
+  })
+
+  it('without isHosted, leaves the arrow keys alone', () => {
+    renderPanel({rootId: '154'})
+    const levelLabel = within(document.querySelector('[data-node-label="Level 1"]')).getByTestId('NavTreeNodeLabel')
+    levelLabel.focus()
+    fireEvent.keyDown(levelLabel, {key: 'ArrowLeft'})
+    expect(useStore.getState().expandedElements).toContain('154')
+    expect(document.activeElement).toBe(levelLabel)
+  })
+})

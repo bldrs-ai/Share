@@ -6,10 +6,12 @@ import DebugDock from '../../Components/DebugDock/DebugDock'
 import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
 import MarkerControl from '../../Components/Markers/MarkerControl'
+import {HASH_PREFIX_NAV_TREE} from '../../Components/NavTree/hashState'
 import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
 import OpenModelDialog from '../../Components/Open/OpenModelDialog'
 import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
 import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
+import {HASH_PREFIX_SEARCH} from '../../Components/Search/hashState'
 import {HASH_PREFIX_VERSIONS} from '../../Components/Versions/hashState'
 import useNotesSync from '../../Components/Notes/useNotesSync'
 import WalkSession from '../../Components/Walk/WalkSession'
@@ -38,6 +40,8 @@ export default function ShellMounts() {
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
+  const isSearchEnabled = useStore((state) => state.isSearchEnabled)
+  const isNavTreeEnabled = useStore((state) => state.isNavTreeEnabled)
   return (
     <>
       {/* Perf + Render panels (backtick, Display > Render...), fixed at the
@@ -61,6 +65,12 @@ export default function ShellMounts() {
       {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
       {isVersionsEnabled && <VersionsSync/>}
       {isOpenEnabled && <OpenDialogMount/>}
+      {/* The path dropdown's two hashes (slice 5, #2465). The dropdown is
+          drawn only while open, so they live here, under the old shell's
+          mount conditions: ControlsGroup mounts SearchControl while search
+          is enabled and NavTreeControl while the nav tree is. */}
+      {isSearchEnabled && <SearchHashSync/>}
+      {isNavTreeEnabled && <NavTreeHashSync/>}
       {/* The bottom bar's Cut and Display content and its effects:
           ElementsControl's CutPlaneMenu and ResidencyControl, hosted
           without their buttons (slice 4). */}
@@ -208,6 +218,35 @@ function VersionsPanelSync() {
   const isVersionsVisible = useStore((state) => state.isVersionsVisible)
   const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
   usePanelSync(PANEL_VERSIONS, isVersionsVisible, setIsVersionsVisible)
+  return null
+}
+
+
+/**
+ * SearchControl's work without its button: the `s` hash kept in step with
+ * `isSearchBarVisible`, which its ControlButtonWithHashState did. Under the
+ * new shell that flag means the path dropdown is open on its results
+ * (Shell/pathDropdownState.js), so a `#s:` link opens it there, and the
+ * flag reads `#s:` initially (SearchSlice) whichever shell is mounted.
+ *
+ * @return {null}
+ */
+function SearchHashSync() {
+  const isSearchBarVisible = useStore((state) => state.isSearchBarVisible)
+  useHashState(HASH_PREFIX_SEARCH, isSearchBarVisible)
+  return null
+}
+
+
+/**
+ * NavTreeControl's work without its button: the `n` hash kept in step with
+ * `isNavTreeVisible`, which means the path dropdown is open on the tree.
+ *
+ * @return {null}
+ */
+function NavTreeHashSync() {
+  const isNavTreeVisible = useStore((state) => state.isNavTreeVisible)
+  useHashState(HASH_PREFIX_NAV_TREE, isNavTreeVisible)
   return null
 }
 

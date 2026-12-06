@@ -61,7 +61,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
           sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
           data-testid='ShellRoot-Main'
         >
-          <TopBar2/>
+          <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
           <Box
             sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
             data-testid='ShellRoot-PanelSlot'

@@ -1,4 +1,4 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {useIsMobile} from '../../Components/Hooks'
@@ -9,6 +9,7 @@ import Capsule from './Capsule'
 import MoreMenu from './MoreMenu'
 import NotesButton from './NotesButton'
 import PathCapsule from './PathCapsule'
+import PathDropdown from './PathDropdown'
 import PropertiesButton from './PropertiesButton'
 import {BAR_INSET, barHeights} from './shellLayout'
 
@@ -38,9 +39,18 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * stage, §3.1). Their buttons are today's toolbar buttons, sized down to
  * the capsule here.
  *
+ * The path dropdown (slice 5, #2465) is mounted here, once, outside the
+ * form factors' two layouts, and hangs from whichever path button is drawn
+ * (PathCapsule's `crumbsRef`). Inside PathCapsule it would be remounted
+ * when a resize crosses the phone breakpoint, since the path capsule moves
+ * between two parents then, and lose what was typed in it.
+ *
+ * @property {string} [pathPrefix] App path prefix, for the tree
+ * @property {Function} [selectWithShiftClickEvents] CadView's tree
+ *   selection, for the dropdown's rows
  * @return {ReactElement}
  */
-export default function TopBar2() {
+export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const isMobile = useIsMobile()
   const theme = useTheme()
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
@@ -49,6 +59,9 @@ export default function TopBar2() {
   const isShareEnabled = useStore((state) => state.isShareEnabled)
   const height = barHeights(isMobile).top
   const capsuleHeight = height - (2 * BAR_INSET)
+  // State, not a ref: a cold `#s:` or `#n:` link opens the dropdown on the
+  // first render that has the button to hang from.
+  const [pathAnchor, setPathAnchor] = useState(null)
   return (
     <Box
       component='header'
@@ -71,7 +84,7 @@ export default function TopBar2() {
     >
       <Capsule height={capsuleHeight} data-testid='TopBar2-Sessions'/>
       {isMobile ?
-        <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled}/> :
+        <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
         <Box
           sx={{
             display: 'flex',
@@ -81,7 +94,7 @@ export default function TopBar2() {
             flex: '0 1 auto',
           }}
         >
-          <PathCapsule height={capsuleHeight}/>
+          <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
           {isPropertiesEnabled && (
             <Capsule height={capsuleHeight}>
               <PropertiesButton size={capsuleHeight}/>
@@ -99,6 +112,11 @@ export default function TopBar2() {
         {(isLoginEnabled && isMobile) && <ProfileControl/>}
         {isMobile && <MoreMenu/>}
       </Capsule>
+      <PathDropdown
+        anchorEl={pathAnchor}
+        pathPrefix={pathPrefix}
+        selectWithShiftClickEvents={selectWithShiftClickEvents}
+      />
     </Box>
   )
 }

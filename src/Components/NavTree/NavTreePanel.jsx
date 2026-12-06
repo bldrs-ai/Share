@@ -1,17 +1,19 @@
 import PropTypes from 'prop-types'
-import React, {ReactElement, useEffect, useState, useRef, useCallback} from 'react'
+import React, {ReactElement, useEffect, useMemo, useState, useRef, useCallback} from 'react'
 import {VariableSizeList} from 'react-window'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {AccountTree as AccountTreeIcon, List as ListIcon} from '@mui/icons-material'
-import {ToggleButton, ToggleButtonGroup, Tooltip} from '@mui/material'
+import {Box, ToggleButton, ToggleButtonGroup, Tooltip} from '@mui/material'
 import {styled} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import {assertDefined} from '../../utils/assert'
+import {prettyType} from '../../utils/ifc'
 import {labelForGeometryId} from '../../utils/geometryLabels'
 import {occurrencePathKey} from '../../utils/occurrencePaths'
 import Panel from '../SideDrawer/Panel'
 import NavTreeNode from './NavTreeNode'
 import {removeHashParams} from './hashState'
+import {findTreePath} from './treeRoot'
 
 
 // Transient rows materialized per "N more…" click (conway#387). Large
@@ -21,15 +23,47 @@ import {removeHashParams} from './hashState'
 const MORE_ROW_BATCH_SIZE = 250
 
 
+/** The spatial tree; the other mode is 'element-types' */
+export const NAV_MODE_SPATIAL = 'spatial-tree'
+
+
+/** The element-types tree */
+export const NAV_MODE_TYPES = 'element-types'
+
+
 /**
  * Nav tree panel component
  *
+ * The old shell's drawer and phone tab use it as it always was: a Panel with
+ * its title, Close and its own Structure / Types toggle, rooted at the
+ * model's root. The new shell's path dropdown (design/new/interface-shell.md
+ * §2.2, Slice 5) hosts it with the three optional props below, and draws the
+ * title, Close and the Structure / Type tabs itself.
+ *
+ * @property {object} model The model, for row names
+ * @property {string} pathPrefix App path prefix
+ * @property {Function} selectWithShiftClickEvents CadView's row selection
+ * @property {string} [rootId] Root the spatial tree at the node this
+ *   treeRoot.js#treeNodeKey names, instead of the model's root. A key no
+ *   node has (the selection moved to another model, or isn't in the tree)
+ *   falls back to the model's root. The types tree ignores it.
+ * @property {boolean} [isHosted] Draw only the tree, without the Panel's
+ *   title, Close and mode toggle; prettify the types tree's type names
+ *   (§2.2); and move between rows with the arrow keys: Up and Down move,
+ *   Right expands (then steps into the first child), Left collapses (then
+ *   steps out to the parent). Enter and Space on a row act as they always
+ *   did (NavTreeNode).
+ * @property {string} [navigationMode] The host's choice of NAV_MODE_SPATIAL
+ *   or NAV_MODE_TYPES; without it the panel's own toggle chooses
  * @return {ReactElement}
  */
 export default function NavTreePanel({
   model,
   pathPrefix,
   selectWithShiftClickEvents,
+  rootId,
+  isHosted = false,
+  navigationMode: hostNavigationMode,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -63,8 +97,9 @@ export default function NavTreePanel({
     selectedOccurrencePath && selectedOccurrencePath.length > 0 ?
       occurrencePathKey(selectedOccurrencePath) : null
 
-  const [navigationMode, setNavigationMode] = useState('spatial-tree')
-  const isNavTree = navigationMode === 'spatial-tree'
+  const [ownNavigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
+  const navigationMode = hostNavigationMode ?? ownNavigationMode
+  const isNavTree = navigationMode === NAV_MODE_SPATIAL
 
   const containerRef = useRef(null)
   const [containerWidth, setContainerWidth] = useState(0)
@@ -101,7 +136,12 @@ export default function NavTreePanel({
 
   const expandedNodeIds = isNavTree ? expandedElements : expandedTypes
   const setExpandedNodeIds = isNavTree ? setExpandedElements : setExpandedTypes
-  const treeData = isNavTree ? rootElement : elementTypesMap
+  // Without a rootId this is rootElement itself, as it always was.
+  const spatialRoot = useMemo(() => {
+    const path = findTreePath(rootElement, rootId)
+    return path ? path[path.length - 1] : rootElement
+  }, [rootElement, rootId])
+  const treeData = isNavTree ? spatialRoot : elementTypesMap
 
   const [visibleNodes, setVisibleNodes] = useState([])
 
@@ -110,9 +150,10 @@ export default function NavTreePanel({
 
   // Flatten the tree into a list of visible nodes
   useEffect(() => {
-    const nodes = getVisibleNodes(treeData, expandedNodeIds, isNavTree, model, transientTreeNodes)
+    const nodes = getVisibleNodes(
+      treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted ? prettyType : undefined)
     setVisibleNodes(nodes)
-  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes])
+  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted])
 
   // Scroll to selected element
   useEffect(() => {
@@ -164,6 +205,127 @@ export default function NavTreePanel({
     }
   }
 
+  // Hosted only: arrow keys move focus between rows (§2.2). The list is
+  // virtualized, so the row to focus may not be drawn until it has been
+  // scrolled to; focusRow scrolls first and then looks for it over the next
+  // few frames.
+  const focusRow = (index) => {
+    if (index < 0 || index >= visibleNodes.length || !listRef.current) {
+      return
+    }
+    listRef.current.scrollToItem(index)
+    let framesLeft = FOCUS_ROW_FRAMES
+    const tryFocus = () => {
+      const target = containerRef.current?.querySelector(
+        `[data-row-index="${index}"] [data-testid="NavTreeNodeLabel"], ` +
+        `[data-row-index="${index}"] [data-testid="NavTreeMoreRow"]`)
+      if (target) {
+        target.focus()
+      } else if (--framesLeft > 0) {
+        requestAnimationFrame(tryFocus)
+      }
+    }
+    tryFocus()
+  }
+  const onHostedKeyDown = (event) => {
+    if (!ROW_KEYS.includes(event.key)) {
+      return
+    }
+    const rowEl = event.target.closest?.('[data-row-index]')
+    if (!rowEl) {
+      return
+    }
+    const index = Number(rowEl.dataset.rowIndex)
+    const entry = visibleNodes[index]
+    if (!entry) {
+      return
+    }
+    event.preventDefault()
+    const {node, depth} = entry
+    const isExpanded = expandedNodeIds.includes(node.nodeId)
+    switch (event.key) {
+      case 'ArrowDown':
+        focusRow(index + 1)
+        break
+      case 'ArrowUp':
+        focusRow(index - 1)
+        break
+      case 'ArrowRight':
+        if (node.hasChildren && !isExpanded) {
+          setExpandedNodeIds([...expandedNodeIds, node.nodeId])
+        } else if (node.hasChildren) {
+          focusRow(index + 1)
+        }
+        break
+      case 'ArrowLeft':
+        if (node.hasChildren && isExpanded) {
+          setExpandedNodeIds(expandedNodeIds.filter((id) => id !== node.nodeId))
+        } else {
+          for (let i = index - 1; i >= 0; i--) {
+            if (visibleNodes[i].depth < depth) {
+              focusRow(i)
+              break
+            }
+          }
+        }
+        break
+      default:
+        break
+    }
+  }
+
+  const list = containerWidth > 0 && (
+    <VariableSizeList
+      ref={listRef}
+      height={containerRef.current.clientHeight} // Dynamically set height
+      width={containerWidth} // Dynamically set width
+      itemCount={visibleNodes.length}
+      itemSize={getItemSize}
+      itemData={{
+        visibleNodes,
+        expandedNodeIds,
+        setExpandedNodeIds,
+        selectedNodeIds: selectedRowIds,
+        selectedOccurrencePathKey,
+        selectedSolidExpressId,
+        selectWithShiftClickEvents,
+        addTransientTreeNodes,
+        model,
+        viewer,
+        setItemSize,
+        isNavTree,
+        isHosted,
+      }}
+    >
+      {RenderRow}
+    </VariableSizeList>
+  )
+
+  if (isHosted) {
+    return (
+      <Box
+        ref={containerRef}
+        role='group'
+        aria-label={isNavTree ? 'Model structure' : 'Element types'}
+        onKeyDown={onHostedKeyDown}
+        sx={{
+          'flexGrow': 1,
+          'height': '100%',
+          'overflowX': 'hidden',
+          // Rows are divs with role button; give them the shell's visible
+          // focus ring (interface-shell.md §3.4).
+          '& [role="button"]:focus-visible': {
+            outline: (theme) => `2px solid ${theme.palette.accent.main}`,
+            outlineOffset: '-2px',
+          },
+        }}
+        data-testid='NavTreePanel'
+      >
+        {list}
+      </Box>
+    )
+  }
+
   return (
     <Panel
       title={TITLE}
@@ -190,31 +352,7 @@ export default function NavTreePanel({
           height: '100%',
         }}
       >
-        {containerWidth > 0 && (
-          <VariableSizeList
-            ref={listRef}
-            height={containerRef.current.clientHeight} // Dynamically set height
-            width={containerWidth} // Dynamically set width
-            itemCount={visibleNodes.length}
-            itemSize={getItemSize}
-            itemData={{
-              visibleNodes,
-              expandedNodeIds,
-              setExpandedNodeIds,
-              selectedNodeIds: selectedRowIds,
-              selectedOccurrencePathKey,
-              selectedSolidExpressId,
-              selectWithShiftClickEvents,
-              addTransientTreeNodes,
-              model,
-              viewer,
-              setItemSize,
-              isNavTree,
-            }}
-          >
-            {RenderRow}
-          </VariableSizeList>
-        )}
+        {list}
       </div>
     </Panel>
   )
@@ -254,9 +392,11 @@ export function compareNodeLabels(a, b) {
  * @param {object} model - The model object
  * @param {object} [transientTreeNodes] - Session-only anonymous-geometry rows
  *   (conway#387), keyed by parent occurrence-path key
+ * @param {Function} [typeLabel] - The types tree's label for a type name
  * @return {Array} nodes
  */
-function getVisibleNodes(treeData, expandedNodeIds, isNavTree, model, transientTreeNodes = {}) {
+function getVisibleNodes(
+  treeData, expandedNodeIds, isNavTree, model, transientTreeNodes = {}, typeLabel = (name) => name) {
   const visibleNodes = []
 
   // Ordering policy discriminant. An IFC / STEP spatial structure (live
@@ -393,7 +533,7 @@ function getVisibleNodes(treeData, expandedNodeIds, isNavTree, model, transientT
     // Types tree
     const mappedTreeData = treeData.map((type) => ({
       nodeId: type.name,
-      label: type.name,
+      label: typeLabel(type.name),
       hasChildren: true,
       children: type.elements.map((elt) => ({
         nodeId: elt.expressID.toString(),
@@ -424,7 +564,10 @@ const RenderRow = ({index, style, data}) => {
     viewer,
     setItemSize,
     isNavTree,
+    isHosted,
   } = data
+  // Hosted only, for the arrow keys to find a row (NavTreePanel#focusRow).
+  const rowIndexAttr = isHosted ? {'data-row-index': index} : {}
 
   const {node, depth} = visibleNodes[index]
   const nodeId = node.nodeId
@@ -509,7 +652,7 @@ const RenderRow = ({index, style, data}) => {
   if (node.isMoreRow === true) {
     const moreIndent = 20
     return (
-      <div style={{...style}}>
+      <div style={{...style}} {...rowIndexAttr}>
         <div
           data-testid='NavTreeMoreRow'
           onClick={handleMoreClick}
@@ -580,7 +723,7 @@ const RenderRow = ({index, style, data}) => {
   }
 
   return (
-    <div ref={rowRef} style={{...style}}>
+    <div ref={rowRef} style={{...style}} {...rowIndexAttr}>
       <NavTreeNode
         node={node}
         depth={depth}
@@ -643,6 +786,14 @@ function Actions({navigationMode, setNavigationMode}) {
 
 export const TITLE = 'Navigation'
 
+
+// The keys a hosted tree moves by (NavTreePanel#onHostedKeyDown).
+const ROW_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']
+
+
+// How many frames focusRow waits for a scrolled-to row to be drawn.
+const FOCUS_ROW_FRAMES = 5
+
 // Exported for tests: exercising the flatten + ordering policy
 // directly beats rendering the whole virtualized panel.
 export {getVisibleNodes as __getVisibleNodesForTest}
@@ -651,4 +802,7 @@ NavTreePanel.propTypes = {
   model: PropTypes.object.isRequired,
   pathPrefix: PropTypes.string,
   selectWithShiftClickEvents: PropTypes.func.isRequired,
+  rootId: PropTypes.string,
+  isHosted: PropTypes.bool,
+  navigationMode: PropTypes.oneOf([NAV_MODE_SPATIAL, NAV_MODE_TYPES]),
 }
