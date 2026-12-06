@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side) and 5 (the path dropdown) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side), 5 (the path dropdown) and 6 (the Sessions drawer and the Bldrs menu) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -88,7 +88,9 @@ A left column, 264px, beside everything else (not over the canvas). Header "Sess
 
 On a phone it slides in full screen and closes on a pick.
 
-Session rows, marks and the current-session tag need sessions as data, which don't exist yet (§4 (c)). Until they do, the drawer lists projects and their models from `store/WorkspaceSlice.js`, which is what `ProjectsDrawer.jsx` lists today (open decision D8).
+Session rows, marks and the current-session tag need sessions as data, which don't exist yet (§4 (c)). Until they do, the drawer lists projects and their models from `store/WorkspaceSlice.js`, which is what `ProjectsDrawer.jsx` lists today (D8, decided).
+
+**The owner's framing (2026-12-06):** the Sessions drawer and the workspace's ProjectsDrawer are one drawer with a different grouping. Without sessions it lists models grouped by project plus a default Recents group. Once sessions exist as data, models are no longer listed on their own: each session row shows a model count and expands to an indented sub-list of the models it uses. The grouping is one seam, `Components/Workspace/groupByProject.js`, which both drawers draw from; a session grouping is a second function over the same rows (Slice 6, "As built").
 
 ### 2.6 Chat
 
@@ -228,13 +230,13 @@ Owner: the owner decides each; the proposal is this doc's.
 | # | Decision | Proposal |
 |---|---|---|
 | D1 | A keyboard way back to a hidden bar | A key (e.g. `.`) toggles both bars, plus Tab into a hidden bar peeks it |
-| D2 | Dark theme values for the new chrome | Ask; the mocks are light only |
+| D2 | Dark theme values for the new chrome | **Decided 2026-12-06:** the MUI dark theme as it stands; no separate values |
 | D3 | How a model added from chat is placed | `open-210` decides (#1251) |
 | D4 | The roster | Hidden until `assist-400` / `share-201` give it data |
 | D5 | Pro-plan state in the model picker | Today's `BotSettings` behaviour until `assist-310` changes it |
 | D6 | The bld chip's meter: plan allowance or context window | Plan allowance, as `CreditsMeter` shows today |
-| D7 | Where the ViewCube toggle, Help and Shortcuts go (the mocks drop them) | ViewCube in the Display card; Help and Shortcuts in the Bldrs menu |
-| D8 | What the Sessions drawer lists until sessions exist | Projects and their models (today's ProjectsDrawer list) |
+| D7 | Where the ViewCube toggle, Help and Shortcuts go (the mocks drop them) | **Decided 2026-12-06,** as proposed, for now: ViewCube in the Display card; Help and Shortcuts in the Bldrs menu |
+| D8 | What the Sessions drawer lists until sessions exist | **Decided 2026-12-06,** as proposed: projects and their models (today's ProjectsDrawer list) |
 | D9 | Model tabs (`open-210`'s plan) or the mocks' `+N` | `+N`; `open-210` revisits with several models |
 | D10 | Does `shell2` imply `assist` | No. The bld chip and `/` exist only where `assist` is on |
 | D11 | Profile menu entries the mock leaves out (Manage Profile, Manage Subscription / Upgrade, "Use my usage to improve Bldrs", "Count my visits") | Keep them all; "Count my visits" must stay (`analytics-consent.md`) |
@@ -287,14 +289,14 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 - `src/FeatureFlags.js#isFeatureEnabled`: an optional query string to read instead of `window.location.search`, so `useShell2` can pass the router's (a MemoryRouter keeps the two apart in unit tests). Both `FEATURE_IMPLICATIONS` are exported for the test that they agree.
 - `src/Components/Notes/NotesControl.jsx`: calls `useNotesSync()` and draws its button.
 
-**Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`; the shell mirrors `LogoMenu`'s dialog and close) until slice 6 brings the Bldrs menu; `NotesControl`'s fetch (`useNotesSync`, gated on `isNotesEnabled` as `OperationsGroup` gates the control) with the `i` hash kept in step, so a placemark link puts its marker down. A cold link's `#c:` is applied by `CadView#bindRoot` with or without `CameraControl`; what needs `CameraControl` is a `#c:` reached without a load (Back, Forward, a same-page link).
+**Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`; the shell mirrors `LogoMenu`'s dialog and close; slice 6 keeps this mount as `AboutMount`, which the Bldrs menu opens too); `NotesControl`'s fetch (`useNotesSync`, gated on `isNotesEnabled` as `OperationsGroup` gates the control) with the `i` hash kept in step, so a placemark link puts its marker down. A cold link's `#c:` is applied by `CadView#bindRoot` with or without `CameraControl`; what needs `CameraControl` is a `#c:` reached without a load (Back, Forward, a same-page link).
 
 Two more invisible effects live in the old shell's controls and are mounted here too, each with a hook that the old control and `ShellMounts` both call (as `useNotesSync` is):
 
 - The `refreshAuth` listener, `src/Components/Profile/useRefreshAuthListener.js`, moved unchanged out of `ProfileControl`. A popup sign-in (the anonymous-limit dialog, the reauth modal) ends in the popup, which sets `refreshAuth` and closes; this listener is the only place the page takes the token and tracks the subscription. Without it a popup sign-in never completes under `shell2`. Slice 3 (#2463) mounts `ProfileControl` in the top bar on both form factors, which calls the same hook, and removed `ShellMounts`' mount, or the token would be fetched and the subscription tracked twice per sign-in.
-- Recording the opened model in the workspace, `src/Components/Workspace/useRecordOpenedModel.js`, moved unchanged out of `ProjectsDrawer`. It lists the model under Ungrouped, or adds it to the project an armed "Add model" capture names and disarms the capture. Without it nothing lists an opened model and an armed capture is never consumed. Slice 6 (#2466, the Sessions drawer) takes it over.
+- Recording the opened model in the workspace, `src/Components/Workspace/useRecordOpenedModel.js`, moved unchanged out of `ProjectsDrawer`. It lists the model under Ungrouped, or adds it to the project an armed "Add model" capture names and disarms the capture. Without it nothing lists an opened model and an armed capture is never consumed. It stays in `ShellMounts` after slice 6 (#2466): the Sessions drawer lists what it records but is unmounted while closed.
 
-**Hashes not served until their slice.** With `?feature=shell2`, after slice 1 only `c`, `i` and `m` are live: `c` through `CameraControl` and the load, `m` and the notes fetch behind `i` through `useNotesSync`. (`about` also opens the first-visit dialog on load, because the store opens About for an `#about:` link; its menu and hash writes wait for slice 6.) Every other prefix in §3.5 does nothing until the slice that owns its control lands:
+**Hashes not served until their slice.** With `?feature=shell2`, after slice 1 only `c`, `i` and `m` are live: `c` through `CameraControl` and the load, `m` and the notes fetch behind `i` through `useNotesSync`. (`about` also opens the first-visit dialog on load, because the store opens About for an `#about:` link; its menu and hash writes came with slice 6.) Every other prefix in §3.5 does nothing until the slice that owns its control lands:
 
 | Prefix | Back in | Why that slice |
 |---|---|---|
@@ -303,11 +305,11 @@ Two more invisible effects live in the old shell's controls and are mounted here
 | `share` | slice 3 (live) | `ShareControl`, hosted unchanged (gated for a local file). It writes `share:`; a link carrying it opens nothing, in the old shell too (`Share/hashState.js#isVisibleInitially`) |
 | `cp` | slice 4 (live) | Applied and cleared as in the old shell (CadView's view-terms step on load; `CutPlaneMenu` on a toggle, Clear all or drag), now with `CutPlaneMenu` mounted by `Shell/ViewTools.jsx`; the Cut chip shows a cold link's planes |
 | `n`, `s` | slice 5 (live) | The path dropdown: `s` while it shows the search results, `n` while it shows the tree. Written by `ShellMounts#SearchHashSync` and `#NavTreeHashSync` (the dropdown is drawn only while open), from the same store flags the old shell's controls keep, so a link opens the same thing in either shell |
-| `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
+| `about`, `help` | slice 6 (live) | `ShellMounts#AboutMount` and `#HelpMount` draw the dialogs and write the hashes; the Bldrs menu only flips `isAboutVisible` / `isHelpVisible`, since it is drawn only while the drawer is open. The old shell never wrote `help:` (HelpControl only reads it); the new shell does, so a closed Help leaves the URL |
 | `bot` | slice 7 | the chat panel |
 | `apps` | slice 8 | the Apps drawer |
 | `v` | slice 3 (live) | The GitHub source chip opens `VersionsPanel` as a panel host tenant; `ShellMounts#VersionsSync` writes the hash. Under `shell2` only: #1670 still owns re-homing Versions in the old shell (D13) |
-| `open` | slice 3 (live) | `ShellMounts#OpenDialogMount` renders the Open dialog and writes the hash, because the alert's "Open" action and ShareControl's local-file "Open a file" already open it and only the old shell's button rendered it. The "Add model" entry point is still the Sessions drawer slice (slice 6). |
+| `open` | slice 3 (live) | `ShellMounts#OpenDialogMount` renders the Open dialog and writes the hash, because the alert's "Open" action and ShareControl's local-file "Open a file" already open it and only the old shell's button rendered it. Since slice 6 the Sessions drawer's "Add model" opens it the same way; the mount stays in `ShellMounts`. |
 | `ic` | slice 2, by implication | A comment lives in the Notes panel; no slice says so. |
 
 **Unit tests:** `shell2Mode.test.js` (each reason, the static kill switch beating a URL flag); `ShellRoot.test.jsx` (renders the regions; does not render `RootLandscape`); the implication in both mirrors (a test that the two `FEATURE_IMPLICATIONS` agree, if none exists).
@@ -412,6 +414,29 @@ Two more invisible effects live in the old shell's controls and are mounted here
 **E2E** (`SessionsDrawer.spec.ts`): open, open another model from it (in-app open), collapse; phone closes on pick.
 
 **Stop and ask** if anything needs sessions as data (§4 (c)).
+
+**As built:**
+
+- **What stays in `ShellMounts`.** The drawer is drawn only while open and a phone's closes on a pick, so everything that must run or show with it closed stays in the always-mounted `ShellMounts`, each mounted once: `ModelRecorder` (`useRecordOpenedModel`: a model opened by a link, a drop or the Open dialog is still listed and an armed "Add model" capture consumed), `OpenDialogMount` (the Open dialog and the `open` hash; "Add model" only arms the capture and sets `isOpenModelVisible`), and three dialog mounts the Bldrs menu flips flags for: `AboutMount` (About for the first visit, an `#about:` link and the menu, writing the `about` hash as AboutControl did; slice 1's `FirstVisitAbout` grown), `HelpMount` (HelpControl's `HelpDialog`, the `help` hash) and `ShortcutsMount` (`ShortcutsControl`'s dialog, now exported; `ShellSlice.isShortcutsVisible`). Nothing in the drawer or the menu owns an effect or a hash.
+- **One grouping seam, shared with ProjectsDrawer.** `Components/Workspace/groupByProject.js` turns the workspace's data into groups and rows: projects in their stored order (collapse is `WorkspaceSlice.expandedProjectIds`, shared with ProjectsDrawer and persisted), and Recents, which is ProjectsDrawer's Ungrouped, newest first. ProjectsDrawer draws its project groups from it (no search there, so nothing changes); a session grouping will be a second function (the owner's framing, §2.5). Also extracted from ProjectsDrawer, unchanged: `NewProjectDialog.jsx`, `workspaceModelLabel.js`, `ProjectsDrawer#useRemoveWorkspaceEntries` (a removal closes the model no entry holds, #2455; exported from ProjectsDrawer.jsx rather than moved, because its `setModelPath` call is the one `routes/modelOpenWriter.test.js` allows, by that file's name, so the hook moves with the old shell's deletion), and `useRecordOpenedModel#currentModelPathOf`; LogoMenu's `MARKETING_LINKS` is exported for the Bldrs menu.
+- **The drawer.** `SessionsDrawer.jsx`, in `ShellRoot`'s sessions slot. Header: "Sessions" and a collapse button that closes it. A search field under it filters by model name, keeping every model of a project whose name matches; while searching every group shown is expanded and the group collapse buttons are disabled. Project groups: an uppercase label that is the collapse button, a More menu (New project, Delete project), model rows (open in-app with `navigateToModel` after disarming a capture, as ProjectsDrawer's rows; a Remove button), and "Add model" while `isOpenEnabled`. Recents: collapsible (`ShellSlice.isRecentsCollapsed`), each row with a menu (Add to each project, Remove), shown only while it has models. The model on screen is marked (`aria-current`, the selected wash). The foot is the Bldrs menu.
+- **Both form factors are one element.** A desktop draws a 264px positioned column (it paints over the canvas, as ProjectsDrawer does); a phone draws it `position: fixed` over the whole screen at `zIndex.drawer` (BarDropdown's menus and MUI dialogs still go over it). The same element either way, and the search text (`ShellSlice.sessionsQuery`) and collapse state are store state, so a resize across the breakpoint or a close and reopen keeps them (`SessionsDrawer.test.jsx` resizes the real window). A phone moves focus to the collapse button on open; a desktop leaves it on the toggle. A phone closes on a model pick and on "Add model".
+- **Escape and outside clicks.** Escape anywhere inside closes the drawer and focuses the toggle. The menus inside are BarDropdowns, portalled but React descendants of the drawer, and stop their own Escape, so one press closes one thing; New project is a MUI Dialog, whose Escape MUI stops. A pointer down elsewhere in the drawer closes an open menu. All unit-tested on the real structure.
+- **The toggle.** `SessionsToggle.jsx` in the top bar's Sessions capsule (`TopBar2-Sessions`, kept), at the capsule's height, Active and `aria-pressed` while open. No current-session tag (§4 (c)). The drawer starts closed on both form factors and its open state is per page, not persisted (§3.5).
+- **The Bldrs menu.** `BldrsMenu.jsx`, a BarDropdown from the mark (its tooltip carries the version, as LogoMenu's): About, Help, Shortcuts (D7), then Pricing and News, LogoMenu's origin-relative links in a new tab. No Sign up (§4's Sign up row).
+- **The canvas.** Over it, not beside it: the column moves `ShellRoot-Main` (bars, panels) right, but the viewer follows window resizes only (§2.4), so the drawer covers the canvas's left 264px, as ProjectsDrawer does under `workspace`.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- Help opens its dialog straight away. HelpControl first shows the onboarding overlay, which points at the old shell's Open and Share buttons by test id; the new shell has no Open button.
+- HelpControl's `isHelpTooltipsVisible` effect is not mounted: it forces TooltipIconButtons' tooltips open, and the new shell's own buttons are ShellIconButtons, so it would label only the hosted Profile and Share.
+- The new shell writes `help:` while Help is open; the old shell only read it.
+- "New project" is also a row at the top of the list while there are no projects: each project's More menu has it, which leaves no way to make the first one.
+- Recents is ProjectsDrawer's Ungrouped (the models opened outside a project), newest first by when each was first recorded (reopening one doesn't move it). It isn't the Open dialog's Recents tab (`connections/persistence.ts`).
+- Model rows keep ProjectsDrawer's Remove, and Recents rows its Add to project and Remove, flattened into one menu; the mocks show neither. Without them a shell2 user couldn't tidy the list.
+- The mocks' per-model Export GLB and Save belong to the current session's model list, which needs sessions as data (§4 (c)); not built.
+- Escape in the search field closes the drawer rather than clearing the text first.
+- Every model row disarms an armed "Add model" capture before opening, Recents rows included; ProjectsDrawer's Ungrouped rows don't, which lets a still-armed capture adopt a model that is already listed.
 
 ### Slice 7: bld chip and chat (#2467)
 

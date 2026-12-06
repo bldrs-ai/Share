@@ -11,6 +11,21 @@ const MODEL_ROUTE_RE = /\/v\//
 
 
 /**
+ * The model's own route for a pathname: element selections append numeric
+ * segments to the pathname, and treating those as identity minted a phantom
+ * "model" per selected element (named by its expressID) in Ungrouped.
+ * Exported for the lists that mark the model on screen (the new shell's
+ * Sessions drawer), which the recorder below outlives.
+ *
+ * @param {string} pathname
+ * @return {string|null} the model path, or null off a model route
+ */
+export function currentModelPathOf(pathname) {
+  return MODEL_ROUTE_RE.test(pathname) ? modelPathFromPathname(pathname) : null
+}
+
+
+/**
  * Records the model on screen in the workspace: under Ungrouped, or into
  * the project an armed "Add model" capture names. Returns the model's own
  * path (null off a model route).
@@ -29,12 +44,7 @@ export default function useRecordOpenedModel() {
   const addUngroupedModel = useStore((state) => state.addUngroupedModel)
   const location = useLocation()
 
-  // The model's own route — element selections append numeric segments
-  // to the pathname, and treating those as identity minted a phantom
-  // "model" per selected element (named by its expressID) in Ungrouped.
-  const currentModelPath = MODEL_ROUTE_RE.test(location.pathname) ?
-    modelPathFromPathname(location.pathname) :
-    null
+  const currentModelPath = currentModelPathOf(location.pathname)
 
   // An armed capture + a navigation onto a model route records the opened
   // model into the arming project. Opening a model is a full page load,

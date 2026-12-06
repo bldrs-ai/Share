@@ -5,6 +5,7 @@ import useStore from '../../store/useStore'
 import BottomBar2 from './BottomBar2'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
+import SessionsDrawer from './SessionsDrawer'
 import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
 import {ViewHostsProvider} from './viewHosts'
@@ -21,7 +22,8 @@ import {barHeights} from './shellLayout'
  * on its right, all over the canvas. The viewer (#viewer-container) is
  * CadView's, absolutely positioned before this root, so:
  * - the root and the sessions slot are in normal flow, which paints under
- *   the positioned viewer, as RootLandscape's root does;
+ *   the positioned viewer, as RootLandscape's root does (the Sessions
+ *   drawer in the slot is positioned itself, so it paints over the viewer);
  * - main is positioned, so the bars inside it can be placed against it and
  *   paint over the viewer, and is `pointer-events: none` so the canvas
  *   keeps the pointer everywhere but on a capsule (Capsule turns them back
@@ -32,7 +34,9 @@ import {barHeights} from './shellLayout'
  * The panel slot holds the panel host (slice 2, #2462): on a desktop the
  * right-hand stack of floating and pinned panels (PanelHost), on a phone
  * the bottom sheet (PanelSheet), so the slot spans the width there. The
- * sessions slot stays empty until slice 6 (#2466).
+ * sessions slot holds the Sessions drawer (slice 6, #2466) while it is
+ * open: a column in the row on a desktop, so main and its bars start right
+ * of it; fixed over the whole screen on a phone, so the slot takes no width.
  *
  * ViewHostsProvider (slice 4, #2464) wraps it all: the Cut and Display
  * content is owned in ShellMounts and drawn into the card in the bottom
@@ -56,7 +60,9 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
         sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
         data-testid='ShellRoot'
       >
-        <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'/>
+        <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
+          <SessionsDrawer/>
+        </Box>
         <Box
           sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
           data-testid='ShellRoot-Main'

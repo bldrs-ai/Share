@@ -2,11 +2,6 @@ import React, {ReactElement, useCallback, useEffect, useRef, useState} from 'rea
 import {useLocation, useNavigate} from 'react-router-dom'
 import {
   Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   IconButton,
   List,
@@ -17,7 +12,6 @@ import {
   MenuItem,
   Paper,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -26,7 +20,6 @@ import useStore from '../store/useStore'
 import {WORKSPACE_DRAWER_WIDTH_INITIAL} from '../store/WorkspaceSlice'
 import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIGHT} from './layoutConstants'
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
-import {labelForModelPath} from '../app/modelDisplayName'
 import {defaultModelPathname, navToDefault, navigateToModel} from '../app/navigate'
 import modelKeyOfPath from '../routes/modelKeyOfPath'
 import {getModelSessionHost} from '../session/modelSession'
@@ -35,8 +28,11 @@ import {TooltipIconButton} from '../Components/Buttons'
 import HorizonResizerButton from '../Components/SideDrawer/HorizonResizerButton'
 import LogoMenu from '../Components/Workspace/LogoMenu'
 import NewItemButton from '../Components/Workspace/NewItemButton'
+import NewProjectDialog from '../Components/Workspace/NewProjectDialog'
+import {groupByProject} from '../Components/Workspace/groupByProject'
 import useRecordOpenedModel from '../Components/Workspace/useRecordOpenedModel'
 import SectionLabel from '../Components/Workspace/SectionLabel'
+import workspaceModelLabel from '../Components/Workspace/workspaceModelLabel'
 import {LogoB} from '../Components/Logo/Logo'
 import {
   Add as AddIcon,
@@ -120,7 +116,6 @@ function projectInitials(name) {
  */
 export default function ProjectsDrawer() {
   const workspaceProjects = useStore((state) => state.workspaceProjects)
-  const createWorkspaceProject = useStore((state) => state.createWorkspaceProject)
   const removeWorkspaceProject = useStore((state) => state.removeWorkspaceProject)
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
   const armWorkspaceCapture = useStore((state) => state.armWorkspaceCapture)
@@ -134,11 +129,9 @@ export default function ProjectsDrawer() {
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
   const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
   const drawerWidth = useStore((state) => state.workspaceDrawerWidth)
-  const appPrefix = useStore((state) => state.appPrefix)
   const setDrawerWidth = useStore((state) => state.setWorkspaceDrawerWidth)
 
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
-  const [newProjectName, setNewProjectName] = useState('')
   // Row menu for an ungrouped model: anchor plus which row opened it.
   const [rowMenu, setRowMenu] = useState(null)
   const [isAddToProjectOpen, setIsAddToProjectOpen] = useState(false)
@@ -148,7 +141,7 @@ export default function ProjectsDrawer() {
   const navigate = useNavigate()
   const theme = useTheme()
   const drawerRef = useRef(null)
-  const nameFieldRef = useRef(null)
+  const removeEntries = useRemoveWorkspaceEntries()
 
   const currentModelPath = useRecordOpenedModel()
 
@@ -169,56 +162,28 @@ export default function ProjectsDrawer() {
     }
   }, [isMobile, setIsCollapsed])
 
+  // The project groups, from the grouping seam the new shell's Sessions
+  // drawer shares (groupByProject.js). No search here, so each group is
+  // expanded exactly while its id is in expandedProjectIds, as before.
+  const projectGroups = groupByProject({
+    projects: workspaceProjects,
+    ungrouped: ungroupedModels,
+    expandedProjectIds,
+    isRecentsCollapsed: false,
+    query: '',
+    labelOf: workspaceModelLabel,
+  }).projects
+
   const onCollapse = useCallback(() => setIsCollapsed(true), [setIsCollapsed])
 
-  // After a removal: close the models no entry holds any more (#2455,
-  // drawerRemoval.js), so a reopen is at the defaults. The one on screen
-  // closes as it is left, so leave it for where the app goes when no model
-  // is chosen, the home model (`navToDefault`). The store's removal has
-  // already run (zustand's set is synchronous), so the lists read here are
-  // the ones left.
-  const onEntriesRemoved = (paths) => {
-    const {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft} = useStore.getState()
-    const isShownClosed = closeRemovedModels(
-      paths, {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft}, getModelSessionHost())
-    if (!isShownClosed) {
-      return
-    }
-    // The home model itself removed (Codex on #2456, round 2): the
-    // navigation below lands on the same model, so neither Share.jsx (same
-    // identity, same modelPath) nor CadView's [modelPath] effect would open
-    // it again, and the close deferred to its leave would never run. So it
-    // is closed now, before the navigation: the store stops showing its
-    // selection, so nothing writes it into the new URL as a `#sel:` term
-    // (the path's element segments go, the selection would stay), which the
-    // reopen would read as a link term. Then a fresh route object for the
-    // same model runs CadView's [modelPath] effect, whose open builds a new
-    // session at the defaults, with only the navigation's default camera in
-    // the URL, as any other removed model on screen gets.
-    const shownKey = currentModelPath === null ? null : modelKeyOfPath(currentModelPath)
-    const isHomeShown = shownKey !== null && shownKey === modelKeyOfPath(defaultModelPathname(appPrefix))
-    if (isHomeShown) {
-      getModelSessionHost().close(shownKey)
-    }
-    navToDefault(navigate, appPrefix)
-    if (isHomeShown) {
-      const {modelPath, setModelPath} = useStore.getState()
-      setModelPath({...modelPath})
-    }
-  }
+  // After a removal: close the models no entry holds any more (#2455;
+  // useRemoveWorkspaceEntries below, shared with the new shell's Sessions
+  // drawer).
+  const onEntriesRemoved = (paths) => removeEntries(paths, currentModelPath)
 
   const onAddModel = (projectId) => {
     armWorkspaceCapture(projectId, location.pathname)
     setIsOpenModelVisible(true)
-  }
-
-  const onCreateProject = () => {
-    const name = newProjectName.trim()
-    if (name !== '') {
-      createWorkspaceProject(name)
-    }
-    setNewProjectName('')
-    setIsNewProjectOpen(false)
   }
 
   // Header row: same height as the top bar over the canvas, so the two
@@ -296,38 +261,9 @@ export default function ProjectsDrawer() {
   )
 
   // Shared by both drawer states: the open drawer's New project button and
-  // the rail's New project disc open the same dialog. It focuses its field
-  // on entry rather than via autoFocus, which jsx-a11y rejects.
+  // the rail's New project disc open the same dialog.
   const newProjectDialog = (
-    <Dialog
-      open={isNewProjectOpen}
-      onClose={() => setIsNewProjectOpen(false)}
-      TransitionProps={{onEntered: () => nameFieldRef.current?.focus()}}
-    >
-      <DialogTitle>New project</DialogTitle>
-      <DialogContent>
-        <TextField
-          inputRef={nameFieldRef}
-          label='Project name'
-          variant='outlined'
-          margin='dense'
-          value={newProjectName}
-          onChange={(event) => setNewProjectName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              onCreateProject()
-            }
-          }}
-          inputProps={{'data-testid': 'projects-new-name'}}
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => setIsNewProjectOpen(false)}>Cancel</Button>
-        <Button variant='contained' color='accent' onClick={onCreateProject} data-testid='projects-new-create'>
-            Create
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <NewProjectDialog isOpen={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)}/>
   )
 
   if (isCollapsed && isMobile) {
@@ -502,8 +438,7 @@ export default function ProjectsDrawer() {
           />
           <SectionLabel text='Projects' dataTestId='projects-section-label'/>
           <List dense sx={{paddingTop: 0}} data-testid='projects-list'>
-            {workspaceProjects.map((project) => {
-              const isExpanded = expandedProjectIds.includes(project.id)
+            {projectGroups.map(({project, isExpanded, models}) => {
               return (
                 <React.Fragment key={project.id}>
                   <ListItemButton
@@ -528,13 +463,7 @@ export default function ProjectsDrawer() {
                   </ListItemButton>
                   {isExpanded && (
                     <>
-                      {project.models.map((model) => {
-                        // Resolved at render, not read from the stored label:
-                        // a model's name can arrive after it was recorded
-                        // (the loader back-fills modelTitle into recents), and
-                        // entries captured before that resolution existed
-                        // would otherwise stay stuck showing a storage id.
-                        const label = labelForModelPath(model.path) || model.label
+                      {models.map(({model, label}) => {
                         return (
                           <ListItemButton
                             key={model.id}
@@ -591,7 +520,7 @@ export default function ProjectsDrawer() {
          <SectionLabel text='Ungrouped' dataTestId='ungrouped-section-label'/>
          <List dense sx={{paddingTop: 0}}>
            {ungroupedModels.map((model) => {
-             const label = labelForModelPath(model.path) || model.label
+             const label = workspaceModelLabel(model)
              return (
                <ListItemButton
                  key={model.id}
@@ -672,4 +601,60 @@ export default function ProjectsDrawer() {
       {newProjectDialog}
     </Paper>
   )
+}
+
+
+/**
+ * What a workspace list does after it removes entries (a model's "Remove",
+ * an Ungrouped or Recents row's "Remove", deleting a project): close the
+ * models no entry holds any more (#2455, drawerRemoval.js), so a
+ * reopen is at the defaults. The one on screen closes as it is left, so the
+ * app goes where it goes when no model is chosen, the home model
+ * (`navToDefault`).
+ *
+ * A hook so the new shell's Sessions drawer (`?feature=shell2`,
+ * design/new/interface-shell.md Slice 6) removes the same way; ProjectsDrawer
+ * calls it too. It stays in this file on purpose: its `setModelPath` call is
+ * the one exception routes/modelOpenWriter.test.js allows outside Share.jsx,
+ * and it allows it by this file's name. When the old shell is deleted
+ * (rollout step 3) the hook moves and that allowlist moves with it.
+ *
+ * @return {Function} `(paths, currentModelPath)`: call it after the store's
+ *   removal, with the removed entries' model paths and the path of the
+ *   model on screen (null off a model route)
+ */
+export function useRemoveWorkspaceEntries() {
+  const appPrefix = useStore((state) => state.appPrefix)
+  const navigate = useNavigate()
+  return (paths, currentModelPath) => {
+    // The store's removal has already run (zustand's set is synchronous),
+    // so the lists read here are the ones left.
+    const {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft} = useStore.getState()
+    const isShownClosed = closeRemovedModels(
+      paths, {workspaceProjects: projectsLeft, ungroupedModels: ungroupedLeft}, getModelSessionHost())
+    if (!isShownClosed) {
+      return
+    }
+    // The home model itself removed (Codex on #2456, round 2): the
+    // navigation below lands on the same model, so neither Share.jsx (same
+    // identity, same modelPath) nor CadView's [modelPath] effect would open
+    // it again, and the close deferred to its leave would never run. So it
+    // is closed now, before the navigation: the store stops showing its
+    // selection, so nothing writes it into the new URL as a `#sel:` term
+    // (the path's element segments go, the selection would stay), which the
+    // reopen would read as a link term. Then a fresh route object for the
+    // same model runs CadView's [modelPath] effect, whose open builds a new
+    // session at the defaults, with only the navigation's default camera in
+    // the URL, as any other removed model on screen gets.
+    const shownKey = currentModelPath === null ? null : modelKeyOfPath(currentModelPath)
+    const isHomeShown = shownKey !== null && shownKey === modelKeyOfPath(defaultModelPathname(appPrefix))
+    if (isHomeShown) {
+      getModelSessionHost().close(shownKey)
+    }
+    navToDefault(navigate, appPrefix)
+    if (isHomeShown) {
+      const {modelPath, setModelPath} = useStore.getState()
+      setModelPath({...modelPath})
+    }
+  }
 }

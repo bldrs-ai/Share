@@ -32,17 +32,20 @@ export default function ShortcutsControl() {
 
 
 /**
+ * Exported for the new shell's Bldrs menu (`?feature=shell2`,
+ * design/new/interface-shell.md D7), which opens it as Shortcuts.
+ *
  * @param {boolean} isDialogDisplayed
  * @param {Function} setIsDialogDisplayed
  * @return {object} React component
  */
-function ShortcutsDialog({isDialogDisplayed, setIsDialogDisplayed}) {
+export function ShortcutsDialog({isDialogDisplayed, setIsDialogDisplayed}) {
   const isMobile = useIsMobile()
 
 
   return (
     <Dialog
-      icon={<KnowledgeIcon/>}
+      headerIcon={<KnowledgeIcon/>}
       headerText='Guides'
       isDialogDisplayed={isDialogDisplayed}
       setIsDialogDisplayed={setIsDialogDisplayed}
