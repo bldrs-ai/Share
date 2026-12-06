@@ -3,6 +3,8 @@ import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import useStore from '../../store/useStore'
 import BottomBar2 from './BottomBar2'
+import PanelHost from './PanelHost'
+import PanelSheet from './PanelSheet'
 import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
 import {barHeights} from './shellLayout'
@@ -26,8 +28,10 @@ import {barHeights} from './shellLayout'
  * ShellMounts stays outside main: pointer-events are inherited, and the
  * debug dock, walk controls and alerts must take clicks.
  *
- * Slice 1 leaves the slots empty: the sessions drawer is slice 6 (#2466),
- * the panel host slice 2 (#2462).
+ * The panel slot holds the panel host (slice 2, #2462): on a desktop the
+ * right-hand stack of floating and pinned panels (PanelHost), on a phone
+ * the bottom sheet (PanelSheet), so the slot spans the width there. The
+ * sessions slot stays empty until slice 6 (#2466).
  *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
@@ -53,9 +57,11 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
       >
         <TopBar2/>
         <Box
-          sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0}}
+          sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
           data-testid='ShellRoot-PanelSlot'
-        />
+        >
+          {isMobile ? <PanelSheet/> : <PanelHost/>}
+        </Box>
         <BottomBar2/>
       </Box>
       <ShellMounts/>

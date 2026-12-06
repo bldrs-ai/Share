@@ -1,0 +1,43 @@
+import React from 'react'
+import NotesPanel from '../../Components/Notes/NotesPanel'
+
+
+/** The Notes panel's id in `openPanels` and the registry. */
+export const PANEL_NOTES = 'notes'
+
+
+/**
+ * The panel host's tenants (design/new/interface-shell.md §2.4, Slice 2):
+ * id → `{title, render, isEnabled}`. PanelHost and PanelSheet draw whatever
+ * `openPanels` names from here, so a later slice adds a tenant with an
+ * entry and a usePanelSync call, without editing the host.
+ *
+ * - `title`: the header's title, and the panel's accessible name.
+ * - `render()`: the panel's body, under the shared header (PanelHeader).
+ * - `isEnabled(state)`: a store selector; while it is false the panel is
+ *   not drawn even if open, as the old shell's drawers gate each panel on
+ *   its `is*Enabled` flag (§3.1). Notes: NotesAndPropertiesDrawer and
+ *   OperationsGroup gate on `isNotesEnabled` (a GitHub model).
+ */
+export const PANELS = {
+  [PANEL_NOTES]: {
+    title: 'Notes',
+    // Under `shell2` (which implies `workspace`) NotesPanel already draws
+    // its desktop list without a title bar, the header being the shell's;
+    // on a phone its title row shows only NotesNavBar (PanelTitle hides
+    // the title and close there). Hosted unchanged.
+    render: () => <NotesPanel/>,
+    isEnabled: (state) => state.isNotesEnabled,
+  },
+}
+
+
+/**
+ * @param {object} state Store state
+ * @param {string} id A panel id
+ * @return {boolean} the id is registered and its tenant is enabled, so the
+ *   host would draw it. One definition for PanelHost and PanelSheet.
+ */
+export function isPanelOn(state, id) {
+  return Boolean(PANELS[id]) && PANELS[id].isEnabled(state)
+}

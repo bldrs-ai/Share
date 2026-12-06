@@ -31,3 +31,42 @@ export function barHeights(isMobile) {
     {top: BAR_HEIGHT_PHONE, bottom: BAR_HEIGHT_PHONE} :
     {top: TOP_BAR_HEIGHT_DESKTOP, bottom: BOTTOM_BAR_HEIGHT_DESKTOP}
 }
+
+
+/** A control's size on a phone: the 44px touch target (§3.4, §8) */
+export const TOUCH_TARGET = 44
+
+
+/** A desktop panel header's height, from the mocks */
+export const PANEL_HEADER_HEIGHT_DESKTOP = 30
+
+
+/** A desktop panel header's buttons, from the mocks */
+export const PANEL_BUTTON_DESKTOP = 26
+
+
+/** How far one Left/Right press on a resize handle moves it (§2.4) */
+export const RESIZE_STEP = 16
+
+
+/** The resize handle's grab width on a panel's edge, from the mocks */
+export const RESIZE_HANDLE_WIDTH = 6
+
+
+/** A phone sheet's height when half open (§2.4); full is 100% */
+export const SHEET_HALF_HEIGHT = '46%'
+
+
+/**
+ * The shell's motion (§3.2): the bars' hide and show, and the phone sheet's
+ * half/full change, which the mocks time the same. The curve is the theme's
+ * `transitions.easing.easeInOut`, `cubic-bezier(0.4, 0, 0.2, 1)`.
+ */
+export const SHELL_MOTION_MS = 280
+
+
+/**
+ * How far a drag on the phone sheet's handle has to travel before it
+ * changes the sheet's height; a shorter one is a tap and does nothing.
+ */
+export const SHEET_DRAG_THRESHOLD = 24

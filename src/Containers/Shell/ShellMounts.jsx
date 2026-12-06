@@ -13,6 +13,8 @@ import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
+import {PANEL_NOTES} from './panels'
+import usePanelSync from './usePanelSync'
 
 
 /**
@@ -81,16 +83,20 @@ function ViewerLinks() {
 
 /**
  * NotesControl's work without its button: the notes fetch that turns a
- * placemark link (`#m:`, with Notes open by `#i:`) into a marker, and the
- * `i` hash kept in step with whether Notes is open, which NotesControl's
- * ControlButtonWithHashState did. Slice 2 (#2462) gives Notes its button
- * and panel in the shell.
+ * placemark link (`#m:`, with Notes open by `#i:`) into a marker, whether
+ * or not the panel is open; the `i` hash kept in step with whether Notes
+ * is open, which NotesControl's ControlButtonWithHashState did; and the
+ * Notes panel kept in step with the same flag (usePanelSync). The top
+ * bar's Notes button (NotesButton) only flips the flag, so this is the one
+ * writer of the `i` hash in the new shell (NotesButton says why it isn't
+ * the button).
  *
  * @return {null}
  */
 function NotesSync() {
-  const {isNotesVisible} = useNotesSync()
+  const {isNotesVisible, setIsNotesVisible} = useNotesSync()
   useHashState(HASH_PREFIX_NOTES, isNotesVisible)
+  usePanelSync(PANEL_NOTES, isNotesVisible, setIsNotesVisible)
   return null
 }
 
