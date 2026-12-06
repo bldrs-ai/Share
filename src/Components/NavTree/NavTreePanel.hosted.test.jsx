@@ -4,6 +4,7 @@ import React from 'react'
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
+import {prettyType} from '../../utils/ifc'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES, TITLE} from './NavTreePanel'
 
 
@@ -207,6 +208,40 @@ describe('NavTreePanel, hosted and rooted', () => {
     expect(items.map((item) => item.style.height)).toEqual(['44px', '44px', '44px'])
     expect(items.map((item) => item.style.top)).toEqual(['0px', '44px', '88px'])
     expect(screen.getAllByTestId('NavTreeNode').map((row) => row.style.minHeight)).toEqual(['44px', '44px', '44px'])
+  })
+
+  // Follow-up C (#2486): the new shell's rows, as the mocks draw them.
+  it('hosted with rowLayout, indents by depth, keeps a caret column, and names each IFC element\'s kind', () => {
+    renderPanel({isHosted: true, rootId: '154', rowMinHeight: 28, rowLayout: {indent: 14, caretWidth: 18, iconSize: 16}})
+    const rows = screen.getAllByTestId('NavTreeNode')
+    expect(rows.map((row) => row.style.paddingLeft)).toEqual(['0px', '14px', '14px'])
+    // The storey has children: a caret, named for what it does. Its leaves
+    // keep the column empty, so their names line up.
+    expect(within(rows[0]).getByTestId('NavTreeNodeToggle')).toHaveAttribute('aria-label', 'Collapse Level 1')
+    expect(within(rows[1]).queryByTestId('NavTreeNodeToggle')).toBeNull()
+    expect(within(rows[0]).getByTestId('NavTreeNodeName')).toHaveTextContent('Level 1')
+    expect(within(rows[0]).getByTestId('NavTreeNodeKind')).toHaveTextContent(prettyType('IFCOBJECT'))
+    expect(within(rows[0]).getByTestId('NavTreeNodeLabel')).toHaveAttribute('title', `Level 1. ${prettyType('IFCOBJECT')}`)
+    // Still one row per item, sized as before.
+    expect(screen.getAllByRole('treeitem').map((item) => item.style.height)).toEqual(['28px', '28px', '28px'])
+  })
+
+  it('hosted with rowLayout, the Type tab names each type\'s element count', () => {
+    renderPanel({isHosted: true, navigationMode: NAV_MODE_TYPES, rowLayout: {indent: 14, caretWidth: 18, iconSize: 16}})
+    const kinds = screen.getAllByTestId('NavTreeNodeKind').map((kind) => kind.textContent)
+    expect(kinds).toEqual(['1', '1'])
+  })
+
+  it('hosted without rowLayout, draws no kinds', () => {
+    renderPanel({isHosted: true, rootId: '154'})
+    expect(screen.queryByTestId('NavTreeNodeKind')).toBeNull()
+    expect(screen.queryByTestId('NavTreeNodeName')).toBeNull()
+  })
+
+  it('without isHosted, ignores rowLayout', () => {
+    renderPanel({rootId: '154', rowLayout: {indent: 14, caretWidth: 18, iconSize: 16}})
+    expect(screen.queryByTestId('NavTreeNodeKind')).toBeNull()
+    expect(screen.getAllByTestId('NavTreeNode').map((row) => row.style.paddingLeft)).toEqual(['0px', '20px', '20px'])
   })
 
   it('without isHosted, ignores rowMinHeight', () => {

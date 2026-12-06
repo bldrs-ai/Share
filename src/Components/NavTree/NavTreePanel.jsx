@@ -31,6 +31,11 @@ export const NAV_MODE_SPATIAL = 'spatial-tree'
 export const NAV_MODE_TYPES = 'element-types'
 
 
+// An IFC entity's type name, in either case the managers use ('IFCWALL',
+// 'IfcWall'): the only `type` getVisibleNodes' `hasKinds` names.
+const IFC_TYPE = /^ifc/i
+
+
 /**
  * Nav tree panel component
  *
@@ -62,6 +67,11 @@ export const NAV_MODE_TYPES = 'element-types'
  *   in px (a phone's touch target). It is the list's item size too, not
  *   only the row's CSS, so the virtualized list places and scrolls to rows
  *   where they are drawn.
+ * @property {object} [rowLayout] Hosted only: draw the rows as the new
+ *   shell's mocks draw them (NavTreeNode's `layout`: `{indent, caretWidth,
+ *   iconSize}` in px; Follow-up C, #2486), each with its kind after the
+ *   name (getVisibleNodes' `hasKinds`). Without it a hosted row is drawn as
+ *   the old tree's.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -72,6 +82,7 @@ export default function NavTreePanel({
   isHosted = false,
   navigationMode: hostNavigationMode,
   rowMinHeight: hostRowMinHeight,
+  rowLayout: hostRowLayout,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -97,6 +108,8 @@ export default function NavTreePanel({
   const viewer = useStore((state) => state.viewer)
   const itemDefaultHeight = 24
   const rowMinHeight = isHosted ? hostRowMinHeight : undefined
+  const rowLayout = isHosted ? hostRowLayout : undefined
+  const hasKinds = rowLayout !== undefined
 
   // Canonical key of the selected occurrence path, computed once per render and
   // threaded to every row — the per-row `isSelected` check and the scroll
@@ -160,9 +173,9 @@ export default function NavTreePanel({
   // Flatten the tree into a list of visible nodes
   useEffect(() => {
     const nodes = getVisibleNodes(
-      treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted ? prettyType : undefined)
+      treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted ? prettyType : undefined, hasKinds)
     setVisibleNodes(nodes)
-  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted])
+  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted, hasKinds])
 
   // Scroll to selected element
   useEffect(() => {
@@ -317,6 +330,7 @@ export default function NavTreePanel({
         isNavTree,
         isHosted,
         rowMinHeight,
+        rowLayout,
       }}
     >
       {RenderRow}
@@ -415,10 +429,16 @@ export function compareNodeLabels(a, b) {
  * @param {object} [transientTreeNodes] - Session-only anonymous-geometry rows
  *   (conway#387), keyed by parent occurrence-path key
  * @param {Function} [typeLabel] - The types tree's label for a type name
+ * @param {boolean} [hasKinds] - Give each node a `kind`, the text the new
+ *   shell's tree draws after its name (Follow-up C): an IFC element's
+ *   prettified type, a type group's element count, else none. A STEP or
+ *   scene-graph node's `type`, where it has one, is not a name a user knows,
+ *   so it gets none.
  * @return {Array} nodes
  */
 function getVisibleNodes(
-  treeData, expandedNodeIds, isNavTree, model, transientTreeNodes = {}, typeLabel = (name) => name) {
+  treeData, expandedNodeIds, isNavTree, model, transientTreeNodes = {}, typeLabel = (name) => name,
+  hasKinds = false) {
   const visibleNodes = []
 
   // Ordering policy discriminant. An IFC / STEP spatial structure (live
@@ -478,6 +498,9 @@ function getVisibleNodes(
       expressID: node.expressID,
       hasChildren: childArray.length > 0,
       children: mappedChildren,
+    }
+    if (hasKinds && typeof node.type === 'string' && IFC_TYPE.test(node.type)) {
+      mapped.kind = prettyType(node.type)
     }
     // Preserve the STEP occurrence path (NAUO express ids) so RenderRow's
     // `isSelected` and the scroll effect can distinguish a reused part's
@@ -556,6 +579,7 @@ function getVisibleNodes(
     const mappedTreeData = treeData.map((type) => ({
       nodeId: type.name,
       label: typeLabel(type.name),
+      ...(hasKinds ? {kind: String(type.elements.length)} : {}),
       hasChildren: true,
       children: type.elements.map((elt) => ({
         nodeId: elt.expressID.toString(),
@@ -588,6 +612,7 @@ const RenderRow = ({index, style, data}) => {
     isNavTree,
     isHosted,
     rowMinHeight,
+    rowLayout,
   } = data
 
   const {node, depth} = visibleNodes[index]
@@ -685,6 +710,11 @@ const RenderRow = ({index, style, data}) => {
 
   if (node.isMoreRow === true) {
     const moreIndent = 20
+    // The new shell's rows (rowLayout): the "more" text lines up with the
+    // labels, past the caret column.
+    const morePadding = rowLayout ?
+      (depth * rowLayout.indent) + rowLayout.caretWidth :
+      depth * moreIndent
     return (
       <div style={{...style}} {...rowAttrs}>
         <div
@@ -698,7 +728,7 @@ const RenderRow = ({index, style, data}) => {
           role='button'
           tabIndex={0}
           style={{
-            paddingLeft: depth * moreIndent,
+            paddingLeft: morePadding,
             cursor: 'pointer',
             fontStyle: 'italic',
             opacity: 0.7,
@@ -771,6 +801,7 @@ const RenderRow = ({index, style, data}) => {
         style={{}}
         isNavTree={isNavTree}
         minHeight={rowMinHeight}
+        layout={rowLayout}
       />
     </div>
   )
@@ -857,4 +888,9 @@ NavTreePanel.propTypes = {
   isHosted: PropTypes.bool,
   navigationMode: PropTypes.oneOf([NAV_MODE_SPATIAL, NAV_MODE_TYPES]),
   rowMinHeight: PropTypes.number,
+  rowLayout: PropTypes.shape({
+    indent: PropTypes.number.isRequired,
+    caretWidth: PropTypes.number.isRequired,
+    iconSize: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
+  }),
 }

@@ -152,19 +152,16 @@ export const PANELS = {
 
 
 /**
- * VersionsPanel hosted unchanged, with the props NavTreeAndVersionsDrawer
- * gives it: the route's file path, and its branch (CadView passes
- * `modelPath.branch` down as RootLandscape's `branch`).
- *
- * VersionsPanel draws its own title bar (Refresh, and Close on a desktop)
- * under the host's header. Kept: dropping it is a change to VersionsPanel,
- * not to where it is hosted.
+ * VersionsPanel, hosted (Follow-up C, #2486: the mocks' Versions list, no
+ * title bar of its own under the host's header), with the props
+ * NavTreeAndVersionsDrawer gives it: the route's file path, and its branch
+ * (CadView passes `modelPath.branch` down as RootLandscape's `branch`).
  *
  * @return {ReactElement}
  */
 function VersionsTenant() {
   const modelPath = useStore((state) => state.modelPath)
-  return <VersionsPanel filePath={modelPath.filepath} currentRef={modelPath.branch}/>
+  return <VersionsPanel filePath={modelPath.filepath} currentRef={modelPath.branch} isHosted/>
 }
 
 

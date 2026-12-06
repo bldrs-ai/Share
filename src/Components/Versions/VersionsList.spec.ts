@@ -1,0 +1,135 @@
+import {Locator, Page, expect, test} from '@playwright/test'
+import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
+import {waitForModelReady} from '../../tests/e2e/models'
+import {homepageSetup, openLinkCold, returningUserVisitsHomepageWaitForModel} from '../../tests/e2e/utils'
+import {
+  NEWER_VERSION,
+  OLDER_VERSION,
+  VERSION_HISTORY_PATH,
+  versionCommits,
+  versionContents,
+} from '../../tests/fixtures/versionHistory'
+
+
+/**
+ * interface-200 Follow-up C (#2486; design/new/interface-shell.md §2.1,
+ * §8 "Follow-up C"): under `?feature=shell2` the Versions panel is the
+ * mocks' list. A row per commit, newest first: a radio dot, the message
+ * over who and when, the short sha, a check on the version on screen.
+ * Picking an older row opens it, and "Back to the latest version" returns.
+ *
+ * The phone reaches Versions through a `#v:` link (its path has no source
+ * chip), so both form factors open it that way.
+ */
+
+const SHELL2 = '?feature=shell2'
+const sourcePath = (ref: string) => `/share/v/gh/bldrs-ai/test-models/${ref}/${VERSION_HISTORY_PATH}`
+const SHORT_SHA = 7
+// The mocks' two-line row.
+const VERSION_ROW_MIN_HEIGHT = 40
+// One device pixel of rounding in a box measurement.
+const BOX_TOLERANCE = 1
+
+
+/** Fail unless the new shell, not the old one, is on the page. */
+async function expectShell2(page: Page) {
+  await expect(page.getByTestId('ShellRoot')).toBeVisible()
+  await expect(page.getByTestId('RootLandscape-RootStack')).toHaveCount(0)
+}
+
+
+/**
+ * Serve the version-history fixture's GitHub calls, as ShowVersion.spec.ts
+ * does, for a load that reaches GitHub before MSW controls the page.
+ *
+ * @param page
+ */
+async function routeVersionFixture(page: Page) {
+  await page.context().route(
+    /^https:\/\/api\.github\.com(?:\.[\w-]+)?\/repos\/bldrs-ai\/test-models\/(?:commits|contents\/.*)(?:\?.*)?$/,
+    async (route) => {
+      const url = new URL(route.request().url())
+      const path = decodeURIComponent(url.pathname)
+      if (path.endsWith('/commits') && url.searchParams.get('path')?.replace(/^\//, '') === VERSION_HISTORY_PATH) {
+        await route.fulfill({json: versionCommits(false)})
+      } else if (path.endsWith(`/contents/${VERSION_HISTORY_PATH}`)) {
+        const contents = versionContents(url.searchParams.get('ref'), false)
+        await route.fulfill(contents ? {json: contents} : {status: 404, json: {message: 'Not Found'}})
+      } else {
+        await route.fallback()
+      }
+    },
+  )
+}
+
+
+/** @return the locator's box, failing the test if it has none */
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox()
+  if (!box) {
+    throw new Error('no box')
+  }
+  return box
+}
+
+
+describeMobileAndDesktop('Versions list (?feature=shell2)', () => {
+  test.beforeEach(async ({page}) => {
+    await homepageSetup(page)
+    await routeVersionFixture(page)
+  })
+
+  test('lists the versions as the mocks do, opens an older one, and goes back to the latest', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await openLinkCold(page, `${sourcePath('main')}${SHELL2}#v:`)
+    await expectShell2(page)
+    const panel = page.getByRole('region', {name: 'Versions'})
+    await expect(panel).toBeVisible()
+    const rows = panel.getByRole('menuitemradio')
+    await expect(rows).toHaveCount(2)
+    const [newest, older] = [rows.nth(0), rows.nth(1)]
+
+    // The newest is on screen: checked, its message medium weight, "Latest".
+    await expect(newest).toHaveAttribute('aria-checked', 'true')
+    await expect(older).toHaveAttribute('aria-checked', 'false')
+    await expect(newest).toContainText(NEWER_VERSION.message)
+    await expect(newest).toContainText('Latest. Fixture author')
+    await expect(newest).toContainText(NEWER_VERSION.sha.slice(0, SHORT_SHA))
+    await expect(newest.getByTestId('VersionsList-Check')).toBeVisible()
+    await expect(older.getByTestId('VersionsList-Check')).toHaveCount(0)
+    await expect(panel.getByTestId('VersionsList-Latest')).toHaveCount(0)
+
+    // Laid out as the mocks: the dot, then the message over who and when,
+    // then the short sha, left to right, in a row at least two lines tall.
+    const row = await boxOf(newest)
+    const dot = await boxOf(newest.getByTestId('VersionsList-Dot'))
+    const title = await boxOf(newest.getByText(NEWER_VERSION.message, {exact: true}))
+    const meta = await boxOf(newest.getByText(/^Latest\. Fixture author/))
+    const sha = await boxOf(newest.getByText(NEWER_VERSION.sha.slice(0, SHORT_SHA), {exact: true}))
+    expect(row.height).toBeGreaterThanOrEqual(VERSION_ROW_MIN_HEIGHT - BOX_TOLERANCE)
+    expect(dot.x + dot.width).toBeLessThanOrEqual(title.x + BOX_TOLERANCE)
+    expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height - BOX_TOLERANCE)
+    expect(meta.x).toBeCloseTo(title.x, 0)
+    expect(sha.x).toBeGreaterThanOrEqual(Math.max(title.x + title.width, meta.x + meta.width) - BOX_TOLERANCE)
+    expect(sha.x + sha.width).toBeLessThanOrEqual(row.x + row.width + BOX_TOLERANCE)
+    // The ref sits at the header's right end.
+    const header = panel.getByTestId('VersionsList-Header')
+    const ref = await boxOf(header.getByText('main', {exact: true}))
+    const headerBox = await boxOf(header)
+    expect(ref.x + ref.width).toBeGreaterThan(headerBox.x + (headerBox.width / 2))
+
+    // Open the older version: the route pins its sha, and the list says so.
+    await older.click()
+    await expect(page).toHaveURL(new RegExp(`/${OLDER_VERSION.sha}/`))
+    await waitForModelReady(page)
+    if (!await panel.isVisible()) {
+      await openLinkCold(page, `${sourcePath(OLDER_VERSION.sha)}${SHELL2}#v:`)
+    }
+    await expect(rows.nth(1)).toHaveAttribute('aria-checked', 'true')
+    await expect(rows.nth(0)).toHaveAttribute('aria-checked', 'false')
+    const latest = panel.getByTestId('VersionsList-Latest')
+    await expect(latest).toHaveText('Back to the latest version')
+    await latest.click()
+    await expect(page).toHaveURL(new RegExp(`/main/${VERSION_HISTORY_PATH}`))
+  })
+})

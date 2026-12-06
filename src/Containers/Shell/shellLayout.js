@@ -80,6 +80,30 @@ export const PATH_DIVIDER_HEIGHT = '20px'
 export const PATH_CRUMB_MAX_WIDTH = '40%'
 
 
+/**
+ * The load report's card, hanging from the format chip (§2.1, Follow-up C):
+ * its width, from the mocks. A phone never shows it (the format chip is a
+ * desktop affordance).
+ */
+export const LOAD_REPORT_WIDTH = 348
+
+
+/** The load report's label column (Model, Geometry, Units), from the mocks */
+export const LOAD_REPORT_LABEL_WIDTH = 72
+
+
+/** The tallest the load report's full log grows before it scrolls, from the mocks */
+export const LOAD_REPORT_LOG_MAX_HEIGHT = 180
+
+
+/** A Versions row's least height: two lines, the message and who and when, from the mocks */
+export const VERSION_ROW_MIN_HEIGHT = 40
+
+
+/** The radio dot at a Versions row's start, from the mocks */
+export const VERSION_DOT_SIZE = 8
+
+
 /** How far one Left/Right press on a resize handle moves it (§2.4) */
 export const RESIZE_STEP = 16
 
@@ -129,6 +153,38 @@ export const PATH_DROPDOWN_HEIGHT_PHONE = `min(${PATH_DROPDOWN_MAX_HEIGHT}px, 60
 
 /** The path dropdown's rows (the list/tree switch, a result, Up to parent), from the mocks */
 export const PATH_ROW_HEIGHT = 28
+
+
+/**
+ * The path dropdown's search field (Follow-up C): the white field holding
+ * the list/tree switch, the input and Close, from the mocks. A phone's is
+ * TOUCH_TARGET.
+ */
+export const PATH_FIELD_HEIGHT = 28
+
+
+/** A button inside the path dropdown's field (the switch's halves, Close), from the mocks */
+export const PATH_FIELD_BUTTON = 22
+
+
+/** The path dropdown's Structure / Type tabs on a desktop, from the mocks; a phone's are TOUCH_TARGET */
+export const PATH_TAB_HEIGHT = 26
+
+
+/** How far each depth of the path dropdown's tree is indented on a desktop, from the mocks */
+export const PATH_TREE_INDENT = 14
+
+
+/** How far each depth of the tree is indented on a phone, from the Mobile board */
+export const PATH_TREE_INDENT_PHONE = 16
+
+
+/** The tree's caret column on a desktop (a leaf keeps it empty), from the mocks */
+export const PATH_TREE_CARET_WIDTH = 18
+
+
+/** The tree's caret column on a phone, the Mobile board's 36px by the row's 44px */
+export const PATH_TREE_CARET_WIDTH_PHONE = 36
 
 
 /**

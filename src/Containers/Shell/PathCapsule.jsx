@@ -4,13 +4,14 @@ import {Box, ButtonBase, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {ChevronRight as ChevronRightIcon, Search as SearchIcon} from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
-import {LoadReportDialog} from '../../Components/LoadReport/LoadReportControl'
+import LoadReportCard from '../../Components/LoadReport/LoadReportCard'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
+import BarDropdown from './BarDropdown'
 import Capsule from './Capsule'
 import PropertiesButton from './PropertiesButton'
 import ShellChip from './ShellChip'
-import {PATH_CRUMB_MAX_WIDTH, PATH_DIVIDER_HEIGHT, PATH_DIVIDER_WIDTH} from './shellLayout'
+import {LOAD_REPORT_WIDTH, PATH_CRUMB_MAX_WIDTH, PATH_DIVIDER_HEIGHT, PATH_DIVIDER_WIDTH} from './shellLayout'
 import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
 import {PATH_DROPDOWN_ID, openingPathMode, pathDropdownMode, setPathMode} from './pathDropdownState'
 
@@ -203,9 +204,14 @@ function SourceChip() {
 
 
 /**
- * The format chip (§2.1): the format the user opened, and the load report
- * (LoadReportControl's dialog) on a click. Disabled while a load runs or
- * before any load has a report, when LoadReportControl hides its "i".
+ * The format chip (§2.1): the format the user opened, and the load report on
+ * a click. Disabled while a load runs or before any load has a report, when
+ * LoadReportControl hides its "i".
+ *
+ * The report is the mocks' card hanging from the chip (Follow-up C, #2486:
+ * LoadReportCard in BarDropdown, so Escape, a pointer down outside and the
+ * focus return are every bar menu's), not the old shell's modal dialog. A
+ * second click on the chip closes it.
  *
  * @return {ReactElement|null}
  */
@@ -214,7 +220,9 @@ function FormatChip() {
   const model = useStore(selectReadModel)
   const loadReportLines = useStore((state) => state.loadReportLines)
   const currentLoadLine = useStore((state) => state.currentLoadLine)
-  const [isDialogDisplayed, setIsDialogDisplayed] = useState(false)
+  const [isReportOpen, setIsReportOpen] = useState(false)
+  // State, not a ref: BarDropdown is drawn once the chip exists.
+  const [chipEl, setChipEl] = useState(null)
   const format = formatOf(routeResult, model)
   if (!format) {
     return null
@@ -223,21 +231,32 @@ function FormatChip() {
   return (
     <>
       <ShellChip
+        ref={setChipEl}
         text={format}
         label={hasReport ? `${format}. Load report` : `${format}. The load report is ready once the model loads`}
-        isActive={isDialogDisplayed && hasReport}
+        isActive={isReportOpen && hasReport}
         disabled={!hasReport}
         aria-haspopup='dialog'
-        onClick={() => setIsDialogDisplayed(true)}
+        aria-expanded={hasReport ? isReportOpen : undefined}
+        aria-controls={(isReportOpen && hasReport) ? LOAD_REPORT_ID : undefined}
+        onClick={() => setIsReportOpen(!isReportOpen)}
         data-testid='TopBar2-Format'
       />
-      {hasReport && (
-        <LoadReportDialog
-          reportText={loadReportLines.join('\n')}
-          isDialogDisplayed={isDialogDisplayed}
-          setIsDialogDisplayed={setIsDialogDisplayed}
-        />
-      )}
+      <BarDropdown
+        anchorEl={chipEl}
+        open={isReportOpen && hasReport}
+        onClose={() => setIsReportOpen(false)}
+        id={LOAD_REPORT_ID}
+        label='Load report'
+        sx={{width: LOAD_REPORT_WIDTH}}
+        data-testid='TopBar2-LoadReport'
+      >
+        <LoadReportCard lines={loadReportLines}/>
+      </BarDropdown>
     </>
   )
 }
+
+
+// The load report card's id, for the format chip's `aria-controls`.
+const LOAD_REPORT_ID = 'shell-load-report'

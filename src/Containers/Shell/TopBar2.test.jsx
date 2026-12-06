@@ -183,6 +183,8 @@ describe('TopBar2', () => {
       act(() => useStore.setState({currentLoadLine: null, loadReportLines: ['Model: index.ifc', 'Total: 1s']}))
       expect(chip).toBeEnabled()
       fireEvent.click(chip)
+      // The card (Follow-up C) shows the full report one expand away.
+      fireEvent.click(screen.getByTestId('LoadReportCard-FullToggle'))
       expect(screen.getByTestId('LoadReportText')).toHaveTextContent('Total: 1s')
     })
 

@@ -6,6 +6,7 @@ import {navigateBaseOnModelPath} from '../../utils/location'
 import {navigateToModel} from '../../app/navigate'
 import {TooltipIconButton} from '../Buttons'
 import Panel from '../SideDrawer/Panel'
+import VersionsList from './VersionsList'
 import VersionsTimeline from './VersionsTimeline'
 import {VERSIONS_TITLE} from './component'
 import useVersions from './useVersions'
@@ -19,9 +20,15 @@ import {RestartAlt as RestartAltIcon} from '@mui/icons-material'
  *
  * @property {string} filePath The file for which commits are fetched
  * @property {string} current The current branch or sha, to indicate is active in UI
+ * @property {boolean} [isHosted] The new shell's panel host draws it
+ *   (Containers/Shell/panels.jsx, design/new/interface-shell.md §2.1,
+ *   Follow-up C): no title bar of its own (the host's header is the title,
+ *   and its Close), and the list as the mocks draw it (VersionsList), whose
+ *   "Back to the latest version" is this title bar's Refresh. The same
+ *   commits and the same navigation either way.
  * @return {ReactElement} A timeline panel of versions
  */
-export default function VersionsPanel({filePath, currentRef}) {
+export default function VersionsPanel({filePath, currentRef, isHosted = false}) {
   assertDefined(filePath, currentRef)
   const navigate = useNavigate()
   const accessToken = useStore((state) => state.accessToken)
@@ -54,6 +61,19 @@ export default function VersionsPanel({filePath, currentRef}) {
     }
   }
 
+
+  if (isHosted) {
+    return (
+      <VersionsList
+        commits={commits}
+        currentRef={currentRef}
+        isLoading={loading}
+        hasError={Boolean(error)}
+        onSelect={navigateToCommit}
+        onLatest={navigateToMain}
+      />
+    )
+  }
 
   return (
     <Panel
