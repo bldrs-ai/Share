@@ -67,6 +67,25 @@ describe('store/ShellSlice', () => {
       expect(store.getState().sheetHeight).toBe(SHEET_HALF)
     })
 
+    it('a phone replace drops the replaced panels from the pinned and minimized lists', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes')
+      store.getState().openPanel('props')
+      store.getState().pinPanel('notes')
+      store.getState().toggleMinimized('notes')
+      store.getState().pinPanel('props')
+      store.getState().openPanel('chat', true)
+      const {openPanels, pinnedPanels, minimizedPanels} = store.getState()
+      expect(openPanels).toEqual(['chat'])
+      expect(pinnedPanels.every((id) => openPanels.includes(id))).toBe(true)
+      expect(minimizedPanels.every((id) => pinnedPanels.includes(id))).toBe(true)
+      // The replaced panel opens floating when it comes back.
+      store.getState().openPanel('notes', true)
+      store.getState().openPanel('notes')
+      expect(store.getState().pinnedPanels).toEqual([])
+      expect(store.getState().minimizedPanels).toEqual([])
+    })
+
     it('leaves the sheet\'s height alone when the open sheet is opened again', () => {
       const store = makeStore()
       store.getState().openPanel('notes', true)

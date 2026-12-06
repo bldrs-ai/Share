@@ -9,11 +9,31 @@ import PanelSheet from './PanelSheet'
 import {PANEL_NOTES} from './panels'
 
 
-// The host is under test, not Notes: the tenant's body is a stub that says
-// it rendered.
-jest.mock('../../Components/Notes/NotesPanel', () => ({
-  __esModule: true, default: () => <div data-testid='MockNotesPanel'/>,
-}))
+// The host is under test, not Notes: the registry is three stubs. `notes`
+// says it rendered; `draft` holds local state and counts its mounts, as a
+// chat draft or a half-typed note will; `off` is registered but disabled.
+const mockMounts = {draft: 0}
+jest.mock('./panels', () => {
+  const mockReact = require('react')
+  /** @return {object} an input with local state, counting mounts */
+  function DraftBody() {
+    const [text, setText] = mockReact.useState('')
+    mockReact.useEffect(() => {
+      mockMounts.draft += 1
+    }, [])
+    return <input aria-label='Draft text' value={text} onChange={(e) => setText(e.target.value)}/>
+  }
+  const registry = {
+    notes: {title: 'Notes', render: () => <div data-testid='MockNotesPanel'/>, isEnabled: (state) => state.isNotesEnabled},
+    draft: {title: 'Draft', render: () => <DraftBody/>, isEnabled: () => true},
+    off: {title: 'Off', render: () => <div data-testid='MockOff'/>, isEnabled: () => false},
+  }
+  return {
+    PANEL_NOTES: 'notes',
+    PANELS: registry,
+    isPanelOn: (state, id) => Boolean(registry[id]) && registry[id].isEnabled(state),
+  }
+})
 const mockIsMobile = jest.fn(() => false)
 jest.mock('../../Components/Hooks', () => ({
   ...jest.requireActual('../../Components/Hooks'),
@@ -75,29 +95,55 @@ describe('PanelHost (desktop)', () => {
     expect(within(panel).queryByRole('button', {name: 'Close Notes'})).toBeNull()
 
     fireEvent.click(within(panel).getByRole('button', {name: 'Minimize Notes'}))
-    expect(within(panel).queryByTestId('MockNotesPanel')).toBeNull()
+    expect(within(panel).getByTestId('MockNotesPanel')).not.toBeVisible()
     expect(within(panel).getByRole('heading', {name: 'Notes'})).toBeInTheDocument()
 
     fireEvent.click(within(panel).getByRole('button', {name: 'Restore Notes'}))
-    expect(within(panel).getByTestId('MockNotesPanel')).toBeInTheDocument()
+    expect(within(panel).getByTestId('MockNotesPanel')).toBeVisible()
 
     fireEvent.click(within(panel).getByRole('button', {name: 'Unpin Notes'}))
     expect(getByRole('region', {name: 'Notes'})).toHaveAttribute('data-pinned', 'false')
     expect(useStore.getState().pinnedPanels).toEqual([])
   })
 
-  it('stacks pinned panels before floating ones', () => {
-    const {getAllByRole} = renderWithNotesOpen()
-    // A second tenant isn't registered yet, so check the order the host
-    // derives from the store with Notes pinned and an unknown id open: the
-    // unknown id draws nothing rather than failing.
+  it('stacks pinned panels before floating ones, whatever the order they opened in', () => {
+    const {getAllByRole} = render(<ShareMock><PanelHost/></ShareMock>)
     act(() => {
+      useStore.getState().openPanel(PANEL_NOTES)
+      useStore.getState().openPanel('draft')
       useStore.getState().openPanel('unregistered')
+      useStore.getState().pinPanel('draft')
+    })
+    // Notes opened first but floats; Draft opened second and is pinned.
+    const regions = getAllByRole('region')
+    expect(regions.map((r) => r.getAttribute('aria-label'))).toEqual(['Draft', 'Notes'])
+    expect(regions.map((r) => r.getAttribute('data-pinned'))).toEqual(['true', 'false'])
+  })
+
+  it('keeps a tenant mounted, with its local state, across pin, minimize, restore and unpin', () => {
+    mockMounts.draft = 0
+    const {getByRole, getByLabelText} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => useStore.getState().openPanel('draft'))
+    fireEvent.change(getByLabelText('Draft text'), {target: {value: 'half-typed'}})
+    const steps = ['Pin Draft', 'Minimize Draft', 'Restore Draft', 'Unpin Draft']
+    for (const name of steps) {
+      fireEvent.click(getByRole('button', {name}))
+      expect(getByLabelText('Draft text')).toHaveValue('half-typed')
+    }
+    expect(mockMounts.draft).toBe(1)
+  })
+
+  it('keeps a tenant mounted when another panel opening reorders the stack', () => {
+    mockMounts.draft = 0
+    const {getByLabelText} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => useStore.getState().openPanel('draft'))
+    fireEvent.change(getByLabelText('Draft text'), {target: {value: 'kept'}})
+    act(() => {
+      useStore.getState().openPanel(PANEL_NOTES)
       useStore.getState().pinPanel(PANEL_NOTES)
     })
-    const regions = getAllByRole('region')
-    expect(regions).toHaveLength(1)
-    expect(regions[0]).toHaveAttribute('data-pinned', 'true')
+    expect(getByLabelText('Draft text')).toHaveValue('kept')
+    expect(mockMounts.draft).toBe(1)
   })
 
   it('closes from its header', () => {
@@ -109,7 +155,7 @@ describe('PanelHost (desktop)', () => {
 
   it('resizes by Left and Right in 16px steps, clamped, and draws the new width', () => {
     const {getByRole} = renderWithNotesOpen()
-    const handle = getByRole('button', {name: 'Resize Notes'})
+    const handle = getByRole('separator', {name: 'Resize Notes'})
     const start = useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]
     fireEvent.keyDown(handle, {key: 'ArrowLeft'})
     expect(useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(start + 16)
@@ -124,6 +170,29 @@ describe('PanelHost (desktop)', () => {
       fireEvent.keyDown(handle, {key: 'ArrowLeft'})
     }
     expect(useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(560)
+  })
+
+  it('tells assistive tech the width and its bounds, and stays focusable', () => {
+    const {getByRole} = renderWithNotesOpen()
+    const handle = getByRole('separator', {name: 'Resize Notes'})
+    expect(handle).toHaveAttribute('aria-orientation', 'vertical')
+    expect(handle).toHaveAttribute('aria-valuenow', String(useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]))
+    expect(handle).toHaveAttribute('aria-valuemin', '180')
+    expect(handle).toHaveAttribute('aria-valuemax', '560')
+    expect(handle).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(handle, {key: 'ArrowLeft'})
+    expect(handle).toHaveAttribute('aria-valuenow', String(useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]))
+  })
+
+  it('starts a drag on the primary button only', () => {
+    const {getByRole} = renderWithNotesOpen()
+    const handle = getByRole('separator', {name: 'Resize Notes'})
+    const start = useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]
+    // jsdom's pointer events carry no clientX, so the move is a number of
+    // its own through the `button`/`clientX` init that fireEvent forwards.
+    fireEvent.pointerDown(handle, {button: 2, clientX: 100, pointerId: 1})
+    fireEvent.pointerMove(handle, {clientX: 60, pointerId: 1})
+    expect(useStore.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(start)
   })
 
   it('does not draw a panel whose tenant is disabled, as the old drawers gate Notes', () => {
@@ -187,7 +256,17 @@ describe('PanelSheet (phone)', () => {
   })
 
   // The handle's drag reads clientY off pointer events, which jsdom's
-  // events don't carry; PanelHost.spec.ts drags it in a real browser.
+  // events don't carry; PanelHost.spec.ts drags it in a real browser
+  // (the phone test's handle step).
+
+  it('shows the newest enabled panel, skipping a newer disabled one', () => {
+    const {getByTestId} = render(<ShareMock><PanelSheet/></ShareMock>)
+    act(() => {
+      useStore.getState().openPanel(PANEL_NOTES)
+      useStore.getState().openPanel('off')
+    })
+    expect(getByTestId('PanelSheet')).toHaveAttribute('data-panel', PANEL_NOTES)
+  })
 
   it('shows the newest open panel when a desktop with several becomes a phone', () => {
     const {getByTestId} = render(<ShareMock><PanelSheet/></ShareMock>)

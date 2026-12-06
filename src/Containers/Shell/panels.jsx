@@ -79,3 +79,14 @@ function VersionsTenant() {
   const modelPath = useStore((state) => state.modelPath)
   return <VersionsPanel filePath={modelPath.filepath} currentRef={modelPath.branch}/>
 }
+
+
+/**
+ * @param {object} state Store state
+ * @param {string} id A panel id
+ * @return {boolean} the id is registered and its tenant is enabled, so the
+ *   host would draw it. One definition for PanelHost and PanelSheet.
+ */
+export function isPanelOn(state, id) {
+  return Boolean(PANELS[id]) && PANELS[id].isEnabled(state)
+}

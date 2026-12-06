@@ -4,7 +4,7 @@ import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import {SHEET_FULL, SHEET_HALF} from '../../store/ShellSlice'
 import PanelHeader from './PanelHeader'
-import {PANELS} from './panels'
+import {PANELS, isPanelOn} from './panels'
 import {SHEET_DRAG_THRESHOLD, SHEET_HALF_HEIGHT, SHELL_MOTION_MS} from './shellLayout'
 
 
@@ -23,8 +23,9 @@ import {SHEET_DRAG_THRESHOLD, SHEET_HALF_HEIGHT, SHELL_MOTION_MS} from './shellL
  * @return {ReactElement|null}
  */
 export default function PanelSheet() {
-  const openPanels = useStore((state) => state.openPanels)
-  const shown = openPanels.filter((id) => PANELS[id]).at(-1)
+  // The newest panel the host would draw: a disabled tenant is skipped, so
+  // it doesn't hide an older enabled one behind an empty sheet.
+  const shown = useStore((state) => state.openPanels.filter((id) => isPanelOn(state, id)).at(-1))
   return shown ? <Sheet key={shown} id={shown}/> : null
 }
 

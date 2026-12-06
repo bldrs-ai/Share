@@ -21,6 +21,9 @@ const STEP = 16
 const DRAG_PX = 48
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
+// A measured width against the keyboard or drag step it should have moved by.
+const WIDTH_TOLERANCE = 2
+const SHEET_DRAG_PX = 120
 const TOUCH_TARGET = 44
 const SHEET_HALF_FRACTION = 0.46
 
@@ -63,6 +66,13 @@ async function boxOf(page: Page, testId: string) {
 }
 
 
+/** Waits for the Notes panel's width to be within WIDTH_TOLERANCE px of `expected`. */
+async function expectWidthNear(page: Page, expected: number) {
+  await expect.poll(async () => Math.abs((await boxOf(page, 'HostedPanel-notes')).width - expected))
+    .toBeLessThanOrEqual(WIDTH_TOLERANCE)
+}
+
+
 describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
   test.beforeEach(async ({page}) => {
     await homepageSetup(page)
@@ -90,15 +100,13 @@ describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
 
       // Keyboard: Left widens, Right narrows, 16px a press.
       const startWidth = pinnedBox.width
-      const handle = panel.getByRole('button', {name: 'Resize Notes'})
+      const handle = panel.getByRole('separator', {name: 'Resize Notes'})
       await handle.focus()
       await page.keyboard.press('ArrowLeft')
       await page.keyboard.press('ArrowLeft')
-      await expect.poll(async () => (await boxOf(page, 'HostedPanel-notes')).width)
-        .toBeCloseTo(startWidth + (2 * STEP), 0)
+      await expectWidthNear(page, startWidth + (2 * STEP))
       await page.keyboard.press('ArrowRight')
-      await expect.poll(async () => (await boxOf(page, 'HostedPanel-notes')).width)
-        .toBeCloseTo(startWidth + STEP, 0)
+      await expectWidthNear(page, startWidth + STEP)
 
       // Drag: the handle is the panel's left edge; dragging it left widens.
       const handleBox = await handle.boundingBox()
@@ -110,11 +118,11 @@ describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
       await page.mouse.down()
       await page.mouse.move(grab.x - DRAG_PX, grab.y, {steps: 4})
       await page.mouse.up()
-      await expect.poll(async () => (await boxOf(page, 'HostedPanel-notes')).width)
-        .toBeCloseTo(startWidth + STEP + DRAG_PX, 0)
+      await expectWidthNear(page, startWidth + STEP + DRAG_PX)
 
       await panel.getByRole('button', {name: 'Minimize Notes'}).click()
-      await expect(panel.getByTestId('NotesPanel')).toHaveCount(0)
+      // Hidden, not unmounted, so the tenant keeps its state.
+      await expect(panel.getByTestId('NotesPanel')).toBeHidden()
       await expect(panel.getByRole('heading', {name: 'Notes'})).toBeVisible()
       await panel.getByRole('button', {name: 'Restore Notes'}).click()
       await expect(panel.getByTestId('NotesPanel')).toBeVisible()
@@ -154,6 +162,29 @@ describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
       await fullButton.click()
       await expect(sheet).toHaveAttribute('data-sheet-height', 'full')
       await expect.poll(async () => (await boxOf(page, 'PanelSheet')).height).toBeCloseTo(slot.height, 0)
+
+      // The handle: a real pointer drag up goes full, and one down returns
+      // to half.
+      const grabHandle = async (dy: number) => {
+        const box = await boxOf(page, 'PanelSheet-Handle')
+        const x = box.x + (box.width / 2)
+        const y = box.y + (box.height / 2)
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x, y + dy, {steps: 6})
+        await page.mouse.up()
+      }
+      await sheet.getByRole('button', {name: 'Half height'}).click()
+      await expect(sheet).toHaveAttribute('data-sheet-height', 'half')
+      // The height animates; grab the handle once it has settled.
+      await expect.poll(async () => Math.abs((await boxOf(page, 'PanelSheet')).height - (slot.height * SHEET_HALF_FRACTION)))
+        .toBeLessThanOrEqual(BOX_TOLERANCE)
+      await grabHandle(-SHEET_DRAG_PX)
+      await expect(sheet).toHaveAttribute('data-sheet-height', 'full')
+      await expect.poll(async () => Math.abs((await boxOf(page, 'PanelSheet')).height - slot.height))
+        .toBeLessThanOrEqual(BOX_TOLERANCE)
+      await grabHandle(SHEET_DRAG_PX)
+      await expect(sheet).toHaveAttribute('data-sheet-height', 'half')
 
       await sheet.getByRole('button', {name: 'Close Notes'}).click()
       await expect(sheet).toHaveCount(0)
