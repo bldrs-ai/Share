@@ -1,0 +1,376 @@
+# The new app shell (`interface-200`, `?feature=shell2`)
+
+**Status:** spec, 2026-12-06. Nothing built yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+
+**Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
+
+**Visual tokens:** the Bldrs Share Design System ([artifact](https://claude.ai/artifact/L3BEdyTwah4ZDHV98hS85Q)) and the shipped theme in `src/theme/`. §3.3 maps each mock colour to its token.
+
+
+## 1. Framing
+
+Today's viewer chrome grew by accretion: a left NavTree/Versions drawer, right Notes/Properties drawers, a ControlsGroup and OperationsGroup floating over the canvas, a BottomBar, and under `?feature=workspace` a ProjectsDrawer, a TopBar and an Apps rail (`src/Containers/RootLandscape.jsx`). A phone gets a different arrangement again (`TabbedPanels`). Each piece made sense when it landed; together they cover the model and behave differently from one another.
+
+The owner's new interface replaces all of it with one shell:
+
+- **Two thin bars.** A top bar says where you are and what you can open; a bottom bar holds what you do to the view and the selection, plus bld. Both float as capsules over the canvas, with nothing between them but the model.
+- **Panels open beside the model, never over it by surprise.** One host for every panel: floating or pinned as a column on a desktop, a sheet on a phone.
+- **Sessions on the left.** One drawer for switching work.
+- **The next step is one move away.** `/` opens bld from anywhere; Vision holds every view tool; the path is also search and the tree.
+- **Chrome gets out of the way.** Either bar can be hidden and comes back at the edge.
+
+It is one shell for desktop and phone: the same regions, the same store state and the same components, with the phone variant of a region chosen inside that region (§2), not a second tree.
+
+The shell is chrome. It does not own the features it reaches: sessions, search, the assistant, notes, display and sharing keep their epics, and §4 class (c) names what the mocks show that isn't built anywhere yet.
+
+
+## 2. Regions
+
+Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_WIDTH`, 500px); the phone E2E viewport is 390×844 (`src/tests/e2e/formFactor.ts`).
+
+### 2.1 Top bar
+
+| | Desktop | Phone |
+|---|---|---|
+| Height | ~40px of capsules, floating; the header itself is `pointer-events: none` so the canvas between capsules stays live | 52px, 44px targets |
+| Left | **Sessions** capsule: drawer toggle, and while the drawer is closed a tag for the current session (§4 (c) until sessions exist) | Sessions toggle |
+| Centre | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models | Path nav: crumbs, with Properties after them |
+| Right | **Properties** (dropdown), **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **More** (Notes, Apps, sign in / out) |
+
+- **Source chip.** For a GitHub model it opens Versions (the commit list, today's `VersionsPanel`). For a local file it says "Save to GitHub to keep versions" and offers Save. For Drive and URL models it names the source.
+- **Format chip.** Shows the format (IFC, STEP, GLB, …) and opens the load report (today's `LoadReportControl` dialog: model, source, location, units, geometry, stage times, the full log, Copy report).
+- **Model crumb.** `model?.name` where the loader extracted one, else the file name (`TopBar.jsx` and `app/modelDisplayName.js#labelForModelPath`).
+- **Element crumb.** The selected element's decoded `Name`, else `Type: expressID` with the type prettified (`utils/ifc.js#prettyType`, `Properties/itemProperties.js#entityTypeName`). Same rules as `TopBar.jsx` today.
+- **Properties dropdown.** 320px wide, at most 420px tall, with a Pin that moves it into the panel host (§2.4).
+
+### 2.2 Path dropdown (search and the tree)
+
+Opening the path (click the crumbs, or the search icon) drops one panel under it:
+
+- A search field (the mocks' `scopeq`, a combobox), a **list / tree** switch, Close.
+- **Tree mode:** Structure / Type tabs at the top, then an "Up to parent" row, then the tree as a listbox rooted at the selected element.
+- **List mode:** search results.
+- Keys: Up/Down move, Enter accepts, Left/Right collapse/expand, Escape closes. A phone opens in tree mode with no autofocus (the keyboard would cover the tree).
+- Type names are prettified everywhere (`IfcBuildingStorey` → Storey).
+
+The mocks also show "N matches" as the first row while typing, and accepted rows becoming find chips in the bottom bar. Those are search behaviour, §4 (c).
+
+### 2.3 Bottom bar
+
+| | Desktop | Phone |
+|---|---|---|
+| Height | ~36px of capsules | 52px |
+| Left | **bld chip** with a `/` key cap: the last reply's summary; with the chat open, the usage meter and the model picker | bld chip |
+| Right | **set chips** (the selection; finds), **tool chips** for tools that are on, the **Vision** eye | selection chip, Vision with a count badge |
+
+- **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Hide top bar, Hide bottom bar. Click only, no hover-open.
+- **Cut and Display** open a card above the bar on a desktop and a sheet on a phone, with switches on a phone.
+- **Selection chip menu:** Isolate, Hide, Clear on a desktop (the mocks' Cut/Wireframe per set, Share "just these parts", Export GLB are §4 (c)); Properties, Isolate, Hide, Clear on a phone.
+- **Tool chips:** one per tool that is on (isolation, hidden elements, cut planes, walk). Clicking turns the tool off.
+
+### 2.4 Panels
+
+One header for every panel. A floating panel shows **Pin** and **Close**. A pinned panel becomes a column on the right with **Minimize / Restore** and **Unpin**. Width is resizable, clamped to 180–560px, and the resize handle takes Left/Right in 16px steps.
+
+On a phone a panel is a bottom sheet at 46% or 100% of the height, one at a time, titled (Properties, Notes, Apps, Cut planes, Display, bld).
+
+Tenants: Notes, Properties (pinned), Versions, Apps (phone), Cut and Display (phone).
+
+### 2.5 Sessions drawer
+
+A left column, 264px, beside everything else (not over the canvas). Header "Sessions" with collapse, New session and search. Project groups (uppercase label, collapse, a More menu with New project and Delete) and a fixed Recents group. The current session lists its models indented, with Export GLB and Save per model and "Add model". The foot is the Bldrs mark menu: About, Pricing, News, and Sign up while signed out.
+
+On a phone it slides in full screen and closes on a pick.
+
+Session rows, marks and the current-session tag need sessions as data, which don't exist yet (§4 (c)). Until they do, the drawer lists projects and their models from `store/WorkspaceSlice.js`, which is what `ProjectsDrawer.jsx` lists today (open decision D8).
+
+### 2.6 Chat
+
+Bottom-left, 440px, resizable. Pin, minimize, and full-scene (a veil over the model, with an opacity slider). No send button on a desktop: Enter sends. A phone has a send button, disabled while empty. Escape leaves full-scene, then closes. `/` opens the chat from anywhere outside an input. The mocks' usage card (Day / Week / Month and resets) and attachments are §4 (c).
+
+### 2.7 Apps
+
+A 280px drawer from the top bar's Apps button: running apps with Stop, available apps, search. Pinned, it becomes a full-height column on the right, or a collapsed 46px app bar holding the Apps button. A phone shows Apps as a sheet.
+
+### 2.8 Hidden bars
+
+Either bar can be hidden from the Vision menu (and from the phone's More menu for the top bar). §3.2 gives the timings.
+
+
+## 3. Behaviours
+
+### 3.1 Control stages
+
+The Stages board names six stages every control is in: **Hidden** (not offered here), **Disabled** (offered, can't act yet: Share before the model is hosted), **Enabled**, **Active** (its panel or tool is open: tinted with the selected wash), **Peek** (a hidden bar shown for the moment), **Focused** (keyboard focus ring). When the workspace reveals itself to someone who arrived on a link is [#2449](https://github.com/bldrs-ai/Share/issues/2449) (what a link recipient sees, and the workspace's progressive reveal); this shell gives each control its stage and does not decide when a stage changes.
+
+`UIEnabledSlice`'s flags (`isSearchEnabled`, `isOpenEnabled`, `isLoginEnabled`, `isAppsEnabled`, `isShareEnabled`, `isNotesEnabled`, `isPropertiesEnabled`, `isNavTreeEnabled`, `isVersionsEnabled`) put a control in Hidden, exactly as they hide today's controls.
+
+### 3.2 Timings and motion
+
+| What | Value |
+|---|---|
+| Bar hide / show | `transform` over `280ms cubic-bezier(0.4, 0, 0.2, 1)`. A transform, so nothing reflows and the canvas never resizes |
+| Desktop edge zone | 20px from the top or bottom edge peeks the hidden bar |
+| Peek holds while | the pointer is on the bar or on anything hanging from it (a menu, a card), or an `INPUT` in it has focus |
+| Phone | a handle brings a hidden bar back; a tap on the scene clears peeks and open menus. The top bar's Hide closes the More menu and the path first. "Hide bottom bar" starts as a peek so the user sees where it went |
+| `prefers-reduced-motion` | every transition is 0s |
+
+### 3.3 Tokens
+
+| Mock | Token |
+|---|---|
+| Selected / active wash (`#00f0ff40`) | `theme.palette.secondary.selected` |
+| Capsule fill | `theme.palette.secondary.workspacePaper` |
+| Hairline | `theme.palette.secondary.workspaceEdge` / `workspaceBorder` |
+| Radius | `theme.shape.borderRadius` |
+
+No literal colours in the shell. A value the theme doesn't settle is a question for the owner, not an invention (CLAUDE.md, the Design System row). The dark theme's values for the new chrome are open (D2).
+
+### 3.4 Keyboard
+
+- `app/shortcutKeys.js` owns `window.onkeydown` for canvas targets (Delete, Escape, H, U, I, R; WASD/Q/E move the camera). The shell must not take those keys.
+- `/` (open chat) is a `keydown` listener added with `addEventListener`, skipped when the target is an input, textarea or contenteditable, so it neither replaces `onkeydown` nor eats a slash typed in search.
+- Escape closes the last thing opened (menu, card, dropdown, panel), then leaves full-scene chat, then does what it does today on the canvas.
+- Every capsule control is a button with an `aria-label`, reachable by Tab, with a visible focus ring.
+
+### 3.5 Hash state and links
+
+Every panel and dialog that has a hash prefix today keeps it, through `hooks/useHashState.js` (as `ControlButtonWithHashState` in `Components/Buttons.jsx` does): `about`, `apps`, `bot`, `c` (camera), `cp` (cut planes), `help`, `i` (notes), `ic` (comment), `login`, `m` (placemark), `n` (nav tree), `open`, `p` (properties), `s` (search), `share`, `v` (versions). A link made in the old shell opens the same thing in the new one and the reverse.
+
+The shell adds nothing to the one restore step (CLAUDE.md; `model-display-controls.md` §6.5). Whether a bar is hidden, which panel is pinned and how wide are per-page chrome state, not view terms: they are not in links and not per model. A link recipient, signed out or without a workspace, sees the same model view with the shell's default chrome.
+
+
+## 4. What is real: (a) / (b) / (c)
+
+- **(a)** exists in Share today; the shell re-hosts it.
+- **(b)** doesn't exist, and is chrome or small glue this epic builds.
+- **(c)** doesn't exist and is feature behaviour another epic owns. The shell leaves a slot or hides the control until that lands.
+
+| Mock element | Class | Where it is today, or who owns it |
+|---|---|---|
+| Model and element crumbs | a | `src/Containers/TopBar.jsx`, `app/modelDisplayName.js`, `utils/ifc.js#prettyType` |
+| Source chip → Versions | a | `Components/Versions/VersionsPanel.jsx` (GitHub only) |
+| Format chip → load report | a | `Components/LoadReport/LoadReportControl.jsx` |
+| Properties | a | `Components/Properties/PropertiesPanel.jsx`, `PropertiesControl` (hash `p`) |
+| Notes, placemarks | a | `Components/Notes/NotesPanel.jsx`, `NotesControl.jsx` (fetches issues and writes markers), `Components/Markers/MarkerControl` |
+| Profile menu | a | `Components/Profile/ProfileControl.jsx`. The full menu stays: "Count my visits" must stay in the Profile menu (`analytics-consent.md`) |
+| Share | a | `Components/Share/ShareControl.jsx` |
+| Search field | a | `Components/Search/SearchBar.jsx` (whole-model results) |
+| Tree, Structure / Type | a | `Components/NavTree/NavTreePanel.jsx` (its own Spatial Structure / Element Types toggle) |
+| Isolate, Hide, Clear, Walk | a | `Components/ElementsControl.jsx` (`viewer.isolator`, `noteUserDisplayChange()`), `Components/Walk/` |
+| Cut card | a | `Components/CutPlane/CutPlaneMenu.jsx` |
+| Display card | a | `Components/Residency/ResidencyControl.jsx` (the Display menu) |
+| Projects and models list | a | `store/WorkspaceSlice.js`, `Containers/ProjectsDrawer.jsx` |
+| About, Pricing, News | a | `Components/Workspace/LogoMenu.jsx`, `Components/About/` (first-visit open via `privacy/firstTime.js`) |
+| Chat, meter, model picker | a | `Components/Bot/BotChat.jsx`, `CreditsMeter.jsx` + `meterView.js`, `BotSettings.tsx`'s model menu, `assistModelChoice.js` |
+| Apps | a | `store/AppsSlice.js`, `Components/Apps/AppsPanel`, `AppsListing`, `AppsRail.jsx`, `useAppsRail.js` |
+| Drop a file to open | a | `app/dragAndDrop.js#handleFileDrop` in `ViewerContainer` (inside CadView, unaffected) |
+| The frame, bars, capsules, dropdown primitive, panel host, sheets, hide/peek, `/` key, tool chips, stages | b | this epic |
+| Element-rooted tree with "Up to parent" | b | this epic: a `rootId` prop on `NavTreePanel` (it always roots at `rootElement` today) |
+| Session tokens in the chat | b | this epic: sum the `{type: 'usage'}` events `src/assist/loop.ts` already emits (nothing consumes them today) |
+| Sign up in the Profile and Bldrs menus | b | this epic: Auth0's sign-up screen (today Sign up exists only as a GitHub sign-up link) |
+| Sessions as data: rows, marks (saved, working, input, unread), the current-session tag, New session | c | `open-200` [#2193](https://github.com/bldrs-ai/Share/issues/2193), [#1662](https://github.com/bldrs-ai/Share/issues/1662); `assist-310` [#1672](https://github.com/bldrs-ai/Share/issues/1672), [#2194](https://github.com/bldrs-ai/Share/issues/2194) |
+| Models added from chat, Place, `+N` models, drop's "this session or a new one" | c | `open-210` [#1251](https://github.com/bldrs-ai/Share/issues/1251); `assist-310` #1672 |
+| Image and model attachments in chat | c | `assist-310` (#1659; no story yet) |
+| Roster, sessions started from a note | c | `assist-400` [#1660](https://github.com/bldrs-ai/Share/issues/1660); `share-201` |
+| Per-set ops (Cut, Wireframe per selection or find) | c | `view-140` [#1705](https://github.com/bldrs-ai/Share/issues/1705) |
+| Share "just these parts", Export GLB of a set | c | `share-200` [#2144](https://github.com/bldrs-ai/Share/issues/2144) |
+| Find chips, "N matches", suggestions, scoped results | c | `search-320` #1658: [#1699](https://github.com/bldrs-ai/Share/issues/1699), [#1254](https://github.com/bldrs-ai/Share/issues/1254), [#1668](https://github.com/bldrs-ai/Share/issues/1668), [#1669](https://github.com/bldrs-ai/Share/issues/1669) |
+| Day / Week / Month usage and resets | c | `assist-310`: the `ai-chat` relay returns one reading (`reservation.standing.identity` `{used, limit}`); the per-window numbers stay in `netlify/functions/_lib/aiLedger.js` |
+| Notes "N new" read state | c | `notes-100` [#670](https://github.com/bldrs-ai/Share/issues/670) |
+
+
+## 5. The flag and rollout
+
+**Flag:** `shell2` in `src/FeatureFlags.js`, `isActive: false`. Its own flag rather than a reuse of `workspace`, so the new shell burns in and rolls back without moving the workspace features that already ship under `workspace`.
+
+**`shell2` implies `workspace`.** The new shell is the workspace's chrome, and the sessions drawer reads workspace state. Add `workspace: ['shell2']` to `FEATURE_IMPLICATIONS` in **both** `src/FeatureFlags.js` and `src/hooks/useExistInFeature.js` (the second is a hand-kept mirror). What `workspace` turns on, checked by reading each reader:
+
+- `utils/backgroundSessionsMode.js#singleModelReason`: background sessions and eviction. Wanted.
+- `RootLandscape`, `BottomBar`, `ControlsGroup`, `OperationsGroup`: not mounted under `shell2`.
+- `SideDrawer`: full height and the centre-edge border. Only reached through panels the shell re-hosts; check each in its slice.
+- `NotesPanel`: the workspace list layout on a desktop. Wanted.
+- `useAppsRail`: the rail is shown only under `workspace`. Wanted for slice 8.
+
+None breaks. **Caveat:** implications fire only for URL flags (`isFeatureEnabled` checks a static `isActive`, the URL, then implying URL flags). When `shell2` goes default-on through `isActive`, `workspace` must go default-on with it, or `shell2Mode.js` must turn it on itself (D14).
+
+**Mode predicate.** One place decides, on the `spaModelNav` pattern (`utils/spaModelNavMode.js#modelPageLoadReason`): `src/utils/shell2Mode.js` exports `shell2Reason()` and `isShell2On()`, reading the static kill switch first, then the URL kill switch, then the flag. A hook computes it synchronously from `useSearchParams` rather than through `useExistInFeature`, which starts `false` and sets in an effect, so flag-on would mount `RootLandscape` for one render and flash the old shell.
+
+**Rollout:**
+
+1. Burn in behind `?feature=shell2` while slices land. Flag off is unchanged; every existing spec passes untouched.
+2. Default-on, with `disableShell2` as the kill switch (`?feature=disableShell2` per session; `isActive: true` on it is the prod rollback, read before any URL flag), the same inverted shape as `disableSpaModelNav`. Gate: every story's E2E green on both form factors and the owner's sign-off on a deploy preview.
+3. Delete the old shell: `RootLandscape`, `TopBar`, `BottomBar`, `ControlsGroup`, `OperationsGroup`, `TabbedPanels`, `RightSideDrawers`, `NavTreeAndVersionsDrawer`, `NotesAndPropertiesDrawer`, `ProjectsDrawer`, `AppsRail`, their tests and specs, and the flag. Its own PR, after the default-on has held.
+
+
+## 6. Proposed directory: `src/Containers/Shell/`
+
+New containers go in `src/Containers/Shell/`:
+
+- **Layering.** `tools/lint/layers.cjs` names the base, engine, model, loader, session and viewer directories; everything else is the UI layer. `src/Containers/` is UI in `design/tracks/open-t200/layering.md`, so the shell needs no new zone and no allowlist entry.
+- **Specs live with containers.** `src/tests/e2e/README.md` puts container specs in `src/Containers/`; a subdirectory keeps the shell's specs beside its code.
+- **It survives the old shell's deletion.** Step 3 of the rollout deletes files in `src/Containers/` by name; a separate directory makes that diff a clean list and keeps the new files from being mistaken for old ones.
+- Components small enough to reuse outside the shell (`BarDropdown`, `PanelHeader`) still live here until a second user appears; then they move to `src/Components/`.
+
+Store state is one new slice, `src/store/ShellSlice.js`, composed in `store/useStore.js`. It is per page, not per model: `session/modelStateFields.js` makes per-model fields opt-in, and none of the shell's fields opt in.
+
+
+## 7. Open decisions
+
+Owner: the owner decides each; the proposal is this doc's.
+
+| # | Decision | Proposal |
+|---|---|---|
+| D1 | A keyboard way back to a hidden bar | A key (e.g. `.`) toggles both bars, plus Tab into a hidden bar peeks it |
+| D2 | Dark theme values for the new chrome | Ask; the mocks are light only |
+| D3 | How a model added from chat is placed | `open-210` decides (#1251) |
+| D4 | The roster | Hidden until `assist-400` / `share-201` give it data |
+| D5 | Pro-plan state in the model picker | Today's `BotSettings` behaviour until `assist-310` changes it |
+| D6 | The bld chip's meter: plan allowance or context window | Plan allowance, as `CreditsMeter` shows today |
+| D7 | Where the ViewCube toggle, Help and Shortcuts go (the mocks drop them) | ViewCube in the Display card; Help and Shortcuts in the Bldrs menu |
+| D8 | What the Sessions drawer lists until sessions exist | Projects and their models (today's ProjectsDrawer list) |
+| D9 | Model tabs (`open-210`'s plan) or the mocks' `+N` | `+N`; `open-210` revisits with several models |
+| D10 | Does `shell2` imply `assist` | No. The bld chip and `/` exist only where `assist` is on |
+| D11 | Profile menu entries the mock leaves out (Manage Profile, Manage Subscription / Upgrade, "Use my usage to improve Bldrs", "Count my visits") | Keep them all; "Count my visits" must stay (`analytics-consent.md`) |
+| D12 | #1676 (assistant panel placement) overlaps slice 7 | Close #1676 in favour of slice 7 once it lands, if `assist-310` agrees |
+| D13 | #1670 re-homes Versions; this shell answers it only under `shell2` | Leave #1670 open until the old shell is deleted |
+| D14 | `workspace` at default-on (§5 caveat) | Flip `workspace` default-on in the same PR |
+| D15 | What a link recipient sees while #2449 decides progressive reveal | Every control Enabled; no reveal |
+
+
+## 8. Slices
+
+Each slice is one PR and one story. Each ends with its E2E green on desktop and phone through `describeMobileAndDesktop` and with flag-off unchanged. Every slice inherits these rules, so they are said once:
+
+- Tokens only (§3.3); no literal colours, radii or font sizes.
+- Every control by keyboard and touch (§3.4); 44px targets on a phone.
+- Hash prefixes kept (§3.5); `is*Enabled` flags respected (§3.1).
+- Unit tests next to the code (`*.test.jsx`); E2E specs in `src/Containers/Shell/` (`*.spec.ts`), using `visitWithWorkspace` and `waitForModel` (`src/tests/e2e/workspace.ts`, `utils.ts`) with `?feature=shell2` added. Specs must not value-import mocks (`src/tests/e2e/README.md`).
+- **Stop and ask** if a slice needs to change a feature's behaviour rather than where it's hosted, if a flag-off spec has to change, or if a token is missing.
+
+| # | Story | Slice |
+|---|---|---|
+| 1 | [#2461](https://github.com/bldrs-ai/Share/issues/2461) | Flag and empty frame |
+| 2 | [#2462](https://github.com/bldrs-ai/Share/issues/2462) | Panel host and Notes |
+| 3 | [#2463](https://github.com/bldrs-ai/Share/issues/2463) | Top bar: path, Properties, Profile, Share |
+| 4 | [#2464](https://github.com/bldrs-ai/Share/issues/2464) | Bottom bar: Vision, tool and selection chips |
+| 5 | [#2465](https://github.com/bldrs-ai/Share/issues/2465) | Path dropdown: search and the tree |
+| 6 | [#2466](https://github.com/bldrs-ai/Share/issues/2466) | Sessions drawer and the Bldrs menu |
+| 7 | [#2467](https://github.com/bldrs-ai/Share/issues/2467) | bld chip and chat |
+| 8 | [#2468](https://github.com/bldrs-ai/Share/issues/2468) | Apps drawer |
+| 9 | [#2469](https://github.com/bldrs-ai/Share/issues/2469) | Hide bars |
+
+### Slice 1: Flag and empty frame (#2461)
+
+**Add:**
+
+- `src/utils/shell2Mode.js`: `shell2Reason()` returns `'killSwitchStatic' | 'killSwitchUrl' | 'flag' | null` (static `disableShell2` first, as `spaModelNavMode.js` does, though the kill switch itself is added at rollout step 2; the predicate is written for it now), `isShell2On()`.
+- `src/Containers/Shell/useShell2.js`: `useShell2()` computes `isShell2On()` from `useSearchParams()` during render, so the first render already knows.
+- `src/Containers/Shell/ShellRoot.jsx`: props `{pathPrefix, branch, selectWithShiftClickEvents, deselectItems}`, the same four as `RootLandscape`. Layout: a row of `[SessionsSlot][Main]`, where `Main` stacks the canvas area with `TopBar2` absolutely positioned at its top, `BottomBar2` at its bottom and a `PanelSlot` on its right. `height: isMobile ? ${vh}px : 100vh` as `RootLandscape` does.
+- `src/Containers/Shell/TopBar2.jsx`, `BottomBar2.jsx`: empty capsules (`Capsule.jsx`, a `Paper` with `workspacePaper`, the hairline and the theme radius), `data-testid`s for each region.
+- `src/Containers/Shell/ShellRoot.spec.ts`.
+
+**Change:**
+
+- `src/FeatureFlags.js`: the `shell2` entry with a comment pointing here; `workspace: ['shell2']` in `FEATURE_IMPLICATIONS`.
+- `src/hooks/useExistInFeature.js`: the same implication.
+- `src/Containers/CadView.jsx` at the `RootLandscape` mount (line ~3505): `useShell2() ? <ShellRoot .../> : <RootLandscape .../>`, same props.
+
+**Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`) until slice 6 brings the Bldrs menu. `NotesControl`'s fetch arrives in slice 2.
+
+**Unit tests:** `shell2Mode.test.js` (each reason, the static kill switch beating a URL flag); `ShellRoot.test.jsx` (renders the regions; does not render `RootLandscape`); the implication in both mirrors (a test that the two `FEATURE_IMPLICATIONS` agree, if none exists).
+
+**E2E** (`ShellRoot.spec.ts`, `describeMobileAndDesktop`): with `?feature=shell2`, the frame's test ids are visible and `RootLandscape-RootStack` is absent; the model loads; a `#c:` link restores the camera; a placemark link shows its marker. Without the flag, `RootLandscape-RootStack` is present.
+
+**Stop and ask** if any existing spec changes, or if a must-mount piece depends on `RootLandscape`'s DOM.
+
+### Slice 2: Panel host and Notes (#2462)
+
+**Add:**
+
+- `src/store/ShellSlice.js`: `openPanels: string[]`, `pinnedPanels: string[]`, `panelWidths: {[id]: number}`, `minimizedPanels: string[]`, `sheetHeight: 'half' | 'full'`; actions `openPanel(id)`, `closePanel(id)`, `pinPanel(id)`, `unpinPanel(id)`, `setPanelWidth(id, px)` (clamps to 180–560), `toggleMinimized(id)`, `setSheetHeight(h)`. Phone: `openPanel` replaces any open sheet.
+- `src/Containers/Shell/PanelHeader.jsx`: title, Pin/Unpin, Minimize/Restore, Close; props `{id, title, isPinned, isMinimized}`.
+- `src/Containers/Shell/PanelHost.jsx` (desktop: floating stack and the pinned column, resize handle with 16px arrow steps) and `PanelSheet.jsx` (phone: half/full, drag handle). A panel registry maps ids to `{title, render}` so later slices add tenants without editing the host.
+- Notes tenant: `NotesPanel` in the host; a Notes button in `TopBar2` (only for a GitHub model, as `NotesControl` decides today) driving hash `i` through `useHashState`. Mount `NotesControl`'s fetch-and-markers effect in `ShellRoot` (extract it to a hook, `useNotesSync`, if mounting the control would draw its button).
+
+**Unit tests:** `ShellSlice.test.js` (clamp, phone replace, pin/unpin), `PanelHost.test.jsx`.
+
+**E2E** (`PanelHost.spec.ts`): desktop opens Notes floating, pins it, resizes by keyboard, unpins, closes; phone opens the sheet, goes full, closes. `#i:` opens Notes cold.
+
+**Stop and ask** if `NotesPanel` needs a behaviour change to live outside `SideDrawer`.
+
+### Slice 3: Top bar (#2463)
+
+**Add:** `BarDropdown.jsx` (anchor, `open`, `onClose`, Escape, outside click, focus return; the one dropdown every bar menu uses), `PathCapsule.jsx` (source chip, format chip, crumbs; crumb logic extracted from `TopBar.jsx` into `src/Containers/Shell/pathCrumbs.js`, used by both until the old bar goes), `PropertiesButton.jsx` (320×≤420 dropdown with Pin → panel host, hash `p`), `MoreMenu.jsx` (phone). Right capsules: `ProfileControl`, `ShareControl` (Disabled until hosted), an Apps placeholder.
+
+**Unit tests:** `pathCrumbs.test.js` (named, anonymous, no selection, local vs GitHub source), `BarDropdown.test.jsx`.
+
+**E2E** (`TopBar2.spec.ts`): select an element, see its crumb; open Properties, pin it; open the load report from the format chip; phone: Properties from the path, Notes from More.
+
+**Stop and ask** if `TopBar.spec.ts` (flag off) would need to change for the extraction.
+
+### Slice 4: Bottom bar (#2464)
+
+**Add:** `VisionMenu.jsx` (on `BarDropdown`), `ToolChips.jsx` (selectors `isTempIsolationModeOn`, `hiddenElements`, cut planes, `walkMode`), `SelectionChip.jsx` (`selectedElements`), `ViewCard.jsx` (desktop card above the bar; phone sheet via the panel host) hosting `CutPlaneMenu` and the Display menu (`ResidencyControl`). Actions go through the same calls as `ElementsControl.jsx`, each followed by `noteUserDisplayChange()`. Clear calls the `deselectItems` prop.
+
+**Unit tests:** chip visibility from store state; the Vision menu's items by `isModelReady`.
+
+**E2E** (`BottomBar2.spec.ts`): select, Isolate from the chip, the tool chip appears, click it off; add a cut plane from the Cut card; `#cp:` cold shows the chip.
+
+**Stop and ask** if `CutPlaneMenu` or `ResidencyControl` can't render outside their menu anchor without a behaviour change.
+
+### Slice 5: Path dropdown (#2465)
+
+**Add:** `PathDropdown.jsx` (search field via `SearchBar` with `fullWidth`, `takeFocus` off on a phone; list/tree switch; Close; hashes `s`, `n`). **Change:** `NavTreePanel` gains an optional `rootId` (default: today's root) and the shell renders an "Up to parent" row above it. Structure/Type uses `NavTreePanel`'s existing toggle, moved to the top in the shell.
+
+**Unit tests:** `NavTreePanel` with `rootId`; up-to-parent at the root is disabled.
+
+**E2E** (`PathDropdown.spec.ts`): search a name, select a hit; tree mode, step up, select a node; phone opens tree mode without the keyboard.
+
+**Stop and ask** if scoping results to the subtree turns out to be needed for the slice to make sense; that is #1669/#1699.
+
+### Slice 6: Sessions drawer (#2466)
+
+**Add:** `SessionsDrawer.jsx` (264px column; phone full screen, closes on pick), `SessionsToggle.jsx`, `BldrsMenu.jsx` (About with the first-visit logic moved from slice 1's mount, Pricing, News, Sign up signed out; Help and Shortcuts per D7). Data: `WorkspaceSlice` projects and models plus a Recents group, reusing the list logic in `ProjectsDrawer.jsx` (extract shared pieces rather than copy).
+
+**Unit tests:** grouping, Recents, collapse.
+
+**E2E** (`SessionsDrawer.spec.ts`): open, open another model from it (in-app open), collapse; phone closes on pick.
+
+**Stop and ask** if anything needs sessions as data (§4 (c)).
+
+### Slice 7: bld chip and chat (#2467)
+
+**Add:** `BldChip.jsx` (only where `useExistInFeature('assist')`; summary of the last reply; with the chat open, `CreditsMeter` and the model menu from `BotSettings`), `ChatPanel.jsx` (440px, resize, pin, minimize, full-scene veil with opacity; hosts `BotChat`'s session as it is attached today, keyed per model route; hash `bot`), `useSlashKey.js` (`addEventListener('keydown')`, skips inputs). Session tokens: a small reducer over the loop's `usage` events.
+
+**Unit tests:** `useSlashKey` (skips inputs, ignores modifiers), chip states.
+
+**E2E** (`ChatPanel.spec.ts`, `assist` on, relay mocked as the existing Bot specs do): `/` opens, a reply shows in the chip, Escape closes; phone sends with the button.
+
+**Stop and ask** if the hosted stream doesn't report usage (session tokens then wait), or if `BotChat` can't be hosted without changing its session handling.
+
+### Slice 8: Apps drawer (#2468)
+
+**Add:** `AppsDrawer.jsx` (280px; running with Stop, available, search; pinned column or collapsed 46px bar), the Apps button in `TopBar2` (hash `apps`), the phone sheet tenant. Reuse `AppsSlice`, `AppsPanel`, `AppsListing`, `useAppsRail`.
+
+**E2E** (`AppsDrawer.spec.ts`): open, start an app, pin, collapse, stop.
+
+**Stop and ask** if the app iframe reloads when the drawer moves between floating and pinned (that would lose app state).
+
+### Slice 9: Hide bars (#2469)
+
+**Add:** `ShellSlice` gains `hiddenBars: {top: boolean, bottom: boolean}` and `peekBars`; `useBarPeek.js` (20px edge zone, holds while hovered, while a child menu is open, or while an input inside has focus); the transform with §3.2's timing and `prefers-reduced-motion`; phone handles and the scene-tap clear. Items in the Vision and More menus.
+
+**Unit tests:** `useBarPeek` rules.
+
+**E2E** (`HideBars.spec.ts`): hide the bottom bar, peek it (desktop edge, phone handle), restore.
+
+**Stop and ask** before shipping without a keyboard way back (D1).
+
+
+## 9. Related
+
+- `design/new/conversational-cad.md`: the workspace plan this shell replaces in the UI (§2, §3.1) and the UI epic rule (§7.1).
+- `design/reqs/workspace.md`: the workspace UX decisions, incl. the one restore step and link recipients.
+- `design/new/ai-workspace.md`: the assistant's runtime behind the bld chip.
+- `design/tracks/open-t200/layering.md`: the layers the shell sits in.
