@@ -8,6 +8,7 @@ import ShellIconButton from './ShellIconButton'
 import ViewCardBody from './ViewCardBody'
 import {appsMode, appsOverlayWidth} from './appsState'
 import {PANELS, isPanelOn} from './panels'
+import {BAR_BOTTOM, BAR_HANG_ATTR} from './presentModeState'
 import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIGHT_DESKTOP, barHeights} from './shellLayout'
 
 
@@ -25,6 +26,11 @@ import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIG
  * Drawn in ShellRoot-Main (`pointer-events: none`), so the card turns them
  * back on for itself. A phone shows the same body as a sheet instead
  * (panels.jsx), which this draws nothing for.
+ *
+ * In Present mode (slice 9) the card stays open where it is while the bar
+ * under it hides: it is placed by the bar's height, and the bar moves by a
+ * transform, not a reflow. It hangs from the bottom bar (BAR_HANG_ATTR), so
+ * the pointer on it holds a peeked bar.
  *
  * @property {HTMLElement|null} returnFocusEl The Vision eye
  * @return {ReactElement|null}
@@ -95,6 +101,7 @@ export default function ViewCard({returnFocusEl}) {
         'borderRadius': `${theme.shape.borderRadius}px`,
         '&:focus': {outline: 'none'},
       }}
+      {...{[BAR_HANG_ATTR]: BAR_BOTTOM}}
       data-testid={`ViewCard-${viewCard}`}
     >
       <Box

@@ -3,7 +3,7 @@
  * interface-shell.md §2.4, §6, Slice 2): which panels are open, which are
  * pinned or minimized, how wide the right-hand column is, and the phone
  * sheet's height; since slice 6, the Sessions drawer's chrome; since slice
- * 8, the Apps drawer's.
+ * 8, the Apps drawer's; since slice 9, Present mode.
  *
  * Per page, not per model: none of these fields opts in to
  * session/modelStateFields.js, so an in-app switch to another model keeps
@@ -142,6 +142,14 @@ export default function createShellSlice(set) {
     // across the breakpoint keeps it.
     isAppsPinned: false,
     appsQuery: '',
+    // Present mode (§2.8, Slice 9; D1): both bars hidden by a transform,
+    // Escape or the Vision menu's row brings them back. `peekBars` says
+    // which hidden bar is shown for the moment: by the pointer at its edge
+    // on a desktop (Shell/useBarPeek.js), by its handle on a phone
+    // (Shell/PresentMode.jsx). Per page like the rest: a reload starts with
+    // both bars shown.
+    isPresentMode: false,
+    peekBars: {top: false, bottom: false},
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -220,5 +228,18 @@ export default function createShellSlice(set) {
 
     setIsAppsPinned: (is) => set(() => ({isAppsPinned: is})),
     setAppsQuery: (query) => set(() => ({appsQuery: query})),
+
+    // Entering or leaving drops any peek, so Present mode always starts
+    // with both bars away and leaves with none left over for the next time.
+    setIsPresentMode: (is) => set(() => ({isPresentMode: is, peekBars: {top: false, bottom: false}})),
+    // `edge` is 'top' or 'bottom'. Only a hidden bar peeks, so outside
+    // Present mode this does nothing. Unchanged values keep the object, so
+    // a pointer moving inside the zone re-renders nothing.
+    setPeekBar: (edge, is) => set((state) => (
+      (state.isPresentMode && state.peekBars[edge] !== is) ?
+        {peekBars: {...state.peekBars, [edge]: is}} :
+        {})),
+    clearPeekBars: () => set((state) => (
+      (state.peekBars.top || state.peekBars.bottom) ? {peekBars: {top: false, bottom: false}} : {})),
   }
 }

@@ -253,7 +253,8 @@ describe('BottomBar2', () => {
       const menu = openVision()
       const rows = within(menu).getAllByRole(/menuitem/)
       expect(rows.map((row) => row.firstChild.nextSibling.firstChild.textContent))
-        .toEqual(['Isolate', 'Hide', 'Cut', 'Walk', 'Display'])
+        // Present mode joined after a divider in slice 9 (#2469).
+        .toEqual(['Isolate', 'Hide', 'Cut', 'Walk', 'Display', 'Present mode'])
     })
 
     it('has Isolate and Hide in the Disabled stage while nothing is selected', () => {

@@ -1,5 +1,6 @@
 import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
+import {useTheme} from '@mui/material/styles'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import BldChip from './BldChip'
@@ -8,6 +9,7 @@ import SelectionChip from './SelectionChip'
 import ToolChips from './ToolChips'
 import ViewCard from './ViewCard'
 import VisionMenu from './VisionMenu'
+import {BAR_BOTTOM, BarEdgeContext, barHideProps, useIsBarHidden} from './presentModeState'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
@@ -27,6 +29,11 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * What the cards host, and the effects behind them, are mounted by
  * ShellMounts (ViewTools.jsx), not here.
  *
+ * In Present mode (slice 9, #2469) the bar slides down out of sight and is
+ * inert until peeked (presentModeState.js#barHideProps); its dropdowns know
+ * they hang from the bottom bar through BarEdgeContext. The card is not
+ * the bar's and stays where it is.
+ *
  * @property {Function} deselectItems CadView's, through ShellRoot, for the
  *   selection chip's Clear
  * @return {ReactElement}
@@ -41,8 +48,10 @@ export default function BottomBar2({deselectItems}) {
   // back to it.
   const [visionEl, setVisionEl] = useState(null)
   const isAssistOn = useExistInFeature('assist')
+  const theme = useTheme()
+  const hide = barHideProps(BAR_BOTTOM, useIsBarHidden(BAR_BOTTOM), theme)
   return (
-    <>
+    <BarEdgeContext.Provider value={BAR_BOTTOM}>
       <Box
         component='footer'
         sx={{
@@ -59,7 +68,9 @@ export default function BottomBar2({deselectItems}) {
           gap: `${BAR_INSET}px`,
           // The row itself lets the canvas between capsules take the pointer.
           pointerEvents: 'none',
+          ...hide.sx,
         }}
+        {...hide.attrs}
         data-testid='BottomBar2'
       >
         {/* Pushed to the left end by its own auto margin. */}
@@ -71,6 +82,6 @@ export default function BottomBar2({deselectItems}) {
         </Capsule>
       </Box>
       {!isMobile && <ViewCard returnFocusEl={visionEl}/>}
-    </>
+    </BarEdgeContext.Provider>
   )
 }

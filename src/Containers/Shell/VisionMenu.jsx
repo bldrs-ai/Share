@@ -1,11 +1,12 @@
 import React, {ReactElement, useState} from 'react'
-import {Badge, MenuList} from '@mui/material'
+import {Badge, Divider, MenuList} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
   CropOutlined as CutIcon,
   DirectionsWalk as WalkIcon,
   FilterCenterFocus as IsolateIcon,
   HideSourceOutlined as HideIcon,
+  SlideshowOutlined as PresentIcon,
   TuneOutlined as DisplayIcon,
   VisibilityOutlined as VisionIcon,
 } from '@mui/icons-material'
@@ -23,6 +24,7 @@ import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
 import ToolMenuItem from './ToolMenuItem'
+import {PRESENT_MODE_LABEL, VISION_BUTTON_ID, setPresentMode} from './presentModeState'
 import {useOnTools} from './viewToolsState'
 import {useViewHosts} from './viewHosts'
 import {VISION_MENU_WIDTH} from './shellLayout'
@@ -47,8 +49,11 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
 /**
  * The Vision eye and its menu, at the bottom bar's right end (design/new/
  * interface-shell.md §2.3, Slice 4): Isolate, Hide, Cut, Walk, Display, in
- * that order, opened by a click (never on hover). Slice 9 (#2469) adds the
- * Hide top bar / Hide bottom bar rows after a divider.
+ * that order, opened by a click (never on hover). Slice 9 (#2469) adds
+ * Present mode after a divider, on both form factors: a toggle, ticked
+ * while on, that closes the menu (the bars it hangs from are leaving); on a
+ * peeked bar, unticking it is the pointer's and the phone's way out
+ * (presentModeState.js).
  *
  * - Isolate, Hide and Walk are toggles and leave the menu open, so several
  *   can be set (the mocks' rule); Cut and Display open their card and close
@@ -86,6 +91,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const setViewCard = useStore((state) => state.setViewCard)
   const {isDisplayOffered} = useViewHosts()
   const onToolCount = useOnTools().length
+  const isPresentMode = useStore((state) => state.isPresentMode)
   const [isOpen, setIsOpen] = useState(false)
 
   const {canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
@@ -120,6 +126,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
     <>
       <ShellIconButton
         ref={setAnchorEl}
+        id={VISION_BUTTON_ID}
         // The badge is drawn, so its count is said in the name.
         label={(isMobile && onToolCount > 0) ? `Vision, ${onToolCount} on` : 'Vision'}
         isActive={isOpen}
@@ -195,6 +202,17 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             disabledHint={displayHint}
             onClick={() => openCard(VIEW_CARD_DISPLAY)}
             data-testid='VisionMenu-Display'
+          />
+          <Divider/>
+          <ToolMenuItem
+            label={PRESENT_MODE_LABEL}
+            icon={<PresentIcon sx={iconSx}/>}
+            isChecked={isPresentMode}
+            onClick={() => {
+              close()
+              setPresentMode(!isPresentMode, isMobile)
+            }}
+            data-testid='VisionMenu-PresentMode'
           />
         </MenuList>
       </BarDropdown>

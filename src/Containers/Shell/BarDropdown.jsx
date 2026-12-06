@@ -1,6 +1,8 @@
-import React, {ReactElement, useEffect, useState} from 'react'
+import React, {ReactElement, useEffect, useRef, useState} from 'react'
 import {ClickAwayListener, Paper, Popper} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
+import useStore from '../../store/useStore'
+import {BAR_MENU_ATTR, useBarEdge} from './presentModeState'
 
 
 /**
@@ -25,6 +27,12 @@ import {useTheme} from '@mui/material/styles'
  * `pointer-events: none`, and a dropdown inside it would inherit that. No
  * backdrop, so the canvas beside it stays live; the pointer down that
  * closes it still reaches what it landed on.
+ *
+ * Present mode (slice 9, #2469): a dropdown inside a bar (BarEdgeContext)
+ * carries its bar's edge in BAR_MENU_ATTR, which holds that bar's peek
+ * while it is open (useBarPeek.js), and closes when Present mode starts, so
+ * nothing is left hanging from a bar that has gone. Outside the bars (the
+ * Sessions drawer's menus) neither applies.
  *
  * @property {HTMLElement|null} anchorEl What it hangs from, and where
  *   focus returns on Escape
@@ -58,6 +66,17 @@ export default function BarDropdown({
   // `open` turns true, so the focus move waits for the paper to exist.
   const [paper, setPaper] = useState(null)
   const isOpen = Boolean(open && anchorEl)
+  const edge = useBarEdge()
+  const isPresentMode = useStore((state) => state.isPresentMode)
+  const wasPresentMode = useRef(isPresentMode)
+
+  // On entering Present mode only: a menu opened on a peeked bar stays.
+  useEffect(() => {
+    if (edge && isPresentMode && !wasPresentMode.current && isOpen) {
+      onClose()
+    }
+    wasPresentMode.current = isPresentMode
+  }, [edge, isPresentMode, isOpen, onClose])
 
   useEffect(() => {
     if (isOpen && paper && !paper.contains(document.activeElement)) {
@@ -99,6 +118,7 @@ export default function BarDropdown({
           tabIndex={-1}
           elevation={3}
           onKeyDown={onKeyDown}
+          {...(edge ? {[BAR_MENU_ATTR]: edge} : {})}
           sx={{
             'boxSizing': 'border-box',
             'display': 'flex',

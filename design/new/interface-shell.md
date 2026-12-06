@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side), 5 (the path dropdown), 6 (the Sessions drawer and the Bldrs menu), 7 (the bld chip and the chat) and 8 (the Apps drawer) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side), 5 (the path dropdown), 6 (the Sessions drawer and the Bldrs menu), 7 (the bld chip and the chat), 8 (the Apps drawer) and 9 (Present mode) built. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -17,7 +17,7 @@ The owner's new interface replaces all of it with one shell:
 - **Panels open beside the model, never over it by surprise.** One host for every panel: floating or pinned as a column on a desktop, a sheet on a phone.
 - **Sessions on the left.** One drawer for switching work.
 - **The next step is one move away.** `/` opens bld from anywhere; Vision holds every view tool; the path is also search and the tree.
-- **Chrome gets out of the way.** Either bar can be hidden and comes back at the edge.
+- **Chrome gets out of the way.** Present mode hides both bars; each comes back at its edge, and Escape brings both back.
 
 It is one shell for desktop and phone: the same regions, the same store state and the same components, with the phone variant of a region chosen inside that region (§2), not a second tree.
 
@@ -35,7 +35,7 @@ Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_
 | Height | ~40px of capsules, floating; the header itself is `pointer-events: none` so the canvas between capsules stays live | 52px, 44px targets |
 | Left | **Sessions** capsule: drawer toggle, and while the drawer is closed a tag for the current session (§4 (c) until sessions exist) | Sessions toggle |
 | Centre | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models; then **Properties** (dropdown) in a capsule of its own, as the Main board has it | Path nav: crumbs, with Properties after them |
-| Right | **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **Profile**, **More** (Notes, Apps, sign in / out) |
+| Right | **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **Profile**, **More** (Notes, Apps, sign in / out, Present mode) |
 
 - **Source chip.** For a GitHub model it opens Versions (the commit list, today's `VersionsPanel`) as a panel host tenant, hash `v`. For a local file it says "Save to GitHub to keep versions" and offers Save. For Drive, URL and hosted (`/share/v/p/`) models it names the source. Built in slice 3 without the local file's Save: the Save dialog lives inside `SaveModelControl`, which the new shell doesn't mount yet, so the chip only names the source and says how to keep versions; the Save offer comes with the slice that hosts Open and Save. A desktop affordance: the phone's path has crumbs and Properties only.
 - **Format chip.** Shows the format the user opened (IFC, STEP, GLB, …: the route's extension, since `model.type` is `glb` for a GLB cache hit) and opens the load report (today's `LoadReportControl` dialog: model, source, location, units, geometry, stage times, the full log, Copy report).
@@ -65,7 +65,7 @@ The mocks also show "N matches" as the first row while typing, and accepted rows
 | Left | **bld chip** with a `/` key cap: the last reply's summary; with the chat open, the usage meter and the model picker | bld chip |
 | Right | **set chips** (the selection; finds), **tool chips** for tools that are on, the **Vision** eye | selection chip, Vision with a count badge |
 
-- **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Hide top bar, Hide bottom bar. Click only, no hover-open. The toggles (Isolate, Hide, Walk) leave it open, so several can be set; Cut and Display open their card and close it (the mocks' rule).
+- **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Present mode (§2.8). Click only, no hover-open. The toggles (Isolate, Hide, Walk) leave it open, so several can be set; Cut and Display open their card and close it (the mocks' rule).
 - **Cut and Display** open a card above the bar on a desktop and a sheet on a phone. Both host today's controls unchanged (§8 Slice 4, "As built"): the Cut card and sheet show `CutPlaneMenu`'s rows, not the Mobile board's switches, since a switch per plane is a change to the cut-plane control, not to where it's hosted.
 - **Selection chip menu:** Isolate, Hide, Clear on a desktop (the mocks' Cut/Wireframe per set, Share "just these parts", Export GLB are §4 (c)); Properties, Isolate, Hide, Clear on a phone.
 - **Tool chips:** one per tool that is on (isolation, hidden elements, cut planes, walk). Clicking turns the tool off.
@@ -104,9 +104,9 @@ A 280px drawer from the top bar's Apps button: running apps with Stop, available
 
 As built (Slice 8): a running app keeps running until its Stop, whatever happens to the drawer. Its frame is never inside the drawer; it is rendered once, under one parent, and laid over the drawer's slot by CSS, because an iframe reloads whenever its element is removed or moved. The pinned column and the app bar are on the right edge, outside the panel stack (§2.4 and Slice 8 give the rule).
 
-### 2.8 Hidden bars
+### 2.8 Present mode
 
-Either bar can be hidden from the Vision menu (and from the phone's More menu for the top bar). §3.2 gives the timings.
+One mode hides both bars (D1, decided 2026-12-06): **Present mode**, a ticked toggle after a divider in the Vision menu on both form factors, and in a phone's More menu. Entering closes every dropdown hanging from a bar; panels, the Sessions drawer, the chat, the Cut/Display card and Apps stay as they are. A desktop peeks a bar with the pointer at its edge; a phone peeks one with a handle at its edge. Escape brings both bars back, as the last step of the Escape ladder before the canvas's own (§3.4), and so does unticking Present mode in the Vision or More menu of a peeked bar. Entering says once, through the app's snackbar, how to leave. Per page, not in links (§3.5). §3.2 gives the timings; Slice 9, "As built", the details.
 
 
 ## 3. Behaviours
@@ -124,7 +124,7 @@ The Stages board names six stages every control is in: **Hidden** (not offered h
 | Bar hide / show | `transform` over `280ms cubic-bezier(0.4, 0, 0.2, 1)`. A transform, so nothing reflows and the canvas never resizes |
 | Desktop edge zone | 20px from the top or bottom edge peeks the hidden bar |
 | Peek holds while | the pointer is on the bar or on anything hanging from it (a menu, a card), or an `INPUT` in it has focus |
-| Phone | a handle brings a hidden bar back; a tap on the scene clears peeks and open menus. The top bar's Hide closes the More menu and the path first. "Hide bottom bar" starts as a peek so the user sees where it went |
+| Phone | while a bar is hidden, a handle at its edge (top centre, bottom centre; a 44px target) peeks it; a tap on the scene clears peeks and open menus. Entering Present mode closes the bars' menus and the path first |
 | `prefers-reduced-motion` | every transition is 0s |
 
 ### 3.3 Tokens
@@ -142,7 +142,7 @@ No literal colours in the shell. A value the theme doesn't settle is a question 
 
 - `app/shortcutKeys.js` owns `window.onkeydown` for canvas targets (Delete, Escape, H, U, I, R; WASD/Q/E move the camera). The shell must not take those keys.
 - `/` (open chat) is a `keydown` listener added with `addEventListener`, skipped when the target is an input, textarea, select or contenteditable, or is inside a dialog, menu or listbox, so it neither replaces `onkeydown` nor eats a slash typed in search. It ignores a `/` held with Ctrl, Meta or Alt (Shift is allowed: some layouts need it for `/`), one mid-composition and one another handler already took (`defaultPrevented`). Mounted only under `assist`.
-- Escape closes the last thing opened (menu, card, dropdown, panel), then leaves full-scene chat, then closes the chat, then does what it does today on the canvas. As built (slice 7): a model-settings menu, then a dropdown, then full scene, then the chat, then the canvas; each step is a native listener that skips an Escape already `defaultPrevented` and stops the one it takes (Slice 7, "As built"). Slice 8 adds the floating Apps drawer and a phone's Apps sheet, each a step of its own on its own element; a pinned Apps column takes no Escape. Keys pressed inside an app's frame belong to the app's document and never reach the page, so no step sees them.
+- Escape closes the last thing opened (menu, card, dropdown, panel), then leaves full-scene chat, then closes the chat, then does what it does today on the canvas. As built (slice 7): a model-settings menu, then a dropdown, then full scene, then the chat, then the canvas; each step is a native listener that skips an Escape already `defaultPrevented` and stops the one it takes (Slice 7, "As built"). Slice 8 adds the floating Apps drawer and a phone's Apps sheet, each a step of its own on its own element; a pinned Apps column takes no Escape. Slice 9 adds Present mode as the last step before the canvas: a listener on `document`, below which every earlier step stops the Escape it takes, and above `window`, where the canvas's `onkeydown` is, so leaving Present mode never also deselects. Keys pressed inside an app's frame belong to the app's document and never reach the page, so no step sees them.
 - Every capsule control is a button with an `aria-label`, reachable by Tab, with a visible focus ring.
 
 ### 3.5 Hash state and links
@@ -242,7 +242,7 @@ Owner: the owner decides each; the proposal is this doc's.
 
 | # | Decision | Proposal |
 |---|---|---|
-| D1 | A keyboard way back to a hidden bar | A key (e.g. `.`) toggles both bars, plus Tab into a hidden bar peeks it |
+| D1 | A keyboard way back to a hidden bar | **Decided 2026-12-06:** one Present mode hiding both bars; Escape returns; the edge peek and the phone handle stay |
 | D2 | Dark theme values for the new chrome | **Decided 2026-12-06:** the MUI dark theme as it stands; no separate values |
 | D3 | How a model added from chat is placed | `open-210` decides (#1251) |
 | D4 | The roster | Hidden until `assist-400` / `share-201` give it data |
@@ -279,7 +279,7 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 | 6 | [#2466](https://github.com/bldrs-ai/Share/issues/2466) | Sessions drawer and the Bldrs menu |
 | 7 | [#2467](https://github.com/bldrs-ai/Share/issues/2467) | bld chip and chat |
 | 8 | [#2468](https://github.com/bldrs-ai/Share/issues/2468) | Apps drawer |
-| 9 | [#2469](https://github.com/bldrs-ai/Share/issues/2469) | Hide bars |
+| 9 | [#2469](https://github.com/bldrs-ai/Share/issues/2469) | Present mode: hide the bars |
 
 ### Slice 1: Flag and empty frame (#2461)
 
@@ -535,16 +535,44 @@ Two more invisible effects live in the old shell's controls and are mounted here
 - Where a narrow desktop window makes the floating chat (bottom-left) reach the floating Apps drawer (right), the app's frame paints over the chat. A full-scene chat's veil is also under a floating drawer, as it is under the right-hand panels.
 - `IframeIntegration.spec.ts` (#1386) stays skipped; nothing here touches it.
 
-### Slice 9: Hide bars (#2469)
+### Slice 9: Present mode (#2469)
 
-**Add:** `ShellSlice` gains `hiddenBars: {top: boolean, bottom: boolean}` and `peekBars`; `useBarPeek.js` (20px edge zone, holds while hovered, while a child menu is open, or while an input inside has focus); the transform with §3.2's timing and `prefers-reduced-motion`; phone handles and the scene-tap clear. Items in the Vision and More menus.
+The spec planned a hide toggle per bar (`hiddenBars`, "Hide top bar" and "Hide bottom bar" rows). The owner replaced it on 2026-12-06 (D1): one Present mode hiding both bars, Escape returns, the edge peek and the phone handle stay. What follows is what was built.
 
-**Unit tests:** `useBarPeek` rules.
+**Add:** `ShellSlice` gains `isPresentMode` and `peekBars`; `useBarPeek.js` (20px edge zone, holds while hovered, while a child menu is open, or while an input inside has focus); the transform with §3.2's timing and `prefers-reduced-motion`; phone handles and the scene-tap clear. A Present mode row in the Vision and More menus.
 
-**E2E** (`HideBars.spec.ts`): hide the bottom bar, peek it (desktop edge, phone handle), restore.
+**Unit tests:** `useBarPeek` rules; the slice's state; the Escape ladder with the real `ShellRoot`.
 
-**Stop and ask** before shipping without a keyboard way back (D1).
+**E2E** (`HideBars.spec.ts`): enter Present mode, peek (desktop edge, phone handle), leave (Escape, the menu row).
 
+**As built:**
+
+- **State.** `ShellSlice.isPresentMode` and `ShellSlice.peekBars` (`{top, bottom}`). Per page, like the rest of the chrome: not per model, not in links, not persisted, so a reload starts with both bars shown (§3.5). Entering and leaving both drop every peek; `setPeekBar` does nothing outside Present mode and keeps the object when nothing changes, so a pointer moving inside the zone re-renders nothing.
+- **Entering.** A Present mode row after a divider in the Vision menu, on both form factors, and after a divider in a phone's More menu: a `menuitemcheckbox`, ticked while on, that closes its menu. Entering closes every dropdown hanging from a bar (`BarDropdown`, which knows it is in a bar through `presentModeState.js#BarEdgeContext`, closes when Present mode starts), which covers the bars' menus, Properties, the path dropdown and the bld chip's settings. Panels, the Sessions drawer, the chat, the Cut/Display card and Apps stay as they are. Focus was on the row and goes to the body with its menu. One snackbar line says how to leave, through the app's existing snackbar (`setSnackMessage`): "Press Esc to leave Present mode" on a desktop, "Tap a handle to bring the bars back" on a phone.
+- **Hiding.** Each bar's own element, and nothing above it, gets `transform: translateY(-100%)` (top) or `translateY(100%)` (bottom) over `SHELL_MOTION_MS` with the theme's `easeInOut`; `prefers-reduced-motion` drops the transition (`presentModeState.js#barHideProps`). At rest the transform is `none`, since any transform makes the bar the containing block of a fixed descendant, and an app's frame is fixed over its slot (Slice 8): no ancestor of `ShellMounts` or of an Apps slot is ever transformed, and `HideBars.spec.ts` checks the frame's box stays on its slot's through Present mode. Nothing reflows, so the canvas keeps its box (checked in the E2E), and the panel slot, the floating chat, the Cut/Display card and the floating Apps drawer stay where the bars' heights put them. A hidden, unpeeked bar is `inert`. React 18.2 doesn't know the attribute and warns on a boolean, so it is passed as the empty string; this takes the bar's controls out of the tab order and the accessibility tree (the E2E tabs through the page and never lands in a bar).
+- **Desktop peek** (`useBarPeek.js`, mounted by `PresentMode.jsx`). A `pointermove` listener on `window`, only while Present mode is on: within `PEEK_EDGE_ZONE` (20px) of main's top or bottom, across main only, peeks that bar. The peek holds while the pointer is in the bar's layout box (read from offsets, so a bar still sliding counts; the bar's row is `pointer-events: none`, so the event target there is the canvas, not the bar), or on something hanging from it, or while a dropdown hanging from it is open, or while an `INPUT` in either has focus. Dropdowns hanging from a bar carry `data-shell-bar-menu` (they hold while open); the Cut/Display card carries `data-shell-bar-hang` (it holds only while the pointer is on it, since it stays open while the user works the canvas). Once nothing holds it, the peek ends `PEEK_LEAVE_DELAY_MS` (600ms) after the release; the hold is looked at again when the delay runs out, so a menu closing or an input losing focus without the pointer moving still ends it.
+- **Phone handles** (`PresentMode.jsx#PeekHandle`). While a bar is hidden and unpeeked, a button at its edge (top centre, bottom centre), a `TOUCH_TARGET` hit area around the phone sheet's grip, named "Show the top bar" or "Show the bottom bar". A tap peeks that bar. A pointer down on the scene (`#viewer-container`) clears both peeks; open bar menus close on the same tap through `BarDropdown`'s click-away.
+- **Leaving.** Escape, or unticking Present mode in the Vision or More menu of a peeked bar (the phone's way out, and the pointer's). Escape is the ladder's last step before the canvas's (§3.4): `presentModeState.js#handlePresentEscape` listens on `document`, bubble phase, only while Present mode is on. Every earlier step (a dropdown, the card, the chat, the floating Apps drawer, a dialog) is on an element below `document` and stops the Escape it takes; one only `preventDefault`ed is skipped too. The canvas's handler is `window.onkeydown` (`app/shortcutKeys.js`), and `window` is after `document` on the way up, so stopping the Escape there keeps it from deselecting. No change under `src/app/` was needed. A listener on `window` would have run after `onkeydown`, and a capturing one before every element's step; `ShellRoot.present.test.jsx` shows both orders failing. The E2E focuses the canvas, presses Escape and checks the selection is unchanged. Leaving by Escape flushes the render, then focuses the Vision eye (`VISION_BUTTON_ID`); without the flush the eye is still in an inert bar and refuses focus.
+- **Outside main, untouched.** The pinned Apps column and the collapsed app bar are the row's last column, outside main and its bars, with their own header and Apps button, so they stay in Present mode. The floating chat (bottom-left) and the Cut/Display card stay where they are above the empty strip the bottom bar left; they do not drop. The ViewCube is CadView's, placed against the viewer's corner, not against a bar, so Present mode doesn't move it.
+- **Flag off.** Everything here is mounted by `ShellRoot` or a shell bar, so without `shell2` there is no listener, no reader of the state and no DOM; `ShellRoot.present.test.jsx` forces the state on under the old shell and checks the canvas still takes Escape.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- The peek's delay is 600ms (`PEEK_LEAVE_DELAY_MS`), counted from the moment nothing holds the bar any more.
+- The handles' grip is the phone sheet's (40×4px, `PRESENT_HANDLE_WIDTH`, `PRESENT_HANDLE_HEIGHT`) inside a 44px target, with the theme's `action.disabled` colour.
+- A phone peek has no timer: it ends on a tap on the scene, or on leaving Present mode.
+- A desktop doesn't clear a peek on a click in the scene; the pointer moving away does.
+- Present mode joins More only where More is drawn anyway (Notes, Apps or sign-in on): Present mode alone doesn't make the menu worth drawing, since the Vision menu offers it on a phone too.
+- The More row and the Vision row are the same toggle: either one, on a peeked bar, brings both bars back.
+- The icon is `SlideshowOutlined`.
+- Leaving from a menu row leaves focus on the body with the menu; only Escape sends it to the eye, as §2.8 asks.
+
+**Found, not changed:**
+
+- On a phone the app's snackbar sits bottom-centre over the bottom handle, so the cue covers that handle for its five seconds unless closed (the E2E closes it). The snackbar's placement is the app's, used by every message.
+- The Profile menu is ProfileControl's own MUI `Menu`, not a `BarDropdown`: it is never open when Present mode starts (the Vision or More row is), but on a peeked top bar the pointer on it doesn't hold the peek once it leaves the bar's box. A `BarDropdown` for Profile is a change to ProfileControl.
+- A pointer that leaves the window from inside an edge zone leaves its bar peeked until the pointer next moves over the page.
+- While Present mode is on, the one Escape that leaves it stops at `document`, so `window` listeners other than the canvas's don't see it either: Street View's placing step (`WalkController#onKeyDown`) cancels on the next Escape, not this one.
 
 ## 9. Related
 

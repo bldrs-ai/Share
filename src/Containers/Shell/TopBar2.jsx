@@ -14,6 +14,7 @@ import PathDropdown from './PathDropdown'
 import PropertiesButton from './PropertiesButton'
 import SessionsToggle from './SessionsToggle'
 import {APPS_COLLAPSED, appsMode} from './appsState'
+import {BAR_TOP, BarEdgeContext, barHideProps, useIsBarHidden} from './presentModeState'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
@@ -52,6 +53,10 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * when a resize crosses the phone breakpoint, since the path capsule moves
  * between two parents then, and lose what was typed in it.
  *
+ * In Present mode (slice 9, #2469) the bar slides up out of sight and is
+ * inert until peeked (presentModeState.js#barHideProps); its dropdowns know
+ * they hang from the top bar through BarEdgeContext.
+ *
  * @property {string} [pathPrefix] App path prefix, for the tree
  * @property {Function} [selectWithShiftClickEvents] CadView's tree
  *   selection, for the dropdown's rows
@@ -71,65 +76,70 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   // State, not a ref: a cold `#s:` or `#n:` link opens the dropdown on the
   // first render that has the button to hang from.
   const [pathAnchor, setPathAnchor] = useState(null)
+  const hide = barHideProps(BAR_TOP, useIsBarHidden(BAR_TOP), theme)
   return (
-    <Box
-      component='header'
-      sx={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        height,
-        boxSizing: 'border-box',
-        p: `${BAR_INSET}px`,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: `${BAR_INSET}px`,
-        // The row itself lets the canvas between capsules take the pointer.
-        pointerEvents: 'none',
-      }}
-      data-testid='TopBar2'
-    >
-      <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-Sessions'>
-        <SessionsToggle size={capsuleHeight}/>
-      </Capsule>
-      {isMobile ?
-        <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: `${BAR_INSET}px`,
-            minWidth: 0,
-            flex: '0 1 auto',
-          }}
-        >
-          <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
-          {isPropertiesEnabled && (
-            <Capsule height={capsuleHeight}>
-              <PropertiesButton size={capsuleHeight}/>
-            </Capsule>
-          )}
-        </Box>}
-      <Capsule
-        height={capsuleHeight}
-        sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
-        data-testid='TopBar2-Actions'
+    <BarEdgeContext.Provider value={BAR_TOP}>
+      <Box
+        component='header'
+        sx={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height,
+          boxSizing: 'border-box',
+          p: `${BAR_INSET}px`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: `${BAR_INSET}px`,
+          // The row itself lets the canvas between capsules take the pointer.
+          pointerEvents: 'none',
+          ...hide.sx,
+        }}
+        {...hide.attrs}
+        data-testid='TopBar2'
       >
-        {(isNotesEnabled && !isMobile) && <NotesButton size={capsuleHeight}/>}
-        {(isLoginEnabled && !isMobile) && <ProfileControl/>}
-        {isShareEnabled && <ShareControl/>}
-        {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
-        {(isLoginEnabled && isMobile) && <ProfileControl/>}
-        {isMobile && <MoreMenu/>}
-      </Capsule>
-      <PathDropdown
-        anchorEl={pathAnchor}
-        pathPrefix={pathPrefix}
-        selectWithShiftClickEvents={selectWithShiftClickEvents}
-      />
-    </Box>
+        <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-Sessions'>
+          <SessionsToggle size={capsuleHeight}/>
+        </Capsule>
+        {isMobile ?
+          <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: `${BAR_INSET}px`,
+              minWidth: 0,
+              flex: '0 1 auto',
+            }}
+          >
+            <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
+            {isPropertiesEnabled && (
+              <Capsule height={capsuleHeight}>
+                <PropertiesButton size={capsuleHeight}/>
+              </Capsule>
+            )}
+          </Box>}
+        <Capsule
+          height={capsuleHeight}
+          sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
+          data-testid='TopBar2-Actions'
+        >
+          {(isNotesEnabled && !isMobile) && <NotesButton size={capsuleHeight}/>}
+          {(isLoginEnabled && !isMobile) && <ProfileControl/>}
+          {isShareEnabled && <ShareControl/>}
+          {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
+          {(isLoginEnabled && isMobile) && <ProfileControl/>}
+          {isMobile && <MoreMenu/>}
+        </Capsule>
+        <PathDropdown
+          anchorEl={pathAnchor}
+          pathPrefix={pathPrefix}
+          selectWithShiftClickEvents={selectWithShiftClickEvents}
+        />
+      </Box>
+    </BarEdgeContext.Provider>
   )
 }
 
