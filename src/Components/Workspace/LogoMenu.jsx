@@ -13,7 +13,8 @@ import PkgJson from '../../../package.json'
 // the app (netlify.toml: /pricing/, /blog/ are file matches), so these
 // are origin-relative: a deploy preview links to its own marketing pages
 // rather than production's. Plain links, not SPA routes.
-const MARKETING_LINKS = [
+// Shared with the new shell's Bldrs menu (Containers/Shell/BldrsMenu.jsx).
+export const MARKETING_LINKS = [
   {label: 'Pricing', href: '/pricing/'},
   {label: 'News', href: '/blog/'},
 ]

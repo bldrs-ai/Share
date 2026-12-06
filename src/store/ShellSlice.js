@@ -2,7 +2,7 @@
  * The new app shell's chrome state (`?feature=shell2`; design/new/
  * interface-shell.md §2.4, §6, Slice 2): which panels are open, which are
  * pinned or minimized, how wide the right-hand column is, and the phone
- * sheet's height.
+ * sheet's height; since slice 6, the Sessions drawer's chrome.
  *
  * Per page, not per model: none of these fields opts in to
  * session/modelStateFields.js, so an in-app switch to another model keeps
@@ -77,6 +77,17 @@ export default function createShellSlice(set) {
     // VIEW_CARD_DISPLAY or null. A card above the bar on a desktop; on a
     // phone the panel of the same id follows it (Shell/ViewTools.jsx).
     viewCard: null,
+    // The Sessions drawer (§2.5, Slice 6): open or closed, starting closed
+    // on both form factors. Its search text and whether Recents is collapsed
+    // live here too, not in the drawer, so closing it, or a resize that
+    // crosses the phone breakpoint, keeps them. Project groups' collapse is
+    // WorkspaceSlice's `expandedProjectIds`, shared with ProjectsDrawer.
+    isSessionsDrawerOpen: false,
+    sessionsQuery: '',
+    isRecentsCollapsed: false,
+    // The Bldrs menu's Shortcuts dialog (D7). Here rather than in the menu,
+    // which is mounted only while open: ShellMounts draws the dialog.
+    isShortcutsVisible: false,
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -138,5 +149,10 @@ export default function createShellSlice(set) {
 
     // VIEW_CARD_CUT, VIEW_CARD_DISPLAY or null: one card at a time.
     setViewCard: (card) => set(() => ({viewCard: card})),
+
+    setIsSessionsDrawerOpen: (is) => set(() => ({isSessionsDrawerOpen: is})),
+    setSessionsQuery: (query) => set(() => ({sessionsQuery: query})),
+    setIsRecentsCollapsed: (is) => set(() => ({isRecentsCollapsed: is})),
+    setIsShortcutsVisible: (is) => set(() => ({isShortcutsVisible: is})),
   }
 }

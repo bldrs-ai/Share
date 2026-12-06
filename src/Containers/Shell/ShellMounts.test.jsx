@@ -144,6 +144,43 @@ describe('ShellMounts', () => {
     }
   })
 
+  it('keeps the `about` hash with About, as AboutControl did', () => {
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    expect(window.location.hash).not.toMatch(/about:/)
+    act(() => useStore.getState().setIsAboutVisible(true))
+    expect(mockAboutDialog.mock.calls.at(-1)[0].isDialogDisplayed).toBe(true)
+    expect(window.location.hash).toMatch(/[#;]about:/)
+    act(() => useStore.getState().setIsAboutVisible(false))
+    expect(window.location.hash).not.toMatch(/about:/)
+  })
+
+  // Slice 6: the Bldrs menu's Help and Shortcuts (D7) only flip flags; the
+  // dialogs are here, so they open with the Sessions drawer closed.
+  it('shows Help while the store says so, and keeps the `help` hash with it', () => {
+    useStore.setState({isHelpVisible: false})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    expect(screen.queryByText('Multi-select')).toBeNull()
+    act(() => useStore.getState().setIsHelpVisible(true))
+    expect(screen.getByText('Multi-select')).toBeInTheDocument()
+    expect(window.location.hash).toMatch(/[#;]help:/)
+    act(() => useStore.getState().setIsHelpVisible(false))
+    expect(window.location.hash).not.toMatch(/help:/)
+  })
+
+  it('leaves the help tooltips alone, which only TooltipIconButtons show', () => {
+    useStore.setState({isHelpVisible: true, isHelpTooltipsVisible: false})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    expect(useStore.getState().isHelpTooltipsVisible).toBe(false)
+  })
+
+  it('shows Shortcuts while the store says so', () => {
+    useStore.setState({isShortcutsVisible: false})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    expect(screen.queryByText('To move the camera:')).toBeNull()
+    act(() => useStore.getState().setIsShortcutsVisible(true))
+    expect(screen.getByText('To move the camera:')).toBeInTheDocument()
+  })
+
   // Since slice 3 TopBar2 mounts ProfileControl, which runs the refreshAuth
   // listener itself; a second one here would take the token twice per
   // popup sign-in (TopBar2.test.jsx has the one that does take it).
@@ -161,7 +198,8 @@ describe('ShellMounts', () => {
   })
 
   // Under shell2 ProjectsDrawer isn't mounted, and its effect is the only
-  // thing that records an opened model.
+  // thing that records an opened model. The Sessions drawer lists what it
+  // records but is unmounted while closed, so the recorder stays here.
   it('records the opened model in the workspace', () => {
     render(<ShareMock initialEntries={['/share/v/gh/org/repo/main/a.ifc']}><ShellMounts/></ShareMock>)
     expect(useStore.getState().ungroupedModels).toEqual([

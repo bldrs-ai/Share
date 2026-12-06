@@ -2,6 +2,7 @@ import React from 'react'
 import {act, render} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
+import {CAPTURE_TTL_MS} from '../../workspace/persistence'
 import useRecordOpenedModel from './useRecordOpenedModel'
 
 
@@ -69,5 +70,56 @@ describe('useRecordOpenedModel', () => {
     expect(useStore.getState().ungroupedModels).toEqual([])
     expect(useStore.getState().workspaceProjects[0].models).toEqual([])
     expect(useStore.getState().workspaceCapture).not.toBeNull()
+  })
+
+  // The capture's TTL at the point of consumption: an in-app open never
+  // reloads, so loadWorkspaceCapture's check at page load never sees a
+  // capture armed in this page.
+  describe('an armed capture\'s age', () => {
+    // Any fixed instant: only the age relative to it matters.
+    const ARMED_AT_MS = Date.parse('2026-01-01T00:00:00Z')
+    let projectId
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      jest.setSystemTime(ARMED_AT_MS)
+      act(() => {
+        useStore.getState().createWorkspaceProject('A')
+      })
+      projectId = useStore.getState().workspaceProjects[0].id
+      act(() => {
+        useStore.getState().armWorkspaceCapture(projectId, '/share')
+      })
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    it('files the model into the project while the capture is within its TTL', () => {
+      jest.setSystemTime(ARMED_AT_MS + CAPTURE_TTL_MS)
+      render(<ShareMock initialEntries={['/share/v/new/haus.ifc']}><Host/></ShareMock>)
+      expect(useStore.getState().workspaceProjects[0].models.map((m) => m.path)).toEqual(['/share/v/new/haus.ifc'])
+      expect(useStore.getState().ungroupedModels).toEqual([])
+      expect(useStore.getState().workspaceCapture).toBeNull()
+    })
+
+    it('disarms an expired capture and lists the model under Ungrouped instead', () => {
+      jest.setSystemTime(ARMED_AT_MS + CAPTURE_TTL_MS + 1)
+      render(<ShareMock initialEntries={['/share/v/new/haus.ifc']}><Host/></ShareMock>)
+      expect(useStore.getState().workspaceProjects[0].models).toEqual([])
+      expect(useStore.getState().ungroupedModels.map((m) => m.path)).toEqual(['/share/v/new/haus.ifc'])
+      expect(useStore.getState().workspaceCapture).toBeNull()
+      expect(localStorage.getItem('bldrs:workspace-capture')).toBeNull()
+    })
+
+    it('disarms an expired capture on the route it was armed on, too', () => {
+      act(() => {
+        useStore.getState().armWorkspaceCapture(projectId, '/share/v/new/haus.ifc')
+      })
+      jest.setSystemTime(ARMED_AT_MS + CAPTURE_TTL_MS + 1)
+      render(<ShareMock initialEntries={['/share/v/new/haus.ifc']}><Host/></ShareMock>)
+      expect(useStore.getState().workspaceCapture).toBeNull()
+    })
   })
 })

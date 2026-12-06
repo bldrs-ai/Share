@@ -11,6 +11,7 @@ import NotesButton from './NotesButton'
 import PathCapsule from './PathCapsule'
 import PathDropdown from './PathDropdown'
 import PropertiesButton from './PropertiesButton'
+import SessionsToggle from './SessionsToggle'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
@@ -19,7 +20,7 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * the left, the path in the centre, the model's actions on the right.
  * Slice 2 (#2462) put the Notes button in the actions; slice 3 (#2463) the
  * path, Properties, Profile and Share, and a phone's More menu; slice 6
- * (#2466) brings the Sessions toggle and slice 8 (#2468) Apps. The capsule
+ * (#2466) the Sessions toggle (SessionsToggle); slice 8 (#2468) brings Apps. The capsule
  * height is the button size: 32px on a desktop, the 44px target on a phone.
  *
  * - Desktop: `[Sessions] … [Path][Properties] … [Notes][Profile][Share]`.
@@ -82,7 +83,9 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
       }}
       data-testid='TopBar2'
     >
-      <Capsule height={capsuleHeight} data-testid='TopBar2-Sessions'/>
+      <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-Sessions'>
+        <SessionsToggle size={capsuleHeight}/>
+      </Capsule>
       {isMobile ?
         <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
         <Box

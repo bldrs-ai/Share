@@ -1,8 +1,11 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
+import {HASH_PREFIX_ABOUT} from '../../Components/About/hashState'
 import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
+import {HelpDialog} from '../../Components/Help/HelpControl'
+import {HASH_PREFIX_HELP} from '../../Components/Help/hashState'
 import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
 import MarkerControl from '../../Components/Markers/MarkerControl'
@@ -13,6 +16,7 @@ import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
 import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
 import {HASH_PREFIX_SEARCH} from '../../Components/Search/hashState'
 import {HASH_PREFIX_VERSIONS} from '../../Components/Versions/hashState'
+import {ShortcutsDialog} from '../../Components/ShortcutsControl'
 import useNotesSync from '../../Components/Notes/useNotesSync'
 import WalkSession from '../../Components/Walk/WalkSession'
 import useRecordOpenedModel from '../../Components/Workspace/useRecordOpenedModel'
@@ -75,11 +79,22 @@ export default function ShellMounts() {
           ElementsControl's CutPlaneMenu and ResidencyControl, hosted
           without their buttons (slice 4). */}
       <ViewTools/>
-      <FirstVisitAbout/>
+      {/* The Bldrs menu's dialogs (slice 6, #2466). The menu is drawn only
+          while the Sessions drawer is open, and a phone's drawer closes on a
+          pick, but a first visit and a cold `#about:` or `#help:` link open
+          them with the drawer closed, so the dialogs and their hashes are
+          here and the menu only flips their flags. */}
+      <AboutMount/>
+      <HelpMount/>
+      <ShortcutsMount/>
       {/* No refreshAuth listener here since slice 3 (#2463): TopBar2 mounts
           ProfileControl on both form factors while login is enabled, and it
           runs useRefreshAuthListener itself, as in the old shell. A second
           one would take the token and track the subscription twice. */}
+      {/* Stays here under slice 6: the Sessions drawer lists what it records,
+          but the drawer is unmounted while closed, and a model opened with
+          it closed (a link, a drop, the Open dialog) must still be listed,
+          and an armed "Add model" capture consumed. */}
       <ModelRecorder/>
     </>
   )
@@ -256,9 +271,11 @@ function NavTreeHashSync() {
  * the new shell already mounts open it, ShareControl's local-file "Open a
  * file" and the load alert's "Open" action, through `isOpenModelVisible`,
  * but only OpenModelControl (the old shell's button) rendered the dialog.
- * It has no button of its own here: the "Add model" entry comes with the
- * Sessions drawer (slice 6, #2466), which takes this mount over. Shown only
- * where OpenModelControl would be (`isOpenEnabled`).
+ * Since slice 6 (#2466) the Sessions drawer's "Add model" opens it too, the
+ * same way, and the mount stays here rather than moving into the drawer:
+ * the drawer is unmounted while closed and closes on a phone as the dialog
+ * opens, and a cold `#open:` link opens the dialog with it closed. Shown
+ * only where OpenModelControl would be (`isOpenEnabled`).
  *
  * @return {ReactElement}
  */
@@ -278,20 +295,25 @@ function OpenDialogMount() {
 
 
 /**
- * The first-visit About. The store opens About on a first visit (and on an
- * `#about:` link; About/hashState.js#isVisibleInitially), so it only needs
- * a dialog to show in. Under `workspace`, which `shell2` implies,
- * LogoMenu owns it; this mirrors LogoMenu's dialog and close until slice 6
- * (#2466) brings the Bldrs menu, which takes it over.
+ * The About dialog, and the `about` hash kept in step with it, as
+ * AboutControl's ControlButtonWithHashState did. The store opens About on a
+ * first visit and on an `#about:` link (About/hashState.js
+ * #isVisibleInitially), the Bldrs menu's About opens it later, and this is
+ * the one dialog for all three. (Under `workspace` without `shell2`,
+ * LogoMenu draws About and writes no hash; the new shell keeps the prefix,
+ * §3.5.)
+ *
+ * The close is LogoMenu's, which is AboutControl's without the onboarding
+ * overlay: a first-timer is marked visited so the dialog doesn't force itself
+ * open again, and Notes opens (#1320).
  *
  * @return {ReactElement}
  */
-function FirstVisitAbout() {
+function AboutMount() {
   const isAboutVisible = useStore((state) => state.isAboutVisible)
   const setIsAboutVisible = useStore((state) => state.setIsAboutVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
-  // As LogoMenu#onAboutClose: a first-timer is marked visited so the dialog
-  // doesn't force itself open again, and Notes opens (#1320).
+  useHashState(HASH_PREFIX_ABOUT, isAboutVisible)
   const onAboutClose = () => {
     if (isFirst()) {
       setVisited()
@@ -310,10 +332,49 @@ function FirstVisitAbout() {
 
 
 /**
+ * HelpControl's dialog, opened by the Bldrs menu's Help (D7) and by a
+ * `#help:` link (the store reads it, Help/hashState.js). The `help` hash is
+ * kept in step with it here; HelpControl itself only ever read it, so in the
+ * old shell a link's `#help:` stayed in the URL after the dialog closed.
+ *
+ * Two parts of HelpControl are left out, on purpose:
+ * - The onboarding overlay it shows before the dialog points at the old
+ *   shell's Open and Share buttons by their test ids, and the new shell has
+ *   no Open button, so the Help item opens the dialog itself.
+ * - Its `isHelpTooltipsVisible` effect forces every TooltipIconButton's
+ *   tooltip open while Help is: the new shell's own buttons are
+ *   ShellIconButtons, so it would label only the hosted Profile and Share.
+ *
+ * @return {ReactElement}
+ */
+function HelpMount() {
+  const isHelpVisible = useStore((state) => state.isHelpVisible)
+  const setIsHelpVisible = useStore((state) => state.setIsHelpVisible)
+  useHashState(HASH_PREFIX_HELP, isHelpVisible)
+  return <HelpDialog isDialogDisplayed={isHelpVisible} setIsDialogDisplayed={setIsHelpVisible}/>
+}
+
+
+/**
+ * The keyboard and touch guide (ShortcutsControl's dialog, which the old
+ * shell no longer mounts anywhere), opened by the Bldrs menu's Shortcuts
+ * (D7). No hash: it never had a prefix.
+ *
+ * @return {ReactElement}
+ */
+function ShortcutsMount() {
+  const isShortcutsVisible = useStore((state) => state.isShortcutsVisible)
+  const setIsShortcutsVisible = useStore((state) => state.setIsShortcutsVisible)
+  return <ShortcutsDialog isDialogDisplayed={isShortcutsVisible} setIsDialogDisplayed={setIsShortcutsVisible}/>
+}
+
+
+/**
  * Records the opened model in the workspace (Ungrouped, or the project an
  * armed "Add model" capture names), as ProjectsDrawer does. Without it
- * nothing lists the model and an armed capture is never consumed. Slice 6
- * (#2466, the Sessions drawer) takes this over.
+ * nothing lists the model and an armed capture is never consumed. The
+ * Sessions drawer (slice 6, #2466) lists what this records but doesn't run
+ * it, since the drawer is mounted only while open.
  *
  * @return {null}
  */

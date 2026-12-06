@@ -137,3 +137,23 @@ export const PATH_ROW_HEIGHT = 28
  * can't draw quickly; the rest are named by a line under it.
  */
 export const PATH_RESULTS_MAX = 200
+
+
+/** The Sessions drawer's width on a desktop (§2.5; the mocks' 264px). A phone's is the screen */
+export const SESSIONS_DRAWER_WIDTH = 264
+
+
+/** A desktop Sessions drawer row (a group's header, a model), from the mocks; a phone's is TOUCH_TARGET */
+export const SESSIONS_ROW_HEIGHT = 28
+
+
+/** How far a group's model rows are indented under its header, from the mocks */
+export const SESSIONS_ROW_INDENT = 20
+
+
+/** The Sessions drawer's menus' width (a group's or a row's More, the Bldrs mark), as the bars' menus */
+export const DRAWER_MENU_WIDTH = 220
+
+
+/** The gap around the Sessions drawer's search field, above and below it */
+export const SESSIONS_SEARCH_PAD = 4

@@ -4,6 +4,7 @@ import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import TopBar2 from './TopBar2'
+import {BAR_INSET, TOP_BAR_HEIGHT_DESKTOP, TOUCH_TARGET} from './shellLayout'
 
 
 // The real refreshAuth listener inside ProfileControl, over a faked SDK,
@@ -89,6 +90,25 @@ describe('TopBar2', () => {
   afterEach(() => {
     cleanup()
     useStore.setState(initial, true)
+  })
+
+
+  // Slice 6: the Sessions capsule holds the drawer's toggle, sized to the
+  // capsule (the 44px target on a phone).
+  describe('Sessions toggle', () => {
+    const desktopSize = TOP_BAR_HEIGHT_DESKTOP - (2 * BAR_INSET)
+    it.each([[false, desktopSize], [true, TOUCH_TARGET]])('is in the Sessions capsule (phone %s, %ipx), flipping the drawer',
+      (isMobile, size) => {
+        mockIsMobile.mockReturnValue(isMobile)
+        useStore.setState({isSessionsDrawerOpen: false})
+        const {getByRole, getByTestId} = renderBar()
+        const toggle = getByRole('button', {name: 'Sessions'})
+        expect(getByTestId('TopBar2-Sessions').contains(toggle)).toBe(true)
+        expect(getComputedStyle(toggle).height).toBe(`${size}px`)
+        fireEvent.click(toggle)
+        expect(useStore.getState().isSessionsDrawerOpen).toBe(true)
+        expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      })
   })
 
 

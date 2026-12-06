@@ -1,6 +1,7 @@
 import React from 'react'
-import {render} from '@testing-library/react'
+import {cleanup, fireEvent, render, within} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
+import useStore from '../../store/useStore'
 import ShellRoot from './ShellRoot'
 import ShellSwitch from './ShellSwitch'
 
@@ -89,6 +90,23 @@ describe('ShellSwitch', () => {
     mockRootLandscape.mockClear()
   })
 
+
+  // Slice 6: the top bar's toggle opens the drawer in the sessions slot,
+  // outside main, so main and its bars start right of it.
+  it('opens the Sessions drawer in the sessions slot from the top bar\'s toggle', () => {
+    const initial = useStore.getState()
+    try {
+      const {getByTestId, queryByTestId} = render(<ShareMock><ShellRoot {...props}/></ShareMock>)
+      expect(queryByTestId('SessionsDrawer')).toBeNull()
+      fireEvent.click(within(getByTestId('TopBar2-Sessions')).getByRole('button', {name: 'Sessions'}))
+      expect(getByTestId('ShellRoot-SessionsSlot').contains(getByTestId('SessionsDrawer'))).toBe(true)
+      expect(getByTestId('ShellRoot-Main').contains(getByTestId('SessionsDrawer'))).toBe(false)
+    } finally {
+      // Unmount first, so restoring the store re-renders nothing.
+      cleanup()
+      useStore.setState(initial, true)
+    }
+  })
 
   it('renders RootLandscape, with the same props, when shell2 is off', () => {
     const {getByTestId, queryByTestId} = render(<ShareMock><ShellSwitch {...props}/></ShareMock>)
