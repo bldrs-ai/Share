@@ -116,8 +116,8 @@ export default function BaseRoutes({testElt = null}) {
    * as a single arg, so it defaults to false there. The fresh pass runs once
    * per page load, so it has usually already seen the pending status by the
    * time the user completes the reauth modal's popup; the settled token that
-   * popup mints is reported fresh by `useRefreshAuthListener` (ProfileControl's, and the new shell's),
-   * which never comes through here.
+   * popup mints is reported fresh by `useRefreshAuthListener` (in ProfileControl, which both
+   * shells mount), which never comes through here.
    */
   const processAccessToken = useCallback((token, {isFresh = false} = {}) => {
     if (token === '') {

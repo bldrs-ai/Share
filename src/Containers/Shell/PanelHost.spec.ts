@@ -139,10 +139,12 @@ describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
   } else {
     test('Notes opens as a half-height sheet, goes full height, and closes', async ({page}) => {
       await returningUserVisitsHomepageWaitForModel(page, SHELL2)
-      const notesButton = page.getByTestId('TopBar2-Notes')
-      const buttonBox = await boxOf(page, 'TopBar2-Notes')
+      // A phone's Notes is in the top bar's More menu since slice 3 (#2463).
+      const moreButton = page.getByTestId('TopBar2-More')
+      const buttonBox = await boxOf(page, 'TopBar2-More')
       expect(Math.min(buttonBox.width, buttonBox.height)).toBeGreaterThanOrEqual(TOUCH_TARGET)
-      await notesButton.click()
+      await moreButton.click()
+      await page.getByRole('menuitem', {name: 'Notes'}).click()
 
       const sheet = page.getByTestId('PanelSheet')
       await expect(sheet).toBeVisible()

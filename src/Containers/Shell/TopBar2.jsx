@@ -1,25 +1,52 @@
 import React, {ReactElement} from 'react'
 import {Box} from '@mui/material'
+import {useTheme} from '@mui/material/styles'
 import {useIsMobile} from '../../Components/Hooks'
+import ProfileControl from '../../Components/Profile/ProfileControl'
+import ShareControl from '../../Components/Share/ShareControl'
 import useStore from '../../store/useStore'
 import Capsule from './Capsule'
+import MoreMenu from './MoreMenu'
 import NotesButton from './NotesButton'
+import PathCapsule from './PathCapsule'
+import PropertiesButton from './PropertiesButton'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
 /**
  * The new shell's top bar (design/new/interface-shell.md §2.1): Sessions on
- * the left, the path in the centre, the model's actions on the right. Slice
- * 2 (#2462) puts the Notes button in the actions; slice 3 (#2463) fills the
- * path and the rest of the actions, and moves a phone's Notes into its More
- * menu; slice 6 (#2466) the Sessions toggle. The capsule height is the
- * button size: 32px on a desktop, the 44px target on a phone.
+ * the left, the path in the centre, the model's actions on the right.
+ * Slice 2 (#2462) put the Notes button in the actions; slice 3 (#2463) the
+ * path, Properties, Profile and Share, and a phone's More menu; slice 6
+ * (#2466) brings the Sessions toggle and slice 8 (#2468) Apps. The capsule
+ * height is the button size: 32px on a desktop, the 44px target on a phone.
+ *
+ * - Desktop: `[Sessions] … [Path][Properties] … [Notes][Profile][Share]`.
+ *   Properties is a capsule of its own after the path, as in the mocks.
+ * - Phone: `[Sessions][Path, then Properties][Share][Profile][More]`, with
+ *   Notes in More. The Mobile board drops Profile, but its menu holds what
+ *   has no other home yet (Count my visits, which must stay there,
+ *   analytics-consent.md; theme; Manage Profile; Clear Local Cache), and
+ *   its control owns the login dialog that `#login:` and More's Sign in
+ *   open, so it stays.
+ *
+ * ProfileControl and ShareControl are hosted unchanged, each mounted once
+ * per form factor, so their effects run once: ProfileControl's refreshAuth
+ * listener (the page's only one under the new shell; ShellMounts dropped its
+ * own in this slice) and its login dialog's `login` hash, ShareControl's
+ * `share` hash and its dialog (or, for a local file, its gate: the Disabled
+ * stage, §3.1). Their buttons are today's toolbar buttons, sized down to
+ * the capsule here.
  *
  * @return {ReactElement}
  */
 export default function TopBar2() {
   const isMobile = useIsMobile()
+  const theme = useTheme()
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
+  const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
+  const isLoginEnabled = useStore((state) => state.isLoginEnabled)
+  const isShareEnabled = useStore((state) => state.isShareEnabled)
   const height = barHeights(isMobile).top
   const capsuleHeight = height - (2 * BAR_INSET)
   return (
@@ -43,10 +70,70 @@ export default function TopBar2() {
       data-testid='TopBar2'
     >
       <Capsule height={capsuleHeight} data-testid='TopBar2-Sessions'/>
-      <Capsule height={capsuleHeight} data-testid='TopBar2-Path'/>
-      <Capsule height={capsuleHeight} data-testid='TopBar2-Actions'>
-        {isNotesEnabled && <NotesButton size={capsuleHeight}/>}
+      {isMobile ?
+        <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled}/> :
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: `${BAR_INSET}px`,
+            minWidth: 0,
+            flex: '0 1 auto',
+          }}
+        >
+          <PathCapsule height={capsuleHeight}/>
+          {isPropertiesEnabled && (
+            <Capsule height={capsuleHeight}>
+              <PropertiesButton size={capsuleHeight}/>
+            </Capsule>
+          )}
+        </Box>}
+      <Capsule
+        height={capsuleHeight}
+        sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
+        data-testid='TopBar2-Actions'
+      >
+        {(isNotesEnabled && !isMobile) && <NotesButton size={capsuleHeight}/>}
+        {(isLoginEnabled && !isMobile) && <ProfileControl/>}
+        {isShareEnabled && <ShareControl/>}
+        {(isLoginEnabled && isMobile) && <ProfileControl/>}
+        {isMobile && <MoreMenu/>}
       </Capsule>
     </Box>
   )
 }
+
+
+/**
+ * Today's toolbar buttons (TooltipIconButton's ToggleButton: 3em square
+ * with a 5px margin, from the theme's StandardButton) sized to the
+ * capsule's height, so ProfileControl and ShareControl sit in it as the
+ * shell's own buttons do. Their accent focus ring matches ShellIconButton's
+ * (§3.4). Layout only; the controls are unchanged.
+ *
+ * @param {number} size The capsule's height
+ * @param {object} theme The MUI theme
+ * @return {object} sx for the capsule
+ */
+function hostedButtonSx(size, theme) {
+  return {
+    '& .MuiToggleButton-root': {
+      width: size,
+      height: size,
+      margin: 0,
+      padding: 0,
+    },
+    '& .MuiToggleButton-root.Mui-focusVisible': {
+      outline: `2px solid ${theme.palette.accent.main}`,
+      outlineOffset: '-2px',
+    },
+    '& .MuiAvatar-root': {
+      width: size * AVATAR_FRACTION,
+      height: size * AVATAR_FRACTION,
+    },
+  }
+}
+
+
+// The signed-in avatar's share of the button, as an icon's.
+const AVATAR_FRACTION = 0.75

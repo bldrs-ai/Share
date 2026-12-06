@@ -1,16 +1,89 @@
 import React from 'react'
-import {cleanup, fireEvent, render} from '@testing-library/react'
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react'
+import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import TopBar2 from './TopBar2'
 
 
-describe('TopBar2 Notes button', () => {
+// The real refreshAuth listener inside ProfileControl, over a faked SDK,
+// so a test can count the token calls one popup sign-in makes.
+jest.mock('../../Auth0/Auth0Proxy', () => ({useAuth0: jest.fn()}))
+// Properties' content is PropertiesPanel's, tested there; here it only has
+// to say it rendered.
+jest.mock('../../Components/Properties/PropertiesPanel', () => ({
+  __esModule: true,
+  default: () => null,
+  PropertiesBody: () => <div data-testid='MockPropertiesBody'/>,
+}))
+const mockIsMobile = jest.fn(() => false)
+jest.mock('../../Components/Hooks', () => ({
+  ...jest.requireActual('../../Components/Hooks'),
+  useIsMobile: () => mockIsMobile(),
+}))
+
+
+const HOME_ROUTE = '/share/v/p/index.ifc'
+const GITHUB_ROUTE = '/share/v/gh/bldrs-ai/test-models/main/ifc/misc/box.ifc'
+const TOGETHER = {expressID: 396, type: 'IFCBUILDINGELEMENTPROXY', Name: {value: 'Together'}}
+
+
+/**
+ * @param {string} [route]
+ * @return {object} the render
+ */
+function renderBar(route = HOME_ROUTE) {
+  return render(<ShareMock initialEntries={[route]}><TopBar2/></ShareMock>)
+}
+
+
+/**
+ * Wait out ClickAwayListener's arming (BarDropdown.test.jsx says why).
+ */
+async function armClickAway() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+
+describe('TopBar2', () => {
   let initial
+  let auth
 
 
   beforeAll(() => {
     initial = useStore.getState()
+  })
+
+  beforeEach(() => {
+    mockIsMobile.mockReturnValue(false)
+    auth = {
+      isAuthenticated: false,
+      user: null,
+      getAccessTokenSilently: jest.fn(() => Promise.resolve('popup-token')),
+      loginWithRedirect: jest.fn(),
+      logout: jest.fn(),
+    }
+    useAuth0.mockImplementation(() => auth)
+    useStore.setState({
+      isNotesEnabled: false,
+      isPropertiesEnabled: true,
+      isPropertiesVisible: false,
+      isShareEnabled: true,
+      isLoginEnabled: true,
+      isVersionsEnabled: false,
+      isVersionsVisible: false,
+      isLoginVisible: false,
+      selectedElement: null,
+      model: null,
+      modelPath: {kind: 'file', isUploadedFile: false, filepath: '/index.ifc'},
+      loadReportLines: [],
+      currentLoadLine: null,
+      openPanels: [],
+      pinnedPanels: [],
+      minimizedPanels: [],
+    })
   })
 
   afterEach(() => {
@@ -19,26 +92,254 @@ describe('TopBar2 Notes button', () => {
   })
 
 
-  it('is in the actions capsule only while Notes is enabled (a GitHub model)', () => {
-    useStore.setState({isNotesEnabled: false})
-    const first = render(<ShareMock><TopBar2/></ShareMock>)
-    expect(first.queryByRole('button', {name: 'Notes'})).toBeNull()
-    first.unmount()
+  describe('Notes button', () => {
+    it('is in the actions capsule only while Notes is enabled (a GitHub model)', () => {
+      const first = renderBar()
+      expect(first.queryByRole('button', {name: 'Notes'})).toBeNull()
+      first.unmount()
 
-    useStore.setState({isNotesEnabled: true})
-    const {getByRole, getByTestId} = render(<ShareMock><TopBar2/></ShareMock>)
-    expect(getByTestId('TopBar2-Actions').contains(getByRole('button', {name: 'Notes'}))).toBe(true)
+      useStore.setState({isNotesEnabled: true})
+      const {getByRole, getByTestId} = renderBar()
+      expect(getByTestId('TopBar2-Actions').contains(getByRole('button', {name: 'Notes'}))).toBe(true)
+    })
+
+    it('toggles Notes\' own flag and says whether it is on', () => {
+      useStore.setState({isNotesEnabled: true, isNotesVisible: false})
+      const {getByRole} = renderBar()
+      const button = getByRole('button', {name: 'Notes'})
+      expect(button).toHaveAttribute('aria-pressed', 'false')
+      fireEvent.click(button)
+      expect(useStore.getState().isNotesVisible).toBe(true)
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(button)
+      expect(useStore.getState().isNotesVisible).toBe(false)
+    })
   })
 
-  it('toggles Notes\' own flag and says whether it is on', () => {
-    useStore.setState({isNotesEnabled: true, isNotesVisible: false})
-    const {getByRole} = render(<ShareMock><TopBar2/></ShareMock>)
-    const button = getByRole('button', {name: 'Notes'})
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(button)
-    expect(useStore.getState().isNotesVisible).toBe(true)
-    expect(button).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(button)
-    expect(useStore.getState().isNotesVisible).toBe(false)
+
+  describe('path', () => {
+    it('names the model, then the selected element, as the workspace TopBar does', () => {
+      useStore.setState({model: {name: 'Bldrs'}})
+      renderBar(`${HOME_ROUTE}/89/112/139/154/396`)
+      expect(screen.getByTestId('TopBar2-Crumb-model')).toHaveTextContent('Bldrs')
+      expect(screen.queryByTestId('TopBar2-Crumb-element')).toBeNull()
+      act(() => useStore.setState({selectedElement: TOGETHER}))
+      expect(screen.getByTestId('TopBar2-Crumb-element')).toHaveTextContent('Together')
+      expect(screen.getByTestId('TopBar2-Crumb-element')).toHaveAttribute('aria-current', 'location')
+    })
+
+    it('opens Versions from a GitHub model\'s source chip', () => {
+      useStore.setState({
+        isVersionsEnabled: true,
+        modelPath: {kind: 'provider', provider: 'github', org: 'bldrs-ai', repo: 'test-models', branch: 'main'},
+      })
+      renderBar(GITHUB_ROUTE)
+      const chip = screen.getByTestId('TopBar2-Source')
+      expect(chip).toHaveTextContent('github')
+      expect(chip.tagName).toBe('BUTTON')
+      fireEvent.click(chip)
+      expect(useStore.getState().isVersionsVisible).toBe(true)
+      expect(chip).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(chip)
+      expect(useStore.getState().isVersionsVisible).toBe(false)
+    })
+
+    it('names a local file\'s source without offering a control', () => {
+      useStore.setState({modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'}})
+      renderBar('/share/v/local-only/x.ifc')
+      const chip = screen.getByTestId('TopBar2-Source')
+      expect(chip).toHaveTextContent('local')
+      expect(chip.tagName).not.toBe('BUTTON')
+      expect(chip).toHaveAttribute('title', expect.stringContaining('Save to GitHub to keep versions'))
+    })
+
+    it('opens the load report from the format chip once there is one', () => {
+      useStore.setState({currentLoadLine: 'Parsing...'})
+      renderBar()
+      const chip = screen.getByTestId('TopBar2-Format')
+      expect(chip).toHaveTextContent('IFC')
+      expect(chip).toBeDisabled()
+
+      act(() => useStore.setState({currentLoadLine: null, loadReportLines: ['Model: index.ifc', 'Total: 1s']}))
+      expect(chip).toBeEnabled()
+      fireEvent.click(chip)
+      expect(screen.getByTestId('LoadReportText')).toHaveTextContent('Total: 1s')
+    })
+
+    it('puts no chips in the phone\'s path, only the crumbs and Properties', () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({model: {name: 'Bldrs'}, selectedElement: TOGETHER})
+      renderBar(`${HOME_ROUTE}/89/112/139/154/396`)
+      const path = screen.getByTestId('TopBar2-Path')
+      expect(screen.queryByTestId('TopBar2-Source')).toBeNull()
+      expect(screen.queryByTestId('TopBar2-Format')).toBeNull()
+      expect(within(path).getByTestId('TopBar2-Crumb-element')).toHaveTextContent('Together')
+      expect(within(path).getByRole('button', {name: 'Properties'})).toBeInTheDocument()
+    })
+  })
+
+
+  describe('Properties', () => {
+    it('is disabled until an element is selected', () => {
+      renderBar()
+      const button = screen.getByTestId('TopBar2-Properties')
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      fireEvent.click(button)
+      expect(useStore.getState().isPropertiesVisible).toBe(false)
+      act(() => useStore.setState({selectedElement: TOGETHER}))
+      expect(button).toHaveAttribute('aria-disabled', 'false')
+    })
+
+    it('opens a 320px dropdown under its button, and Pin moves it into the host', () => {
+      useStore.setState({selectedElement: TOGETHER})
+      renderBar()
+      const button = screen.getByRole('button', {name: 'Properties'})
+      fireEvent.click(button)
+      expect(useStore.getState().isPropertiesVisible).toBe(true)
+      const dropdown = screen.getByRole('dialog', {name: 'Properties'})
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      expect(button).toHaveAttribute('aria-controls', dropdown.id)
+      expect(dropdown.id).not.toBe('')
+      expect(within(dropdown).getByTestId('MockPropertiesBody')).toBeInTheDocument()
+      expect(getComputedStyle(dropdown).width).toBe('320px')
+      expect(getComputedStyle(dropdown).maxHeight).toBe('420px')
+
+      fireEvent.click(within(dropdown).getByRole('button', {name: 'Pin Properties'}))
+      expect(useStore.getState()).toMatchObject({openPanels: ['properties'], pinnedPanels: ['properties']})
+      expect(screen.queryByRole('dialog', {name: 'Properties'})).toBeNull()
+      expect(useStore.getState().isPropertiesVisible).toBe(true)
+
+      // Pinned, its button minimizes and restores the pinned panel.
+      fireEvent.click(button)
+      expect(useStore.getState().minimizedPanels).toEqual(['properties'])
+      fireEvent.click(button)
+      expect(useStore.getState().minimizedPanels).toEqual([])
+    })
+
+    it('closes its dropdown on Escape, and with it Properties', () => {
+      useStore.setState({selectedElement: TOGETHER, isPropertiesVisible: true})
+      renderBar()
+      const dropdown = screen.getByRole('dialog', {name: 'Properties'})
+      fireEvent.keyDown(dropdown, {key: 'Escape'})
+      expect(useStore.getState().isPropertiesVisible).toBe(false)
+      expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Properties'}))
+    })
+
+    it('closes its dropdown on a pointer down outside it', async () => {
+      useStore.setState({selectedElement: TOGETHER})
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'Properties'}))
+      await armClickAway()
+      fireEvent.pointerDown(document.body)
+      expect(useStore.getState().isPropertiesVisible).toBe(false)
+    })
+
+    it('on a phone flips Properties without a dropdown (the sheet shows it)', () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({selectedElement: TOGETHER})
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'Properties'}))
+      expect(useStore.getState().isPropertiesVisible).toBe(true)
+      expect(screen.queryByRole('dialog', {name: 'Properties'})).toBeNull()
+    })
+  })
+
+
+  describe('the right capsule', () => {
+    it('holds Profile and Share on a desktop, each as today\'s control', () => {
+      renderBar()
+      const actions = screen.getByTestId('TopBar2-Actions')
+      expect(within(actions).getByTestId('control-button-profile')).toBeInTheDocument()
+      expect(within(actions).getByTestId('control-button-share')).toBeInTheDocument()
+      expect(screen.queryByTestId('TopBar2-More')).toBeNull()
+    })
+
+    it('opens the full Profile menu, Count my visits included', () => {
+      renderBar()
+      fireEvent.click(screen.getByTestId('control-button-profile'))
+      expect(screen.getByTestId('menu-visit-counting')).toBeInTheDocument()
+      expect(screen.getByTestId('menu-open-login-dialog')).toBeInTheDocument()
+    })
+
+    it('respects each control\'s enabled flag', () => {
+      useStore.setState({isPropertiesEnabled: false, isShareEnabled: false, isLoginEnabled: false})
+      renderBar()
+      expect(screen.queryByTestId('TopBar2-Properties')).toBeNull()
+      expect(screen.queryByTestId('control-button-share')).toBeNull()
+      expect(screen.queryByTestId('control-button-profile')).toBeNull()
+    })
+
+    it('takes a popup sign-in\'s token once, through ProfileControl, on either form factor', async () => {
+      for (const isMobile of [false, true]) {
+        mockIsMobile.mockReturnValue(isMobile)
+        auth.getAccessTokenSilently.mockClear()
+        useStore.setState({accessToken: ''})
+        const {unmount} = renderBar()
+        await act(async () => {
+          window.dispatchEvent(new StorageEvent('storage', {key: 'refreshAuth', newValue: 'true'}))
+          // Let the token call's promise settle inside act.
+          await Promise.resolve()
+        })
+        expect(auth.getAccessTokenSilently).toHaveBeenCalledTimes(1)
+        expect(useStore.getState().accessToken).toBe('popup-token')
+        unmount()
+      }
+    })
+  })
+
+
+  describe('phone More menu', () => {
+    beforeEach(() => {
+      mockIsMobile.mockReturnValue(true)
+    })
+
+
+    it('holds Share, Profile and More; Notes moves into More', () => {
+      useStore.setState({isNotesEnabled: true})
+      renderBar()
+      const actions = screen.getByTestId('TopBar2-Actions')
+      expect(within(actions).getByTestId('control-button-share')).toBeInTheDocument()
+      expect(within(actions).getByTestId('control-button-profile')).toBeInTheDocument()
+      expect(screen.queryByTestId('TopBar2-Notes')).toBeNull()
+
+      const more = screen.getByRole('button', {name: 'More'})
+      expect(more).not.toHaveAttribute('aria-controls')
+      fireEvent.click(more)
+      const menu = screen.getByRole('menu', {name: 'More'})
+      expect(document.getElementById(more.getAttribute('aria-controls')).contains(menu)).toBe(true)
+      fireEvent.click(within(menu).getByRole('menuitem', {name: 'Notes'}))
+      expect(useStore.getState().isNotesVisible).toBe(true)
+      expect(screen.queryByRole('menu', {name: 'More'})).toBeNull()
+    })
+
+    it('has no Notes for a model without them', () => {
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'More'}))
+      expect(within(screen.getByRole('menu', {name: 'More'})).queryByRole('menuitem', {name: 'Notes'})).toBeNull()
+    })
+
+    it('signs in through the login dialog while signed out', () => {
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'More'}))
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Sign in'}))
+      expect(useStore.getState().isLoginVisible).toBe(true)
+      expect(screen.queryByRole('menuitem', {name: 'Sign out'})).toBeNull()
+    })
+
+    it('signs out while signed in, ending the Auth0 session', () => {
+      auth.isAuthenticated = true
+      auth.user = {name: 'Pat'}
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'More'}))
+      expect(screen.queryByRole('menuitem', {name: 'Sign in'})).toBeNull()
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Sign out'}))
+      expect(auth.logout).toHaveBeenCalledTimes(1)
+    })
+
+    it('is not offered when it would be empty', () => {
+      useStore.setState({isNotesEnabled: false, isLoginEnabled: false})
+      renderBar()
+      expect(screen.queryByRole('button', {name: 'More'})).toBeNull()
+    })
   })
 })

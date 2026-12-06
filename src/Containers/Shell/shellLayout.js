@@ -45,6 +45,25 @@ export const PANEL_HEADER_HEIGHT_DESKTOP = 30
 export const PANEL_BUTTON_DESKTOP = 26
 
 
+/** The gap between a panel header's title and its buttons, from the mocks */
+export const PANEL_HEADER_GAP = 2
+
+
+/** The hairline between the path's crumbs and Properties: its width, in px */
+export const PATH_DIVIDER_WIDTH = '1px'
+
+
+/** The hairline between the path's crumbs and Properties: its height, from the mocks */
+export const PATH_DIVIDER_HEIGHT = '20px'
+
+
+/**
+ * The widest a crumb other than the last may grow in the path capsule; the
+ * last takes what is left and ellipsizes first (the Mobile board's rule).
+ */
+export const PATH_CRUMB_MAX_WIDTH = '40%'
+
+
 /** How far one Left/Right press on a resize handle moves it (§2.4) */
 export const RESIZE_STEP = 16
 

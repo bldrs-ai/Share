@@ -1,0 +1,130 @@
+import React, {ReactElement, useState} from 'react'
+import {ListItemIcon, ListItemText, MenuItem, MenuList} from '@mui/material'
+import {
+  ChatOutlined as ChatOutlinedIcon,
+  LoginOutlined as LoginOutlinedIcon,
+  LogoutOutlined as LogoutOutlinedIcon,
+  MoreVert as MoreVertIcon,
+} from '@mui/icons-material'
+import {useAuth0} from '../../Auth0/Auth0Proxy'
+import {startLogin} from '../../Auth0/gateLogin'
+import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
+import useStore from '../../store/useStore'
+import BarDropdown from './BarDropdown'
+import ShellIconButton from './ShellIconButton'
+import {TOUCH_TARGET} from './shellLayout'
+
+
+/** The More menu's width, from the Mobile board */
+export const MORE_MENU_WIDTH = 220
+
+
+/** The menu's id, for the button's `aria-controls` */
+const MORE_MENU_ID = 'MoreMenu'
+
+
+/**
+ * The phone's More menu (design/new/interface-shell.md §2.1, Slice 3): what
+ * a desktop's top bar shows that a phone's has no room for.
+ *
+ * - Notes, for a GitHub model (`isNotesEnabled`), as the desktop's Notes
+ *   button. It flips `isNotesVisible` only; the sheet follows through
+ *   usePanelSync and the `i` hash through ShellMounts#NotesSync, which is
+ *   why neither lives here: this menu is mounted only while open.
+ * - Sign in while signed out, Sign out while signed in (`isLoginEnabled`),
+ *   the same actions as the Profile menu's Log in and Log out. Sign in
+ *   opens ProfileControl's login dialog, which TopBar2 keeps mounted on a
+ *   phone too.
+ *
+ * Apps joins it in slice 8 (#2468); hiding the top bar in slice 9 (#2469).
+ * There is no Sign up: sign-in is a GitHub or Google connection straight
+ * from the login dialog, so Auth0's sign-up screen is never shown, and the
+ * first sign-in is the sign-up.
+ *
+ * Draws nothing while it would be empty.
+ *
+ * @return {ReactElement|null}
+ */
+export default function MoreMenu() {
+  const isNotesEnabled = useStore((state) => state.isNotesEnabled)
+  const isLoginEnabled = useStore((state) => state.isLoginEnabled)
+  const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
+  const setIsLoginVisible = useStore((state) => state.setIsLoginVisible)
+  const {isAuthenticated, logout} = useAuth0()
+  const [anchorEl, setAnchorEl] = useState(null)
+  const [isOpen, setIsOpen] = useState(false)
+  if (!isNotesEnabled && !isLoginEnabled) {
+    return null
+  }
+
+  const close = () => setIsOpen(false)
+  const onNotes = () => {
+    close()
+    setIsNotesVisible(true)
+  }
+  // As ProfileControl's Log in: a sign-in started here is not a gate's
+  // (Auth0/gateLogin.js).
+  const onSignIn = () => {
+    close()
+    startLogin()
+    setIsLoginVisible(true)
+  }
+  // As ProfileControl's Log out (Auth0/logoutOptions.js has why it ends
+  // the Auth0 session too).
+  const onSignOut = () => {
+    close()
+    logout(endSessionLogoutOptions())
+  }
+  const items = []
+  if (isNotesEnabled) {
+    items.push(
+      <MenuItem key='notes' onClick={onNotes} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-Notes'>
+        <ListItemIcon><ChatOutlinedIcon className='icon-share'/></ListItemIcon>
+        <ListItemText>Notes</ListItemText>
+      </MenuItem>,
+    )
+  }
+  if (isLoginEnabled) {
+    items.push(isAuthenticated ?
+      <MenuItem key='out' onClick={onSignOut} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-SignOut'>
+        <ListItemIcon><LogoutOutlinedIcon className='icon-share'/></ListItemIcon>
+        <ListItemText>Sign out</ListItemText>
+      </MenuItem> :
+      <MenuItem key='in' onClick={onSignIn} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-SignIn'>
+        <ListItemIcon><LoginOutlinedIcon className='icon-share'/></ListItemIcon>
+        <ListItemText>Sign in</ListItemText>
+      </MenuItem>,
+    )
+  }
+  return (
+    <>
+      <ShellIconButton
+        ref={setAnchorEl}
+        label='More'
+        isActive={isOpen}
+        aria-haspopup='menu'
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? MORE_MENU_ID : undefined}
+        onClick={() => setIsOpen(!isOpen)}
+        size={TOUCH_TARGET}
+        data-testid='TopBar2-More'
+      >
+        <MoreVertIcon className='icon-share'/>
+      </ShellIconButton>
+      <BarDropdown
+        anchorEl={anchorEl}
+        open={isOpen}
+        onClose={close}
+        id={MORE_MENU_ID}
+        role='presentation'
+        placement='bottom-end'
+        sx={{width: MORE_MENU_WIDTH}}
+        data-testid='MoreMenu'
+      >
+        <MenuList aria-label='More' autoFocusItem={isOpen} sx={{p: 0.5}}>
+          {items}
+        </MenuList>
+      </BarDropdown>
+    </>
+  )
+}

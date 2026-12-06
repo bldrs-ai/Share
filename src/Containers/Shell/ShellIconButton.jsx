@@ -1,4 +1,4 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, forwardRef} from 'react'
 import {IconButton} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 
@@ -9,6 +9,8 @@ import {useTheme} from '@mui/material/styles'
  * theme's radius, the accent focus ring on keyboard focus (the mocks'
  * ring), and the Active stage's selected wash while `isActive`. When
  * `isPressed` is given it is a toggle and says so with `aria-pressed`.
+ * Forwards its ref to the button, for a dropdown to hang from
+ * (BarDropdown).
  *
  * @property {string} label The accessible name and tooltip
  * @property {Function} onClick Called on click, Enter or Space
@@ -18,7 +20,7 @@ import {useTheme} from '@mui/material/styles'
  * @property {ReactElement} children The icon
  * @return {ReactElement}
  */
-export default function ShellIconButton({
+const ShellIconButton = forwardRef(function ShellIconButton({
   label,
   onClick,
   size,
@@ -27,10 +29,11 @@ export default function ShellIconButton({
   children,
   sx = {},
   ...props
-}) {
+}, ref) {
   const theme = useTheme()
   return (
     <IconButton
+      ref={ref}
       aria-label={label}
       title={label}
       aria-pressed={isPressed}
@@ -56,4 +59,7 @@ export default function ShellIconButton({
       {children}
     </IconButton>
   )
-}
+})
+
+
+export default ShellIconButton

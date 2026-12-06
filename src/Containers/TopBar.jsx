@@ -2,26 +2,18 @@ import React, {ReactElement, useCallback, useEffect, useState} from 'react'
 import {useLocation} from 'react-router-dom'
 import {Box, IconButton, Paper, Stack, Tooltip, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
-import {decodeIFCString} from '@bldrs-ai/ifclib'
 import AppsControl from '../Components/Apps/AppsControl'
 import OpenModelControl from '../Components/Open/OpenModelControl'
 import SaveModelControl from '../Components/Open/SaveModelControl'
 import ProfileControl from '../Components/Profile/ProfileControl'
 import SearchBar from '../Components/Search/SearchBar'
 import ShareControl from '../Components/Share/ShareControl'
-import {entityTypeName} from '../Components/Properties/itemProperties'
 import useStore from '../store/useStore'
 import {selectReadModel} from '../store/IFCSlice'
-import {modelPathFromPathname} from '../workspace/modelPath'
-import {prettyType} from '../utils/ifc'
-import {labelForModelPath} from '../app/modelDisplayName'
 import {TOP_BAR_HEIGHT} from './layoutConstants'
+import {pathCrumbs} from './Shell/pathCrumbs'
 import {Search as SearchIcon} from '@mui/icons-material'
 
-
-// Model routes all live under the viewer path segment — same test the
-// ProjectsDrawer capture effect uses.
-const MODEL_ROUTE_RE = /\/v\//
 
 // The search field needs real width to be usable as both element search
 // and paste-a-link opener, but must not crowd the breadcrumb on narrow
@@ -69,42 +61,15 @@ export default function TopBar() {
   const location = useLocation()
   const theme = useTheme()
 
-  // Element selections append numeric segments to the pathname — the
-  // crumb names the *model*, not the selected element's expressID.
-  const modelPath = MODEL_ROUTE_RE.test(location.pathname) ?
-    modelPathFromPathname(location.pathname) :
-    null
-  // The model's own name where the loader extracted one ('Bldrs' for
-  // index.ifc), else the filename; the filename stays reachable as the
-  // tooltip either way.
-  const fileLabel = modelPath ? labelForModelPath(modelPath) : null
-  const modelLabel = (modelPath && model?.name) || fileLabel
-  const project = modelPath ?
-    workspaceProjects.find((p) => p.models.some((m) => m.path === modelPath)) :
-    null
-
-  // Selected-element crumb: named elements show their name ('Together'),
-  // anonymous ones their prettified type; the tooltip always carries
-  // 'Type: expressID' for orientation.
-  let elementLabel = null
-  let elementTip = null
-  if (modelPath && selectedElement) {
-    const typeLabel = prettyType(entityTypeName(model, selectedElement)) || 'Element'
-    const name = decodeIFCString(selectedElement.Name?.value || '')
-    elementLabel = name || `${typeLabel}: ${selectedElement.expressID}`
-    elementTip = `${typeLabel}: ${selectedElement.expressID}`
-  }
-
-  const crumbs = []
-  if (project) {
-    crumbs.push({key: 'project', label: project.name, tip: 'Project'})
-  }
-  if (modelLabel) {
-    crumbs.push({key: 'model', label: modelLabel, tip: fileLabel})
-  }
-  if (elementLabel) {
-    crumbs.push({key: 'element', label: elementLabel, tip: elementTip})
-  }
+  // The crumbs are shared with the new shell's path capsule
+  // (Shell/pathCrumbs.js): project, model, then the selected element.
+  const {modelPath, crumbs} = pathCrumbs({
+    pathname: location.pathname,
+    model,
+    selectedElement,
+    workspaceProjects,
+  })
+  const elementLabel = crumbs.find((crumb) => crumb.key === 'element')?.label ?? null
 
   // Two pieces of state, deliberately separate: where the search field
   // is *committed* (null = closed), and which crumb the pointer is over.

@@ -1,5 +1,5 @@
 import React from 'react'
-import {act, cleanup, render, waitFor} from '@testing-library/react'
+import {act, cleanup, render, screen} from '@testing-library/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import * as FirstTime from '../../privacy/firstTime'
@@ -37,6 +37,11 @@ const mockUseNotesSync = jest.fn(() => ({isNotesVisible: false, setIsNotesVisibl
 jest.mock('../../Components/Notes/useNotesSync', () => ({
   __esModule: true, default: () => mockUseNotesSync(),
 }))
+const mockIsMobile = jest.fn(() => false)
+jest.mock('../../Components/Hooks', () => ({
+  ...jest.requireActual('../../Components/Hooks'),
+  useIsMobile: () => mockIsMobile(),
+}))
 const mockAboutDialog = jest.fn(() => <div data-testid='MockAboutDialog'/>)
 jest.mock('../../Components/About/AboutDialog', () => ({
   __esModule: true, default: (props) => mockAboutDialog(props),
@@ -56,6 +61,8 @@ describe('ShellMounts', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockIsMobile.mockReturnValue(false)
+    window.history.replaceState(null, '', '/')
     useStore.setState({
       viewer: {context, postProcessor},
       isModelReady: true,
@@ -130,17 +137,20 @@ describe('ShellMounts', () => {
     }
   })
 
-  // Under shell2 ProfileControl isn't mounted, and its listener is the
-  // only thing that finishes a popup sign-in.
-  it('takes a popup sign-in\'s token when `refreshAuth` is set', async () => {
+  // Since slice 3 TopBar2 mounts ProfileControl, which runs the refreshAuth
+  // listener itself; a second one here would take the token twice per
+  // popup sign-in (TopBar2.test.jsx has the one that does take it).
+  it('leaves a popup sign-in\'s `refreshAuth` to ProfileControl', async () => {
     const getAccessTokenSilently = jest.fn(() => Promise.resolve('popup-token'))
     useAuth0.mockReturnValue({getAccessTokenSilently})
     render(<ShareMock><ShellMounts/></ShareMock>)
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', {key: 'refreshAuth', newValue: 'true'}))
     })
-    await waitFor(() => expect(useStore.getState().accessToken).toBe('popup-token'))
-    expect(getAccessTokenSilently).toHaveBeenCalled()
+    // A listener would have called the SDK synchronously, in the handler.
+    await Promise.resolve()
+    expect(getAccessTokenSilently).not.toHaveBeenCalled()
+    expect(useStore.getState().accessToken).toBe('')
   })
 
   // Under shell2 ProjectsDrawer isn't mounted, and its effect is the only
@@ -150,5 +160,136 @@ describe('ShellMounts', () => {
     expect(useStore.getState().ungroupedModels).toEqual([
       expect.objectContaining({path: '/share/v/gh/org/repo/main/a.ifc'}),
     ])
+  })
+
+  // Slice 3: PropertiesControl's `p` hash, and where Properties shows.
+  describe('Properties', () => {
+    beforeEach(() => {
+      useStore.setState({isPropertiesEnabled: true, isPropertiesVisible: false, openPanels: [], pinnedPanels: []})
+    })
+
+
+    it('keeps the `p` hash in step with Properties, as PropertiesControl did', () => {
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(window.location.hash).not.toMatch(/p:/)
+      act(() => useStore.getState().setIsPropertiesVisible(true))
+      expect(window.location.hash).toMatch(/[#;]p:/)
+      act(() => useStore.getState().setIsPropertiesVisible(false))
+      expect(window.location.hash).not.toMatch(/p:/)
+    })
+
+    it('on a desktop holds Properties in the host only while pinned, and the dropdown has it otherwise', () => {
+      useStore.setState({isPropertiesVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      // Opening it does not put it in the host: the dropdown shows it.
+      expect(useStore.getState().openPanels).toEqual([])
+
+      act(() => {
+        useStore.getState().openPanel('properties')
+        useStore.getState().pinPanel('properties')
+      })
+      expect(useStore.getState().openPanels).toEqual(['properties'])
+
+      // Unpinned, it leaves the host and Properties stays open: the
+      // dropdown again.
+      act(() => useStore.getState().unpinPanel('properties'))
+      expect(useStore.getState().openPanels).toEqual([])
+      expect(useStore.getState().isPropertiesVisible).toBe(true)
+
+      // Closed while pinned, it leaves the host too.
+      act(() => {
+        useStore.getState().openPanel('properties')
+        useStore.getState().pinPanel('properties')
+      })
+      act(() => useStore.getState().setIsPropertiesVisible(false))
+      expect(useStore.getState().openPanels).toEqual([])
+    })
+
+    it('on a phone is a sheet, kept in step both ways', () => {
+      mockIsMobile.mockReturnValue(true)
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      act(() => useStore.getState().setIsPropertiesVisible(true))
+      expect(useStore.getState().openPanels).toEqual(['properties'])
+      act(() => useStore.getState().closePanel('properties'))
+      expect(useStore.getState().isPropertiesVisible).toBe(false)
+    })
+
+    it('is not synced while Properties is disabled', () => {
+      useStore.setState({isPropertiesEnabled: false, isPropertiesVisible: true})
+      mockIsMobile.mockReturnValue(true)
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual([])
+      expect(window.location.hash).not.toMatch(/p:/)
+    })
+  })
+
+  // The Open dialog's mount: ShareControl's and the alert's "Open" actions
+  // set `isOpenModelVisible`, and only this renders the dialog.
+  describe('Open dialog', () => {
+    it('shows the Open dialog when the store says so, and keeps the `open` hash with it', () => {
+      useStore.setState({isOpenEnabled: true, isOpenModelVisible: false})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
+      act(() => useStore.getState().setIsOpenModelVisible(true))
+      expect(screen.getByTestId('dialog-open-model-tabs-stack')).toBeInTheDocument()
+      expect(window.location.hash).toMatch(/[#;]open:/)
+      act(() => useStore.getState().setIsOpenModelVisible(false))
+      expect(window.location.hash).not.toMatch(/open:/)
+    })
+
+    it('is not mounted where OpenModelControl would not be (isOpenEnabled off)', () => {
+      useStore.setState({isOpenEnabled: false, isOpenModelVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
+    })
+  })
+
+
+  // Slice 3: VersionsControl's `v` hash, and the Versions panel.
+  describe('Versions', () => {
+    beforeEach(() => {
+      useStore.setState({
+        isVersionsEnabled: true,
+        isVersionsVisible: false,
+        openPanels: [],
+        modelPath: {kind: 'provider', provider: 'github', org: 'o', repo: 'r', branch: 'main', filepath: '/a.ifc'},
+      })
+    })
+
+
+    it('opens the Versions panel and keeps the `v` hash with its flag, as VersionsControl did', () => {
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      act(() => useStore.getState().setIsVersionsVisible(true))
+      expect(useStore.getState().openPanels).toEqual(['versions'])
+      expect(window.location.hash).toMatch(/[#;]v:/)
+      // The host's Close turns the flag off, and the hash follows.
+      act(() => useStore.getState().closePanel('versions'))
+      expect(useStore.getState().isVersionsVisible).toBe(false)
+      expect(window.location.hash).not.toMatch(/v:/)
+    })
+
+    it('is not synced while Versions is disabled (not a GitHub model)', () => {
+      useStore.setState({isVersionsEnabled: false, isVersionsVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual([])
+    })
+
+    it('leaves openPanels alone for a model with no Versions panel (no repo), but keeps the hash', () => {
+      useStore.setState({
+        isNotesEnabled: false,
+        isVersionsVisible: true,
+        openPanels: ['notes'],
+        modelPath: {kind: 'file', filepath: '/index.ifc'},
+      })
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual(['notes'])
+      expect(window.location.hash).toMatch(/[#;]v:/)
+    })
+
+    it('opens the panel for a GitHub model', () => {
+      useStore.setState({isVersionsVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual(['versions'])
+    })
   })
 })

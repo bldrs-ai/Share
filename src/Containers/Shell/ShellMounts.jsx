@@ -1,19 +1,24 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, useEffect} from 'react'
+import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
 import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
+import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
 import MarkerControl from '../../Components/Markers/MarkerControl'
 import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
+import OpenModelDialog from '../../Components/Open/OpenModelDialog'
+import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
+import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
+import {HASH_PREFIX_VERSIONS} from '../../Components/Versions/hashState'
 import useNotesSync from '../../Components/Notes/useNotesSync'
-import useRefreshAuthListener from '../../Components/Profile/useRefreshAuthListener'
 import WalkSession from '../../Components/Walk/WalkSession'
 import useRecordOpenedModel from '../../Components/Workspace/useRecordOpenedModel'
 import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
-import {PANEL_NOTES} from './panels'
+import {PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
 import usePanelSync from './usePanelSync'
 
 
@@ -29,6 +34,9 @@ import usePanelSync from './usePanelSync'
  */
 export default function ShellMounts() {
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
+  const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
+  const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
+  const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   return (
     <>
       {/* Perf + Render panels (backtick, Display > Render...), fixed at the
@@ -44,8 +52,19 @@ export default function ShellMounts() {
       <ViewerLinks/>
       {/* OperationsGroup mounts NotesControl only while Notes is enabled. */}
       {isNotesEnabled && <NotesSync/>}
+      {/* The top bar's Properties button and panel (slice 3). Mounted for
+          as long as Properties is enabled, so the `p` hash is kept whether
+          or not an element is selected; OperationsGroup mounts
+          PropertiesControl only while one is. */}
+      {isPropertiesEnabled && <PropertiesSync/>}
+      {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
+      {isVersionsEnabled && <VersionsSync/>}
+      {isOpenEnabled && <OpenDialogMount/>}
       <FirstVisitAbout/>
-      <AuthRefresh/>
+      {/* No refreshAuth listener here since slice 3 (#2463): TopBar2 mounts
+          ProfileControl on both form factors while login is enabled, and it
+          runs useRefreshAuthListener itself, as in the old shell. A second
+          one would take the token and track the subscription twice. */}
       <ModelRecorder/>
     </>
   )
@@ -102,6 +121,119 @@ function NotesSync() {
 
 
 /**
+ * PropertiesControl's work without its button: the `p` hash kept in step
+ * with whether Properties is open (its ControlButtonWithHashState did that),
+ * and Properties kept where the shell shows it. The top bar's Properties
+ * button only flips `isPropertiesVisible`; this is the `p` hash's one
+ * writer in the new shell.
+ *
+ * Where Properties shows depends on the form factor (§2.1, §2.4):
+ * - Phone: a sheet in the panel host, kept in step both ways like Notes
+ *   (usePanelSync).
+ * - Desktop: a dropdown from its top-bar button (PropertiesButton), and in
+ *   the host only once pinned from there. The host follows the flag one
+ *   way: closed with it, and back to the dropdown when unpinned.
+ * Split in two so a resize across the breakpoint starts the other's sync
+ * from scratch (usePanelSync's first run lets the flag win).
+ *
+ * @return {ReactElement}
+ */
+function PropertiesSync() {
+  const isMobile = useIsMobile()
+  const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
+  useHashState(HASH_PREFIX_PROPERTIES, isPropertiesVisible)
+  return isMobile ? <PhonePropertiesSync/> : <DesktopPropertiesSync/>
+}
+
+
+/** @return {null} */
+function PhonePropertiesSync() {
+  const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
+  const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
+  usePanelSync(PANEL_PROPERTIES, isPropertiesVisible, setIsPropertiesVisible)
+  return null
+}
+
+
+/**
+ * The desktop host holds Properties only while it is open and pinned.
+ * Pin (PropertiesButton) opens and pins it in one step; anything else that
+ * leaves it in the host unpinned (Unpin, or a phone sheet carried over a
+ * resize) or with Properties closed takes it out of the host, and an
+ * unpinned, open Properties is the dropdown again.
+ *
+ * @return {null}
+ */
+function DesktopPropertiesSync() {
+  const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
+  const isOpen = useStore((state) => state.openPanels.includes(PANEL_PROPERTIES))
+  const isPinned = useStore((state) => state.pinnedPanels.includes(PANEL_PROPERTIES))
+  const closePanel = useStore((state) => state.closePanel)
+  useEffect(() => {
+    if (isOpen && (!isPropertiesVisible || !isPinned)) {
+      closePanel(PANEL_PROPERTIES)
+    }
+  }, [isOpen, isPinned, isPropertiesVisible, closePanel])
+  return null
+}
+
+
+/**
+ * VersionsControl's work without its button: the `v` hash kept in step with
+ * whether Versions is open, and, where the panel is enabled, the Versions
+ * panel kept in step with the same flag. The GitHub source chip
+ * (PathCapsule) only flips `isVersionsVisible`.
+ *
+ * @return {ReactElement}
+ */
+function VersionsSync() {
+  const isVersionsVisible = useStore((state) => state.isVersionsVisible)
+  const isPanelEnabled = useStore(isVersionsPanelEnabled)
+  useHashState(HASH_PREFIX_VERSIONS, isVersionsVisible)
+  // Split so the panel sync's hooks only run where the host would draw the
+  // panel. Without a repo (`#v:` on a local or Drive model) a synced panel
+  // is in `openPanels` but not drawn, and on a phone it would replace a
+  // visible Notes sheet with nothing.
+  return isPanelEnabled ? <VersionsPanelSync/> : null
+}
+
+
+/** @return {null} */
+function VersionsPanelSync() {
+  const isVersionsVisible = useStore((state) => state.isVersionsVisible)
+  const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
+  usePanelSync(PANEL_VERSIONS, isVersionsVisible, setIsVersionsVisible)
+  return null
+}
+
+
+/**
+ * The Open dialog, and the `open` hash kept in step with it. Two controls
+ * the new shell already mounts open it, ShareControl's local-file "Open a
+ * file" and the load alert's "Open" action, through `isOpenModelVisible`,
+ * but only OpenModelControl (the old shell's button) rendered the dialog.
+ * It has no button of its own here: the "Add model" entry comes with the
+ * Sessions drawer (slice 6, #2466), which takes this mount over. Shown only
+ * where OpenModelControl would be (`isOpenEnabled`).
+ *
+ * @return {ReactElement}
+ */
+function OpenDialogMount() {
+  const isOpenModelVisible = useStore((state) => state.isOpenModelVisible)
+  const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
+  const navigate = useNavigate()
+  useHashState(HASH_PREFIX_OPEN_MODEL, isOpenModelVisible)
+  return (
+    <OpenModelDialog
+      isDialogDisplayed={isOpenModelVisible}
+      setIsDialogDisplayed={setIsOpenModelVisible}
+      navigate={navigate}
+    />
+  )
+}
+
+
+/**
  * The first-visit About. The store opens About on a first visit (and on an
  * `#about:` link; About/hashState.js#isVisibleInitially), so it only needs
  * a dialog to show in. Under `workspace`, which `shell2` implies,
@@ -130,24 +262,6 @@ function FirstVisitAbout() {
       onClose={onAboutClose}
     />
   )
-}
-
-
-/**
- * Takes the token a popup sign-in mints (the anonymous-limit dialog's, the
- * reauth modal's): the popup sets `refreshAuth` in localStorage and closes,
- * and only this listener, ProfileControl's in the old shell, reads it and
- * puts the token in the store. Without it the page never signs in.
- *
- * Slice 3 (#2463) mounts ProfileControl in the top bar, which calls the same
- * hook; it must remove this mount then, or the token is fetched and the
- * subscription tracked twice per sign-in.
- *
- * @return {null}
- */
-function AuthRefresh() {
-  useRefreshAuthListener()
-  return null
 }
 
 
