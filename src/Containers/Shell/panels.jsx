@@ -137,10 +137,16 @@ export const PANELS = {
   // sheet replaced by another panel, or a resize to a desktop, leaves the
   // app running. Gated on the Apps kill switch, as the old shell's drawers
   // and TabbedPanels gate Apps.
+  // `isPhoneOnly`, the chat's rule: a desktop has the drawer. Were the body
+  // drawn in the desktop host for the one commit before DesktopAppsSync
+  // closes a sheet carried over a resize, its app slot would register as the
+  // newest and the running app's frame would be laid over the host for that
+  // frame (appFrameHost.jsx).
   [PANEL_APPS]: {
     title: TITLE_APPS,
     render: () => <AppsDrawerBody/>,
     isEnabled: (state) => Boolean(state.isAppsEnabled),
+    isPhoneOnly: true,
   },
 }
 

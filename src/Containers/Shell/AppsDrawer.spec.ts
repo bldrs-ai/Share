@@ -8,7 +8,9 @@ import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForMod
  * "Slice 8"): under `?feature=shell2` Apps opens from the top bar's Apps
  * button (a phone's More menu) as a drawer (a phone's sheet), where an app
  * is started, and keeps running while the drawer closes, reopens, pins,
- * collapses to the app bar and expands again, until it is stopped.
+ * collapses to the app bar, expands again, crosses the phone breakpoint,
+ * unpins, and goes Back to the listing and reopens the app from its Running
+ * row, until it is stopped.
  *
  * "Keeps running" is checked inside the app's own document, not by an
  * element being there: a value typed into the app, a mark set on its
@@ -185,6 +187,23 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       await expectFrameOverSlot(page)
       await expectAppKept(page, 'back to a desktop')
 
+      // Unpinned from the column: floating again, still open.
+      await drawer.getByRole('button', {name: 'Unpin Apps'}).click()
+      await expect(drawer).toHaveAttribute('data-pinned', 'false')
+      await expectFrameOverSlot(page)
+      await expectAppKept(page, 'unpinned')
+
+      // Back to the listing: the app is listed running and its frame is
+      // hidden, not gone; reopened from its Running row, the same document.
+      await drawer.getByRole('button', {name: 'Back to apps'}).click()
+      const runningRow = drawer.getByTestId(`AppsDrawer-Running-${APP}`)
+      await expect(runningRow).toBeVisible()
+      await expect(frameEl(page)).toBeHidden()
+      await expectAppKept(page, 'back to the listing')
+      await runningRow.getByRole('button', {name: `Open ${APP}`}).click()
+      await expectFrameOverSlot(page)
+      await expectAppKept(page, 'reopened from Running')
+
       // Stop ends it: the frame goes, and the drawer lists no running app.
       await drawer.getByRole('button', {name: `Stop ${APP}`}).click()
       await expect(page.getByTestId(`AppFrame-${APP}`)).toHaveCount(0)
@@ -232,6 +251,24 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       await expect(sheet).toHaveAttribute('data-panel', 'apps')
       await expectFrameOverSlot(page)
       await expectAppKept(page, 'reopened')
+
+      // Closed, across to a desktop viewport and back, and reopened: the
+      // breakpoint swaps the sheet's sync for the desktop's both ways while
+      // Apps is closed, and the app still runs.
+      await sheet.getByRole('button', {name: 'Close Apps'}).click()
+      await expect(sheet).toHaveCount(0)
+      await page.setViewportSize(DESKTOP_VIEWPORT)
+      await expect(page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true})).toBeVisible()
+      await expect(frameEl(page)).toBeHidden()
+      await expectAppKept(page, 'closed, on a desktop')
+      await page.setViewportSize(MOBILE_VIEWPORT)
+      await expect(more).toBeVisible()
+      await expectAppKept(page, 'closed, back on a phone')
+      await more.click()
+      await page.getByRole('menuitem', {name: 'Apps', exact: true}).click()
+      await expect(sheet).toHaveAttribute('data-panel', 'apps')
+      await expectFrameOverSlot(page)
+      await expectAppKept(page, 'reopened after the round trip')
 
       await sheet.getByRole('button', {name: `Stop ${APP}`}).click()
       await expect(page.getByTestId(`AppFrame-${APP}`)).toHaveCount(0)

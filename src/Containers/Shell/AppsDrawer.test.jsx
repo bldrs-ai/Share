@@ -341,6 +341,43 @@ describe('AppsDrawer', () => {
   })
 
 
+  // panels.jsx's `isPhoneOnly`, as for the chat (ChatPanel.test.jsx). A
+  // phone's sheet carried over a resize leaves `apps` in `openPanels` until
+  // DesktopAppsSync's effect closes it; drawn in the host for that commit,
+  // its body's slot would be the newest and the frame would jump there.
+  it('never draws Apps in the desktop panel host, as when a phone\'s Apps sheet crosses to a desktop', () => {
+    // The state a crossing can leave for a commit: a desktop, with `apps`
+    // still the open panel and an app shown.
+    useStore.setState({isAppsVisible: true, runningApps: [APP], selectedApp: APP, openPanels: ['apps']})
+    // Every node the commits add, frames that never paint included; read
+    // with takeRecords() so none is lost to the observer's microtask.
+    const observer = new MutationObserver(() => undefined)
+    observer.observe(document.body, {childList: true, subtree: true})
+    let records
+    try {
+      renderShell()
+      records = observer.takeRecords()
+    } finally {
+      observer.disconnect()
+    }
+    // Added and removed both: an added subtree is read as it is now, so a
+    // panel drawn for one commit and gone by the next is found only among
+    // the removed nodes, which keep their subtrees.
+    const seenMatching = (selector) => [...new Set(records
+      .flatMap((record) => [...record.addedNodes, ...record.removedNodes])
+      .filter((node) => node.nodeType === Node.ELEMENT_NODE)
+      .flatMap((node) => [node, ...node.querySelectorAll('*')])
+      .filter((node) => node.matches(selector)))]
+    expect(seenMatching('[data-testid="HostedPanel-apps"]'), 'Apps drawn in the panel host').toEqual([])
+    // One slot only: the drawer's.
+    const slots = seenMatching('[data-testid="AppsDrawer-AppSlot"]')
+    expect(slots).toHaveLength(1)
+    expect(screen.getByRole('region', {name: 'Apps'}).contains(slots[0])).toBe(true)
+    expect(useStore.getState().openPanels).not.toContain('apps')
+    expect(useStore.getState().isAppsVisible).toBe(true)
+  })
+
+
   // The story's acceptance: running apps keep running when the drawer
   // closes. An iframe reloads when its element is removed and put back, or
   // moved to another parent, so the proof is that through every layout
@@ -356,21 +393,32 @@ describe('AppsDrawer', () => {
       const parent = iframe.parentElement
       const frames = screen.getByTestId('AppFrames')
       const frame = screen.getByTestId(`AppFrame-${APP.appName}`)
-      const removed = []
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          removed.push(...[...record.removedNodes].filter((node) => node === frame || node.contains?.(iframe)))
-        }
-      })
+      // Records are delivered to a callback only in a microtask, which this
+      // synchronous walk never yields to, and disconnect() drops what is
+      // pending; so the records are read with takeRecords() after each step.
+      const observer = new MutationObserver(() => undefined)
       observer.observe(document.body, {childList: true, subtree: true})
       // Outside every view of Apps.
       expect(screen.getByTestId('ShellRoot-AppsSlot').contains(frames)).toBe(false)
       expect(frame).toHaveAttribute('data-shown', 'true')
 
+      // Identity, not structure: a fresh iframe equal to the first would pass
+      // `toEqual`, and it is exactly what a reload looks like. The step name
+      // rides in the compared object, so a failure says which step it was.
       const expectSameFrame = (step) => {
-        expect([step, appIframe()]).toEqual([step, iframe])
-        expect([step, iframe.parentElement]).toEqual([step, parent])
-        expect([step, iframe.isConnected]).toEqual([step, true])
+        const current = appIframe()
+        expect({step, sameIframe: current === iframe}).toEqual({step, sameIframe: true})
+        expect({step, sameParent: current?.parentElement === parent}).toEqual({step, sameParent: true})
+        expect({step, connected: iframe.isConnected}).toEqual({step, connected: true})
+        // No mutation took the frame (or a node holding it) out, and none
+        // added an iframe anywhere: a move appends it elsewhere, a remount
+        // adds a new one.
+        const records = observer.takeRecords()
+        const removedFrame = records.flatMap((record) => [...record.removedNodes])
+          .filter((node) => node === iframe || node.contains?.(iframe))
+        const addedIframes = records.flatMap((record) => [...record.addedNodes])
+          .filter((node) => node.nodeName === 'IFRAME' || Boolean(node.querySelector?.('iframe')))
+        expect({step, removedFrame, addedIframes}).toEqual({step, removedFrame: [], addedIframes: []})
       }
       const steps = [
         ['close', () => fireEvent.click(topBarApps()), false],
@@ -389,13 +437,15 @@ describe('AppsDrawer', () => {
         }, true],
         ['to desktop', () => resizeTo(DESKTOP_WIDTH), true],
       ]
-      for (const [step, action, isShown] of steps) {
-        action()
-        expectSameFrame(step)
-        expect([step, frame.getAttribute('data-shown')]).toEqual([step, String(isShown)])
+      try {
+        for (const [step, action, isShown] of steps) {
+          action()
+          expectSameFrame(step)
+          expect({step, shown: frame.getAttribute('data-shown')}).toEqual({step, shown: String(isShown)})
+        }
+      } finally {
+        observer.disconnect()
       }
-      observer.disconnect()
-      expect(removed).toEqual([])
 
       // Stop is what ends it.
       fireEvent.click(screen.getByRole('button', {name: `Stop ${APP.appName}`}))
