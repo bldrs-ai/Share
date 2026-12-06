@@ -174,8 +174,13 @@ describeMobileAndDesktop('PanelHost (?feature=shell2)', (ff) => {
       }
       await sheet.getByRole('button', {name: 'Half height'}).click()
       await expect(sheet).toHaveAttribute('data-sheet-height', 'half')
+      // The height animates; grab the handle once it has settled.
+      await expect.poll(async () => Math.abs((await boxOf(page, 'PanelSheet')).height - (slot.height * SHEET_HALF_FRACTION)))
+        .toBeLessThanOrEqual(BOX_TOLERANCE)
       await grabHandle(-SHEET_DRAG_PX)
       await expect(sheet).toHaveAttribute('data-sheet-height', 'full')
+      await expect.poll(async () => Math.abs((await boxOf(page, 'PanelSheet')).height - slot.height))
+        .toBeLessThanOrEqual(BOX_TOLERANCE)
       await grabHandle(SHEET_DRAG_PX)
       await expect(sheet).toHaveAttribute('data-sheet-height', 'half')
 
