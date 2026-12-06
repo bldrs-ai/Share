@@ -111,6 +111,45 @@ export const PANEL_HEADER_GAP = 2
 export const PANEL_HEADER_PAD_END = '6px'
 
 
+/**
+ * The hosted Notes panel's body padding (Follow-up B, #2485): the mocks'
+ * panel body, a little more on the start side, where the resize handle is
+ */
+export const NOTES_BODY_PAD = '12px 12px 12px 16px'
+
+
+/** The gap between the hosted Notes panel's issues, from the mocks */
+export const NOTES_ROW_GAP = '8px'
+
+
+/** An issue row's padding in the hosted Notes panel, from the mocks */
+export const NOTE_ROW_PAD = '6px 8px'
+
+
+/** The gap between an issue row's head, its text and its chips, from the mocks */
+export const NOTE_ROW_INNER_GAP = '5px'
+
+
+/** An author's avatar in a hosted note on a desktop, from the mocks */
+export const NOTE_AVATAR_DESKTOP = 20
+
+
+/** An author's avatar in a hosted note on a phone, from the Mobile board */
+export const NOTE_AVATAR_PHONE = 32
+
+
+/** A note's chip (placemark, camera), from the mocks' placemark chip */
+export const NOTE_CHIP_HEIGHT = 22
+
+
+/** The rule down the left of an opened issue's comments: its width, from the mocks */
+export const NOTE_THREAD_RULE = '2px'
+
+
+/** The inset of a composer (the new-issue row, a comment's input), from the mocks */
+export const NOTE_COMPOSER_PAD = '3px'
+
+
 /** The gap between the bottom bar's tool chips, and before the first, from the mocks */
 export const TOOL_CHIPS_GAP = '2px'
 

@@ -12,10 +12,16 @@ import {
  *
  * @property {Function} onDeleteClick Callback for delete
  * @property {Function} onEditClick Callback for eddit
+ * @property {number} [buttonSize] Drawn in the new shell's Notes panel
+ *   (NoteRow): the button's side in px (the panel header's, or the phone's
+ *   touch target) and an `aria-label`, in place of MUI's default size
  * @return {ReactElement}
  */
-export default function NoteMenu({onDeleteClick, onEditClick}) {
+export default function NoteMenu({onDeleteClick, onEditClick, buttonSize}) {
   const [anchorEl, setAnchorEl] = useState(null)
+  const hostedProps = buttonSize ?
+    {'aria-label': 'Edit or delete', 'sx': {width: buttonSize, height: buttonSize, flex: '0 0 auto'}} :
+    {}
   return (
     <>
       <Tooltip title='Edit or delete' placement='left'>
@@ -24,6 +30,7 @@ export default function NoteMenu({onDeleteClick, onEditClick}) {
           aria-controls='simple-menu'
           aria-haspopup='true'
           data-testid='note-menu-button'
+          {...hostedProps}
         >
           <MoreVertIcon className='icon-share'/>
         </IconButton>

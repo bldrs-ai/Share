@@ -1,6 +1,6 @@
 import React, {ReactElement, useMemo} from 'react'
 import Markdown from 'react-markdown'
-import {CardContent, Typography} from '@mui/material'
+import {Box, CardContent, Typography} from '@mui/material'
 import useStore from '../../store/useStore'
 import {modifyPlaceMarkHash, parsePlacemarkFromURL} from '../Markers/hashState'
 import {getHashParamsFromHashStr, getObjectParams} from '../../utils/location'
@@ -10,9 +10,13 @@ import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
 
 /**
  * @property {string} markdownContent The note text in markdown format
+ * @property {boolean} [isHosted] Drawn in the new shell's Notes panel
+ *   (NoteRow): no card padding, paragraphs at body2 with no margins, so
+ *   the text sits in the row as the mocks draw it. Links and placemarks
+ *   behave the same.
  * @return {ReactElement}
  */
-export default function NoteContent({markdownContent, issueID, commentID}) {
+export default function NoteContent({markdownContent, issueID, commentID, isHosted = false}) {
   const setSelectedPlaceMarkInNoteIdData = useStore((state) => state.setSelectedPlaceMarkInNoteIdData)
   const setSelectedPlaceMarkId = useStore((state) => state.setSelectedPlaceMarkId)
 
@@ -84,8 +88,13 @@ export default function NoteContent({markdownContent, issueID, commentID}) {
     margin: '0.5em 0 0.5em 0',
   }
 
+  const paragraphVariant = isHosted ? 'body2' : 'body1'
+  const Wrapper = isHosted ? Box : CardContent
+  const wrapperProps = isHosted ?
+    {'data-testid': 'note-content', 'sx': {'overflowWrap': 'anywhere', '& img': {maxWidth: '100%'}}} :
+    {}
   return (
-    <CardContent>
+    <Wrapper {...wrapperProps}>
       <Markdown
         components={{
           a: ({href, children, ...props}) => (
@@ -103,13 +112,13 @@ export default function NoteContent({markdownContent, issueID, commentID}) {
           h4: ({children}) => <Typography variant='h4' sx={headerStyle}>{children}</Typography>,
           h5: ({children}) => <Typography variant='h5' sx={headerStyle}>{children}</Typography>,
           h6: ({children}) => <Typography variant='h6' sx={headerStyle}>{children}</Typography>,
-          p: ({children}) => <Typography variant='body1'>{children}</Typography>,
-          ul: ({children}) => <Typography variant='body1'><ul>{children}</ul></Typography>,
-          ol: ({children}) => <Typography variant='body1'><ol>{children}</ol></Typography>,
+          p: ({children}) => <Typography variant={paragraphVariant}>{children}</Typography>,
+          ul: ({children}) => <Typography variant={paragraphVariant}><ul>{children}</ul></Typography>,
+          ol: ({children}) => <Typography variant={paragraphVariant}><ol>{children}</ol></Typography>,
         }}
       >
         {noteContentLinksLocalized}
       </Markdown>
-    </CardContent>
+    </Wrapper>
   )
 }

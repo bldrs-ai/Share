@@ -6,14 +6,21 @@ import {useIsMobile} from '../Hooks'
 import Panel from '../SideDrawer/Panel'
 import NewItemButton from '../Workspace/NewItemButton'
 import SectionLabel from '../Workspace/SectionLabel'
+import HostedNotes from './HostedNotes'
 import Notes from './Notes'
 import NotesNavBar from './NotesNavBar'
 import {removeHashParams} from './hashState'
 import {TITLE_NOTE, TITLE_NOTES, TITLE_NOTE_ADD} from './component'
 
 
-/** @return {ReactElement} */
-export default function NotesPanel() {
+/**
+ * @property {boolean} [isHosted] Drawn by the new shell's panel host
+ *   (Containers/Shell/panels.jsx; design/new/interface-shell.md, "Follow-up
+ *   B"): HostedNotes, the mocks' panel, under the host's own header, on a
+ *   desktop and in the phone sheet alike. The old shell never passes it.
+ * @return {ReactElement}
+ */
+export default function NotesPanel({isHosted = false}) {
   const isCreateNoteVisible = useStore((state) => state.isCreateNoteVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   const selectedNoteId = useStore((state) => state.selectedNoteId)
@@ -21,6 +28,9 @@ export default function NotesPanel() {
   const isWorkspaceEnabled = useExistInFeature('workspace')
   const isMobile = useIsMobile()
 
+  if (isHosted) {
+    return <HostedNotes/>
+  }
 
   /** Hide panel and remove hash state */
   function onClose() {
