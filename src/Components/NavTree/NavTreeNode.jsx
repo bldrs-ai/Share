@@ -9,7 +9,13 @@ import {
 } from '@mui/icons-material'
 
 
-/** @return {ReactElement} */
+/**
+ * @property {number} [minHeight] The least the row is tall (the new shell's
+ *   phone tree, NavTreePanel's `rowMinHeight`). The label is stretched to
+ *   it and its text centred, so the whole row height is the label's target.
+ *   Without it the row is drawn as it always was.
+ * @return {ReactElement}
+ */
 export default function NavTreeNode({
   node,
   depth,
@@ -21,6 +27,7 @@ export default function NavTreeNode({
   hasHideIcon,
   model,
   style,
+  minHeight,
 }) {
   const handleLabelClick = (event) => handleSelect(event)
 
@@ -37,6 +44,7 @@ export default function NavTreeNode({
   const paddingLeft = 20 // Indentation for each tree depth
 
   const theme = useTheme()
+  const hasMinHeight = minHeight !== undefined
   return (
     <div
       data-testid='NavTreeNode'
@@ -55,7 +63,8 @@ export default function NavTreeNode({
         ...style,
         paddingLeft: depth * paddingLeft,
         display: 'flex',
-        alignItems: 'flex-start', // Align items at the top for multiline labels
+        alignItems: hasMinHeight ? 'stretch' : 'flex-start', // Align items at the top for multiline labels
+        ...(hasMinHeight ? {minHeight} : {}),
         backgroundColor: isSelected ? theme.palette.secondary.selected : 'transparent',
         cursor: 'pointer',
         // Rows are controls, not text: shift-click multi-selects, and without
@@ -107,6 +116,7 @@ export default function NavTreeNode({
         tabIndex={0}
         style={{
           flexGrow: 1,
+          ...(hasMinHeight ? {display: 'flex', alignItems: 'center'} : {}),
           wordBreak: 'break-word', // Allow breaking long words
           whiteSpace: 'normal', // Enable multiline wrapping
           overflow: 'visible', // Ensure full rendering of the content
@@ -156,4 +166,5 @@ NavTreeNode.propTypes = {
   model: PropTypes.object.isRequired,
   style: PropTypes.object.isRequired,
   isNavTree: PropTypes.bool.isRequired, // Added isNavTree to propTypes
+  minHeight: PropTypes.number,
 }

@@ -53,8 +53,15 @@ export const NAV_MODE_TYPES = 'element-types'
  *   Right expands (then steps into the first child), Left collapses (then
  *   steps out to the parent). Enter and Space on a row act as they always
  *   did (NavTreeNode).
+ *   Hosted, it is also an ARIA tree: the list is `tree`, each row a
+ *   `treeitem` with its level, selection and (where it has children)
+ *   expansion.
  * @property {string} [navigationMode] The host's choice of NAV_MODE_SPATIAL
  *   or NAV_MODE_TYPES; without it the panel's own toggle chooses
+ * @property {number} [rowMinHeight] Hosted only: the least a row is tall,
+ *   in px (a phone's touch target). It is the list's item size too, not
+ *   only the row's CSS, so the virtualized list places and scrolls to rows
+ *   where they are drawn.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -64,6 +71,7 @@ export default function NavTreePanel({
   rootId,
   isHosted = false,
   navigationMode: hostNavigationMode,
+  rowMinHeight: hostRowMinHeight,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -88,6 +96,7 @@ export default function NavTreePanel({
   const setExpandedTypes = useStore((state) => state.setExpandedTypes)
   const viewer = useStore((state) => state.viewer)
   const itemDefaultHeight = 24
+  const rowMinHeight = isHosted ? hostRowMinHeight : undefined
 
   // Canonical key of the selected occurrence path, computed once per render and
   // threaded to every row — the per-row `isSelected` check and the scroll
@@ -192,10 +201,22 @@ export default function NavTreePanel({
   const getItemSize = useCallback(
     (index) => {
       // Return the height for this item from the itemHeights map
-      return itemHeights.current[index] || itemDefaultHeight
+      return itemHeights.current[index] || rowMinHeight || itemDefaultHeight
     },
-    [],
+    [rowMinHeight],
   )
+
+  // Hosted only: a new least height (the host crossed the phone breakpoint)
+  // makes every measured size stale; the rows measure again as they draw.
+  const lastRowMinHeight = useRef(rowMinHeight)
+  useEffect(() => {
+    if (lastRowMinHeight.current === rowMinHeight) {
+      return
+    }
+    lastRowMinHeight.current = rowMinHeight
+    itemHeights.current = {}
+    listRef.current?.resetAfterIndex(0)
+  }, [rowMinHeight])
 
   // Function to set item size after measuring
   const setItemSize = (index, size) => {
@@ -295,6 +316,7 @@ export default function NavTreePanel({
         setItemSize,
         isNavTree,
         isHosted,
+        rowMinHeight,
       }}
     >
       {RenderRow}
@@ -305,7 +327,7 @@ export default function NavTreePanel({
     return (
       <Box
         ref={containerRef}
-        role='group'
+        role='tree'
         aria-label={isNavTree ? 'Model structure' : 'Element types'}
         onKeyDown={onHostedKeyDown}
         sx={{
@@ -565,9 +587,8 @@ const RenderRow = ({index, style, data}) => {
     setItemSize,
     isNavTree,
     isHosted,
+    rowMinHeight,
   } = data
-  // Hosted only, for the arrow keys to find a row (NavTreePanel#focusRow).
-  const rowIndexAttr = isHosted ? {'data-row-index': index} : {}
 
   const {node, depth} = visibleNodes[index]
   const nodeId = node.nodeId
@@ -624,6 +645,16 @@ const RenderRow = ({index, style, data}) => {
     isSelected = selectedNodeIds.includes(node.expressID.toString())
   }
 
+  // Hosted only: the row's ARIA tree item (levels are 1-based), and its
+  // index for the arrow keys to find it (NavTreePanel#focusRow).
+  const rowAttrs = isHosted ? {
+    'role': 'treeitem',
+    'aria-level': depth + 1,
+    'aria-selected': isSelected,
+    ...(node.hasChildren ? {'aria-expanded': isExpanded} : {}),
+    'data-row-index': index,
+  } : {}
+
   const rowRef = useRef(null)
   const itemDefaultHeight = 24
 
@@ -643,16 +674,19 @@ const RenderRow = ({index, style, data}) => {
         // Calculate new height
         const newHeight = numberOfLines * lineHeight
 
-        // Update the item size
-        setItemSize(index, newHeight)
+        // Update the item size. With a least height the label is stretched
+        // to the row (NavTreeNode), so its lines are counted from its text.
+        setItemSize(index, rowMinHeight ?
+          Math.max(rowMinHeight, Math.ceil(textHeight(labelElement) / lineHeight) * lineHeight) :
+          newHeight)
       }
     }
-  }, [index, setItemSize, node.label, model])
+  }, [index, setItemSize, node.label, model, rowMinHeight])
 
   if (node.isMoreRow === true) {
     const moreIndent = 20
     return (
-      <div style={{...style}} {...rowIndexAttr}>
+      <div style={{...style}} {...rowAttrs}>
         <div
           data-testid='NavTreeMoreRow'
           onClick={handleMoreClick}
@@ -723,7 +757,7 @@ const RenderRow = ({index, style, data}) => {
   }
 
   return (
-    <div ref={rowRef} style={{...style}} {...rowIndexAttr}>
+    <div ref={rowRef} style={{...style}} {...rowAttrs}>
       <NavTreeNode
         node={node}
         depth={depth}
@@ -736,6 +770,7 @@ const RenderRow = ({index, style, data}) => {
         model={model}
         style={{}}
         isNavTree={isNavTree}
+        minHeight={rowMinHeight}
       />
     </div>
   )
@@ -794,6 +829,22 @@ const ROW_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']
 // How many frames focusRow waits for a scrolled-to row to be drawn.
 const FOCUS_ROW_FRAMES = 5
 
+
+/**
+ * The height of an element's text, whatever the element's own box: a
+ * stretched label is taller than its lines.
+ *
+ * @param {HTMLElement} element
+ * @return {number} px
+ */
+function textHeight(element) {
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  return typeof range.getBoundingClientRect === 'function' ?
+    range.getBoundingClientRect().height :
+    element.getBoundingClientRect().height
+}
+
 // Exported for tests: exercising the flatten + ordering policy
 // directly beats rendering the whole virtualized panel.
 export {getVisibleNodes as __getVisibleNodesForTest}
@@ -805,4 +856,5 @@ NavTreePanel.propTypes = {
   rootId: PropTypes.string,
   isHosted: PropTypes.bool,
   navigationMode: PropTypes.oneOf([NAV_MODE_SPATIAL, NAV_MODE_TYPES]),
+  rowMinHeight: PropTypes.number,
 }
