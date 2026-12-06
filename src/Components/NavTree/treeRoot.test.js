@@ -53,6 +53,24 @@ describe('NavTree/treeRoot', () => {
     expect(findTreePath(tree, 'o:10/30').at(-1)).toBe(part)
   })
 
+  it('names a body that has a path of its own, though it is ephemeral', () => {
+    // The multibody shape (conway#628): each body ends its occurrence path
+    // with its own id, so no part shares the key.
+    const body = node(31, [], {occurrencePath: [10, 30, 31], ephemeral: true})
+    const part = node(30, [body, node(32, [], {occurrencePath: [10, 30, 32], ephemeral: true})], {occurrencePath: [10, 30]})
+    const tree = node(1, [node(10, [part], {occurrencePath: [10]})])
+    const found = findTreePath(tree, 'o:10/30/31')
+    expect(found.map((n) => n.expressID)).toEqual([1, 10, 30, 31])
+    expect(found.at(-1)).toBe(body)
+  })
+
+  it('prefers the part even when an ephemeral node with its key comes first', () => {
+    const solid = node(31, [], {occurrencePath: [10, 30], ephemeral: true})
+    const part = node(30, [], {occurrencePath: [10, 30]})
+    const tree = node(1, [node(10, [solid, part], {occurrencePath: [10]})])
+    expect(findTreePath(tree, 'o:10/30').at(-1)).toBe(part)
+  })
+
   it('returns null for a key no node has, a missing key or no tree', () => {
     expect(findTreePath(IFC_TREE, '9999')).toBeNull()
     expect(findTreePath(IFC_TREE, null)).toBeNull()
