@@ -609,7 +609,13 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
             variant='text'
             size='small'
             onClick={() => {
-              setAnchorEl(null)
+              // Hosted, the card is the menu: close it for the dock, as the
+              // old menu's close does.
+              if (isHosted) {
+                onHostClose()
+              } else {
+                setAnchorEl(null)
+              }
               setRenderPanelShown(true)
             }}
             sx={{justifyContent: 'flex-start', textTransform: 'none'}}

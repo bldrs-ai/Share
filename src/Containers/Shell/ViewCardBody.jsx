@@ -2,7 +2,7 @@ import React, {ReactElement} from 'react'
 import {Box, FormControlLabel, Switch, Typography} from '@mui/material'
 import {VIEW_CARD_CUT} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
-import {useViewHosts} from './viewHosts'
+import {useHostRef, useViewHosts} from './viewHosts'
 
 
 /**
@@ -20,16 +20,18 @@ import {useViewHosts} from './viewHosts'
  * @return {ReactElement}
  */
 export default function ViewCardBody({card}) {
-  const {setCutEl, setDisplayEl, isDisplayOffered} = useViewHosts()
+  const {isDisplayOffered} = useViewHosts()
+  const cutRef = useHostRef('cut')
+  const displayRef = useHostRef('display')
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
   if (card === VIEW_CARD_CUT) {
-    return <Box ref={setCutEl} data-testid='ViewCard-CutBody'/>
+    return <Box ref={cutRef} data-testid='ViewCard-CutBody'/>
   }
   return (
     <>
-      <Box ref={setDisplayEl} data-testid='ViewCard-DisplayBody'/>
+      <Box ref={displayRef} data-testid='ViewCard-DisplayBody'/>
       {canToggleViewCube && (
         <Box sx={{px: 2, pb: 1}}>
           <FormControlLabel

@@ -10,6 +10,7 @@ import {
 } from '@mui/icons-material'
 import useStore from '../../store/useStore'
 import {TOOL_CUT, TOOL_HIDE, TOOL_ISOLATE, TOOL_WALK, turnToolOff, useOnTools} from './viewToolsState'
+import {TOOL_CHIPS_GAP} from './shellLayout'
 
 
 /**
@@ -46,7 +47,7 @@ export default function ToolChips({height}) {
     return null
   }
   return (
-    <Box sx={{display: 'flex', alignItems: 'center', gap: '2px', pl: '2px'}} role='group' aria-label='Tools that are on'>
+    <Box sx={{display: 'flex', alignItems: 'center', gap: TOOL_CHIPS_GAP, pl: TOOL_CHIPS_GAP}} role='group' aria-label='Tools that are on'>
       {tools.map((tool) => {
         const {text, label, Icon} = CHIPS[tool]
         return (

@@ -16,10 +16,7 @@ import Capsule from './Capsule'
 import ToolMenuItem from './ToolMenuItem'
 import {elementCrumb} from './pathCrumbs'
 import {HINT_LEAVE_ISOLATION, HINT_MODEL_NOT_READY} from './VisionMenu'
-
-
-/** The selection menu's width, from the Mobile board */
-export const SELECTION_MENU_WIDTH = 220
+import {SELECTION_MENU_WIDTH} from './shellLayout'
 
 
 /**

@@ -1,4 +1,5 @@
 import React from 'react'
+import {createPortal} from 'react-dom'
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
@@ -296,7 +297,7 @@ describe('BottomBar2', () => {
       expect(screen.getByTestId('VisionMenu-Isolate')).toHaveAttribute('aria-checked', 'true')
     })
 
-    it('Hide hides a selection, and with nothing selected shows the hidden again', () => {
+    it('Hide hides a selection, and once something is hidden is a ticked Show all', () => {
       renderBar()
       selectOne()
       openVision()
@@ -309,6 +310,18 @@ describe('BottomBar2', () => {
       fireEvent.click(hide)
       expect(viewer.isolator.unHideAllElements).toHaveBeenCalledTimes(1)
       expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('shows everything again from the ticked Hide even with a selection, and does not hide more', () => {
+      renderBar()
+      selectOne()
+      act(() => useStore.setState({hiddenElements: {396: true}}))
+      openVision()
+      const hide = screen.getByTestId('VisionMenu-Hide')
+      expect(hide).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(hide)
+      expect(viewer.isolator.unHideAllElements).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.hideSelectedElements).not.toHaveBeenCalled()
     })
 
     it('Cut and Display open their card and close the menu', () => {
@@ -395,6 +408,16 @@ describe('BottomBar2', () => {
       fireEvent.keyDown(card, {key: 'Escape'})
       expect(useStore.getState().viewCard).toBeNull()
       expect(screen.getByTestId('BottomBar2-VisionButton')).toHaveFocus()
+    })
+
+    it('leaves Escape to a control inside that already used it', () => {
+      renderBar()
+      act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
+      render(createPortal(
+        <button data-testid='HostedRow' onKeyDown={(event) => event.preventDefault()}>Row</button>,
+        screen.getByTestId('ViewCard-CutBody')))
+      fireEvent.keyDown(screen.getByTestId('HostedRow'), {key: 'Escape'})
+      expect(useStore.getState().viewCard).toBe(VIEW_CARD_CUT)
     })
 
     it('has the ViewCube switch in Display (D7), off during isolation and walks', () => {

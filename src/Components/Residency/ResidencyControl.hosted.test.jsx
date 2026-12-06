@@ -12,6 +12,11 @@ import ResidencyControl from './ResidencyControl'
 // pin the shading flag off so only the color section shows.
 jest.mock('three', () => jest.requireActual('three'))
 jest.mock('../../FeatureFlags', () => ({isFeatureEnabled: () => false}))
+let mockIsLookOn = false
+jest.mock('../../model/lookMode', () => ({
+  ...jest.requireActual('../../model/lookMode'),
+  isLookOn: () => mockIsLookOn,
+}))
 const mockNoteUserDisplayChange = jest.fn()
 jest.mock('../Share/viewLink', () => ({
   ...jest.requireActual('../Share/viewLink'),
@@ -58,6 +63,7 @@ describe('ResidencyControl, hosted by the new shell', () => {
 
   afterEach(() => {
     host.remove()
+    mockIsLookOn = false
   })
 
 
@@ -97,5 +103,14 @@ describe('ResidencyControl, hosted by the new shell', () => {
     fireEvent.click(within(host).getByTestId('color-mode-auto').querySelector('input'))
     expect(activeColorMode(model)).toBe('auto')
     expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes the card from the Render row, which opens the dock panel instead', () => {
+    mockIsLookOn = true
+    act(() => useStore.setState({model: colorOnlyModel()}))
+    renderHosted(host)
+    expect(onHostClose).not.toHaveBeenCalled()
+    fireEvent.click(within(host).getByTestId('display-render'))
+    expect(onHostClose).toHaveBeenCalledTimes(1)
   })
 })

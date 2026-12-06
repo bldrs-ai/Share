@@ -4,6 +4,7 @@ import ShareMock from '../../ShareMock'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import BottomBar2 from './BottomBar2'
+import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import ViewTools from './ViewTools'
 import {PANEL_NOTES} from './panels'
@@ -55,19 +56,26 @@ jest.mock('../../Components/Hooks', () => ({
 
 /**
  * The parts of ShellRoot this needs: the bar (the desktop card), the
- * panel sheet (a phone's card) and ViewTools, under the view hosts.
+ * panel sheet on a phone or the panel host on a desktop, as ShellRoot swaps
+ * them, and ViewTools, under the view hosts.
  *
  * @return {object} the render
  */
-function renderShell() {
-  return render(
+function shellTree() {
+  return (
     <ShareMock>
       <ViewHostsProvider>
         <BottomBar2 deselectItems={() => {}}/>
-        <PanelSheet/>
+        {mockIsMobile() ? <PanelSheet/> : <PanelHost/>}
         <ViewTools/>
       </ViewHostsProvider>
     </ShareMock>)
+}
+
+
+/** @return {object} the render */
+function renderShell() {
+  return render(shellTree())
 }
 
 
@@ -126,6 +134,18 @@ describe('ViewTools', () => {
     expect(mockMounts).toEqual({cut: 1, display: 1})
   })
 
+  it('closes the card on Escape pressed on a hosted row, giving focus to the eye', () => {
+    renderShell()
+    act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
+    // The row is a React child of ViewTools, portalled into the card, so a
+    // React handler on the card would never see the key.
+    const row = screen.getByTestId('Mock-cut')
+    row.focus()
+    fireEvent.keyDown(row, {key: 'Escape'})
+    expect(useStore.getState().viewCard).toBeNull()
+    expect(screen.getByTestId('BottomBar2-VisionButton')).toHaveFocus()
+  })
+
   it('unmounts CutPlaneMenu during isolation, as ElementsControl does, and isolating closes the Cut card', () => {
     renderShell()
     act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
@@ -160,6 +180,23 @@ describe('ViewTools', () => {
     renderShell()
     expect(useStore.getState().openPanels).toEqual([])
     expect(useStore.getState().viewCard).toBe(VIEW_CARD_CUT)
+  })
+
+  it.each([
+    [VIEW_CARD_CUT, 'ViewCard-CutBody', 'Mock-cut'],
+    [VIEW_CARD_DISPLAY, 'ViewCard-DisplayBody', 'Mock-display'],
+  ])('draws %s into the desktop card after a phone\'s sheet is carried over a resize', (card, bodyId, mockId) => {
+    mockIsMobile.mockReturnValue(true)
+    const {rerender} = renderShell()
+    act(() => useStore.setState({viewCard: card}))
+    expect(useStore.getState().openPanels).toEqual([card])
+    // The desktop host mounts a body for the carried-over panel while the
+    // desktop card mounts its own; the host's leaving must not clear the
+    // card's element.
+    mockIsMobile.mockReturnValue(false)
+    rerender(shellTree())
+    expect(useStore.getState().openPanels).toEqual([])
+    expect(within(screen.getByTestId(bodyId)).getByTestId(mockId)).toBeInTheDocument()
   })
 
 

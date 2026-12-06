@@ -49,6 +49,22 @@ export const PANEL_BUTTON_DESKTOP = 26
 export const PANEL_HEADER_GAP = 2
 
 
+/** The space after a desktop panel header's last button, from the mocks */
+export const PANEL_HEADER_PAD_END = '6px'
+
+
+/** The gap between the bottom bar's tool chips, and before the first, from the mocks */
+export const TOOL_CHIPS_GAP = '2px'
+
+
+/** The Vision menu's width, from the mocks */
+export const VISION_MENU_WIDTH = 240
+
+
+/** The selection menu's width, from the Mobile board */
+export const SELECTION_MENU_WIDTH = 220
+
+
 /** The hairline between the path's crumbs and Properties: its width, in px */
 export const PATH_DIVIDER_WIDTH = '1px'
 
