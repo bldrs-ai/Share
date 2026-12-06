@@ -50,9 +50,10 @@ export const CHAT_WIDTH_DEFAULT = 440
 
 
 /**
- * The full-scene chat's veil (§2.6): how opaque it starts, from 0 (the
- * model shows through untouched) to 1 (hidden). The spec gives no value;
- * this one keeps the model visible behind the text.
+ * The chat's opacity slider (§2.6): how opaque the full-scene veil, and
+ * the windowed chat's backing once switched on (Follow-up D, #2493), start,
+ * from 0 (the model shows through untouched) to 1 (hidden). The spec gives
+ * no value; this one keeps the model visible behind the text.
  */
 export const CHAT_VEIL_OPACITY_DEFAULT = 0.85
 
@@ -123,12 +124,19 @@ export default function createShellSlice(set) {
     // The chat's chrome (§2.6, Slice 7). Whether it is open is BotSlice's
     // `isBotVisible`, which the `bot` hash and both shells share; these say
     // how a desktop draws it: pinned as a column on the left, minimized to
-    // its header, or full-scene over a veil whose opacity is the last. A
-    // phone draws the chat as a sheet and ignores them.
+    // its header, or full-scene over a veil. A phone draws the chat as a
+    // sheet and ignores them.
     isChatPinned: false,
     isChatMinimized: false,
     isChatFullScene: false,
+    // The floating frame's opacity control (Follow-up D, #2493): one slider
+    // value, and an on/off kept per floating state, so a windowed chat
+    // starts frameless (no backing behind it) and a full-scene one starts
+    // veiled, as before. Page memory only, like the rest of the chat's
+    // chrome.
     chatVeilOpacity: CHAT_VEIL_OPACITY_DEFAULT,
+    isChatBackingOn: false,
+    isChatVeilOn: true,
     // Bumped by `/` and the bld chip to ask the chat to focus its input once
     // it is drawn (Shell/ChatPanel.jsx#ChatSession); a counter, so a second
     // ask while open still focuses.
@@ -224,6 +232,9 @@ export default function createShellSlice(set) {
     setIsChatFullScene: (is) => set(() => ({isChatFullScene: is})),
     // Clamped to [0, 1].
     setChatVeilOpacity: (opacity) => set(() => ({chatVeilOpacity: Math.max(0, Math.min(1, opacity))})),
+    // The windowed chat's backing, and the full-scene veil: each its own switch.
+    setIsChatBackingOn: (is) => set(() => ({isChatBackingOn: is})),
+    setIsChatVeilOn: (is) => set(() => ({isChatVeilOn: is})),
     requestChatFocus: () => set((state) => ({chatFocusRequest: state.chatFocusRequest + 1})),
 
     setIsAppsPinned: (is) => set(() => ({isAppsPinned: is})),

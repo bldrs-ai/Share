@@ -144,6 +144,21 @@ describe('store/ShellSlice', () => {
 
 
   // Slice 9 (#2469): one Present mode, not a flag per bar (D1).
+  describe('the chat\'s opacity switches (Follow-up D)', () => {
+    it('starts with the windowed backing off and the full-scene veil on, each switched on its own', () => {
+      const store = makeStore()
+      expect(store.getState().isChatBackingOn).toBe(false)
+      expect(store.getState().isChatVeilOn).toBe(true)
+      store.getState().setIsChatBackingOn(true)
+      expect(store.getState().isChatBackingOn).toBe(true)
+      expect(store.getState().isChatVeilOn).toBe(true)
+      store.getState().setIsChatVeilOn(false)
+      expect(store.getState().isChatVeilOn).toBe(false)
+      expect(store.getState().isChatBackingOn).toBe(true)
+    })
+  })
+
+
   describe('Present mode', () => {
     it('starts off with no bar peeked', () => {
       const state = makeStore().getState()

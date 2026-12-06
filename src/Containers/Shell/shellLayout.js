@@ -332,12 +332,55 @@ export const SESSIONS_SEARCH_PAD = 4
 export const CHAT_FLOAT_HEIGHT = 560
 
 
-/** The full-scene veil's opacity slider's width in the chat's header */
-export const CHAT_VEIL_SLIDER_WIDTH = 96
+/**
+ * The floating chat's opacity slider in its header (Follow-up D, #2493;
+ * the mocks' 144px): its width when there is room ...
+ */
+export const CHAT_VEIL_SLIDER_WIDTH = 144
+
+
+/** ... and the least it shrinks to first, so the title never does (the mocks' 36px) */
+export const CHAT_VEIL_SLIDER_MIN_WIDTH = 36
 
 
 /** The veil's opacity slider moves in steps of this much (of 0 to 1) */
 export const CHAT_VEIL_SLIDER_STEP = 0.05
+
+
+/**
+ * The floating chat's glass frame (Follow-up D, #2493): the mocks' strip
+ * behind the header and the chat while it is hovered or focused, the
+ * workspace paper at this alpha (the mocks' `#f5f5f5a0`, 0xa0 / 0xff) ...
+ */
+export const CHAT_GLASS_ALPHA = 0.63
+
+
+/** ... blurring what is behind it by this many px, as the mocks' bubbles and frame do */
+export const CHAT_GLASS_BLUR = 1
+
+
+/**
+ * The opacity switch beside the slider (the mocks' "Opacity on"): a ring
+ * this wide, with a dot of CHAT_SWITCH_DOT inside it while on.
+ */
+export const CHAT_SWITCH_RING = 14
+
+
+/** The opacity switch's dot, from the mocks */
+export const CHAT_SWITCH_DOT = 7
+
+
+/** The opacity switch's ring: its stroke, from the mocks */
+export const CHAT_SWITCH_STROKE = 1.5
+
+
+/**
+ * The full-scene chat's narrowest (Follow-up D): it gives the right-hand
+ * panels, the Cut/Display card and a floating Apps drawer their width, but
+ * not past this, where a panel overlaps it instead. Wide enough for the
+ * header's controls and a readable line; the mocks give no value.
+ */
+export const CHAT_FULL_SCENE_MIN_WIDTH = 320
 
 
 /** The bld chip's widest on a desktop: its summary ellipsizes past it */
