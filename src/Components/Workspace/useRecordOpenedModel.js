@@ -3,6 +3,7 @@ import {useLocation} from 'react-router-dom'
 import {labelForModelPath} from '../../app/modelDisplayName'
 import useStore from '../../store/useStore'
 import {modelPathFromPathname} from '../../workspace/modelPath'
+import {CAPTURE_TTL_MS} from '../../workspace/persistence'
 
 
 // Model routes all live under the viewer path segment, e.g.
@@ -58,7 +59,19 @@ export default function useRecordOpenedModel() {
       label: labelForModelPath(currentModelPath),
       path: currentModelPath,
     }
-    if (workspaceCapture === null) {
+    // The TTL applied at page load (loadWorkspaceCapture) never runs for a
+    // capture armed in this page, since an in-app open doesn't reload. So it
+    // is applied here too: an "Add model" abandoned (its Open dialog
+    // cancelled, which deliberately doesn't disarm; ProjectsDrawer.jsx says
+    // why) must not file whatever model is opened next, many minutes later.
+    // Within the TTL it still does; that remainder is documented in
+    // design/new/interface-shell.md Slice 6.
+    const isExpired = workspaceCapture !== null &&
+      Date.now() - workspaceCapture.armedAtMs > CAPTURE_TTL_MS
+    if (isExpired) {
+      disarmWorkspaceCapture()
+    }
+    if (workspaceCapture === null || isExpired) {
       // No pending "Add model": the user got here some other way — a
       // shared permalink, a recent, the home model — so the model is
       // listed under Ungrouped rather than dropped, and can be filed

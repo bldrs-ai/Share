@@ -1,5 +1,7 @@
 import {reifyName} from '@bldrs-ai/ifclib'
+import {treeNodeKey} from '../../Components/NavTree/treeRoot'
 import {prettyType} from '../../utils/ifc'
+import {occurrencePathKey} from '../../utils/occurrencePaths'
 
 
 /**
@@ -94,18 +96,25 @@ export function setPathMode(state, mode) {
 /**
  * The search's results, for the list (§2.2, "whole-model results"): the
  * same `searchIndex.search` CadView#applySearchQuery selects from, so the
- * list holds exactly what a search selects, labelled as the tree labels
- * the same nodes, with the type prettified (§2.2).
+ * list holds exactly what a search selects, with the type prettified (§2.2).
+ *
+ * One hit per tree node, not per id. The index knows ids only, but a STEP
+ * tree repeats a reused part's NAUO ids under each occurrence of the
+ * sub-assembly that holds it (design/new/step-occurrence-selection.md), so
+ * an id is looked up in the tree and each node that has it is a hit of its
+ * own, in display order, carrying its occurrence path for the selection
+ * funnel, as that occurrence's tree row would. An IFC id has one node.
+ * Labels are left to hitLabel, for the hits that are drawn.
  *
  * @param {object} args
  * @param {object} args.searchIndex Store `searchIndex`
  * @param {string|null} args.query The URL's `q`, as SearchBar wrote it
  * @param {object|null} args.rootElement The spatial tree
  * @param {Array} args.elementTypesMap Store `elementTypesMap`
- * @param {object} args.model The model, for names (reifyName)
- * @return {Array<object>} `{id, node, label, type}` per hit, in the index's order
+ * @return {Array<object>} `{key, id, node, type}` per hit, in the index's
+ *   order and, for an id with several nodes, the tree's; `key` is unique
  */
-export function searchHits({searchIndex, query, rootElement, elementTypesMap, model}) {
+export function searchHits({searchIndex, query, rootElement, elementTypesMap}) {
   const trimmed = typeof query === 'string' ? query.trim() : ''
   if (trimmed === '' || !searchIndex) {
     return []
@@ -117,8 +126,11 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap, mo
   const wanted = new Set(ids)
   const nodes = new Map()
   const visit = (node) => {
-    if (wanted.has(node.expressID) && !nodes.has(node.expressID)) {
-      nodes.set(node.expressID, node)
+    if (wanted.has(node.expressID)) {
+      if (!nodes.has(node.expressID)) {
+        nodes.set(node.expressID, [])
+      }
+      nodes.get(node.expressID).push(node)
     }
     if (Array.isArray(node.children)) {
       for (const child of node.children) {
@@ -139,14 +151,86 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap, mo
       }
     }
   }
-  return ids.map((id) => {
-    const node = nodes.get(id) ?? null
-    const typeName = types.get(id) ?? node?.type ?? ''
-    return {
-      id,
-      node,
-      label: node ? reifyName({properties: model}, node) : `#${id}`,
-      type: typeName ? prettyType(typeName) : '',
+  const hits = []
+  for (const id of new Set(ids)) {
+    const typeOf = (node) => {
+      const typeName = types.get(id) ?? node?.type ?? ''
+      return typeName ? prettyType(typeName) : ''
     }
-  })
+    const found = nodes.get(id)
+    if (!found) {
+      hits.push({key: `#${id}`, id, node: null, type: typeOf(null)})
+      continue
+    }
+    for (const node of found) {
+      // A path key alone isn't unique: an ephemeral solid row shares its
+      // part's occurrence path (treeRoot.js#findTreePath), so the id joins it.
+      hits.push({key: `${treeNodeKey(node)}|${id}`, id, node, type: typeOf(node)})
+    }
+  }
+  return hits
+}
+
+
+/**
+ * @param {object} hit From searchHits
+ * @param {object} model The model, for names (reifyName)
+ * @return {string} The hit's label, as the tree labels the same node
+ */
+export function hitLabel(hit, model) {
+  return hit.node ? reifyName({properties: model}, hit.node) : `#${hit.id}`
+}
+
+
+/**
+ * Which hits show as selected, decided as NavTreePanel's rows decide it,
+ * so a hit and its tree row agree: a selected STEP occurrence selects only
+ * the hits on its path (and, for a body, only that body's), anything else
+ * by the picked ids.
+ *
+ * @param {object} state Store state
+ * @return {Function} `(hit) => boolean`
+ */
+export function hitSelection(state) {
+  const {selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId} = state
+  const ids = new Set((selectedAnchorIds && selectedAnchorIds.length > 0) ? selectedAnchorIds : (selectedElements ?? []))
+  const pathKey = (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) ?
+    occurrencePathKey(selectedOccurrencePath) : null
+  return (hit) => {
+    const node = hit.node
+    if (pathKey !== null && Array.isArray(node?.occurrencePath)) {
+      if (occurrencePathKey(node.occurrencePath) !== pathKey) {
+        return false
+      }
+      const isSolid = node.ephemeral === true
+      return (selectedSolidExpressId ?? null) !== null ?
+        (isSolid && node.expressID === selectedSolidExpressId) : !isSolid
+    }
+    return ids.has(String(hit.id))
+  }
+}
+
+
+/**
+ * The tree's root (a treeRoot.js key; null is the model's root). It follows
+ * the selection until the user moves it ("Up to parent", or a shift-click
+ * that keeps the dropdown open on that root), so a cold `/<element>#n:`
+ * link, which opens the tree before the selection is made, ends rooted at
+ * the element as an in-app open does. The user's root holds only for the
+ * tree it was chosen in: a model change resets it to following.
+ *
+ * @param {object} args
+ * @param {object|null} args.userRoot `{key, tree}`: the root the user chose
+ *   (a key, or null for the model's root) and the tree (store
+ *   `rootElement`) it was chosen in; null while the root follows the
+ *   selection
+ * @param {object|null} args.rootElement The current tree
+ * @param {string|null} args.selectionKey treeRoot.js#selectionRootKey
+ * @return {string|null}
+ */
+export function pathTreeRoot({userRoot, rootElement, selectionKey}) {
+  if (userRoot && userRoot.tree === rootElement) {
+    return userRoot.key
+  }
+  return selectionKey
 }

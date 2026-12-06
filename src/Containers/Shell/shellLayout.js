@@ -148,7 +148,7 @@ export const SESSIONS_ROW_HEIGHT = 28
 
 
 /** How far a group's model rows are indented under its header, from the mocks */
-export const SESSIONS_ROW_INDENT = '20px'
+export const SESSIONS_ROW_INDENT = 20
 
 
 /** The Sessions drawer's menus' width (a group's or a row's More, the Bldrs mark), as the bars' menus */
@@ -171,6 +171,10 @@ export const CHAT_FLOAT_HEIGHT = 560
 
 /** The full-scene veil's opacity slider's width in the chat's header */
 export const CHAT_VEIL_SLIDER_WIDTH = 96
+
+
+/** The veil's opacity slider moves in steps of this much (of 0 to 1) */
+export const CHAT_VEIL_SLIDER_STEP = 0.05
 
 
 /** The bld chip's widest on a desktop: its summary ellipsizes past it */

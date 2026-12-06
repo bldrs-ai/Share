@@ -107,7 +107,7 @@ describe('TopBar2', () => {
         expect(getComputedStyle(toggle).height).toBe(`${size}px`)
         fireEvent.click(toggle)
         expect(useStore.getState().isSessionsDrawerOpen).toBe(true)
-        expect(toggle).toHaveAttribute('aria-pressed', 'true')
+        expect(toggle).toHaveAttribute('aria-expanded', 'true')
       })
   })
 

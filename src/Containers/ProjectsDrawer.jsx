@@ -1,5 +1,5 @@
 import React, {ReactElement, useCallback, useEffect, useRef, useState} from 'react'
-import {useLocation, useNavigate} from 'react-router-dom'
+import {useNavigate} from 'react-router-dom'
 import {
   Box,
   Divider,
@@ -20,7 +20,7 @@ import useStore from '../store/useStore'
 import {WORKSPACE_DRAWER_WIDTH_INITIAL} from '../store/WorkspaceSlice'
 import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIGHT} from './layoutConstants'
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
-import {defaultModelPathname, navToDefault, navigateToModel} from '../app/navigate'
+import {defaultModelPathname, navToDefault} from '../app/navigate'
 import modelKeyOfPath from '../routes/modelKeyOfPath'
 import {getModelSessionHost} from '../session/modelSession'
 import {closeRemovedModels} from './drawerRemoval'
@@ -29,8 +29,9 @@ import HorizonResizerButton from '../Components/SideDrawer/HorizonResizerButton'
 import LogoMenu from '../Components/Workspace/LogoMenu'
 import NewItemButton from '../Components/Workspace/NewItemButton'
 import NewProjectDialog from '../Components/Workspace/NewProjectDialog'
-import {groupByProject} from '../Components/Workspace/groupByProject'
+import {RECENTS_OLDEST_FIRST, groupByProject} from '../Components/Workspace/groupByProject'
 import useRecordOpenedModel from '../Components/Workspace/useRecordOpenedModel'
+import useWorkspaceDrawerActions from '../Components/Workspace/useWorkspaceDrawerActions'
 import SectionLabel from '../Components/Workspace/SectionLabel'
 import workspaceModelLabel from '../Components/Workspace/workspaceModelLabel'
 import {LogoB} from '../Components/Logo/Logo'
@@ -118,16 +119,12 @@ export default function ProjectsDrawer() {
   const workspaceProjects = useStore((state) => state.workspaceProjects)
   const removeWorkspaceProject = useStore((state) => state.removeWorkspaceProject)
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
-  const armWorkspaceCapture = useStore((state) => state.armWorkspaceCapture)
-  const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
-  const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const expandedProjectIds = useStore((state) => state.expandedProjectIds)
   const toggleWorkspaceProjectExpanded = useStore((state) => state.toggleWorkspaceProjectExpanded)
   const isCollapsed = useStore((state) => state.isWorkspaceDrawerCollapsed)
   const setIsCollapsed = useStore((state) => state.setIsWorkspaceDrawerCollapsed)
   const ungroupedModels = useStore((state) => state.ungroupedModels)
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
-  const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
   const drawerWidth = useStore((state) => state.workspaceDrawerWidth)
   const setDrawerWidth = useStore((state) => state.setWorkspaceDrawerWidth)
 
@@ -137,11 +134,12 @@ export default function ProjectsDrawer() {
   const [isAddToProjectOpen, setIsAddToProjectOpen] = useState(false)
 
   const isMobile = useIsMobile()
-  const location = useLocation()
-  const navigate = useNavigate()
   const theme = useTheme()
   const drawerRef = useRef(null)
   const removeEntries = useRemoveWorkspaceEntries()
+  // Open a row, Add model, file into a project: the same actions as the new
+  // shell's Sessions drawer (useWorkspaceDrawerActions.js).
+  const {openModel, addModel, addToProject} = useWorkspaceDrawerActions()
 
   const currentModelPath = useRecordOpenedModel()
 
@@ -162,17 +160,20 @@ export default function ProjectsDrawer() {
     }
   }, [isMobile, setIsCollapsed])
 
-  // The project groups, from the grouping seam the new shell's Sessions
-  // drawer shares (groupByProject.js). No search here, so each group is
-  // expanded exactly while its id is in expandedProjectIds, as before.
-  const projectGroups = groupByProject({
+  // The groups, from the grouping seam the new shell's Sessions drawer
+  // shares (groupByProject.js). No search and no Ungrouped collapse here, so
+  // each project is expanded exactly while its id is in expandedProjectIds
+  // and Ungrouped always shows, as before.
+  const groups = groupByProject({
     projects: workspaceProjects,
     ungrouped: ungroupedModels,
     expandedProjectIds,
-    isRecentsCollapsed: false,
-    query: '',
+    // Ungrouped has always listed in the store's order, the first recorded
+    // first; the old shell keeps it until it is deleted.
+    recentsOrder: RECENTS_OLDEST_FIRST,
     labelOf: workspaceModelLabel,
-  }).projects
+  })
+  const projectGroups = groups.projects
 
   const onCollapse = useCallback(() => setIsCollapsed(true), [setIsCollapsed])
 
@@ -180,11 +181,6 @@ export default function ProjectsDrawer() {
   // useRemoveWorkspaceEntries below, shared with the new shell's Sessions
   // drawer).
   const onEntriesRemoved = (paths) => removeEntries(paths, currentModelPath)
-
-  const onAddModel = (projectId) => {
-    armWorkspaceCapture(projectId, location.pathname)
-    setIsOpenModelVisible(true)
-  }
 
   // Header row: same height as the top bar over the canvas, so the two
   // align across the drawer edge. Wordmark on the left (drawer-open
@@ -469,13 +465,9 @@ export default function ProjectsDrawer() {
                             key={model.id}
                             sx={{...rowSx, pl: 3, marginLeft: `${CONTROL_SIZE / 2}px`}}
                             selected={currentModelPath === model.path}
-                            // Disarm first: opening a model that is already
-                            // listed must not be adopted by a still-armed
-                            // capture from some other project.
-                            onClick={() => {
-                              disarmWorkspaceCapture()
-                              navigateToModel(model.path, navigate)
-                            }}
+                            // Disarms an armed capture first
+                            // (useWorkspaceDrawerActions says why).
+                            onClick={() => openModel(model.path)}
                             data-testid={`project-model-${model.id}`}
                           >
                             <ListItemIcon sx={{minWidth: '2em'}}>
@@ -501,7 +493,7 @@ export default function ProjectsDrawer() {
                       })}
                       <ListItemButton
                         sx={{...rowSx, pl: 3, marginLeft: `${CONTROL_SIZE / 2}px`}}
-                        onClick={() => onAddModel(project.id)}
+                        onClick={() => addModel(project.id)}
                         data-testid={`project-add-model-${project.id}`}
                       >
                         <ListItemIcon sx={{minWidth: '2em'}}><AddIcon fontSize='small'/></ListItemIcon>
@@ -514,19 +506,20 @@ export default function ProjectsDrawer() {
             })}
           </List>
         </Box>
-        {ungroupedModels.length > 0 &&
+        {groups.recents.models.length > 0 &&
        <Box sx={{flexShrink: 0}} data-testid='ungrouped-section'>
          <Divider/>
          <SectionLabel text='Ungrouped' dataTestId='ungrouped-section-label'/>
          <List dense sx={{paddingTop: 0}}>
-           {ungroupedModels.map((model) => {
-             const label = workspaceModelLabel(model)
+           {groups.recents.models.map(({model, label}) => {
              return (
                <ListItemButton
                  key={model.id}
                  sx={rowSx}
                  selected={currentModelPath === model.path}
-                 onClick={() => navigateToModel(model.path, navigate)}
+                 // Keeps an armed capture, as this row always has
+                 // (useWorkspaceDrawerActions, `isCaptureKept`).
+                 onClick={() => openModel(model.path, {isCaptureKept: true})}
                  data-testid={`ungrouped-model-${model.id}`}
                >
                  <ListItemIcon sx={{minWidth: '2em'}}>
@@ -575,7 +568,7 @@ export default function ProjectsDrawer() {
             key={project.id}
             sx={{pl: 4}}
             onClick={() => {
-              moveUngroupedModelToProject(rowMenu.modelId, project.id)
+              addToProject(rowMenu.modelId, project.id)
               setRowMenu(null)
               setIsAddToProjectOpen(false)
             }}
