@@ -196,10 +196,10 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     await expect(first.getByTestId('note-share')).toHaveCount(0)
     await first.getByRole('button', {name: 'Cancel'}).click()
     await expect(first.getByRole('textbox', {name: 'Edit text'})).toHaveCount(0)
-    // Opened, the row has its Share.
+    // Opened, the row has its Share (its comments each have their own).
     await first.getByTestId('note-row-button').click()
     await expect(first).toHaveAttribute('data-selected', 'true')
-    await expect(first.getByTestId('note-share')).toBeVisible()
+    await expect(first.getByRole('button', {name: 'Share this issue'})).toBeVisible()
   })
 
 
