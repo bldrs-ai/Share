@@ -1,5 +1,12 @@
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
-import {ESCAPE_CLOSE, ESCAPE_LEAVE_FULL_SCENE, chatEscapeStep, modelChoiceLabel, replySummary} from './chatState'
+import {
+  ESCAPE_CLOSE,
+  ESCAPE_LEAVE_FULL_SCENE,
+  chatEscapeStep,
+  modelChoiceLabel,
+  replySummary,
+  sessionSummary,
+} from './chatState'
 
 
 describe('chatState', () => {
@@ -60,6 +67,35 @@ describe('chatState', () => {
       expect(chatEscapeStep({isFullScene: false, isMobile: false})).toBe(ESCAPE_CLOSE)
       // A phone draws no full scene, so it closes.
       expect(chatEscapeStep({isFullScene: true, isMobile: true})).toBe(ESCAPE_CLOSE)
+    })
+  })
+
+  describe('sessionSummary (Follow-up E)', () => {
+    it('is the chip\'s summary whenever the chat has a reply', () => {
+      const messages = [
+        {kind: 'user', text: 'Where is the roof?'},
+        {kind: 'assistant', text: '## **On top**, as usual'},
+        {kind: 'user', text: 'And the door?'},
+      ]
+      expect(sessionSummary(messages)).toBe(replySummary(messages))
+      expect(sessionSummary(messages)).toBe('On top, as usual')
+    })
+
+    it('is "You: " and the user\'s newest message before any reply, and nothing for an empty chat', () => {
+      expect(sessionSummary([{kind: 'user', text: '  first\n  line two'}, {kind: 'notice', text: 'Paused'}]))
+        .toBe('You: first')
+      expect(sessionSummary([{kind: 'user', text: 'one'}, {kind: 'error', text: 'x'}, {kind: 'user', text: 'two   words'}]))
+        .toBe('You: two words')
+      expect(sessionSummary([])).toBeNull()
+      expect(sessionSummary([{kind: 'notice', text: 'n'}, {kind: 'user', text: '   '}])).toBeNull()
+    })
+
+    it('cuts a long one at the limit, as the chip does', () => {
+      const limit = 12
+      const label = sessionSummary([{kind: 'user', text: 'a very long question indeed'}], limit)
+      expect(label).toHaveLength(limit)
+      expect(label.endsWith('…')).toBe(true)
+      expect(label.startsWith('You: ')).toBe(true)
     })
   })
 })

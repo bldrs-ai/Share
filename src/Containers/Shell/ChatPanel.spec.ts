@@ -371,14 +371,16 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
     }
     const frame = chatFrame(page, ff.isMobile)
     await expect(frame).toBeVisible()
-    // One header: the old panel's own ("AI Assistant") is gone, and its New
-    // chat and Settings are in the frame's.
+    // One header: the old panel's own ("AI Assistant") is gone, and its
+    // Settings is in the frame's. New chat is gone from it (Follow-up E,
+    // #2494): the Sessions drawer's New session starts a chat.
     await expect(frame.getByText('AI Assistant')).toHaveCount(0)
     await expect(frame.getByRole('heading')).toHaveCount(1)
     const header = ff.isMobile ? frame.getByTestId('PanelHeader-chat') : frame.getByTestId('ChatPanel-Header')
-    for (const name of ['New chat', 'Chat settings', 'Close bld']) {
+    for (const name of ['Chat settings', 'Close bld']) {
       await expect(header.getByRole('button', {name})).toBeVisible()
     }
+    await expect(frame.getByRole('button', {name: 'New chat'})).toHaveCount(0)
     if (!ff.isMobile) {
       for (const name of ['Full scene', 'Pin bld', 'Minimize bld']) {
         await expect(header.getByRole('button', {name})).toBeVisible()
@@ -419,11 +421,6 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       expect(Math.abs((mine.x + mine.width) - listRight)).toBeLessThanOrEqual(SCROLL_END_SLACK)
       expect(Math.abs(theirs.x - list.x)).toBeLessThanOrEqual(SCROLL_END_SLACK)
     }
-
-    // New chat from the header clears it.
-    await header.getByRole('button', {name: 'New chat'}).click()
-    await expect(rows).toHaveCount(0)
-    await expect(frame.getByTestId('BotChat-Empty')).toBeVisible()
   })
 
 

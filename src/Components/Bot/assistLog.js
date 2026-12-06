@@ -10,8 +10,9 @@ import {assistStorageKeys, isAssistLogKey} from './assistSessionKey'
  * design/new/workspace-sessions.md §4: the `entries` below are that doc's
  * `conversation.jsonl` (the AI SDK's messages, whole, as ai-workspace.md D10
  * keeps them) plus the turns that produce them. When sessions are built,
- * this moves under `sessions/<id>/` and its key (assistSessionKey.js) gains
- * the session id.
+ * this moves under `sessions/<id>/`. Under the new shell a model already has
+ * several logs, one per saved chat, each under its own key
+ * (assistSessionKey.js `sessionId`; the index of them is assistSessions.js).
  *
  * ## Shape (v1)
  *
@@ -27,7 +28,8 @@ import {assistStorageKeys, isAssistLogKey} from './assistSessionKey'
  *   `answered` | `refused` | `interrupted`; a queued turn can be
  *   `cancelled`. A pause is a queued turn with `notBefore` (the relay's
  *   `resumeAt`). `interrupted` is a turn stopped by switching to another
- *   model (assistForward.js): shown as asked and stopped, never sent again,
+ *   model, or (new shell) to another saved chat, `stoppedBy: 'chat'`
+ *   (assistForward.js): shown as asked and stopped, never sent again,
  *   since it may have run tools.
  * - **messages** are what the agent loop kept for a turn (its conversation
  *   store's append), so a reload sends them as the history.
@@ -75,8 +77,9 @@ import {assistStorageKeys, isAssistLogKey} from './assistSessionKey'
  * The user's messages, the model's replies, and tool calls and results,
  * which carry model data (element names, properties) from the user's model.
  * It stays on the device, is never sent to analytics or Sentry, and nothing
- * logs its contents. It is cleared on New chat, when the session key
- * changes on a sign-in change, when a queued turn is cancelled (that turn),
+ * logs its contents. It is cleared on New chat (the old shell's), when its
+ * saved chat is deleted from the new shell's Sessions drawer, when the
+ * session key changes on a sign-in change, when a queued turn is cancelled (that turn),
  * and LOG_MAX_AGE_MS after its last write or its last pause ends.
  */
 
@@ -197,7 +200,9 @@ function fit(record) {
  * @property {Function} claim `(seq, {ignoreNotBefore?, manual?}) => Promise<boolean>`: queued → sent, once.
  *   `manual`: the user asked for it in this tab, so it may claim without Web Locks
  * @property {Function} canAutoForward `() => boolean`: whether a claim may run with no user action
- * @property {Function} settle `(seq, state) => boolean`: move a turn forward; false when it couldn't
+ * @property {Function} settle `(seq, state, {stoppedBy?}) => boolean`: move a turn forward; false when it
+ *   couldn't. `stoppedBy` ('chat') records that an `interrupted` turn was stopped by a switch to another
+ *   saved chat rather than another model, so its notice says which
  * @property {Function} requeue `(seq, {notBefore, tier}) => ?seq`: refused, and its text queued anew
  * @property {Function} cancel `(seq) => boolean`
  * @property {Function} turn `(seq) => ?entry`
@@ -294,13 +299,16 @@ export function openAssistLog(sessionKey, {
 
   const findTurn = (record, seq) => record.entries.find((e) => e.kind === 'turn' && e.seq === seq)
 
-  const settleIn = (record, seq, state) => {
+  const settleIn = (record, seq, state, stoppedBy = null) => {
     const entry = findTurn(record, seq)
     if (!entry || !(STATE_RANK[state] > STATE_RANK[entry.state])) {
       return false
     }
     entry.state = state
     entry.stateAt = now()
+    if (stoppedBy !== null) {
+      entry.stoppedBy = stoppedBy
+    }
     return true
   }
 
@@ -362,7 +370,7 @@ export function openAssistLog(sessionKey, {
       write(record)
       return true
     }, manual),
-    settle: (seq, state) => Boolean(mutate((record) => settleIn(record, seq, state))),
+    settle: (seq, state, {stoppedBy = null} = {}) => Boolean(mutate((record) => settleIn(record, seq, state, stoppedBy))),
     requeue: (seq, {notBefore, tier = null}) => mutate((record) => {
       const entry = findTurn(record, seq)
       if (!entry || !settleIn(record, seq, 'refused')) {

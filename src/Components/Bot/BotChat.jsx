@@ -38,6 +38,7 @@ import ReplyFeedback, {FEEDBACK_CLASS} from './ReplyFeedback'
 import TaskChip from './TaskChip'
 import {modelChoiceOf, ratableReplyIds} from './assistFeedback'
 import {
+  assistCurrentSession,
   assistLoggedConversationStore,
   attachAssistSession,
   cancelPausedTurn,
@@ -51,7 +52,7 @@ import {
   assistModelChoice,
   isUserChosenModel,
 } from './assistModelChoice'
-import {hostedNewChatRequests, hostedSettingsView} from './assistChatView'
+import {hostedSettingsView} from './assistChatView'
 import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
 import {assistScope} from './assistSessionKey'
 import {noteAssistUsage} from './assistUsage'
@@ -151,10 +152,12 @@ export function stepLimitMessage(steps) {
  * with `isHosted` (design/new/interface-shell.md §2.6). Hosted, it is drawn
  * as the mocks draw the chat (Follow-up A, #2484), and only its look and
  * where its controls live change:
- * - No header of its own: the shell's frame has the one header, with New
- *   chat and Settings in it, which reach this panel through
- *   assistChatView.js (the settings view is read from there, and each New
- *   chat request is served once).
+ * - No header of its own: the shell's frame has the one header, with
+ *   Settings in it, which reaches this panel through assistChatView.js
+ *   (the settings view is read from there). No New chat: under the new
+ *   shell a new chat is New session, in the Sessions drawer
+ *   (interface-shell.md "Follow-up E"), and the draft follows the saved
+ *   chat on screen.
  * - The mocks' bubbles (HostedMessage.jsx) and a line in the empty list.
  * - The mocks' composer: one rounded field, "Ask about this model", with
  *   the Send (return) button inside it. On a desktop Send is drawn only
@@ -193,8 +196,13 @@ export default function BotChat({isHosted = false}) {
   // Read once, on mount: while mounted the input is the panel's own, as it
   // always was, so a model change with the panel open keeps what is typed,
   // and each change is written under the session it was typed in.
+  // And per saved chat (the new shell's sessions): the chat on screen, once
+  // it is attached to this model and sign-in.
   const userSub = user?.sub ?? null
-  const draftKey = assistDraftKey({modelRoute, scope: assistScope({isAuthenticated, userSub})})
+  const scope = assistScope({isAuthenticated, userSub})
+  const current = useSyncExternalStore(assistCurrentSession.subscribe, assistCurrentSession.get)
+  const sessionKey = current.modelRoute === modelRoute && current.scope === scope ? current.key : null
+  const draftKey = assistDraftKey({modelRoute, scope, sessionKey})
   const draftKeyRef = useRef(draftKey)
   draftKeyRef.current = draftKey
   const [input, setInputState] = useState(() => readAssistDraft(draftKey))
@@ -202,6 +210,17 @@ export default function BotChat({isHosted = false}) {
     setInputState(text)
     writeAssistDraft(draftKeyRef.current, text)
   }, [])
+  // A switch to another saved chat (New session, a row of the Sessions
+  // drawer) shows that chat's draft, empty for a new one, as New chat
+  // empties the input. What was typed stays with the chat it was typed in.
+  // A model change keeps what is typed, as before: it moves no `switches`.
+  const seenSwitches = useRef(current.switches)
+  useEffect(() => {
+    if (current.switches !== seenSwitches.current) {
+      seenSwitches.current = current.switches
+      setInputState(readAssistDraft(draftKeyRef.current))
+    }
+  }, [current.switches, draftKey])
   // Hosted, the settings view is the shell header's to open (assistChatView.js).
   const [isLocalSettingsOpen, setIsLocalSettingsOpen] = useState(false)
   const isHostedSettingsOpen = useSyncExternalStore(hostedSettingsView.subscribe, hostedSettingsView.get)
@@ -241,9 +260,9 @@ export default function BotChat({isHosted = false}) {
   // turn; a sign-in change later sends a paused turn at once on the new tier.
   useEffect(() => {
     if (!isLoading) {
-      attachAssistSession({modelRoute, scope: assistScope({isAuthenticated, userSub})})
+      attachAssistSession({modelRoute, scope})
     }
-  }, [isLoading, isAuthenticated, userSub, modelRoute])
+  }, [isLoading, scope, modelRoute])
 
   // A key of the user's own while paused: the wait was for Bldrs' credits,
   // which the key doesn't spend, so the turn goes now.
@@ -320,21 +339,6 @@ export default function BotChat({isHosted = false}) {
     newAssistChat()
     setInput('')
   }, [setInput])
-
-  // Hosted: the header's New chat (assistChatView.js). Requests made before
-  // this mounted aren't this panel's to serve; one made while an undo waits
-  // is dropped, as the old header's disabled button would.
-  const newChatRequest = useSyncExternalStore(hostedNewChatRequests.subscribe, hostedNewChatRequests.get)
-  const servedNewChat = useRef(newChatRequest)
-  useEffect(() => {
-    if (!isHosted || newChatRequest === servedNewChat.current) {
-      return
-    }
-    servedNewChat.current = newChatRequest
-    if (!assistChat.get().undoPending) {
-      handleNewChat()
-    }
-  }, [isHosted, newChatRequest, handleNewChat])
 
   // Undo is a stack (assist/session.ts): only the newest undoable step
   // offers it, and undoing it may take newer steps with it via the API, so
@@ -648,7 +652,7 @@ export default function BotChat({isHosted = false}) {
       />
     </>
   )
-  // Hosted: no header of its own (the frame's has New chat and Settings),
+  // Hosted: no header of its own (the frame's has Settings),
   // and the settings view padded as the old Panel's paper pads it.
   if (isHosted) {
     return (

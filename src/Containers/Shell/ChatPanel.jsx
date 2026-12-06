@@ -392,7 +392,7 @@ function DesktopChat() {
 /**
  * The desktop chat's one header (Follow-up A, #2484: the mocks draw no
  * second one inside the chat): the title, then (with the veil's opacity
- * slider while in full-scene) New chat and Settings (chatHeaderActions.jsx),
+ * slider while in full-scene) Settings (chatHeaderActions.jsx),
  * Full scene, Pin or Unpin and Minimize or Restore in the mocks' order (both
  * hidden in full-scene, which fills the scene anyway), and Close, which the
  * mocks leave to the chip and Escape but the build keeps in reach.

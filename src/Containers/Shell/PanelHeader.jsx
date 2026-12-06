@@ -25,8 +25,8 @@ import {PANEL_BUTTON_DESKTOP, PANEL_HEADER_HEIGHT_DESKTOP, TOUCH_TARGET} from '.
  * - Pinned (desktop): Minimize or Restore, Unpin. On the workspace paper,
  *   set off from the body by the edge hairline.
  * - A phone sheet: Full height or Half height, Close, 44px each.
- * A tenant's own buttons (its `actions` in panels.jsx: the chat's New chat
- * and Settings, Follow-up A) come first, at the header's button size.
+ * A tenant's own buttons (its `actions` in panels.jsx: the chat's
+ * Settings, Follow-up A) come first, at the header's button size.
  * The buttons act on store/ShellSlice.js by `id`; a panel's own visibility
  * flag follows through usePanelSync.
  *
