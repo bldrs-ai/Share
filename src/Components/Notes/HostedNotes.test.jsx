@@ -192,7 +192,7 @@ describe('Notes/HostedNotes', () => {
 
   // Review of #2491, F1: Edit from the ⋮ menu on a closed issue with no
   // chips put the row in edit mode with no footer, so no Save or Cancel.
-  it('offers Save and Cancel when editing a closed issue that has no chips', async () => {
+  it('offers Save and Cancel, but not Share, when editing a closed issue that has no chips', async () => {
     mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
     const mine = {
       index: 0, id: 77, number: 7, title: 'mine', body: 'plain text', date: '2026-12-06T00:00:00Z',
@@ -210,6 +210,10 @@ describe('Notes/HostedNotes', () => {
     fireEvent.click(await screen.findByText('Edit'))
     expect(within(row).getByRole('textbox', {name: 'Edit text'})).toBeInTheDocument()
     expect(within(row).getByRole('button', {name: 'Save'})).toBeInTheDocument()
+    // F4: Share copies the page's URL, which names no issue while this row
+    // is closed; Open in GitHub uses the row's own number.
+    expect(within(row).queryByTestId('note-share')).toBeNull()
+    expect(within(row).getByRole('button', {name: 'Open in GitHub'})).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button', {name: 'Cancel'}))
     expect(within(row).queryByRole('textbox', {name: 'Edit text'})).toBeNull()
     expect(store.current.editModes[mine.id]).toBe(false)

@@ -116,6 +116,11 @@ export default function NoteFooter({
     // and Save, Cancel and Add placemark live in this row (review of #2491).
     // Editing doesn't open the issue, which would also move the camera.
     const isOpen = (isNote && selected) || !isNote || editMode
+    // Share copies the page's URL (NoteCard#shareIssue), which names an
+    // issue only while it is open, so an issue edited on a closed row gets
+    // no Share (review of #2491). Open in GitHub uses this row's own number
+    // and stays.
+    const isShareable = (isNote && selected) || !isNote
     // The mocks' placemark chip: a small pill on the pressed fill. A
     // phone's is the touch target's height, as its one button needs it.
     const chipSx = {
@@ -197,6 +202,7 @@ export default function NoteFooter({
               </ShellIconButton>
             </>}
            <Box sx={{flex: '1 1 auto'}}/>
+           {isShareable &&
            <ShellIconButton
              label={isNote ? 'Share this issue' : 'Share this comment'}
              onClick={() => {
@@ -211,7 +217,7 @@ export default function NoteFooter({
              data-testid='note-share'
            >
              <ShareIcon sx={iconSx}/>
-           </ShellIconButton>
+           </ShellIconButton>}
            <ShellIconButton
              label='Open in GitHub'
              onClick={isNote ? openGithubIssue : openGithubComment}

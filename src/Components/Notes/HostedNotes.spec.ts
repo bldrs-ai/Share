@@ -190,8 +190,16 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     await expect(first).toHaveAttribute('data-selected', 'false')
     await expect(first.getByRole('textbox', {name: 'Edit text'})).toBeVisible()
     await expect(first.getByRole('button', {name: 'Save'})).toBeVisible()
+    await expect(first.getByRole('button', {name: 'Cancel'})).toBeVisible()
+    // No Share while it's closed: Share copies the page's URL, which names
+    // an issue only while it is open (review of #2491).
+    await expect(first.getByTestId('note-share')).toHaveCount(0)
     await first.getByRole('button', {name: 'Cancel'}).click()
     await expect(first.getByRole('textbox', {name: 'Edit text'})).toHaveCount(0)
+    // Opened, the row has its Share.
+    await first.getByTestId('note-row-button').click()
+    await expect(first).toHaveAttribute('data-selected', 'true')
+    await expect(first.getByTestId('note-share')).toBeVisible()
   })
 
 
