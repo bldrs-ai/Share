@@ -256,6 +256,16 @@ describeMobileAndDesktop('TopBar2 (?feature=shell2)', (ff) => {
     await expect(shown.locator('tr').filter({hasText: 'Name'}).first()).toContainText('Together')
   })
 
+  // The Open dialog has no button in the new shell until the Sessions
+  // drawer (slice 6); ShareControl and the load alert open it, and
+  // ShellMounts renders it.
+  test('an #open: link opens the Open dialog cold', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}#open:`)
+    await expectShell2(page)
+    await expect(page.getByTestId('dialog-open-model-tabs-stack')).toBeVisible()
+  })
+
   test('a #v: link opens Versions cold on a GitHub model', async ({page}) => {
     await routeVersionFixture(page)
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)

@@ -31,6 +31,7 @@ import {useTheme} from '@mui/material/styles'
  * @property {boolean} open Whether it is shown
  * @property {Function} onClose Called on Escape and on a pointer down
  *   outside; the caller sets `open` false
+ * @property {string} [id] The paper's id, for the anchor's `aria-controls`
  * @property {string} [label] The dropdown's accessible name, for a dialog
  * @property {string} [role] `dialog` (default), or `presentation` for a
  *   menu: put a MenuList inside, which is the `menu` (named by its own
@@ -44,6 +45,7 @@ export default function BarDropdown({
   anchorEl,
   open,
   onClose,
+  id,
   label,
   role = 'dialog',
   placement = 'bottom-start',
@@ -91,6 +93,7 @@ export default function BarDropdown({
       <ClickAwayListener onClickAway={onClickAway} mouseEvent='onPointerDown' touchEvent={false}>
         <Paper
           ref={setPaper}
+          id={id}
           role={role}
           aria-label={role === 'presentation' ? undefined : label}
           tabIndex={-1}

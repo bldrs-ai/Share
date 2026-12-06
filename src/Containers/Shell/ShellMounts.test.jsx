@@ -1,5 +1,5 @@
 import React from 'react'
-import {act, cleanup, render} from '@testing-library/react'
+import {act, cleanup, render, screen} from '@testing-library/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import * as FirstTime from '../../privacy/firstTime'
@@ -223,10 +223,37 @@ describe('ShellMounts', () => {
     })
   })
 
+  // The Open dialog's mount: ShareControl's and the alert's "Open" actions
+  // set `isOpenModelVisible`, and only this renders the dialog.
+  describe('Open dialog', () => {
+    it('shows the Open dialog when the store says so, and keeps the `open` hash with it', () => {
+      useStore.setState({isOpenEnabled: true, isOpenModelVisible: false})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
+      act(() => useStore.getState().setIsOpenModelVisible(true))
+      expect(screen.getByTestId('dialog-open-model-tabs-stack')).toBeInTheDocument()
+      expect(window.location.hash).toMatch(/[#;]open:/)
+      act(() => useStore.getState().setIsOpenModelVisible(false))
+      expect(window.location.hash).not.toMatch(/open:/)
+    })
+
+    it('is not mounted where OpenModelControl would not be (isOpenEnabled off)', () => {
+      useStore.setState({isOpenEnabled: false, isOpenModelVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
+    })
+  })
+
+
   // Slice 3: VersionsControl's `v` hash, and the Versions panel.
   describe('Versions', () => {
     beforeEach(() => {
-      useStore.setState({isVersionsEnabled: true, isVersionsVisible: false, openPanels: []})
+      useStore.setState({
+        isVersionsEnabled: true,
+        isVersionsVisible: false,
+        openPanels: [],
+        modelPath: {kind: 'provider', provider: 'github', org: 'o', repo: 'r', branch: 'main', filepath: '/a.ifc'},
+      })
     })
 
 
@@ -245,6 +272,24 @@ describe('ShellMounts', () => {
       useStore.setState({isVersionsEnabled: false, isVersionsVisible: true})
       render(<ShareMock><ShellMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual([])
+    })
+
+    it('leaves openPanels alone for a model with no Versions panel (no repo), but keeps the hash', () => {
+      useStore.setState({
+        isNotesEnabled: false,
+        isVersionsVisible: true,
+        openPanels: ['notes'],
+        modelPath: {kind: 'file', filepath: '/index.ifc'},
+      })
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual(['notes'])
+      expect(window.location.hash).toMatch(/[#;]v:/)
+    })
+
+    it('opens the panel for a GitHub model', () => {
+      useStore.setState({isVersionsVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual(['versions'])
     })
   })
 })

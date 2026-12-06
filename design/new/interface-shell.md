@@ -306,7 +306,7 @@ Two more invisible effects live in the old shell's controls and are mounted here
 | `bot` | slice 7 | the chat panel |
 | `apps` | slice 8 | the Apps drawer |
 | `v` | slice 3 (live) | The GitHub source chip opens `VersionsPanel` as a panel host tenant; `ShellMounts#VersionsSync` writes the hash. Under `shell2` only: #1670 still owns re-homing Versions in the old shell (D13) |
-| `open` | no slice names it | The Open dialog is not listed in any slice; slice 6 only opens a model from the drawer. Unclaimed. |
+| `open` | slice 3 (live) | `ShellMounts#OpenDialogMount` renders the Open dialog and writes the hash, because the alert's "Open" action and ShareControl's local-file "Open a file" already open it and only the old shell's button rendered it. The "Add model" entry point is still the Sessions drawer slice (slice 6). |
 | `ic` | slice 2, by implication | A comment lives in the Notes panel; no slice says so. |
 
 **Unit tests:** `shell2Mode.test.js` (each reason, the static kill switch beating a URL flag); `ShellRoot.test.jsx` (renders the regions; does not render `RootLandscape`); the implication in both mirrors (a test that the two `FEATURE_IMPLICATIONS` agree, if none exists).

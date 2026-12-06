@@ -158,7 +158,7 @@ export function sourceOf(routeResult) {
  * route's file extension, since `model.type` says 'glb' for a GLB cache hit
  * of an IFC or STEP model (Loader.js, "Used for GA stats"). Falls back to
  * `model.type` where the route has no extension (a Drive file, a URL
- * without one) or names only the container (a `.zip`, whose model is
+ * without one) or names only the container (a `.zip` or `.ifczip`, whose model is
  * opened by its content and is never served from the cache).
  *
  * @param {object|null} routeResult The store's `modelPath`
@@ -168,14 +168,18 @@ export function sourceOf(routeResult) {
 export function formatOf(routeResult, model) {
   const path = routeResult?.filepath ?? routeResult?.downloadUrl?.pathname
   let ext = null
-  if (path) {
+  // Only a dot in the last segment is an extension: getValidExtension
+  // matches the whole path when there is none, so a Drive id or a URL
+  // ending `/objects` would read as OBJ.
+  const lastSegment = path?.replace(/\.gz$/i, '').split('/').pop()
+  if (lastSegment?.includes('.')) {
     try {
       ext = getValidExtension(path)
     } catch {
       ext = null
     }
   }
-  if (ext && ext !== 'zip') {
+  if (ext && ext !== 'zip' && ext !== 'ifczip') {
     return ext.toUpperCase()
   }
   return model?.type ? String(model.type).toUpperCase() : null

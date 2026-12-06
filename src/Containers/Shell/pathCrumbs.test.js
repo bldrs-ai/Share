@@ -113,4 +113,17 @@ describe('formatOf', () => {
     expect(formatOf({filepath: '/box.zip'}, null)).toBeNull()
     expect(formatOf(null, null)).toBeNull()
   })
+
+  it('does not read a format out of a path whose last segment has no dot', () => {
+    const drive = {kind: 'provider', provider: 'google', downloadUrl: new URL('https://x.test/drive/v3/files/1aBobjXq')}
+    expect(formatOf(drive, {type: 'ifc'})).toBe('IFC')
+    const url = {kind: 'url', downloadUrl: new URL('https://x.test/models/objects')}
+    expect(formatOf(url, {type: 'step'})).toBe('STEP')
+    expect(formatOf(url, null)).toBeNull()
+  })
+
+  it('falls back to model.type for an .ifczip, as for a .zip', () => {
+    expect(formatOf({filepath: '/box.ifczip'}, {type: 'ifc'})).toBe('IFC')
+    expect(formatOf({filepath: '/box.ifczip'}, null)).toBeNull()
+  })
 })

@@ -25,6 +25,7 @@ function Harness({onClose}) {
           setOpen(false)
         }}
         label='Things'
+        id='things-dropdown'
       >
         <button>Inside</button>
       </BarDropdown>
@@ -56,6 +57,7 @@ describe('BarDropdown', () => {
     fireEvent.click(anchor)
     const dropdown = screen.getByRole('dialog', {name: 'Things'})
     expect(dropdown.contains(document.activeElement)).toBe(true)
+    expect(dropdown).toHaveAttribute('id', 'things-dropdown')
   })
 
   it('closes on Escape inside it, and gives focus back to the anchor', () => {

@@ -13,9 +13,9 @@ import useStore from '../../store/useStore'
  * sign-in, the anonymous-limit dialog's and the reauth modal's included,
  * ends here.
  *
- * A hook so a shell without ProfileControl keeps it: the new shell
- * (`?feature=shell2`, design/new/interface-shell.md Slice 1) mounts it
- * through ShellMounts. Moved here unchanged from ProfileControl.
+ * A hook, called by ProfileControl, which both shells mount (the new shell's
+ * top bar, design/new/interface-shell.md Slice 3). Moved here unchanged
+ * from ProfileControl.
  */
 export default function useRefreshAuthListener() {
   const setAccessToken = useStore((state) => state.setAccessToken)
@@ -51,8 +51,8 @@ export default function useRefreshAuthListener() {
             // BaseRoutes' own fresh pass ran once at boot, before the reauth,
             // and won't run again until a full page load.
             // Like the popup `login` edge (useLoginTracking.js), this only
-            // happens where a caller of this hook (ProfileControl, and the
-            // new shell's ShellMounts) is mounted to hear the storage event;
+            // happens where a caller of this hook (ProfileControl, mounted by
+            // both shells) is mounted to hear the storage event;
             // elsewhere the reset waits for the next full page load.
             trackSubscriptionFromToken(token, {isFresh: true})
           })

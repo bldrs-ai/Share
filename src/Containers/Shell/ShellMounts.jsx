@@ -1,4 +1,5 @@
 import React, {ReactElement, useEffect} from 'react'
+import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
 import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
@@ -6,6 +7,8 @@ import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
 import MarkerControl from '../../Components/Markers/MarkerControl'
 import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
+import OpenModelDialog from '../../Components/Open/OpenModelDialog'
+import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
 import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
 import {HASH_PREFIX_VERSIONS} from '../../Components/Versions/hashState'
 import useNotesSync from '../../Components/Notes/useNotesSync'
@@ -15,7 +18,7 @@ import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
-import {PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS} from './panels'
+import {PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
 import usePanelSync from './usePanelSync'
 
 
@@ -33,6 +36,7 @@ export default function ShellMounts() {
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
+  const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   return (
     <>
       {/* Perf + Render panels (backtick, Display > Render...), fixed at the
@@ -55,6 +59,7 @@ export default function ShellMounts() {
       {isPropertiesEnabled && <PropertiesSync/>}
       {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
       {isVersionsEnabled && <VersionsSync/>}
+      {isOpenEnabled && <OpenDialogMount/>}
       <FirstVisitAbout/>
       {/* No refreshAuth listener here since slice 3 (#2463): TopBar2 mounts
           ProfileControl on both form factors while login is enabled, and it
@@ -175,18 +180,56 @@ function DesktopPropertiesSync() {
 
 /**
  * VersionsControl's work without its button: the `v` hash kept in step with
- * whether Versions is open, and the Versions panel kept in step with the
- * same flag (usePanelSync). The GitHub source chip (PathCapsule) only flips
- * `isVersionsVisible`.
+ * whether Versions is open, and, where the panel is enabled, the Versions
+ * panel kept in step with the same flag. The GitHub source chip
+ * (PathCapsule) only flips `isVersionsVisible`.
  *
- * @return {null}
+ * @return {ReactElement}
  */
 function VersionsSync() {
   const isVersionsVisible = useStore((state) => state.isVersionsVisible)
-  const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
+  const isPanelEnabled = useStore(isVersionsPanelEnabled)
   useHashState(HASH_PREFIX_VERSIONS, isVersionsVisible)
+  // Split so the panel sync's hooks only run where the host would draw the
+  // panel. Without a repo (`#v:` on a local or Drive model) a synced panel
+  // is in `openPanels` but not drawn, and on a phone it would replace a
+  // visible Notes sheet with nothing.
+  return isPanelEnabled ? <VersionsPanelSync/> : null
+}
+
+
+/** @return {null} */
+function VersionsPanelSync() {
+  const isVersionsVisible = useStore((state) => state.isVersionsVisible)
+  const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
   usePanelSync(PANEL_VERSIONS, isVersionsVisible, setIsVersionsVisible)
   return null
+}
+
+
+/**
+ * The Open dialog, and the `open` hash kept in step with it. Two controls
+ * the new shell already mounts open it, ShareControl's local-file "Open a
+ * file" and the load alert's "Open" action, through `isOpenModelVisible`,
+ * but only OpenModelControl (the old shell's button) rendered the dialog.
+ * It has no button of its own here: the "Add model" entry comes with the
+ * Sessions drawer (slice 6, #2466), which takes this mount over. Shown only
+ * where OpenModelControl would be (`isOpenEnabled`).
+ *
+ * @return {ReactElement}
+ */
+function OpenDialogMount() {
+  const isOpenModelVisible = useStore((state) => state.isOpenModelVisible)
+  const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
+  const navigate = useNavigate()
+  useHashState(HASH_PREFIX_OPEN_MODEL, isOpenModelVisible)
+  return (
+    <OpenModelDialog
+      isDialogDisplayed={isOpenModelVisible}
+      setIsDialogDisplayed={setIsOpenModelVisible}
+      navigate={navigate}
+    />
+  )
 }
 
 

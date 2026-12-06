@@ -10,6 +10,7 @@ import useStore from '../../store/useStore'
 import Capsule from './Capsule'
 import PropertiesButton from './PropertiesButton'
 import ShellChip from './ShellChip'
+import {PATH_CRUMB_MAX_WIDTH, PATH_DIVIDER_HEIGHT, PATH_DIVIDER_WIDTH} from './shellLayout'
 import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
 
 
@@ -88,7 +89,7 @@ export default function PathCapsule({height, isPropertiesShown = false}) {
                 // and ellipsizes first (the Mobile board's rule).
                 flex: isLast ? '0 1 auto' : '0 0 auto',
                 minWidth: isLast ? 0 : undefined,
-                maxWidth: isLast ? undefined : '40%',
+                maxWidth: isLast ? undefined : PATH_CRUMB_MAX_WIDTH,
                 fontWeight: isLast ? WEIGHT_MEDIUM : WEIGHT_REGULAR,
                 cursor: 'default',
               }}
@@ -105,8 +106,8 @@ export default function PathCapsule({height, isPropertiesShown = false}) {
             aria-hidden='true'
             sx={{
               flex: '0 0 auto',
-              width: '1px',
-              height: '20px',
+              width: PATH_DIVIDER_WIDTH,
+              height: PATH_DIVIDER_HEIGHT,
               ml: 'auto',
               backgroundColor: theme.palette.secondary.workspaceEdge,
             }}

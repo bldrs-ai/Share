@@ -19,6 +19,19 @@ export const PANEL_VERSIONS = 'versions'
 
 
 /**
+ * NavTreeAndVersionsDrawer's gate: a GitHub route (`repo` set). The home
+ * model's `/share/v/p/` route enables Versions but has no repo. One
+ * definition for the registry and ShellMounts#VersionsSync.
+ *
+ * @param {object} state Store state
+ * @return {boolean}
+ */
+export function isVersionsPanelEnabled(state) {
+  return state.isVersionsEnabled && state.modelPath?.repo !== undefined
+}
+
+
+/**
  * The panel host's tenants (design/new/interface-shell.md §2.4, Slice 2):
  * id → `{title, render, isEnabled}`. PanelHost and PanelSheet draw whatever
  * `openPanels` names from here, so a later slice adds a tenant with an
@@ -57,9 +70,7 @@ export const PANELS = {
   [PANEL_VERSIONS]: {
     title: 'Versions',
     render: () => <VersionsTenant/>,
-    // NavTreeAndVersionsDrawer's gate: a GitHub route (`repo` set). The
-    // home model's `/share/v/p/` route enables Versions but has no repo.
-    isEnabled: (state) => state.isVersionsEnabled && state.modelPath?.repo !== undefined,
+    isEnabled: isVersionsPanelEnabled,
   },
 }
 

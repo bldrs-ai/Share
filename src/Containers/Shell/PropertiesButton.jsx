@@ -11,7 +11,7 @@ import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
 import {PANEL_PROPERTIES} from './panels'
-import {PANEL_BUTTON_DESKTOP, PANEL_HEADER_HEIGHT_DESKTOP} from './shellLayout'
+import {PANEL_BUTTON_DESKTOP, PANEL_HEADER_GAP, PANEL_HEADER_HEIGHT_DESKTOP} from './shellLayout'
 
 
 /** The Properties dropdown's width (§2.1, from the mocks) */
@@ -20,6 +20,10 @@ export const PROPERTIES_DROPDOWN_WIDTH = 320
 
 /** The Properties dropdown's tallest (§2.1, from the mocks) */
 export const PROPERTIES_DROPDOWN_MAX_HEIGHT = 420
+
+
+/** The dropdown's id, for the button's `aria-controls` */
+const PROPERTIES_DROPDOWN_ID = 'PropertiesDropdown'
 
 
 /** What the button says while nothing is selected (the mocks' hint) */
@@ -94,6 +98,7 @@ export default function PropertiesButton({size}) {
         aria-disabled={isDisabled}
         aria-expanded={isMobile || isPinnedHere ? undefined : isDropdownOpen}
         aria-haspopup={isMobile || isPinnedHere ? undefined : 'dialog'}
+        aria-controls={isDropdownOpen ? PROPERTIES_DROPDOWN_ID : undefined}
         onClick={onClick}
         size={size}
         sx={isDisabled ? {opacity: theme.palette.action.disabledOpacity} : {}}
@@ -105,6 +110,7 @@ export default function PropertiesButton({size}) {
         <BarDropdown
           anchorEl={anchorEl}
           open={isDropdownOpen}
+          id={PROPERTIES_DROPDOWN_ID}
           onClose={() => setIsPropertiesVisible(false)}
           label='Properties'
           sx={{width: PROPERTIES_DROPDOWN_WIDTH, maxHeight: PROPERTIES_DROPDOWN_MAX_HEIGHT}}
@@ -115,7 +121,7 @@ export default function PropertiesButton({size}) {
               flex: '0 0 auto',
               display: 'flex',
               alignItems: 'center',
-              gap: '2px',
+              gap: `${PANEL_HEADER_GAP}px`,
               minHeight: PANEL_HEADER_HEIGHT_DESKTOP,
               pl: 1.5,
               pr: '6px',

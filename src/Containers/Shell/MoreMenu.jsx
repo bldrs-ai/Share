@@ -19,6 +19,10 @@ import {TOUCH_TARGET} from './shellLayout'
 export const MORE_MENU_WIDTH = 220
 
 
+/** The menu's id, for the button's `aria-controls` */
+const MORE_MENU_ID = 'MoreMenu'
+
+
 /**
  * The phone's More menu (design/new/interface-shell.md §2.1, Slice 3): what
  * a desktop's top bar shows that a phone's has no room for.
@@ -100,6 +104,7 @@ export default function MoreMenu() {
         isActive={isOpen}
         aria-haspopup='menu'
         aria-expanded={isOpen}
+        aria-controls={isOpen ? MORE_MENU_ID : undefined}
         onClick={() => setIsOpen(!isOpen)}
         size={TOUCH_TARGET}
         data-testid='TopBar2-More'
@@ -110,6 +115,7 @@ export default function MoreMenu() {
         anchorEl={anchorEl}
         open={isOpen}
         onClose={close}
+        id={MORE_MENU_ID}
         role='presentation'
         placement='bottom-end'
         sx={{width: MORE_MENU_WIDTH}}
