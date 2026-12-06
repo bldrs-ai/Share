@@ -10,6 +10,45 @@ import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
 
 
 /**
+ * One GitHub issue as a note in the store's `notes`. The one mapping for
+ * this hook's fetch and for the new shell's list refresh after it creates
+ * an issue (issuesToNotes, NoteCardCreate `isHosted`).
+ *
+ * @param {object} issue An issue from the GitHub API
+ * @param {number} index Its place in the list, oldest first
+ * @return {object} the note
+ */
+function issueToNote(issue, index) {
+  return {
+    index,
+    id: issue.id,
+    number: issue.number,
+    title: issue.title || '',
+    body: issue.body || '',
+    date: issue.created_at,
+    username: issue.user.login,
+    avatarUrl: issue.user.avatar_url,
+    numberOfComments: issue.comments,
+    locked: issue.locked,
+    synched: true,
+  }
+}
+
+
+/**
+ * The repository's issues as the store's `notes`, in this hook's order
+ * (oldest first). Reads only: no markers, no selection.
+ *
+ * @param {Array<object>} issueArr Issues from the GitHub API, newest first
+ * @return {Array<object>} the notes
+ */
+export function issuesToNotes(issueArr) {
+  // A copy: the list is the page's kept answer (net/github/keptReads.js).
+  return [...issueArr].reverse().map((issue, index) => issueToNote(issue, index))
+}
+
+
+/**
  * Everything NotesControl does besides drawing its button: fetches the
  * repository's issues as notes while Notes is open, turns their placemark
  * links (and a `#m:` in the URL that matches none of them) into the store's
@@ -87,20 +126,7 @@ export default function useNotesSync() {
           // A copy: the list is the page's kept answer (net/github/keptReads.js),
           // shared with every later fetch, and reverse() sorts in place.
           const allMarkers = [...issueArr].reverse().flatMap((issue) => {
-            newNotes.push({
-              index: issueIndex++,
-              id: issue.id,
-              number: issue.number,
-              title: issue.title || '',
-              body: issue.body || '',
-              date: issue.created_at,
-              username: issue.user.login,
-              avatarUrl: issue.user.avatar_url,
-              numberOfComments: issue.comments,
-              locked: issue.locked,
-              synched: true,
-            })
-
+            newNotes.push(issueToNote(issue, issueIndex++))
             return parseMarker(issue) // Collect markers from this issue
           })
           const tempMarker = parseTempMarker(allMarkers)

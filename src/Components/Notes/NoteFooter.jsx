@@ -112,7 +112,10 @@ export default function NoteFooter({
     const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
     const iconSx = {fontSize: theme.typography.body1.fontSize}
     const isOwn = synched && user && user.nickname === username
-    const isOpen = (isNote && selected) || !isNote
+    // Editing counts as open: the ⋮ menu offers Edit on a closed row too,
+    // and Save, Cancel and Add placemark live in this row (review of #2491).
+    // Editing doesn't open the issue, which would also move the camera.
+    const isOpen = (isNote && selected) || !isNote || editMode
     // The mocks' placemark chip: a small pill on the pressed fill. A
     // phone's is the touch target's height, as its one button needs it.
     const chipSx = {

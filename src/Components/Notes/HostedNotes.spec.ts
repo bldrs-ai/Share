@@ -137,6 +137,16 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     await first.getByTestId('note-row-button').click()
     await expect(first).toHaveAttribute('data-selected', 'false')
     await expect(body.getByTestId('note-thread')).toHaveCount(0)
+
+    // Edit from the author's ⋮ menu on a closed row: Save and Cancel are
+    // there without opening it (review of #2491), and Cancel leaves editing.
+    await first.getByRole('button', {name: 'Edit or delete'}).click()
+    await page.getByRole('menuitem', {name: 'Edit'}).click()
+    await expect(first).toHaveAttribute('data-selected', 'false')
+    await expect(first.getByRole('textbox', {name: 'Edit text'})).toBeVisible()
+    await expect(first.getByRole('button', {name: 'Save'})).toBeVisible()
+    await first.getByRole('button', {name: 'Cancel'}).click()
+    await expect(first.getByRole('textbox', {name: 'Edit text'})).toHaveCount(0)
   })
 
 

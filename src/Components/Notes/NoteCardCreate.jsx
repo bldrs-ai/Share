@@ -3,7 +3,7 @@ import {useAuth0} from '@auth0/auth0-react'
 import {Avatar, Box, Card, CardActions, CardContent, CardHeader, InputBase, Stack} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
-import {createIssue, getIssueComments} from '../../net/github/Issues'
+import {createIssue, getIssueComments, getIssues} from '../../net/github/Issues'
 import {createComment} from '../../net/github/Comments'
 import {GitHubRateLimitError, rateLimitMessage} from '../../net/github/rateLimit'
 import {assertStringNotEmpty} from '../../utils/assert'
@@ -13,6 +13,7 @@ import {useIsMobile} from '../Hooks'
 import ShellIconButton from '../../Containers/Shell/ShellIconButton'
 import {NOTE_COMPOSER_PAD, PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Containers/Shell/shellLayout'
 import NoteAccentButton from './NoteAccentButton'
+import {issuesToNotes} from './useNotesSync'
 import {
   Add as AddIcon,
   AddLocationOutlined as AddLocationIcon,
@@ -62,6 +63,7 @@ export default function NoteCardCreate({
   const tempId = -1
   const placeMarkId = useStore((state) => state.placeMarkId)
   const editModes = useStore((state) => state.editModes)
+  const markers = useStore((state) => state.markers)
   const [placeMarkEnabled, setPlaceMarkEnabled] = useState()
   const isMobile = useIsMobile()
   const titleRef = useRef(null)
@@ -112,6 +114,38 @@ export default function NoteCardCreate({
     await createIssue(repository, issuePayload, accessToken)
     toggleIsCreateNoteVisible()
   }
+
+  /**
+   * The hosted form's Create: createNoteWithBody, then the list read again
+   * when useNotesSync won't. That hook refetches on the form closing, except
+   * while an issue's thread is open with markers down (its guard keeps a
+   * thread's comment markers from being replaced by the list's). The old
+   * shell only offers the form with no issue open, so it never meets the
+   * guard; the hosted list keeps an open thread beside the form, and so a
+   * new issue never appeared (review of #2491). Only the list is refreshed:
+   * the open thread and its markers stay as they were, and the new issue's
+   * own placemarks are read with the rest once the thread closes and the
+   * hook refetches. Mirrors the guard's condition so the two never both
+   * write.
+   *
+   * @return {Promise<void>}
+   */
+  async function createHostedIssue() {
+    const isListRefetchSkipped = selectedNoteId !== null && markers.length > 0
+    await createNoteWithBody(description)
+    if (!isListRefetchSkipped) {
+      return
+    }
+    try {
+      setNotes(issuesToNotes(await getIssues(repository, accessToken)))
+    } catch (e) {
+      setSnackMessage({
+        text: e instanceof GitHubRateLimitError ? `Notes: ${rateLimitMessage(e)}` : 'Notes: Cannot fetch from GitHub',
+        autoDismiss: true,
+      })
+    }
+  }
+
 
   const fetchComments = async () => {
     const newComments = []
@@ -222,7 +256,7 @@ export default function NoteCardCreate({
             </ShellIconButton>
             <NoteAccentButton
               label='Create issue'
-              onClick={() => createNoteWithBody(description)}
+              onClick={createHostedIssue}
               size={buttonSize}
               isDisabled={!submitEnabled}
             >
