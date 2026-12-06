@@ -7,6 +7,7 @@ import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
+import {ViewHostsProvider} from './viewHosts'
 import {barHeights} from './shellLayout'
 
 
@@ -33,6 +34,10 @@ import {barHeights} from './shellLayout'
  * the bottom sheet (PanelSheet), so the slot spans the width there. The
  * sessions slot stays empty until slice 6 (#2466).
  *
+ * ViewHostsProvider (slice 4, #2464) wraps it all: the Cut and Display
+ * content is owned in ShellMounts and drawn into the card in the bottom
+ * bar, or the sheet in the panel slot (viewHosts.jsx).
+ *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
  * @property {Function} selectWithShiftClickEvents For multi-select by the tree
@@ -44,27 +49,29 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const vh = useStore((state) => state.vh)
   const bars = barHeights(isMobile)
   return (
-    <Stack
-      direction='row'
-      alignItems='stretch'
-      sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
-      data-testid='ShellRoot'
-    >
-      <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'/>
-      <Box
-        sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
-        data-testid='ShellRoot-Main'
+    <ViewHostsProvider>
+      <Stack
+        direction='row'
+        alignItems='stretch'
+        sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
+        data-testid='ShellRoot'
       >
-        <TopBar2/>
+        <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'/>
         <Box
-          sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
-          data-testid='ShellRoot-PanelSlot'
+          sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
+          data-testid='ShellRoot-Main'
         >
-          {isMobile ? <PanelSheet/> : <PanelHost/>}
+          <TopBar2/>
+          <Box
+            sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
+            data-testid='ShellRoot-PanelSlot'
+          >
+            {isMobile ? <PanelSheet/> : <PanelHost/>}
+          </Box>
+          <BottomBar2 deselectItems={deselectItems}/>
         </Box>
-        <BottomBar2/>
-      </Box>
-      <ShellMounts/>
-    </Stack>
+        <ShellMounts/>
+      </Stack>
+    </ViewHostsProvider>
   )
 }

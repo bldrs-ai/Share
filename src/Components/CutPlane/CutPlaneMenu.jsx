@@ -1,6 +1,7 @@
 import React, {ReactElement, useEffect, useState} from 'react'
+import {createPortal} from 'react-dom'
 import {Vector3, Box3} from 'three'
-import {Menu, MenuItem, SvgIcon, Typography} from '@mui/material'
+import {Menu, MenuItem, MenuList, SvgIcon, Typography} from '@mui/material'
 import useStore from '../../store/useStore'
 import {createLiveTerm} from '../Share/viewLink'
 import debug from '../../utils/debug'
@@ -50,9 +51,21 @@ export function getModelCenter(model) {
 /**
  * Menu of three cut planes for the model
  *
+ * Two hosts, one component, so its effects (the clipper bound to the model,
+ * a dragged plane written to the `#cp:` link) run exactly once either way:
+ * - The old shell (ElementsControl): the Section button and its Menu.
+ * - The new shell (`isHosted`, Containers/Shell/ViewTools.jsx; design/new/
+ *   interface-shell.md Slice 4): no button. Mounted for as long as the old
+ *   shell mounts this, and the same rows are drawn into `hostEl`, the Cut
+ *   card's body (a phone's sheet), as a MenuList, while it is open. A pick
+ *   leaves the card open, so several planes can be set.
+ *
+ * @property {boolean} [isHosted] Drawn by the new shell, without a button
+ * @property {HTMLElement|null} [hostEl] Where the new shell wants the rows
+ *   now; null while its Cut card is closed
  * @return {ReactElement}
  */
-export default function CutPlaneMenu() {
+export default function CutPlaneMenu({isHosted = false, hostEl = null}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
   const cutPlanes = useStore((state) => state.cutPlanes)
@@ -184,6 +197,63 @@ export default function CutPlaneMenu() {
     return cutPlanes.findIndex((cutPlane) => cutPlane.direction === direction) > -1
   }
 
+  // An array, not a Fragment: MUI's Menu doesn't take a Fragment child.
+  const items = [
+    <MenuItem
+      key='y'
+      onClick={() => togglePlane({direction: 'y'})}
+      selected={isSelected('y')}
+      aria-checked={isSelected('y') ? 'true' : 'false'}
+      data-testid='menu-item-plan'
+    >
+      <SvgIcon><PlanIcon className='icon-share'/></SvgIcon>
+      <Typography>Plan</Typography>
+    </MenuItem>,
+    <MenuItem
+      key='x'
+      onClick={() => togglePlane({direction: 'x'})}
+      selected={isSelected('x')}
+      aria-checked={isSelected('x') ? 'true' : 'false'}
+      data-testid='menu-item-section'
+    >
+      <SvgIcon><SectionIcon className='icon-share'/></SvgIcon>
+      <Typography>Section</Typography>
+    </MenuItem>,
+    <MenuItem
+      key='z'
+      onClick={() => togglePlane({direction: 'z'})}
+      selected={isSelected('z')}
+      aria-checked={isSelected('z') ? 'true' : 'false'}
+      data-testid='menu-item-elevation'
+    >
+      <SvgIcon><ElevationIcon className='icon-share'/></SvgIcon>
+      <Typography>Elevation</Typography>
+    </MenuItem>,
+    <MenuItem
+      key='clear'
+      onClick={() => {
+        setAnchorEl(null)
+        resetState(viewer, setCutPlaneDirections, setIsCutPlaneActive)
+      }}
+      data-testid='menu-item-clear-all'
+    >
+      <CloseIcon className='icon-share'/>
+      <Typography>Clear all</Typography>
+    </MenuItem>,
+  ]
+
+  if (isHosted) {
+    // Keyed per model as the Menu below is, so no row keeps an earlier
+    // model's closures.
+    return hostEl ?
+      createPortal(
+        <MenuList key={remountKeyOf(model)} aria-label='Cut planes' data-testid='menu-cut-plane'>
+          {items}
+        </MenuList>,
+        hostEl) :
+      null
+  }
+
   return (
     <>
       <TooltipIconButton
@@ -211,43 +281,7 @@ export default function CutPlaneMenu() {
         transformOrigin={{vertical: 'bottom', horizontal: 'center'}}
         data-testid='menu-cut-plane'
       >
-        <MenuItem
-          onClick={() => togglePlane({direction: 'y'})}
-          selected={isSelected('y')}
-          aria-checked={isSelected('y') ? 'true' : 'false'}
-          data-testid='menu-item-plan'
-        >
-          <SvgIcon><PlanIcon className='icon-share'/></SvgIcon>
-          <Typography>Plan</Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => togglePlane({direction: 'x'})}
-          selected={isSelected('x')}
-          aria-checked={isSelected('x') ? 'true' : 'false'}
-          data-testid='menu-item-section'
-        >
-          <SvgIcon><SectionIcon className='icon-share'/></SvgIcon>
-          <Typography>Section</Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => togglePlane({direction: 'z'})}
-          selected={isSelected('z')}
-          aria-checked={isSelected('z') ? 'true' : 'false'}
-          data-testid='menu-item-elevation'
-        >
-          <SvgIcon><ElevationIcon className='icon-share'/></SvgIcon>
-          <Typography>Elevation</Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            setAnchorEl(null)
-            resetState(viewer, setCutPlaneDirections, setIsCutPlaneActive)
-          }}
-          data-testid='menu-item-clear-all'
-        >
-          <CloseIcon className='icon-share'/>
-          <Typography>Clear all</Typography>
-        </MenuItem>
+        {items}
       </Menu>
     </>
   )

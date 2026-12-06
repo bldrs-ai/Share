@@ -42,6 +42,11 @@ jest.mock('../../Components/Hooks', () => ({
   ...jest.requireActual('../../Components/Hooks'),
   useIsMobile: () => mockIsMobile(),
 }))
+// The Cut and Display owners have tests of their own (ViewTools.test.jsx),
+// which give them the view hosts ShellRoot provides.
+jest.mock('./ViewTools', () => ({
+  __esModule: true, default: () => <div data-testid='MockViewTools'/>,
+}))
 const mockAboutDialog = jest.fn(() => <div data-testid='MockAboutDialog'/>)
 jest.mock('../../Components/About/AboutDialog', () => ({
   __esModule: true, default: (props) => mockAboutDialog(props),
@@ -85,7 +90,9 @@ describe('ShellMounts', () => {
 
   it('mounts what RootLandscape mounted that features depend on', () => {
     const {getByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
-    for (const id of ['MockDebugDock', 'MockWalkSession', 'MockAlertDialogAndSnackbar', 'MockLoadingBackdrop']) {
+    for (const id of [
+      'MockDebugDock', 'MockWalkSession', 'MockAlertDialogAndSnackbar', 'MockLoadingBackdrop', 'MockViewTools',
+    ]) {
       expect(getByTestId(id)).toBeInTheDocument()
     }
   })

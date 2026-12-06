@@ -4,8 +4,15 @@ import useStore from '../store/useStore'
 import {TooltipIconButton} from './Buttons'
 import CutPlaneMenu from './CutPlane/CutPlaneMenu'
 import ResidencyControl from './Residency/ResidencyControl'
-import {noteUserDisplayChange} from './Share/viewLink'
 import WalkControl from './Walk/WalkControl'
+import {
+  clearSelection,
+  elementToolsState,
+  hasHiddenElements,
+  hideSelected,
+  toggleIsolation,
+  unhideAll,
+} from './elementsActions'
 import {
   Close as CloseIcon,
   FilterCenterFocus as FilterCenterFocusIcon,
@@ -46,23 +53,14 @@ export default function ElementsControl({deselectItems}) {
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
   const isModelReady = useStore((state) => state.isModelReady)
-  // The selection, not the selected element's properties: Isolate, Hide and
-  // Clear act on the ids. A mesh model's element has no properties to read
-  // (`selectedElement` stays null), and used to show these buttons only
-  // because the viewer's idle engine answered `undefined` for it; with one
-  // viewer for the page (open-t200 slice 2e) there is no idle engine, the
-  // answer is null, and a selected tooth of an ADF model had no Isolate
-  // (loader/adf.spec.ts).
-  const isSelected = (selectedElements?.length ?? 0) > 0
-  // Isolate and Hide also need the model: a selection made on a load's preview
-  // (#2043) comes before it, and the isolator has nothing to act on then
-  // (IfcIsolator#isolateElementsById). Clear needs only the selection.
-  const canIsolateOrHide = isSelected && isModelReady
-  // `hiddenElements` is a sparse map keyed by expressID with `true`
-  // for currently-hidden, `false` for explicitly-unhidden, missing
-  // for never-touched. `unHideAllElements` resets to `{}`. Show the
-  // "Show all" button whenever any entry is currently `true`.
-  const hasHidden = Object.values(hiddenElements).some(Boolean)
+  // What the selection allows: elementsActions.js#elementToolsState says
+  // why Isolate and Hide need the model and Clear only the selection. The
+  // actions themselves are elementsActions.js's, shared with the new shell's
+  // bottom bar (Containers/Shell/), each noting the user's display change
+  // for the live `#d:` link.
+  const {isSelected, canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
+  // Show the "Show all" button whenever any element is hidden now.
+  const hasHidden = hasHiddenElements(hiddenElements)
 
 
   return (
@@ -125,10 +123,7 @@ export default function ElementsControl({deselectItems}) {
         {(canIsolateOrHide || isTempIsolationModeOn) &&
          <TooltipIconButton
            title='Isolate'
-           onClick={() => {
-             viewer.isolator.toggleIsolationMode()
-             noteUserDisplayChange()
-           }}
+           onClick={() => toggleIsolation(viewer)}
            icon={<FilterCenterFocusIcon className='icon-share'/>}
            placement='top'
            variant='solid'
@@ -146,10 +141,7 @@ export default function ElementsControl({deselectItems}) {
         {hasHidden && !isTempIsolationModeOn &&
           <TooltipIconButton
             title='Show all'
-            onClick={() => {
-              viewer.isolator.unHideAllElements()
-              noteUserDisplayChange()
-            }}
+            onClick={() => unhideAll(viewer)}
             icon={<VisibilityOutlinedIcon className='icon-share'/>}
             placement='top'
             variant='solid'
@@ -163,10 +155,7 @@ export default function ElementsControl({deselectItems}) {
         {canIsolateOrHide && !isTempIsolationModeOn &&
          <TooltipIconButton
            title='Hide'
-           onClick={() => {
-             viewer.isolator.hideSelectedElements()
-             noteUserDisplayChange()
-           }}
+           onClick={() => hideSelected(viewer)}
            icon={<HideSourceOutlinedIcon className='icon-share'/>}
            placement='top'
            variant='solid'
@@ -185,13 +174,7 @@ export default function ElementsControl({deselectItems}) {
         {isSelected &&
          <TooltipIconButton
            title='Clear'
-           onClick={() => {
-             if (isTempIsolationModeOn) {
-               viewer.isolator.toggleIsolationMode()
-               noteUserDisplayChange()
-             }
-             deselectItems()
-           }}
+           onClick={() => clearSelection(viewer, isTempIsolationModeOn, deselectItems)}
            icon={<CloseIcon className='icon-share'/>}
            placement='top'
            variant='solid'

@@ -1,44 +1,71 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import Capsule from './Capsule'
+import SelectionChip from './SelectionChip'
+import ToolChips from './ToolChips'
+import ViewCard from './ViewCard'
+import VisionMenu from './VisionMenu'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
 /**
  * The new shell's bottom bar (design/new/interface-shell.md §2.3): the bld
- * chip on the left (only where `assist` is on, D10, slice 7 #2467), the
- * selection and tool chips and the Vision eye on the right (slice 4,
- * #2464). Slice 1 draws only the right-hand capsule, empty; the left slot
- * stays empty until bld lands.
+ * chip on the left (only where `assist` is on, D10, slice 7 #2467), and on
+ * the right the selection chip, then the tools capsule: a chip per tool
+ * that is on and the Vision eye with its menu (slice 4, #2464). The left
+ * slot stays empty until bld lands.
  *
+ * - Desktop: `[Selected N] [tool chips… eye]`, and the Cut or Display card
+ *   above the bar's right end while one is open (ViewCard).
+ * - Phone: `[N] [eye with a count badge]`; no tool chips (no room: the
+ *   badge counts them and the menu ticks them), and the cards are sheets
+ *   in the panel host (panels.jsx).
+ *
+ * What the cards host, and the effects behind them, are mounted by
+ * ShellMounts (ViewTools.jsx), not here.
+ *
+ * @property {Function} deselectItems CadView's, through ShellRoot, for the
+ *   selection chip's Clear
  * @return {ReactElement}
  */
-export default function BottomBar2() {
+export default function BottomBar2({deselectItems}) {
   const isMobile = useIsMobile()
   const height = barHeights(isMobile).bottom
+  // The capsule's height is its controls' size, as in TopBar2: 28px on a
+  // desktop, the 44px target on a phone.
   const capsuleHeight = height - (2 * BAR_INSET)
+  // State, not a ref: the menu hangs from the eye, and the card gives focus
+  // back to it.
+  const [visionEl, setVisionEl] = useState(null)
   return (
-    <Box
-      component='footer'
-      sx={{
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height,
-        boxSizing: 'border-box',
-        p: `${BAR_INSET}px`,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        gap: `${BAR_INSET}px`,
-        // The row itself lets the canvas between capsules take the pointer.
-        pointerEvents: 'none',
-      }}
-      data-testid='BottomBar2'
-    >
-      <Capsule height={capsuleHeight} data-testid='BottomBar2-Vision'/>
-    </Box>
+    <>
+      <Box
+        component='footer'
+        sx={{
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height,
+          boxSizing: 'border-box',
+          p: `${BAR_INSET}px`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: `${BAR_INSET}px`,
+          // The row itself lets the canvas between capsules take the pointer.
+          pointerEvents: 'none',
+        }}
+        data-testid='BottomBar2'
+      >
+        <SelectionChip height={capsuleHeight} deselectItems={deselectItems}/>
+        <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='BottomBar2-Vision'>
+          {!isMobile && <ToolChips height={capsuleHeight}/>}
+          <VisionMenu anchorEl={visionEl} setAnchorEl={setVisionEl} size={capsuleHeight}/>
+        </Capsule>
+      </Box>
+      {!isMobile && <ViewCard returnFocusEl={visionEl}/>}
+    </>
   )
 }

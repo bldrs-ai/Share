@@ -44,6 +44,14 @@ export const SHEET_HALF = 'half'
 export const SHEET_FULL = 'full'
 
 
+/** The Cut card (`viewCard`), and the phone's Cut planes panel id. */
+export const VIEW_CARD_CUT = 'cut'
+
+
+/** The Display card (`viewCard`), and the phone's Display panel id. */
+export const VIEW_CARD_DISPLAY = 'display'
+
+
 /**
  * @param {number} px
  * @return {number} px rounded and clamped to [PANEL_WIDTH_MIN, PANEL_WIDTH_MAX]
@@ -65,6 +73,10 @@ export default function createShellSlice(set) {
     minimizedPanels: [],
     panelWidths: {[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT},
     sheetHeight: SHEET_HALF,
+    // The bottom bar's view card (§2.3, Slice 4): VIEW_CARD_CUT,
+    // VIEW_CARD_DISPLAY or null. A card above the bar on a desktop; on a
+    // phone the panel of the same id follows it (Shell/ViewTools.jsx).
+    viewCard: null,
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -123,5 +135,8 @@ export default function createShellSlice(set) {
 
     // SHEET_HALF or SHEET_FULL.
     setSheetHeight: (height) => set(() => ({sheetHeight: height})),
+
+    // VIEW_CARD_CUT, VIEW_CARD_DISPLAY or null: one card at a time.
+    setViewCard: (card) => set(() => ({viewCard: card})),
   }
 }

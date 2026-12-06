@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes) and 3 (the top bar) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar) and 4 (the bottom bar's right side) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -64,8 +64,8 @@ The mocks also show "N matches" as the first row while typing, and accepted rows
 | Left | **bld chip** with a `/` key cap: the last reply's summary; with the chat open, the usage meter and the model picker | bld chip |
 | Right | **set chips** (the selection; finds), **tool chips** for tools that are on, the **Vision** eye | selection chip, Vision with a count badge |
 
-- **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Hide top bar, Hide bottom bar. Click only, no hover-open.
-- **Cut and Display** open a card above the bar on a desktop and a sheet on a phone, with switches on a phone.
+- **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Hide top bar, Hide bottom bar. Click only, no hover-open. The toggles (Isolate, Hide, Walk) leave it open, so several can be set; Cut and Display open their card and close it (the mocks' rule).
+- **Cut and Display** open a card above the bar on a desktop and a sheet on a phone. Both host today's controls unchanged (§8 Slice 4, "As built"): the Cut card and sheet show `CutPlaneMenu`'s rows, not the Mobile board's switches, since a switch per plane is a change to the cut-plane control, not to where it's hosted.
 - **Selection chip menu:** Isolate, Hide, Clear on a desktop (the mocks' Cut/Wireframe per set, Share "just these parts", Export GLB are §4 (c)); Properties, Isolate, Hide, Clear on a phone.
 - **Tool chips:** one per tool that is on (isolation, hidden elements, cut planes, walk). Clicking turns the tool off.
 
@@ -300,7 +300,7 @@ Two more invisible effects live in the old shell's controls and are mounted here
 | `p` | slice 3 (live) | `PropertiesButton`; the hash is written by `ShellMounts#PropertiesSync` |
 | `login` | slice 3 (live) | `ProfileControl` in the top bar owns the login dialog |
 | `share` | slice 3 (live) | `ShareControl`, hosted unchanged (gated for a local file). It writes `share:`; a link carrying it opens nothing, in the old shell too (`Share/hashState.js#isVisibleInitially`) |
-| `cp` | slice 4 | the Cut card in the view card |
+| `cp` | slice 4 (live) | Applied and cleared as in the old shell (CadView's view-terms step on load; `CutPlaneMenu` on a toggle, Clear all or drag), now with `CutPlaneMenu` mounted by `Shell/ViewTools.jsx`; the Cut chip shows a cold link's planes |
 | `n`, `s` | slice 5 | the path dropdown's tree and search |
 | `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
 | `bot` | slice 7 | the chat panel |
@@ -353,11 +353,24 @@ Two more invisible effects live in the old shell's controls and are mounted here
 
 **Add:** `VisionMenu.jsx` (on `BarDropdown`), `ToolChips.jsx` (selectors `isTempIsolationModeOn`, `hiddenElements`, cut planes, `walkMode`), `SelectionChip.jsx` (`selectedElements`), `ViewCard.jsx` (desktop card above the bar; phone sheet via the panel host) hosting `CutPlaneMenu` and the Display menu (`ResidencyControl`). Actions go through the same calls as `ElementsControl.jsx`, each followed by `noteUserDisplayChange()`. Clear calls the `deselectItems` prop.
 
-**Unit tests:** chip visibility from store state; the Vision menu's items by `isModelReady`.
+**Unit tests:** chip visibility from store state (`viewToolsState.test.js`, `BottomBar2.test.jsx`); the Vision menu's items by `isModelReady`; the owners' hosting and syncs (`ViewTools.test.jsx`); each owner's hosted mode beside it (`CutPlaneMenu.hosted.test.jsx`, `ResidencyControl.hosted.test.jsx`).
 
-**E2E** (`BottomBar2.spec.ts`): select, Isolate from the chip, the tool chip appears, click it off; add a cut plane from the Cut card; `#cp:` cold shows the chip.
+**E2E** (`BottomBar2.spec.ts`): a canvas pick, Isolate from the selection chip, the tool chip (a phone: the badge and the ticked row) and the `#d:iso=` term appear, turn it off; Hide and show again (also with another element selected, from the Vision menu's ticked Hide); add a cut plane from the Cut card (a phone: sheet), see its chip and `#cp:`, clear it; `#cp:` cold shows the chip; the Display card's grid switch on the grid fixture, drawn before the card ever opens; Walk on and off.
 
 **Stop and ask** if `CutPlaneMenu` or `ResidencyControl` can't render outside their menu anchor without a behaviour change.
+
+**As built:**
+
+- **Owners stay mounted; their rows move.** `CutPlaneMenu` and `ResidencyControl` carry effects that must run with their menus closed: the clipper bound to the model and a dragged plane written to `#cp:` (`CutPlaneMenu`); the residency controller and motion driver, a `#d:` link's display applied on load, and the grid overlay (`ResidencyControl`). Before this slice none of them ran under `shell2`: a grid model showed no grid and a `#d:color=src` link didn't recolour. Each gained an `isHosted` mode (no button) with a `hostEl` it portals its unchanged rows into; `Shell/ViewTools.jsx`, mounted by `ShellMounts`, mounts both under `ElementsControl`'s conditions (`CutPlaneMenu` only outside isolation, as `ElementsControl` unmounts it then; `ResidencyControl` always). The card body, on the desktop card or the phone sheet, hands its element over through `Shell/viewHosts.jsx` (a context `ShellRoot` provides). Their state lives in the always-mounted owner, so opening, closing, switching cards or crossing from card to sheet never resets it. Flag off, both render exactly as before.
+- **The card.** `ShellSlice` gains `viewCard` (`'cut' | 'display' | null`). A desktop draws `ViewCard` above the bar's right end (left of a right-hand panel while one is open); it does not close on a pointer down outside, so the user can drag a plane or add another, and closes from its Close or Escape (focus back to the eye). A phone shows panels `cut` and `display` in the host, kept in step with `viewCard` by `usePanelSync`. Isolating closes the Cut card, since its owner unmounts then.
+- **Actions.** `Components/elementsActions.js` holds `ElementsControl`'s isolator calls, each followed by `noteUserDisplayChange()` where `ElementsControl` called it, and `elementToolsState` (its offer conditions); `ElementsControl` now calls them. `WalkControl#toggleWalk` is the person button's action. Tool chips turn a tool off with the old control's own action (`Shell/viewToolsState.js#turnToolOff`; the Cut chip is Clear all).
+- **Which tools are on** (`viewToolsState.js#onTools`): isolation; hidden elements and cut planes only outside isolation, as `ElementsControl` hides Show all and the cut-plane menu then (a chip for either would do nothing); walk, placing or walking. Desktop: a chip each. Phone: the eye's badge counts them (and its name says the count), and the Vision rows are ticked (Cut says "N on").
+- **Stages.** Rows the old shell would not offer are in the Disabled stage with the reason as a second line (`aria-disabled`, still reachable by the arrow keys through `disabledItemsFocusable`): Isolate and Hide without a selection or before the model is ready; Hide and Cut during isolation; Cut and Walk before the model is ready; Display when neither the Display menu (`ResidencyControl`'s `onOfferChange`) nor the ViewCube switch has anything. Walk is left out where the viewer has no walk controller, as `WalkControl` is.
+- **Hide** is a checkbox of "something is hidden": ticked, activating it is Show all, whatever is selected (so a phone, whose selection chip menu is the only other place for Hide, can still reach it); unticked with a selection, it hides the selection. Hiding more while some are already hidden is the selection chip's Hide.
+- **Cut waits for the model.** The Cut row is disabled until the model is ready, where the old shell's Section button was not.
+- **ViewCube (D7).** A "View cube" switch in the Display card, under `ElementsControl`'s conditions (not during isolation or a walk). CadView still mounts the widget whenever the store says so, so before this slice a stored "shown" left a cube under `shell2` that only its own close could hide.
+- **Selection chip.** Desktop "Selected N", phone "N" (44px); the menu's first line names a single element by the top bar's element crumb. Isolate and Hide leave it open, Clear and Properties close it.
+- **No nested portals.** Neither card hosts a `Menu`, `Select` or `Popover` (the Display menu's controls are radios, switches and sliders), and the card doesn't close on an outside pointer down anyway; the two bar menus hold only rows.
 
 ### Slice 5: Path dropdown (#2465)
 
