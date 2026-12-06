@@ -7,7 +7,8 @@ import ShareMock from '../../ShareMock'
 import {gtagFunnelEvent} from '../../privacy/analytics'
 import useStore from '../../store/useStore'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
-import BldChip, {BLD_CHIP_EMPTY} from './BldChip'
+import {createTheme} from '@mui/material/styles'
+import BldChip, {BLD_USAGE_TITLE, meterFill} from './BldChip'
 import BottomBar2 from './BottomBar2'
 import {ViewHostsProvider} from './viewHosts'
 
@@ -76,12 +77,13 @@ describe('BldChip', () => {
   })
 
 
-  it('says "Ask bld" before any reply, with the / key cap on a desktop', () => {
+  it('is the / key cap alone before any reply on a desktop, as the mocks draw it', () => {
     renderChip()
     const button = screen.getByTestId('BldChip-Button')
     expect(button).toHaveAccessibleName('Chat with bld')
     expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByTestId('BldChip-Summary')).toHaveTextContent(BLD_CHIP_EMPTY)
+    expect(screen.queryByTestId('BldChip-Summary')).not.toBeInTheDocument()
+    expect(button).toHaveTextContent(/^\/$/)
     expect(screen.getByTestId('BldChip-KeyCap')).toHaveTextContent('/')
   })
 
@@ -112,20 +114,49 @@ describe('BldChip', () => {
     act(() => useStore.getState().setIsBotVisible(true))
     expect(screen.queryByTestId('BldChip-Summary')).not.toBeInTheDocument()
     // No meter until the relay has reported credits.
-    expect(screen.queryByTestId('BotChat-CreditsMeter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('BldChip-Meter')).not.toBeInTheDocument()
     expect(screen.getByTestId('BldChip-Model')).toHaveTextContent(DEFAULT_MODEL_LABEL)
     act(() => assistCredits.update(() => ({tier: 'free', used: 1, limit: 4, exhausted: false})))
-    expect(within(screen.getByTestId('BldChip')).getByTestId('BotChat-CreditsMeter')).toBeInTheDocument()
+    // A bare track: its sentence is its name, and no text is drawn in the chip.
+    const meter = within(screen.getByTestId('BldChip')).getByTestId('BldChip-Meter')
+    expect(meter).toHaveAccessibleName('25% of your free AI credits used')
+    expect(meter).toHaveTextContent('')
+    expect(getComputedStyle(within(meter).getByTestId('BldChip-MeterFill')).width).toBe('25%')
+    expect(screen.queryByTestId('BotChat-CreditsMeter')).not.toBeInTheDocument()
     // With a key of the user's own, Bldrs' credits aren't what's spent.
     act(() => assistKeyStore.set(OPENROUTER_KEY_ID, 'sk-or-test'))
-    expect(screen.queryByTestId('BotChat-CreditsMeter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('BldChip-Meter')).not.toBeInTheDocument()
+  })
+
+  it('keeps the used-up state inside the chip: a full track, the words in its name and the usage card', async () => {
+    renderChip()
+    act(() => useStore.getState().setIsBotVisible(true))
+    act(() => assistCredits.update(() => ({tier: 'pro', used: 9, limit: 9, exhausted: true})))
+    const chip = screen.getByTestId('BldChip')
+    const meter = within(chip).getByTestId('BldChip-Meter')
+    expect(meter).toHaveAttribute('data-state', 'exhausted')
+    expect(meter).toHaveAccessibleName('All of your Pro AI credits used')
+    // No words drawn in or around the chip until the card is opened.
+    expect(screen.queryByText('All of your Pro AI credits used')).not.toBeInTheDocument()
+    fireEvent.click(meter)
+    const card = await screen.findByRole('dialog', {name: BLD_USAGE_TITLE})
+    expect(chip.contains(card)).toBe(false)
+    expect(within(card).getByTestId('BldChip-UsageText')).toHaveTextContent('All of your Pro AI credits used')
+  })
+
+  it('fills the track in the icon ink, then the theme\'s warning and error colours', () => {
+    const theme = createTheme()
+    expect(meterFill(theme, 'normal')).toBe(theme.palette.action.active)
+    expect(meterFill(theme, 'low')).toBe(theme.palette.warning.main)
+    expect(meterFill(theme, 'exhausted')).toBe(theme.palette.error.main)
   })
 
   it('reopens the out-of-credits dialog from the meter without counting a wall', async () => {
     renderChip()
     act(() => useStore.getState().setIsBotVisible(true))
     act(() => assistCredits.update(() => ({tier: 'anonymous', used: 4, limit: 4, exhausted: true})))
-    fireEvent.click(screen.getByTestId('BotChat-CreditsMeterMore'))
+    fireEvent.click(screen.getByTestId('BldChip-Meter'))
+    fireEvent.click(await screen.findByTestId('BldChip-UsageMore'))
     expect(await screen.findByTestId('dialog-ai-credits')).toBeInTheDocument()
     expect(gtagFunnelEvent).not.toHaveBeenCalled()
   })
@@ -168,7 +199,7 @@ describe('BldChip', () => {
   describe('on a phone', () => {
     beforeEach(() => mockIsMobile.mockReturnValue(true))
 
-    it('is the button alone: no key cap; opens the chat without the keyboard, and shows no meter or model', () => {
+    it('is the button alone, the bld mark and name: no key cap or summary; opens the chat without the keyboard, no meter or model', () => {
       renderChip()
       act(() => assistCredits.update(() => ({tier: 'free', used: 1, limit: 4, exhausted: false})))
       expect(screen.queryByTestId('BldChip-KeyCap')).not.toBeInTheDocument()
@@ -176,9 +207,11 @@ describe('BldChip', () => {
       fireEvent.click(screen.getByTestId('BldChip-Button'))
       expect(useStore.getState().isBotVisible).toBe(true)
       expect(useStore.getState().chatFocusRequest).toBe(before)
-      expect(screen.queryByTestId('BotChat-CreditsMeter')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('BldChip-Meter')).not.toBeInTheDocument()
       expect(screen.queryByTestId('BldChip-Model')).not.toBeInTheDocument()
-      expect(screen.getByTestId('BldChip-Summary')).toHaveTextContent(BLD_CHIP_EMPTY)
+      reply('A reply.')
+      expect(screen.queryByTestId('BldChip-Summary')).not.toBeInTheDocument()
+      expect(screen.getByTestId('BldChip-Button')).toHaveTextContent(/^bld$/)
     })
   })
 

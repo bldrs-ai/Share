@@ -8,6 +8,7 @@ import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {AppsDrawerBody} from './AppsDrawer'
 import ChatPanelBody from './ChatPanelBody'
+import ChatHeaderActions from './chatHeaderActions'
 import {CHAT_TITLE} from './chatState'
 import ViewCardBody from './ViewCardBody'
 
@@ -61,7 +62,7 @@ export function isVersionsPanelEnabled(state) {
 
 /**
  * The panel host's tenants (design/new/interface-shell.md §2.4, Slice 2):
- * id → `{title, render, isEnabled, isPhoneOnly}`. PanelHost and PanelSheet draw whatever
+ * id → `{title, render, isEnabled, isPhoneOnly, actions}`. PanelHost and PanelSheet draw whatever
  * `openPanels` names from here, so a later slice adds a tenant with an
  * entry and a usePanelSync call, without editing the host.
  *
@@ -73,6 +74,8 @@ export function isVersionsPanelEnabled(state) {
  *   OperationsGroup gate on `isNotesEnabled` (a GitHub model).
  * - `isPhoneOnly` (optional): drawn as a phone's sheet only; the desktop
  *   host (PanelHost) never draws it.
+ * - `actions(size)` (optional): the tenant's own buttons in its header
+ *   (PanelHeader), before the shared ones.
  */
 export const PANELS = {
   [PANEL_NOTES]: {
@@ -125,9 +128,12 @@ export const PANELS = {
   // one frame before DesktopChatSync closes it, its body would register as
   // the newest chat host and BotChat would move into the right-hand column
   // and back (chatHost.jsx).
+  // Its header also has the chat's own buttons (`actions`; Follow-up A):
+  // the mocks draw one header, so New chat and Settings sit in it.
   [PANEL_CHAT]: {
     title: CHAT_TITLE,
     render: () => <ChatPanelBody/>,
+    actions: (size) => <ChatHeaderActions size={size}/>,
     isEnabled: () => true,
     isPhoneOnly: true,
   },

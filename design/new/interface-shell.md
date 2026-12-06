@@ -34,8 +34,11 @@ Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_
 |---|---|---|
 | Height | ~40px of capsules, floating; the header itself is `pointer-events: none` so the canvas between capsules stays live | 52px, 44px targets |
 | Left | **Sessions** capsule: drawer toggle, and while the drawer is closed a tag for the current session (§4 (c) until sessions exist) | Sessions toggle |
-| Centre | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models; then **Properties** (dropdown) in a capsule of its own, as the Main board has it | Path nav: crumbs, with Properties after them |
+| After it | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models; then **Properties** (dropdown) in a capsule of its own, as the Main board has it | Path nav: crumbs, with Properties after them, stretched to the actions |
 | Right | **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **Profile**, **More** (Notes, Apps, sign in / out, Present mode) |
+
+- **Left-justified** (Follow-up A, #2484). The row is not centred: the path's group takes the width the other two leave (a 240px basis, the mocks' breadcrumb region) and holds the path at its left end, so the path starts beside Sessions and grows with its crumbs, and the actions sit at the right end. A phone's path capsule stretches to the actions.
+- **Notes' icon** is an issue's (GitHub's open-issue ring and dot, `AdjustOutlined`), in the top bar and in a phone's More menu: Notes are issues. The old shell's NotesControl keeps its speech bubble. The mocks draw a speech bubble; a wider change of the shell's icons is a separate question the owner raised.
 
 - **Source chip.** For a GitHub model it opens Versions (the commit list, today's `VersionsPanel`) as a panel host tenant, hash `v`. For a local file it says "Save to GitHub to keep versions" and offers Save. For Drive, URL and hosted (`/share/v/p/`) models it names the source. Built in slice 3 without the local file's Save: the Save dialog lives inside `SaveModelControl`, which the new shell doesn't mount yet, so the chip only names the source and says how to keep versions; the Save offer comes with the slice that hosts Open and Save. A desktop affordance: the phone's path has crumbs and Properties only.
 - **Format chip.** Shows the format the user opened (IFC, STEP, GLB, …: the route's extension, since `model.type` is `glb` for a GLB cache hit) and opens the load report (today's `LoadReportControl` dialog: model, source, location, units, geometry, stage times, the full log, Copy report).
@@ -62,13 +65,17 @@ The mocks also show "N matches" as the first row while typing, and accepted rows
 | | Desktop | Phone |
 |---|---|---|
 | Height | ~36px of capsules | 52px |
-| Left | **bld chip** with a `/` key cap: the last reply's summary; with the chat open, the usage meter and the model picker | bld chip |
+| Left | **bld chip**: the `/` key cap where a chip's icon goes, then the last reply's summary (the key cap alone before any); with the chat open, the usage meter (a bare 44×4 track) and the model button | bld chip: the bld mark and its name |
 | Right | **set chips** (the selection; finds), **tool chips** for tools that are on, the **Vision** eye | selection chip, Vision with a count badge |
+
+- **The bld chip's meter** (Follow-up A) is the plan's allowance (D6): a track filled to the share used, in the window nearest its cap as the relay reports it, with its sentence ("N% of your free AI credits used") as its name and tooltip and no number drawn. It opens the usage card: the sentence, the bar, and once the credits are used up the tier's next step (the out-of-credits dialog). The used-up state stays inside the chip: a full track in the theme's error colour (low: warning), the words in the tooltip and the card. The mocks draw no used-up state. Their card's Day / Week / Month rows and resets wait for data (§4 (c)).
 
 - **Vision menu:** Isolate, Hide, Cut, Walk, Display, a divider, Present mode (§2.8). Click only, no hover-open. The toggles (Isolate, Hide, Walk) leave it open, so several can be set; Cut and Display open their card and close it (the mocks' rule).
 - **Cut and Display** open a card above the bar on a desktop and a sheet on a phone. Both host today's controls unchanged (§8 Slice 4, "As built"): the Cut card and sheet show `CutPlaneMenu`'s rows, not the Mobile board's switches, since a switch per plane is a change to the cut-plane control, not to where it's hosted.
 - **Selection chip menu:** Isolate, Hide, Clear on a desktop (the mocks' Cut/Wireframe per set, Share "just these parts", Export GLB are §4 (c)); Properties, Isolate, Hide, Clear on a phone.
 - **Tool chips:** one per tool that is on (isolation, hidden elements, cut planes, walk). Clicking turns the tool off.
+- **Planned, not built: selection chips named and pinned** ([#2487](https://github.com/bldrs-ai/Share/issues/2487), §8 "Planned: #2487"). A selection chip will carry its element's name, with a short prefix or mark while it is the active selection and the name alone while it isn't; an element with no name gets a generic "Selection <serial>". A chip can be pinned, so it stays after the selection moves on, and the pinned chips sit beside the active one. Open questions D16–D18.
+- **Planned, not built: a selection chip dragged into the chat or Notes** ([#2488](https://github.com/bldrs-ai/Share/issues/2488), §8 "Planned: #2488"). Dropped in the chat's composer or a note, a chip becomes the text chip that highlights its element when clicked (the chat's `RefChip`; a note's equivalent). This is separate from a placemark, which marks a point. A new issue (a note) can be opened from a chip. Open question D19.
 
 ### 2.4 Panels
 
@@ -94,7 +101,9 @@ Session rows, marks and the current-session tag need sessions as data, which don
 
 ### 2.6 Chat
 
-Bottom-left, 440px, resizable. Pin, minimize, and full-scene (a veil over the model, with an opacity slider). No send button on a desktop: Enter sends. A phone has a send button, disabled while empty. Escape leaves full-scene, then closes. `/` opens the chat from anywhere outside an input. The mocks' usage card (Day / Week / Month and resets) and attachments are §4 (c).
+Bottom-left, 440px, resizable. Pin, minimize, and full-scene (a veil over the model, with an opacity slider). Escape leaves full-scene, then closes. `/` opens the chat from anywhere outside an input. The mocks' usage card (Day / Week / Month and resets) and attachments are §4 (c).
+
+Drawn as the mocks draw it (Follow-up A, #2484): one header, the frame's, with the title `bld` and the chat's controls (New chat, Settings, Full scene, Pin, Minimize, Close on a desktop; New chat, Settings, Full height, Close on a phone), and no second header inside. Bubbles with a small author line ("You", "bld"): the user's on the right on the page's paper, bld's on the left on the workspace paper, at most 86% of the list wide. A line in the empty list ("Ask about this model."). The composer is one rounded field, "Ask about this model", with Send (a return arrow) inside it: on a desktop drawn only while there is text (Enter sends either way), on a phone always drawn and disabled while empty. Stop takes Send's place while a reply streams.
 
 The chat is drawn under `assist`, which `shell2` implies (D10, §5). On a desktop it is its own frame, not a `PanelHost` tenant: bottom-left floating, a left column when pinned, the whole space between the bars in full scene. A phone shows it as the `bld` sheet. Like every panel it is drawn over the canvas; the canvas is not resized (§2.4). Slice 7, "As built", has the details.
 
@@ -135,6 +144,8 @@ The Stages board names six stages every control is in: **Hidden** (not offered h
 | Capsule fill | `theme.palette.secondary.workspacePaper` |
 | Hairline | `theme.palette.secondary.workspaceEdge` / `workspaceBorder` |
 | Radius | `theme.shape.borderRadius` |
+| Icon ink (`rgba(0,0,0,0.54)`) | `theme.palette.action.active` (Follow-up A: the shell's icon buttons, menu rows and the chip's meter) |
+| Icon sizes (16/18/20px desktop, 22px phone) | `shellLayout.js` `ICON_SIZE_*`, picked by button size (`shellIconSize`) |
 
 No literal colours in the shell. A value the theme doesn't settle is a question for the owner, not an invention (CLAUDE.md, the Design System row). The dark theme's values for the new chrome are open (D2).
 
@@ -260,6 +271,10 @@ Owner: the owner decides each; the proposal is this doc's.
 | D13 | #1670 re-homes Versions; this shell answers it only under `shell2` | Leave #1670 open until the old shell is deleted |
 | D14 | `workspace` and `assist` at default-on (§5 caveats) | Flip `workspace` and `assist` default-on in the same PR |
 | D15 | What a link recipient sees while #2449 decides progressive reveal | Every control Enabled; no reveal |
+| D16 | Selection chips (#2487): how many before they overflow, and where the rest go | Up to three on a desktop and one on a phone, then a `+N` chip with a menu of the rest |
+| D17 | Selection chips (#2487): a chip for a selection of several elements: what it is named | The first element's name and `+N` ("Wall A +3"); the generic name when none has one |
+| D18 | Selection chips (#2487): are pins per model, saved with the session, or in links | Per model, kept for the page's life like the rest of the chrome; saved with sessions once those exist (`open-200`); not in links until `share-200` decides |
+| D19 | Dragging a chip (#2488): its keyboard and phone equivalent | An "Add to chat" and "Add to a note" row in the chip's menu, which inserts the same text chip at the composer's caret |
 
 
 ## 8. Slices
@@ -283,6 +298,9 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 | 7 | [#2467](https://github.com/bldrs-ai/Share/issues/2467) | bld chip and chat |
 | 8 | [#2468](https://github.com/bldrs-ai/Share/issues/2468) | Apps drawer |
 | 9 | [#2469](https://github.com/bldrs-ai/Share/issues/2469) | Present mode: hide the bars |
+| A | [#2484](https://github.com/bldrs-ai/Share/issues/2484) | Follow-up A: top bar, bld chat and bld chip as the mocks draw them |
+| Planned | [#2487](https://github.com/bldrs-ai/Share/issues/2487) | Selection chips named after their element, and pinned (not built) |
+| Planned | [#2488](https://github.com/bldrs-ai/Share/issues/2488) | A selection chip dragged into the chat or Notes (not built) |
 
 ### Slice 1: Flag and empty frame (#2461)
 
@@ -515,6 +533,37 @@ Two more invisible effects live in the old shell's controls and are mounted here
 - ViewCube moves aside for an open chat by `rightDrawerWidth` (§5), though the chat is on the left. Under `shell2` it already does so for Notes and Properties, whose widths it doesn't know either; a fix belongs with the panel host's widths, not this slice.
 - The chip says "Ask bld" after a reload until `BotChat` has first mounted, because the saved conversation is restored only when `BotChat` mounts (`assistState.js`).
 
+### Follow-up A: top bar, bld chat and bld chip (#2484)
+
+The owner compared the build with the mocks on 2026-12-06 and asked for the top bar, the chat and the chip to adopt them. Task 6, the icons' weight, was added the same day.
+
+**As built:**
+
+- **Top bar, left-justified.** `TopBar2.jsx`'s row is `justify-content: flex-start`; the desktop path group is `flex: 1 1 PATH_GROUP_BASIS` (240px, the mocks' breadcrumb region) and holds the path at its left end, so the path starts one gap after Sessions and the actions sit at the right end. A phone's path capsule already stretched (`PathCapsule`), so a phone looks as before. `TopBar2.spec.ts` asserts it by bounding boxes on both form factors.
+- **Notes' icon** (`NotesButton.jsx#NotesIcon`, `AdjustOutlined`), also in More's Notes row. The old shell's `NotesControl` is unchanged.
+- **One chat header.** Hosted (`isHosted`, passed only by `ChatPanel.jsx#ChatSession`), `BotChat` draws no `Panel` and so no "AI Assistant" row. Its New chat and Settings move into the frame's header (`chatHeaderActions.jsx`): the desktop `ChatHeader`, and a phone sheet's `PanelHeader` through the chat's new `actions` entry in `panels.jsx`. They reach `BotChat` through `Components/Bot/assistChatView.js`: hosted, `BotChat` reads its settings view from `hostedSettingsView` instead of its own state, and serves each New chat request (`hostedNewChatRequests`, a count) once, clearing its input as the old button did; one asked for while an undo waits is dropped, as the old button was disabled then. The settings view is reset when the chat closes, as the old panel's close did. The desktop header's order is the mocks': Full scene, Pin, Minimize, with New chat and Settings before them and Close after (the mocks have no Close; the build keeps it).
+- **The mocks' messages and composer.** Hosted bubbles are `Components/Bot/HostedMessage.jsx` (author line, alignment, the workspace hairline; the body keeps BotChat's test ids). Ratings, task chips and the paused notice are as before. The composer is one rounded field on `background.paper` with the return-arrow Send inside; slice 7's behaviour stands: the draft per model (`assistDraft.js`), the newest message on open (`ChatSession`), the IME rule (one `inputKeyDown` for both shells), Escape and focus.
+- **The chip's parts.** Desktop: the `/` key cap first (monospace, the mocks' place for the chip's icon), the summary while closed, nothing else before a reply; open, the meter track, a 14px hairline and the model button (label to 150px, a caret-up), whose dropdown is `BotSettings` as before. The open chip is in the selected wash at medium weight. Phone: the bld mark and its name. The old chip's `CreditsMeter` in a 200px box is gone from the chip: its sentence and its "more" link wrapped under the chip, drawn in red over the bar, in the used-up state (the owner's screenshot). `BldChip.jsx#UsageMeter` now draws a 44×4 track (`meterFill`: `action.active`, then `warning.main` when low and `error.main` when used up) whose name and tooltip are the sentence; it opens a usage card (`BarDropdown`, "AI credits") with the sentence, the bar and, used up, the tier's next step, which opens `QuotaLimitDialog` with no refusal as before.
+- **Icons' weight (task 6).** Most shell icons carry the global `.icon-share` (40px, `primary.contrastText`), which the old shell is drawn with and which is unchanged. `ShellIconButton` now sizes and inks its icon with a `& svg` rule (a class and a type, so it beats `.icon-share` and MUI's own SvgIcon class, one class each): `shellLayout.js#shellIconSize` picks the mocks' glyph by the button's size (20px in the 32px top bar buttons, 18px in the 28px bottom bar ones, 16px in 26px panel header buttons, 22px in 44px targets), in `action.active`; an active button keeps its ink. An `iconSize` prop overrides. Every shell icon button follows, including ones in files this PR doesn't edit (the path dropdown's list/tree and Close, the Apps drawer's, the Sessions drawer's, the Vision eye). The top bar's hosted Profile and Share buttons get the same through `TopBar2.jsx#hostedButtonSx`, and a phone's More rows 20px through `MoreMenu`.
+
+**Tests:** `ShellIconButton.test.jsx` (size per group, ink, an active button's ink left alone; it reads the button's own `svg` rule, since jsdom's computed style takes the last matching rule, not the most specific); `ChatPanel.test.jsx` (one header and its buttons, the phone sheet's, the settings toggle, bubbles and the empty line, Send only with text on a desktop; the old tests now press the header's New chat and Settings); `BldChip.test.jsx` (the key cap alone, the bare meter and its name, the used-up state inside the chip and in the card, `meterFill`, the phone chip). E2E: `TopBar2.spec.ts` (left-justified by boxes, a top bar icon at 20px or 22px, Notes' icon) and `ChatPanel.spec.ts` (one header, bubbles and composer; the chip's parts, the used-up state from a mocked refusal kept inside the bottom bar, the card), on desktop and phone.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- The used-up state: the mocks draw none, so the chip keeps a full track in the theme's error colour, with the words in its tooltip and the card rather than drawn on the bar.
+- The usage card is titled "AI credits", the meter's own word (`meterView.js`), not the mocks' "Token usage": the meter is the plan's credits (D6), not tokens. It has one reading, not Day / Week / Month (§4 (c)). The chat's session tokens stay above the messages, not in the card.
+- New chat and Settings stay in the header (the mocks have neither): the brief keeps every action reachable. Settings opens `BotSettings` inside the chat as before; the chip's model button opens it too.
+- A phone's chip drops the summary, as the Mobile board's does; the summary shows on a desktop only.
+- The header stays drawn all the time on the frame's selected wash; the mocks' "glass" strip that shows only on hover is not built.
+- The composer has no "+" button: adding a model or an image to the chat has nothing behind it yet (§4 (c), attachments).
+
+**Invented or mapped values:** the mocks' 30px top bar buttons stay the build's 32px (the capsule height), and the 26px bottom bar ones its 28px; icon ink `rgba(0,0,0,0.54)` → `action.active`; bubble and composer hairlines (0.12 and 0.26 in the mocks) → `workspaceEdge`; user bubble `rgba(255,255,255,0.94)` → `background.paper`; bld bubble `rgba(245,245,245,0.92)` → `workspacePaper`; meter track `rgba(16,16,16,0.12)` → `workspaceEdge`; the key cap's mono font → the browser's `monospace`; the 6px/10px bubble padding → theme spacing 0.75/1.25.
+
+**Found, not changed:**
+
+- The meter's percent lags the user's own last turn by one reply, since the relay reports the spend before the reply that carries it (`meterView.js`). Pre-existing, and the same in the old panel.
+- `PanelHeader.jsx` gained the tenant `actions` slot; it is shared with every panel, so another PR touching it will meet this line.
+
 ### Slice 8: Apps drawer (#2468)
 
 **Add:** `AppsDrawer.jsx` (280px; running with Stop, available, search; pinned column or collapsed 46px bar), the Apps button in `TopBar2` (hash `apps`), the phone sheet tenant. Reuse `AppsSlice`, `AppsPanel`, `AppsListing`, `useAppsRail`.
@@ -605,6 +654,14 @@ The spec planned a hide toggle per bar (`hiddenBars`, "Hide top bar" and "Hide b
 - The entry cue goes through the app's one snackbar, so a load's snackbar line can hide it, and it is said again on every entry.
 - On a phone an orbit drag on the scene starts with a pointer down there, so it clears the peeks like a tap.
 - While Present mode is on, the one Escape that leaves it stops at `document`, so `window` listeners other than the canvas's don't see it either: Street View's placing step (`WalkController#onKeyDown`) cancels on the next Escape, not this one.
+
+### Planned: #2487, selection chips named and pinned (not built)
+
+A selection chip will say what it holds: its element's name (the element crumb's rules, §2.1), with a short prefix or mark while it is the active selection and the name alone otherwise; an element with no name is "Selection <serial>", the serial counting up per page. A pin on the chip (its menu, or a pin button on hover) keeps it after the selection moves on; clicking a pinned chip selects its element again. Pinned chips sit with the active one in the bottom bar's right group. Built on `SelectionChip.jsx`; no change to selection itself. Open: D16 (overflow), D17 (several elements), D18 (where pins live).
+
+### Planned: #2488, a selection chip dragged into the chat or Notes (not built)
+
+A selection chip can be dragged into the chat's composer or a note's editor, where it becomes the text chip that highlights its element (`Components/Bot/RefChip.jsx` in the chat, the same ref in a note), keyed by the element's stable ref (`model-edit.md` §5.1), never an expressID. It is separate from a placemark: a chip names an element, a placemark marks a point. From a chip's menu a new issue (a note) can be opened with the chip in its body. Open: D19 (the keyboard and phone equivalent of the drag).
 
 ## 9. Related
 

@@ -1,6 +1,7 @@
 import React, {ReactElement, forwardRef} from 'react'
 import {IconButton} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
+import {shellIconSize} from './shellLayout'
 
 
 /**
@@ -12,11 +13,22 @@ import {useTheme} from '@mui/material/styles'
  * Forwards its ref to the button, for a dropdown to hang from
  * (BarDropdown).
  *
+ * Its icon is sized and inked here, per control group (Follow-up A, #2484):
+ * the mocks' glyph for its size (shellLayout.js#shellIconSize) in the
+ * theme's `action.active` ink, which is the mocks' icon colour in Day and
+ * the matching one in Night. Most of the shell's icons carry the global
+ * `.icon-share` class (Styles.jsx: 40px, `primary.contrastText`), which the
+ * old shell's buttons are drawn with and which stays as it is; the rule
+ * here is more specific than that class, so it wins only inside these
+ * buttons. While `isActive` the ink is left as it was, so an open panel's
+ * button keeps its current colour.
+ *
  * @property {string} label The accessible name and tooltip
  * @property {Function} onClick Called on click, Enter or Space
  * @property {number} size Its width and height in px; 44 on a phone
  * @property {boolean} [isActive] Its panel or tool is open
  * @property {boolean} [isPressed] For a toggle, whether it is on
+ * @property {number} [iconSize] The icon's size in px, when not its group's
  * @property {ReactElement} children The icon
  * @return {ReactElement}
  */
@@ -26,11 +38,13 @@ const ShellIconButton = forwardRef(function ShellIconButton({
   size,
   isActive = false,
   isPressed,
+  iconSize,
   children,
   sx = {},
   ...props
 }, ref) {
   const theme = useTheme()
+  const glyph = iconSize ?? shellIconSize(size)
   return (
     <IconButton
       ref={ref}
@@ -44,6 +58,12 @@ const ShellIconButton = forwardRef(function ShellIconButton({
         'height': size,
         'flex': '0 0 auto',
         'borderRadius': `${theme.shape.borderRadius}px`,
+        '& svg': {
+          width: glyph,
+          height: glyph,
+          fontSize: glyph,
+          ...(isActive ? {} : {fill: 'currentColor', color: theme.palette.action.active}),
+        },
         'backgroundColor': isActive ? theme.palette.secondary.selected : 'transparent',
         '&:hover': {
           backgroundColor: isActive ? theme.palette.secondary.selected : theme.palette.action.hover,
