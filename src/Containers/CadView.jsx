@@ -78,7 +78,7 @@ import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
 import SelectionHashWriter from './SelectionHashWriter'
 import {readSelectionHash, resolveSelectionRefs, selectionFitsLink} from './selectionHash'
-import RootLandscape from './RootLandscape'
+import ShellSwitch from './Shell/ShellSwitch'
 import ViewerContainer from './ViewerContainer'
 import {
   AUTH_SETTLE_GRACE_MS,
@@ -3501,8 +3501,10 @@ export default function CadView({
       {/* Not while walking (view-250): camera-controls are off then, so
           its snaps and drags would do nothing (codex on #2435). */}
       {viewer && isViewCubeVisible && !isTempIsolationModeOn && walkMode === 'off' && <ViewCube/>}
+      {/* RootLandscape, or the new shell under ?feature=shell2
+          (design/new/interface-shell.md §5); same props. */}
       {viewer && (
-        <RootLandscape
+        <ShellSwitch
           pathPrefix={pathPrefix}
           branch={modelPath.branch}
           selectWithShiftClickEvents={

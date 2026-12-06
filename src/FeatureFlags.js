@@ -34,6 +34,16 @@ export const flags = [
   // is invisible until flipped.
   // See design/new/conversational-cad.md §2.
   {name: 'workspace', isActive: false},
+  // The new app shell (epic interface-200, #2460): two bars of floating
+  // capsules over the canvas, one panel host and a sessions drawer replace
+  // RootLandscape's drawers and control groups. Its own flag, not
+  // `workspace`, so it burns in and rolls back without moving what already
+  // ships under `workspace`; it implies `workspace` (FEATURE_IMPLICATIONS
+  // below), whose state its sessions drawer reads. Where the shell is
+  // decided is ONE place, `utils/shell2Mode.js#shell2Reason`. Off while its
+  // slices land; the default-on and its `disableShell2` kill switch are
+  // rollout step 2 (design/new/interface-shell.md §5).
+  {name: 'shell2', isActive: false},
   // Open a model in-app instead of with a page load (open-205 Phase 1a, #2011,
   // #2021): `navigateToModel` (app/navigate.js) routes through react-router's
   // `navigate()` rather than `window.location.assign`, and the load the user
@@ -552,12 +562,19 @@ export const flags = [
  * Keep keys + values lower-cased; lookups go through the lowercased
  * caller-supplied name in `isFeatureEnabled`.
  */
-const FEATURE_IMPLICATIONS = {
+export const FEATURE_IMPLICATIONS = {
   glb: ['glbdraco', 'glbmeshopt', 'glbverbose', 'glbbatched', 'glbcollapse'],
   // The old name of the assistant (ai-workspace.md §13, D12), kept so
   // `?feature=bot` links open the same panel during the port. Remove the
   // alias once the Bot components are renamed (#1672).
   assist: ['bot'],
+  // The new shell is the workspace's chrome (interface-shell.md §5). Only
+  // a URL `?feature=shell2` implies it: when shell2 goes default-on through
+  // `isActive`, `workspace` has to go with it (D14).
+  // Known gap: a link carrying both `shell2` and `disableShell2` renders the
+  // old shell (`utils/shell2Mode.js` decides that) but still gets `workspace`
+  // through this implication. To be settled at rollout step 2 (spec §5).
+  workspace: ['shell2'],
 }
 
 
@@ -574,9 +591,13 @@ const FEATURE_IMPLICATIONS = {
  * `useExistInFeature` instead.
  *
  * @param {string} name Flag name (case-insensitive)
+ * @param {string} [search] A query string to read instead of
+ *     `window.location.search`, for a caller that has the router's
+ *     (`utils/shell2Mode.js` from `useSearchParams`, which a MemoryRouter
+ *     keeps apart from the window's)
  * @return {boolean}
  */
-export function isFeatureEnabled(name) {
+export function isFeatureEnabled(name, search) {
   if (!name) {
     return false
   }
@@ -587,10 +608,13 @@ export function isFeatureEnabled(name) {
     return true
   }
 
-  if (typeof window === 'undefined' || !window.location) {
-    return false
+  if (search === undefined) {
+    if (typeof window === 'undefined' || !window.location) {
+      return false
+    }
+    search = window.location.search
   }
-  const enabledFeatures = new URLSearchParams(window.location.search).get('feature')
+  const enabledFeatures = new URLSearchParams(search).get('feature')
   if (!enabledFeatures) {
     return false
   }

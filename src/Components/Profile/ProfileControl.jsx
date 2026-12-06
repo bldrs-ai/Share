@@ -9,13 +9,10 @@ import {
 import {useTheme} from '@mui/material/styles'
 import {captureException} from '@sentry/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
-import {AUTH_STEPS} from '../../Auth0/authFailureCodes'
 import {openAuthPopup} from '../../Auth0/authPopup'
 import {abandonGateLogin, startLogin} from '../../Auth0/gateLogin'
 import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
-import {reportAuthFailure} from '../../Auth0/reportAuthFailure'
 import {getRenderMode, setRenderMode as saveRenderMode} from '../../privacy/preferences'
-import {trackSubscriptionFromToken} from '../../app/subscriptionTracking'
 import {setUsageReportsPreference, usageReportsEnabled} from '../../app/accountUsage'
 import {VISITOR_KEY, hasGlobalPrivacyControl, isVisitorCountingOn, setVisitorCounting} from '../../privacy/visitorId'
 import useStore from '../../store/useStore'
@@ -26,6 +23,7 @@ import {LOOKS, DEFAULT_LOOK} from '../../model/looks'
 import {TooltipIconButton} from '../Buttons'
 import LoginDialog from './LoginDialog'
 import ManageProfile from './ManageProfile'
+import useRefreshAuthListener from './useRefreshAuthListener'
 import {goToSubscription} from './subscriptionNav'
 import {
   AccountBoxOutlined as AccountBoxOutlinedIcon,
@@ -60,7 +58,6 @@ import {reloadAfterCacheClear} from '../../app/navigate'
 export default function ProfileControl() {
   const isGoogleEnabled = useStore((state) => state.isGoogleEnabled)
   const appMetadata = useStore((state) => state.appMetadata)
-  const setAccessToken = useStore((state) => state.setAccessToken)
   const viewer = useStore((state) => state.viewer)
   const appPrefix = useStore((state) => state.appPrefix)
   const setAlert = useStore((state) => state.setAlert)
@@ -137,49 +134,7 @@ export default function ProfileControl() {
   }, [])
 
 
-  useEffect(() => {
-    /**
-     * @param {Event} event - The storage event
-     */
-    function handleStorageEvent(event) {
-      if (event.key === 'refreshAuth' && event.newValue === 'true') {
-        getAccessTokenSilently({
-          authorizationParams: {
-            audience: 'https://api.github.com/',
-            scope: 'openid profile email offline_access',
-          },
-          cacheMode: 'on',
-          useRefreshTokens: true,
-        })
-          .then((token) => {
-            localStorage.removeItem('refreshAuth')
-            setAccessToken(token)
-            // Every popup sign-in ends here — the reauth modal's included
-            // (BaseRoutes opens /popup-auth; PopupCallback sets refreshAuth).
-            // This token counts as FRESH for the subscription tracker even
-            // though it's read with cacheMode:'on': the popup shares the
-            // SDK's localstorage cache and, with the provider's default
-            // audience + this same scope, has just written its newly minted
-            // token under this exact cache key, so the claims are
-            // app_metadata as of the sign-in. That matters after a reauth:
-            // the now-settled status clears the tracker's marker, so a later
-            // lapse + resubscribe this browser never saw still counts.
-            // BaseRoutes' own fresh pass ran once at boot, before the reauth,
-            // and won't run again until a full page load.
-            // Like the popup `login` edge (useLoginTracking.js), this only
-            // happens where ProfileControl is mounted to hear the storage
-            // event; elsewhere the reset waits for the next full page load.
-            trackSubscriptionFromToken(token, {isFresh: true})
-          })
-          .catch((error) => {
-            console.error('Error refreshing token:', error)
-            reportAuthFailure(AUTH_STEPS.POPUP_COMPLETE, error)
-          })
-      }
-    }
-    window.addEventListener('storage', handleStorageEvent)
-    return () => window.removeEventListener('storage', handleStorageEvent)
-  }, [getAccessTokenSilently, setAccessToken])
+  useRefreshAuthListener()
 
   const onCloseMenu = () => setAnchorEl(null)
 

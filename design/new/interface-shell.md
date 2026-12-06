@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Nothing built yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slice 1 (the flag and the empty frame) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -267,20 +267,46 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 - `src/utils/shell2Mode.js`: `shell2Reason()` returns `'killSwitchStatic' | 'killSwitchUrl' | 'flag' | null` (static `disableShell2` first, as `spaModelNavMode.js` does, though the kill switch itself is added at rollout step 2; the predicate is written for it now), `isShell2On()`.
 - `src/Containers/Shell/useShell2.js`: `useShell2()` computes `isShell2On()` from `useSearchParams()` during render, so the first render already knows.
 - `src/Containers/Shell/ShellRoot.jsx`: props `{pathPrefix, branch, selectWithShiftClickEvents, deselectItems}`, the same four as `RootLandscape`. Layout: a row of `[SessionsSlot][Main]`, where `Main` stacks the canvas area with `TopBar2` absolutely positioned at its top, `BottomBar2` at its bottom and a `PanelSlot` on its right. `height: isMobile ? ${vh}px : 100vh` as `RootLandscape` does.
-- `src/Containers/Shell/TopBar2.jsx`, `BottomBar2.jsx`: empty capsules (`Capsule.jsx`, a `Paper` with `workspacePaper`, the hairline and the theme radius), `data-testid`s for each region.
+- `src/Containers/Shell/TopBar2.jsx`, `BottomBar2.jsx`: empty capsules (`Capsule.jsx`, a `Paper` with `workspacePaper`, the hairline and the theme radius), `data-testid`s for each region. Bar heights are in `shellLayout.js`.
+- `src/Containers/Shell/ShellSwitch.jsx`: `useShell2() ? <ShellRoot/> : <RootLandscape/>`, the choice as its own component so a unit test can say RootLandscape never rendered under the flag, not even once.
+- `src/Containers/Shell/ShellMounts.jsx`: the must-mount pieces below, outside `Main` (whose `pointer-events: none` they would inherit).
+- `src/Components/Notes/useNotesSync.js`: NotesControl's notes fetch, markers and hash selection, moved out of the control unchanged (planned for slice 2, needed here: a placemark link's marker comes from that fetch, so without it the slice's placemark E2E cannot pass).
 - `src/Containers/Shell/ShellRoot.spec.ts`.
 
 **Change:**
 
 - `src/FeatureFlags.js`: the `shell2` entry with a comment pointing here; `workspace: ['shell2']` in `FEATURE_IMPLICATIONS`.
 - `src/hooks/useExistInFeature.js`: the same implication.
-- `src/Containers/CadView.jsx` at the `RootLandscape` mount (line ~3505): `useShell2() ? <ShellRoot .../> : <RootLandscape .../>`, same props.
+- `src/Containers/CadView.jsx` at the `RootLandscape` mount (line ~3505): `<ShellSwitch .../>`, same props.
+- `src/FeatureFlags.js#isFeatureEnabled`: an optional query string to read instead of `window.location.search`, so `useShell2` can pass the router's (a MemoryRouter keeps the two apart in unit tests). Both `FEATURE_IMPLICATIONS` are exported for the test that they agree.
+- `src/Components/Notes/NotesControl.jsx`: calls `useNotesSync()` and draws its button.
 
-**Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`) until slice 6 brings the Bldrs menu. `NotesControl`'s fetch arrives in slice 2.
+**Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`; the shell mirrors `LogoMenu`'s dialog and close) until slice 6 brings the Bldrs menu; `NotesControl`'s fetch (`useNotesSync`, gated on `isNotesEnabled` as `OperationsGroup` gates the control) with the `i` hash kept in step, so a placemark link puts its marker down. A cold link's `#c:` is applied by `CadView#bindRoot` with or without `CameraControl`; what needs `CameraControl` is a `#c:` reached without a load (Back, Forward, a same-page link).
+
+Two more invisible effects live in the old shell's controls and are mounted here too, each with a hook that the old control and `ShellMounts` both call (as `useNotesSync` is):
+
+- The `refreshAuth` listener, `src/Components/Profile/useRefreshAuthListener.js`, moved unchanged out of `ProfileControl`. A popup sign-in (the anonymous-limit dialog, the reauth modal) ends in the popup, which sets `refreshAuth` and closes; this listener is the only place the page takes the token and tracks the subscription. Without it a popup sign-in never completes under `shell2`. Slice 3 (#2463) mounts `ProfileControl` in the top bar, which calls the same hook, and must remove `ShellMounts`' mount then, or the token is fetched and the subscription tracked twice per sign-in.
+- Recording the opened model in the workspace, `src/Components/Workspace/useRecordOpenedModel.js`, moved unchanged out of `ProjectsDrawer`. It lists the model under Ungrouped, or adds it to the project an armed "Add model" capture names and disarms the capture. Without it nothing lists an opened model and an armed capture is never consumed. Slice 6 (#2466, the Sessions drawer) takes it over.
+
+**Hashes not served until their slice.** With `?feature=shell2`, after slice 1 only `c`, `i` and `m` are live: `c` through `CameraControl` and the load, `m` and the notes fetch behind `i` through `useNotesSync`. (`about` also opens the first-visit dialog on load, because the store opens About for an `#about:` link; its menu and hash writes wait for slice 6.) Every other prefix in §3.5 does nothing until the slice that owns its control lands:
+
+| Prefix | Back in | Why that slice |
+|---|---|---|
+| `p` | slice 3 | `PropertiesButton`, hash `p` |
+| `login` | slice 3 | `ProfileControl` in the top bar owns the login dialog |
+| `share` | slice 3 | `ShareControl` (Disabled until hosted, so the dialog itself may wait for it) |
+| `cp` | slice 4 | the Cut card in the view card |
+| `n`, `s` | slice 5 | the path dropdown's tree and search |
+| `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
+| `bot` | slice 7 | the chat panel |
+| `apps` | slice 8 | the Apps drawer |
+| `v` | no slice names it | §2.1 gives the source chip the Versions list and D13 leaves its re-homing to #1670; slice 3 builds the chip but lists no Versions panel. Treat as unclaimed until a slice or #1670 takes it. |
+| `open` | no slice names it | The Open dialog is not listed in any slice; slice 6 only opens a model from the drawer. Unclaimed. |
+| `ic` | slice 2, by implication | A comment lives in the Notes panel; no slice says so. |
 
 **Unit tests:** `shell2Mode.test.js` (each reason, the static kill switch beating a URL flag); `ShellRoot.test.jsx` (renders the regions; does not render `RootLandscape`); the implication in both mirrors (a test that the two `FEATURE_IMPLICATIONS` agree, if none exists).
 
-**E2E** (`ShellRoot.spec.ts`, `describeMobileAndDesktop`): with `?feature=shell2`, the frame's test ids are visible and `RootLandscape-RootStack` is absent; the model loads; a `#c:` link restores the camera; a placemark link shows its marker. Without the flag, `RootLandscape-RootStack` is present.
+**E2E** (`ShellRoot.spec.ts`, `describeMobileAndDesktop`): with `?feature=shell2`, the frame's test ids are visible and `RootLandscape-RootStack` is absent; the model loads; the canvas takes the pointer between capsules; an alert and the loading backdrop show; a `#c:` link restores the camera, cold and on the same page; a placemark link (`#m:…;i:`, opened cold so Notes starts open) shows its marker; a first visit gets About. Without the flag, `RootLandscape-RootStack` is present.
 
 **Stop and ask** if any existing spec changes, or if a must-mount piece depends on `RootLandscape`'s DOM.
 
@@ -291,7 +317,7 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 - `src/store/ShellSlice.js`: `openPanels: string[]`, `pinnedPanels: string[]`, `panelWidths: {[id]: number}`, `minimizedPanels: string[]`, `sheetHeight: 'half' | 'full'`; actions `openPanel(id)`, `closePanel(id)`, `pinPanel(id)`, `unpinPanel(id)`, `setPanelWidth(id, px)` (clamps to 180–560), `toggleMinimized(id)`, `setSheetHeight(h)`. Phone: `openPanel` replaces any open sheet.
 - `src/Containers/Shell/PanelHeader.jsx`: title, Pin/Unpin, Minimize/Restore, Close; props `{id, title, isPinned, isMinimized}`.
 - `src/Containers/Shell/PanelHost.jsx` (desktop: floating stack and the pinned column, resize handle with 16px arrow steps) and `PanelSheet.jsx` (phone: half/full, drag handle). A panel registry maps ids to `{title, render}` so later slices add tenants without editing the host.
-- Notes tenant: `NotesPanel` in the host; a Notes button in `TopBar2` (only for a GitHub model, as `NotesControl` decides today) driving hash `i` through `useHashState`. Mount `NotesControl`'s fetch-and-markers effect in `ShellRoot` (extract it to a hook, `useNotesSync`, if mounting the control would draw its button).
+- Notes tenant: `NotesPanel` in the host; a Notes button in `TopBar2` (only for a GitHub model, as `NotesControl` decides today) driving hash `i` through `useHashState`. `NotesControl`'s fetch-and-markers work is already `useNotesSync`, mounted by `ShellMounts` since slice 1; the Notes button replaces that mount's hash handling.
 
 **Unit tests:** `ShellSlice.test.js` (clamp, phone replace, pin/unpin), `PanelHost.test.jsx`.
 

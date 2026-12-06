@@ -1,0 +1,64 @@
+import React, {ReactElement} from 'react'
+import {Box, Stack} from '@mui/material'
+import {useIsMobile} from '../../Components/Hooks'
+import useStore from '../../store/useStore'
+import BottomBar2 from './BottomBar2'
+import ShellMounts from './ShellMounts'
+import TopBar2 from './TopBar2'
+import {barHeights} from './shellLayout'
+
+
+/**
+ * The new app shell's root (`?feature=shell2`, epic interface-200 #2460;
+ * design/new/interface-shell.md). CadView mounts it in RootLandscape's
+ * place (ShellSwitch), with the same props.
+ *
+ * Layout (§8 Slice 1): a row of `[sessions slot][main]`, where main holds
+ * the top bar at its top, the bottom bar at its bottom and the panel slot
+ * on its right, all over the canvas. The viewer (#viewer-container) is
+ * CadView's, absolutely positioned before this root, so:
+ * - the root and the sessions slot are in normal flow, which paints under
+ *   the positioned viewer, as RootLandscape's root does;
+ * - main is positioned, so the bars inside it can be placed against it and
+ *   paint over the viewer, and is `pointer-events: none` so the canvas
+ *   keeps the pointer everywhere but on a capsule (Capsule turns them back
+ *   on for itself).
+ * ShellMounts stays outside main: pointer-events are inherited, and the
+ * debug dock, walk controls and alerts must take clicks.
+ *
+ * Slice 1 leaves the slots empty: the sessions drawer is slice 6 (#2466),
+ * the panel host slice 2 (#2462).
+ *
+ * @property {string} pathPrefix App path prefix
+ * @property {string} branch For version
+ * @property {Function} selectWithShiftClickEvents For multi-select by the tree
+ * @property {Function} deselectItems deselects currently selected element
+ * @return {ReactElement}
+ */
+export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvents, deselectItems}) {
+  const isMobile = useIsMobile()
+  const vh = useStore((state) => state.vh)
+  const bars = barHeights(isMobile)
+  return (
+    <Stack
+      direction='row'
+      alignItems='stretch'
+      sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
+      data-testid='ShellRoot'
+    >
+      <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'/>
+      <Box
+        sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
+        data-testid='ShellRoot-Main'
+      >
+        <TopBar2/>
+        <Box
+          sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0}}
+          data-testid='ShellRoot-PanelSlot'
+        />
+        <BottomBar2/>
+      </Box>
+      <ShellMounts/>
+    </Stack>
+  )
+}
