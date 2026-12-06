@@ -157,3 +157,45 @@ export const DRAWER_MENU_WIDTH = 220
 
 /** The gap around the Sessions drawer's search field, above and below it */
 export const SESSIONS_SEARCH_PAD = 4
+
+
+/**
+ * The floating chat's height on a desktop (§2.6 gives its width, 440px,
+ * not its height). The tallest of the shell's other floating surfaces is
+ * the 420px path dropdown; the chat takes PANEL_WIDTH_MAX's 560px so a
+ * reply and the input fit together, and never more than the space between
+ * the bars.
+ */
+export const CHAT_FLOAT_HEIGHT = 560
+
+
+/** The full-scene veil's opacity slider's width in the chat's header */
+export const CHAT_VEIL_SLIDER_WIDTH = 96
+
+
+/** The veil's opacity slider moves in steps of this much (of 0 to 1) */
+export const CHAT_VEIL_SLIDER_STEP = 0.05
+
+
+/** The bld chip's widest on a desktop: its summary ellipsizes past it */
+export const BLD_CHIP_MAX_WIDTH = 360
+
+
+/**
+ * The usage meter's width in the bld chip with the chat open, from the
+ * Vision menu's 240px less the chip's own label: the meter's sentence fits
+ * on one line at caption size.
+ */
+export const BLD_METER_WIDTH = 200
+
+
+/** The most characters of the last reply the bld chip shows before it ellipsizes */
+export const BLD_SUMMARY_MAX_CHARS = 80
+
+
+/** The chip's model settings dropdown: the width of the bars' other panels (the path dropdown, Properties) */
+export const BLD_SETTINGS_WIDTH = PATH_DROPDOWN_WIDTH
+
+
+/** The bld chip's `/` key cap: its side, a desktop chip's inner height less the capsule's padding */
+export const BLD_KEY_CAP_SIZE = 18

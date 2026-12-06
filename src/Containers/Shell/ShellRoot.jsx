@@ -1,14 +1,17 @@
 import React, {ReactElement} from 'react'
 import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
+import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
 import BottomBar2 from './BottomBar2'
+import ChatPanel from './ChatPanel'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import SessionsDrawer from './SessionsDrawer'
 import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
 import {ViewHostsProvider} from './viewHosts'
+import {ChatHostProvider} from './chatHost'
 import {barHeights} from './shellLayout'
 
 
@@ -42,6 +45,12 @@ import {barHeights} from './shellLayout'
  * content is owned in ShellMounts and drawn into the card in the bottom
  * bar, or the sheet in the panel slot (viewHosts.jsx).
  *
+ * ChatHostProvider (slice 7, #2467) does the same for the chat: its one
+ * BotChat is owned in ShellMounts and moved into the desktop frame
+ * (ChatPanel, in main before the panel slot so the right-hand panels and
+ * the bars paint over it) or the phone sheet (chatHost.jsx). Both only
+ * where `assist` is on.
+ *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
  * @property {Function} selectWithShiftClickEvents For multi-select by the tree
@@ -52,32 +61,36 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const isMobile = useIsMobile()
   const vh = useStore((state) => state.vh)
   const bars = barHeights(isMobile)
+  const isAssistOn = useExistInFeature('assist')
   return (
     <ViewHostsProvider>
-      <Stack
-        direction='row'
-        alignItems='stretch'
-        sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
-        data-testid='ShellRoot'
-      >
-        <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
-          <SessionsDrawer/>
-        </Box>
-        <Box
-          sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
-          data-testid='ShellRoot-Main'
+      <ChatHostProvider>
+        <Stack
+          direction='row'
+          alignItems='stretch'
+          sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
+          data-testid='ShellRoot'
         >
-          <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
-          <Box
-            sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
-            data-testid='ShellRoot-PanelSlot'
-          >
-            {isMobile ? <PanelSheet/> : <PanelHost/>}
+          <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
+            <SessionsDrawer/>
           </Box>
-          <BottomBar2 deselectItems={deselectItems}/>
-        </Box>
-        <ShellMounts/>
-      </Stack>
+          <Box
+            sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
+            data-testid='ShellRoot-Main'
+          >
+            <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
+            {isAssistOn && <ChatPanel/>}
+            <Box
+              sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
+              data-testid='ShellRoot-PanelSlot'
+            >
+              {isMobile ? <PanelSheet/> : <PanelHost/>}
+            </Box>
+            <BottomBar2 deselectItems={deselectItems}/>
+          </Box>
+          <ShellMounts/>
+        </Stack>
+      </ChatHostProvider>
     </ViewHostsProvider>
   )
 }

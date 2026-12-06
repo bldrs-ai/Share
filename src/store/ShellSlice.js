@@ -36,6 +36,25 @@ export const PANEL_WIDTH_DEFAULT = 304
 export const PANEL_COLUMN_RIGHT = 'right'
 
 
+/**
+ * The chat's `panelWidths` key (§2.6, Slice 7): the chat sizes apart from
+ * the right-hand stack, from its own edge on the left.
+ */
+export const PANEL_COLUMN_CHAT = 'chat'
+
+
+/** The chat's width on a desktop before the user resizes it (§2.6: 440px). */
+export const CHAT_WIDTH_DEFAULT = 440
+
+
+/**
+ * The full-scene chat's veil (§2.6): how opaque it starts, from 0 (the
+ * model shows through untouched) to 1 (hidden). The spec gives no value;
+ * this one keeps the model visible behind the text.
+ */
+export const CHAT_VEIL_OPACITY_DEFAULT = 0.85
+
+
 /** A phone sheet at 46% of the height. */
 export const SHEET_HALF = 'half'
 
@@ -50,6 +69,15 @@ export const VIEW_CARD_CUT = 'cut'
 
 /** The Display card (`viewCard`), and the phone's Display panel id. */
 export const VIEW_CARD_DISPLAY = 'display'
+
+
+/**
+ * @param {object} state Store state
+ * @return {number} the desktop chat's width in px
+ */
+export function chatWidthOf(state) {
+  return state.panelWidths[PANEL_COLUMN_CHAT] ?? CHAT_WIDTH_DEFAULT
+}
 
 
 /**
@@ -71,6 +99,8 @@ export default function createShellSlice(set) {
     openPanels: [],
     pinnedPanels: [],
     minimizedPanels: [],
+    // The chat's width joins under PANEL_COLUMN_CHAT once resized; read it
+    // with chatWidthOf, which supplies the default until then.
     panelWidths: {[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT},
     sheetHeight: SHEET_HALF,
     // The bottom bar's view card (§2.3, Slice 4): VIEW_CARD_CUT,
@@ -88,6 +118,19 @@ export default function createShellSlice(set) {
     // The Bldrs menu's Shortcuts dialog (D7). Here rather than in the menu,
     // which is mounted only while open: ShellMounts draws the dialog.
     isShortcutsVisible: false,
+    // The chat's chrome (§2.6, Slice 7). Whether it is open is BotSlice's
+    // `isBotVisible`, which the `bot` hash and both shells share; these say
+    // how a desktop draws it: pinned as a column on the left, minimized to
+    // its header, or full-scene over a veil whose opacity is the last. A
+    // phone draws the chat as a sheet and ignores them.
+    isChatPinned: false,
+    isChatMinimized: false,
+    isChatFullScene: false,
+    chatVeilOpacity: CHAT_VEIL_OPACITY_DEFAULT,
+    // Bumped by `/` and the bld chip to ask the chat to focus its input once
+    // it is drawn (Shell/ChatPanel.jsx#ChatSession); a counter, so a second
+    // ask while open still focuses.
+    chatFocusRequest: 0,
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -154,5 +197,14 @@ export default function createShellSlice(set) {
     setSessionsQuery: (query) => set(() => ({sessionsQuery: query})),
     setIsRecentsCollapsed: (is) => set(() => ({isRecentsCollapsed: is})),
     setIsShortcutsVisible: (is) => set(() => ({isShortcutsVisible: is})),
+
+    // Pinning and unpinning restore a minimized chat, as a pinned panel's
+    // Unpin does.
+    setIsChatPinned: (is) => set(() => ({isChatPinned: is, isChatMinimized: false})),
+    setIsChatMinimized: (is) => set(() => ({isChatMinimized: is})),
+    setIsChatFullScene: (is) => set(() => ({isChatFullScene: is})),
+    // Clamped to [0, 1].
+    setChatVeilOpacity: (opacity) => set(() => ({chatVeilOpacity: Math.max(0, Math.min(1, opacity))})),
+    requestChatFocus: () => set((state) => ({chatFocusRequest: state.chatFocusRequest + 1})),
   }
 }

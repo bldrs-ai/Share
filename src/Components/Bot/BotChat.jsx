@@ -49,7 +49,9 @@ import {
   assistModelChoice,
   isUserChosenModel,
 } from './assistModelChoice'
+import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
 import {assistScope} from './assistSessionKey'
+import {noteAssistUsage} from './assistUsage'
 import {
   assistAuth,
   assistChat,
@@ -135,9 +137,17 @@ export function stepLimitMessage(steps) {
  * JSON-in-a-code-block protocol are gone: the model acts only through the
  * tool registry, whose tools validate their input and return JSON summaries.
  *
+ * The new shell (`?feature=shell2`, Shell/ChatPanel.jsx) hosts this panel
+ * with `isHosted`, which changes only how the reply is sent and where the
+ * meter is (design/new/interface-shell.md §2.6): on a desktop no Send button
+ * (Enter sends; Stop stays) and no meter here, since the bld chip shows it;
+ * on a phone the Send button is disabled while the input is empty. The
+ * session, the chat and everything else are the same either way.
+ *
+ * @property {boolean} [isHosted] Hosted by the new shell's chat
  * @return {ReactElement}
  */
-export default function BotChat() {
+export default function BotChat({isHosted = false}) {
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
   // The hosted transport reads the sign-in at each request (assistState.js).
   const {isAuthenticated, isLoading, user, getAccessTokenSilently} = useAuth0()
@@ -159,7 +169,19 @@ export default function BotChat() {
   const isStreaming = streamingTurn !== null
   const isPaused = paused !== null && Number.isFinite(paused.notBefore)
   const quotaActions = useQuotaActions()
-  const [input, setInput] = useState('')
+  // The draft outlives the panel (assistDraft.js), per model and sign-in.
+  // Read once, on mount: while mounted the input is the panel's own, as it
+  // always was, so a model change with the panel open keeps what is typed,
+  // and each change is written under the session it was typed in.
+  const userSub = user?.sub ?? null
+  const draftKey = assistDraftKey({modelRoute, scope: assistScope({isAuthenticated, userSub})})
+  const draftKeyRef = useRef(draftKey)
+  draftKeyRef.current = draftKey
+  const [input, setInputState] = useState(() => readAssistDraft(draftKey))
+  const setInput = useCallback((text) => {
+    setInputState(text)
+    writeAssistDraft(draftKeyRef.current, text)
+  }, [])
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   // The out-of-credits dialog, `{tier, refusal}`, or null when closed.
   // `refusal` is `{id, count}` when relay refusals opened (or re-opened) it:
@@ -191,7 +213,6 @@ export default function BotChat() {
   // once Auth0 has settled: a reload's first, signed-out render must not
   // read as a sign-out. Its first call restores the chat and any paused
   // turn; a sign-in change later sends a paused turn at once on the new tier.
-  const userSub = user?.sub ?? null
   useEffect(() => {
     if (!isLoading) {
       attachAssistSession({modelRoute, scope: assistScope({isAuthenticated, userSub})})
@@ -254,14 +275,14 @@ export default function BotChat() {
     }
     setInput('')
     void submitTurn(content)
-  }, [input, isStreaming, undoPending, paused])
+  }, [input, isStreaming, undoPending, paused, setInput])
 
   const handleCancelPaused = useCallback(() => {
     const text = cancelPausedTurn()
     if (text !== null) {
       setInput(text)
     }
-  }, [])
+  }, [setInput])
 
   const handleStop = useCallback(() => {
     assistChat.update((chat) => ({...chat, stoppedTurn: chat.streamingTurn}))
@@ -272,7 +293,7 @@ export default function BotChat() {
     forgetAssistConversation()
     newAssistChat()
     setInput('')
-  }, [])
+  }, [setInput])
 
   // Undo is a stack (assist/session.ts): only the newest undoable step
   // offers it, and undoing it may take newer steps with it via the API, so
@@ -423,8 +444,9 @@ export default function BotChat() {
         <Box ref={messagesEndRef} data-testid='BotChat-MessagesEnd' sx={{height: '1px', width: '100%'}}/>
       </Stack>
 
-      {/* Hosted only: with the user's own key, Bldrs' credits aren't what's spent. */}
-      {credits && !apiKey && (
+      {/* Hosted only: with the user's own key, Bldrs' credits aren't what's spent.
+          In the new shell's desktop chat the bld chip shows it instead. */}
+      {credits && !apiKey && !(isHosted && !isMobile) && (
         <CreditsMeter credits={credits} onMore={() => setCreditsDialog({tier: credits.tier, refusal: null})}/>
       )}
 
@@ -440,7 +462,8 @@ export default function BotChat() {
           fullWidth
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => event.key === 'Enter' && handleSend()}
+          // Not while an IME composes: that Enter commits the candidate.
+          onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && handleSend()}
           placeholder='Type a message…'
           inputProps={{'aria-label': 'Message the assistant'}}
           sx={{
@@ -461,10 +484,10 @@ export default function BotChat() {
           >
             <StopIcon/>
           </IconButton>
-        ) : (
+        ) : !(isHosted && !isMobile) && (
           <IconButton
             onClick={handleSend}
-            disabled={undoPending || paused !== null}
+            disabled={undoPending || paused !== null || (isHosted && input.trim() === '')}
             color='primary'
             aria-label='Send'
             data-testid='BotChat-SendButton'
@@ -640,6 +663,11 @@ async function runTurn({text, turn, conversationId}) {
             refusal = {resumeAt: event.resumeAt, tier: event.tier ?? null}
             continue
           }
+        }
+        if (event.type === 'usage') {
+          // The send's tokens, for the new shell's chat (assistUsage.js);
+          // applyEvent leaves the bubbles alone for it.
+          noteAssistUsage(conversationId, event)
         }
         update((chat) => ({
           ...chat,

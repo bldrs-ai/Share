@@ -43,7 +43,10 @@ export default function PanelHost() {
   // body that stops rendering while minimized, would remount it. The sort is
   // stable: pinned first, each group in the order opened.
   const isPinnedId = (id) => pinnedPanels.includes(id)
-  const shown = openPanels.filter((id) => PANELS[id])
+  // A phone-only tenant (the chat, drawn on a desktop as its own frame) is
+  // never drawn here, even for the frame in which a phone's sheet carried
+  // over a resize is still open (ShellMounts#DesktopChatSync closes it).
+  const shown = openPanels.filter((id) => PANELS[id] && !PANELS[id].isPhoneOnly)
   const stack = [...shown.filter(isPinnedId), ...shown.filter((id) => !isPinnedId(id))]
   const lastPinned = stack.filter(isPinnedId).at(-1)
   return (
@@ -139,21 +142,29 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
 
 
 /**
- * The stack's resize handle, on a panel's left edge (the mocks' `resizer`
- * with `sign` -1): drag it, or focus it and press Left to widen or Right to
- * narrow by RESIZE_STEP. A focusable separator (a `div`: a button can't carry
- * the role) that reports its width to assistive
- * tech; ShellSlice clamps the width.
+ * A panel's resize handle: by default the right-hand stack's, on a panel's
+ * left edge (the mocks' `resizer` with `sign` -1), where dragging it, or
+ * focusing it and pressing Left, widens by RESIZE_STEP and Right narrows.
+ * The chat (slice 7, ChatPanel.jsx) puts one on its right edge for its own
+ * column (`column`, `edge: 'right'`), where the keys and the drag run the
+ * other way. A focusable separator (a `div`: a button can't carry the role)
+ * that reports its width to assistive tech; ShellSlice clamps the width.
  *
  * Only the keys it handles are taken, on its own element (no global
  * listener, §3.4); every other key goes on as before.
  *
  * @property {string} title The panel's title, for the handle's name
+ * @property {string} [column] The `panelWidths` key it sizes
+ * @property {string} [edge] 'left' (the right-hand stack's) or 'right'
+ * @property {number} [defaultWidth] The width while `panelWidths` has none
+ *   for `column` yet
  * @return {ReactElement}
  */
-function ResizeHandle({title}) {
+export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left', defaultWidth}) {
   const theme = useTheme()
-  const width = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
+  const width = useStore((state) => state.panelWidths[column] ?? defaultWidth)
+  // +1 where moving the handle right widens the panel (a right edge).
+  const sign = edge === 'right' ? 1 : -1
   const setPanelWidth = useStore((state) => state.setPanelWidth)
   // The drag's start, while the pointer is down.
   const drag = useRef(null)
@@ -168,18 +179,18 @@ function ResizeHandle({title}) {
   }
   const onPointerMove = (event) => {
     if (drag.current) {
-      // The handle is on the left edge: moving it left widens the stack.
-      setPanelWidth(PANEL_COLUMN_RIGHT, drag.current.width - (event.clientX - drag.current.x))
+      // On a left edge moving it left widens the panel; on a right edge, right.
+      setPanelWidth(column, drag.current.width + (sign * (event.clientX - drag.current.x)))
     }
   }
   const onPointerEnd = () => {
     drag.current = null
   }
   const onKeyDown = (event) => {
-    const steps = {ArrowLeft: RESIZE_STEP, ArrowRight: -RESIZE_STEP}
+    const steps = {ArrowLeft: -sign * RESIZE_STEP, ArrowRight: sign * RESIZE_STEP}
     if (event.key in steps) {
       event.preventDefault()
-      setPanelWidth(PANEL_COLUMN_RIGHT, width + steps[event.key])
+      setPanelWidth(column, width + steps[event.key])
     }
   }
   return (
@@ -203,7 +214,7 @@ function ResizeHandle({title}) {
       sx={{
         'position': 'absolute',
         'top': 0,
-        'left': 0,
+        [edge]: 0,
         'width': RESIZE_HANDLE_WIDTH,
         'height': '100%',
         'p': 0,

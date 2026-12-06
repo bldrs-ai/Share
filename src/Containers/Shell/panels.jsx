@@ -5,6 +5,8 @@ import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
 import VersionsPanel from '../../Components/Versions/VersionsPanel'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import ChatPanelBody from './ChatPanelBody'
+import {CHAT_TITLE} from './chatState'
 import ViewCardBody from './ViewCardBody'
 
 
@@ -29,6 +31,13 @@ export const PANEL_DISPLAY = VIEW_CARD_DISPLAY
 
 
 /**
+ * The chat's phone sheet (§2.4, §2.6). A desktop draws the chat in its own
+ * frame (ChatPanel.jsx) and never in the host (ShellMounts#DesktopChatSync).
+ */
+export const PANEL_CHAT = 'chat'
+
+
+/**
  * NavTreeAndVersionsDrawer's gate: a GitHub route (`repo` set). The home
  * model's `/share/v/p/` route enables Versions but has no repo. One
  * definition for the registry and ShellMounts#VersionsSync.
@@ -43,7 +52,7 @@ export function isVersionsPanelEnabled(state) {
 
 /**
  * The panel host's tenants (design/new/interface-shell.md §2.4, Slice 2):
- * id → `{title, render, isEnabled}`. PanelHost and PanelSheet draw whatever
+ * id → `{title, render, isEnabled, isPhoneOnly}`. PanelHost and PanelSheet draw whatever
  * `openPanels` names from here, so a later slice adds a tenant with an
  * entry and a usePanelSync call, without editing the host.
  *
@@ -53,6 +62,8 @@ export function isVersionsPanelEnabled(state) {
  *   not drawn even if open, as the old shell's drawers gate each panel on
  *   its `is*Enabled` flag (§3.1). Notes: NotesAndPropertiesDrawer and
  *   OperationsGroup gate on `isNotesEnabled` (a GitHub model).
+ * - `isPhoneOnly` (optional): drawn as a phone's sheet only; the desktop
+ *   host (PanelHost) never draws it.
  */
 export const PANELS = {
   [PANEL_NOTES]: {
@@ -95,6 +106,21 @@ export const PANELS = {
     title: 'Display',
     render: () => <ViewCardBody card={VIEW_CARD_DISPLAY}/>,
     isEnabled: () => true,
+  },
+  // A phone's chat (§2.6), kept in step with `isBotVisible` by
+  // ShellMounts#PhoneChatSync, which is mounted only where `assist` is on;
+  // so the gate is that mount, not a store flag. The body is the element
+  // the one BotChat is moved into (ChatPanel.jsx#ChatSession), so a switch
+  // to the desktop frame doesn't remount the chat.
+  // `isPhoneOnly`: the desktop host skips it. Were it drawn there for the
+  // one frame before DesktopChatSync closes it, its body would register as
+  // the newest chat host and BotChat would move into the right-hand column
+  // and back (chatHost.jsx).
+  [PANEL_CHAT]: {
+    title: CHAT_TITLE,
+    render: () => <ChatPanelBody/>,
+    isEnabled: () => true,
+    isPhoneOnly: true,
   },
 }
 

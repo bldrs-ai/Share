@@ -2,6 +2,7 @@ import {v4 as uuid} from 'uuid'
 import {createMemoryConversationStore, createSessionKeyStore} from '../../assist'
 import {AI_TIERS} from '../../quota/aiCredits'
 import {METER_TOKEN_KEY, forgetMeterLink} from '../../quota/meterToken'
+import {resetAssistDrafts} from './assistDraft'
 import {assistModelChoice, hostedModelFor} from './assistModelChoice'
 
 
@@ -316,6 +317,7 @@ export function resetAssistChat() {
   resetAssistCredits()
   assistCreditsWall.update(() => null)
   assistChat.update(() => initialChat())
+  resetAssistDrafts()
 }
 
 
