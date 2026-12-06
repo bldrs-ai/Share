@@ -1,5 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
-import {useLocation, useNavigate} from 'react-router-dom'
+import {useLocation} from 'react-router-dom'
 import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
@@ -12,18 +12,18 @@ import {
   Search as SearchIcon,
   ViewSidebar as ViewSidebarIcon,
 } from '@mui/icons-material'
-import {navigateToModel} from '../../app/navigate'
 import {useIsMobile} from '../../Components/Hooks'
-import {groupByProject} from '../../Components/Workspace/groupByProject'
+import {RECENTS_NEWEST_FIRST, groupByProject} from '../../Components/Workspace/groupByProject'
 import NewProjectDialog from '../../Components/Workspace/NewProjectDialog'
 import {currentModelPathOf} from '../../Components/Workspace/useRecordOpenedModel'
+import useWorkspaceDrawerActions from '../../Components/Workspace/useWorkspaceDrawerActions'
 import workspaceModelLabel from '../../Components/Workspace/workspaceModelLabel'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
 import BldrsMenu from './BldrsMenu'
 import ShellIconButton from './ShellIconButton'
-import {SESSIONS_DRAWER_ID, SESSIONS_TOGGLE_ID} from './SessionsToggle'
+import {SESSIONS_DRAWER_ID, focusSessionsToggle} from './SessionsToggle'
 import {
   BAR_HEIGHT_PHONE,
   BAR_INSET,
@@ -49,20 +49,28 @@ import {
  * models opened outside a project as Recents. Session rows, New session,
  * session marks and the current-session tag wait for #2193 / #1672.
  *
- * - A model row opens its model through the same in-app open as
- *   ProjectsDrawer (`navigateToModel`), disarming an "Add model" capture
- *   first as ProjectsDrawer's project rows do. On a phone the drawer closes
- *   on that pick, and on "Add model".
- * - "Add model" arms ProjectsDrawer's capture and opens the Open dialog,
- *   which ShellMounts draws; recording the opened model is ShellMounts'
- *   ModelRecorder (useRecordOpenedModel). Both stay there, not here: this
- *   drawer is unmounted while closed, and the dialog, a cold `#open:` link
- *   and the recording must work with it closed.
+ * - A row does what ProjectsDrawer's does, through the same hook
+ *   (Components/Workspace/useWorkspaceDrawerActions.js): a model row opens
+ *   its model with the in-app open, disarming an "Add model" capture first
+ *   (every row here; ProjectsDrawer's Ungrouped rows keep it, the hook says
+ *   why), and "Add model" arms the capture and opens the Open dialog. On a
+ *   phone the drawer closes on either pick.
+ * - The Open dialog is ShellMounts', and recording the opened model is
+ *   ShellMounts' ModelRecorder (useRecordOpenedModel). Both stay there, not
+ *   here: this drawer is unmounted while closed, and the dialog, a cold
+ *   `#open:` link and the recording must work with it closed.
  * - Removing an entry closes its model as ProjectsDrawer's removals do
  *   (useRemoveWorkspaceEntries, #2455).
- * - Escape inside closes it and gives focus back to the toggle. A menu or
- *   dialog opened from inside takes its own Escape first (BarDropdown and
- *   MUI's Dialog stop it), so one press closes one thing.
+ *
+ * Its own effect is focus (§3.4, the keyboard rules in Slice 6's notes): on
+ * open, on both form factors, focus moves to its collapse button, its first
+ * control (not the search field, whose keyboard would cover a phone's list).
+ * On a close by Escape (here or on the toggle), by the toggle or by the
+ * collapse button, or a phone's close on a model pick, focus goes back to
+ * the toggle; after "Add model" the Open dialog takes it and hands it back
+ * to the toggle on a phone. A menu or dialog opened from inside takes its
+ * own Escape first (BarDropdown and MUI's Dialog stop it), so one press
+ * closes one thing.
  *
  * Its search text and Recents' collapse are ShellSlice's and the projects'
  * collapse is WorkspaceSlice's, so closing the drawer or crossing the phone
@@ -95,36 +103,32 @@ function OpenSessionsDrawer() {
   const removeWorkspaceProject = useStore((state) => state.removeWorkspaceProject)
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
-  const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
-  const armWorkspaceCapture = useStore((state) => state.armWorkspaceCapture)
-  const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
-  const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
   const isMobile = useIsMobile()
   const theme = useTheme()
   const location = useLocation()
-  const navigate = useNavigate()
   const removeEntries = useRemoveWorkspaceEntries()
+  const actions = useWorkspaceDrawerActions()
   const currentModelPath = currentModelPathOf(location.pathname)
   const collapseRef = useRef(null)
 
-  // A phone's drawer covers the screen, so focus moves into it when it
-  // opens (to its collapse button, not the search field, whose keyboard
-  // would cover the list). A desktop's is a column beside the model, and
-  // focus stays on the toggle.
+  // Focus moves into the drawer when it opens, on both form factors: the
+  // toggle comes after the drawer in the DOM, so with focus left on it Tab
+  // would walk away from the drawer. To the collapse button, its first
+  // control, not the search field, whose keyboard would cover a phone's
+  // list. This mounts on open (SessionsDrawer draws it only while open), so
+  // a resize while open leaves focus where it is.
   useEffect(() => {
-    if (isMobile) {
-      collapseRef.current?.focus()
-    }
-    // On open only: a resize while open leaves focus where it is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    collapseRef.current?.focus()
   }, [])
 
   const groups = groupByProject({
     projects: workspaceProjects,
     ungrouped: ungroupedModels,
     expandedProjectIds,
+    // The mocks' Recents: what was opened last is what is looked for.
+    recentsOrder: RECENTS_NEWEST_FIRST,
     isRecentsCollapsed,
     query,
     labelOf: workspaceModelLabel,
@@ -134,24 +138,26 @@ function OpenSessionsDrawer() {
 
   const close = () => {
     setIsOpen(false)
-    document.getElementById(SESSIONS_TOGGLE_ID)?.focus()
+    focusSessionsToggle()
   }
   // A phone's drawer is the whole screen, so a pick that takes the user
-  // somewhere (a model, the Open dialog) closes it (§2.5).
-  const closeOnPhone = () => {
+  // somewhere (a model, the Open dialog) closes it (§2.5). Focus goes to the
+  // toggle rather than to the body with the removed row.
+  const openModel = (path) => {
+    actions.openModel(path)
     if (isMobile) {
-      setIsOpen(false)
+      close()
     }
   }
-  const openModel = (path) => {
-    disarmWorkspaceCapture()
-    navigateToModel(path, navigate)
-    closeOnPhone()
-  }
+  // On a phone the toggle takes focus BEFORE the dialog opens: MUI's dialog
+  // hands focus back on close to whatever had it as it opened, and the Add
+  // model row is gone with the drawer by then. On a desktop the drawer stays
+  // and the row gets it back.
   const addModel = (projectId) => {
-    armWorkspaceCapture(projectId, location.pathname)
-    setIsOpenModelVisible(true)
-    closeOnPhone()
+    if (isMobile) {
+      close()
+    }
+    actions.addModel(projectId)
   }
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
@@ -332,7 +338,7 @@ function OpenSessionsDrawer() {
                           key={project.id}
                           onClick={() => {
                             onClose()
-                            moveUngroupedModelToProject(model.id, project.id)
+                            actions.addToProject(model.id, project.id)
                           }}
                           sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
                           data-testid={`SessionsDrawer-RecentMenu-AddTo-${project.id}`}
@@ -460,7 +466,7 @@ function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = fa
       alignItems='center'
       sx={{
         height,
-        pl: indent ? SESSIONS_ROW_INDENT : 0,
+        pl: indent ? `${SESSIONS_ROW_INDENT}px` : 0,
         borderRadius: `${theme.shape.borderRadius}px`,
         backgroundColor: isCurrent ? theme.palette.secondary.selected : 'transparent',
       }}

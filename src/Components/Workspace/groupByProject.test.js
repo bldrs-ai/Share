@@ -1,4 +1,4 @@
-import {groupByProject} from './groupByProject'
+import {RECENTS_NEWEST_FIRST, RECENTS_OLDEST_FIRST, groupByProject} from './groupByProject'
 
 
 const maple = {
@@ -18,6 +18,7 @@ const base = {
   projects: [maple, oak],
   ungrouped,
   expandedProjectIds: ['p1'],
+  recentsOrder: RECENTS_NEWEST_FIRST,
   isRecentsCollapsed: false,
   query: '',
   labelOf,
@@ -35,10 +36,32 @@ describe('groupByProject', () => {
     ])
   })
 
-  it('lists Recents as the ungrouped models, the last recorded first', () => {
+  it('lists Recents as the ungrouped models, the last recorded first when asked', () => {
     expect(idsOf(groupByProject(base).recents.models)).toEqual(['u3', 'u2', 'u1'])
     // The store's list is left as it was.
     expect(ungrouped.map((model) => model.id)).toEqual(['u1', 'u2', 'u3'])
+  })
+
+  it('lists Recents in the store\'s order, the first recorded first, when asked', () => {
+    expect(idsOf(groupByProject({...base, recentsOrder: RECENTS_OLDEST_FIRST}).recents.models))
+      .toEqual(['u1', 'u2', 'u3'])
+  })
+
+  it('refuses an unknown order rather than picking one', () => {
+    expect(() => groupByProject({...base, recentsOrder: undefined})).toThrow('recentsOrder')
+  })
+
+  it('without a search or a Recents collapse, shows every group by its own state', () => {
+    const groups = groupByProject({
+      projects: base.projects,
+      ungrouped,
+      expandedProjectIds: base.expandedProjectIds,
+      recentsOrder: RECENTS_NEWEST_FIRST,
+      labelOf,
+    })
+    expect(groups.isSearching).toBe(false)
+    expect(groups.recents.isExpanded).toBe(true)
+    expect(groups.projects.map((group) => group.isExpanded)).toEqual([true, false])
   })
 
   it('collapses Recents on its own flag', () => {

@@ -23,7 +23,10 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
  *   flag kept (spaModelNavSurfaces.spec.ts checks ProjectsDrawer the same
  *   way). A phone's drawer closes on that pick; a desktop's stays.
  * - A collapsed group stays collapsed when the drawer is closed and opened.
- * - The Bldrs menu opens About, Help and Shortcuts; cold `#about:` and
+ * - Add model files the model picked in the Open dialog into its project.
+ * - Removing the model on screen from its row menu goes to the home model.
+ * - The Bldrs menu opens About, Help and Shortcuts, each dialog's close
+ *   taking its own hash term out and leaving the others; cold `#about:` and
  *   `#help:` links open About and Help with the drawer closed.
  *
  * Every test checks the new shell is mounted first, so none of them passes
@@ -36,6 +39,12 @@ const DRAWER_WIDTH = 264
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
 const TOUCH_TARGET = 44
+// The Samples tab's Caffeine (sampleModelRoster.js), a hosted test-models
+// path served from a fixture (spaModelNavSurfaces.spec.ts picks it too).
+const CAFFEINE_PATH = '/share/v/gh/bldrs-ai/test-models/main/pdb/caffeine.pdb'
+// A camera term, as navToDefault writes one: a link term that stays in the
+// URL until the user moves the camera, so a dialog's close must leave it.
+const CAMERA_TERM = 'c:-57.022,131.828,173.3,37.922,22.64,9.136'
 
 
 /** Fail unless the new shell, not the old one, is on the page. */
@@ -165,8 +174,72 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     }
   })
 
-  test('the Bldrs menu opens About, Help and Shortcuts', async ({page}) => {
+  test('Add model files the model picked in the Open dialog into its project', async ({page}) => {
+    await seedProject(page)
     await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await rememberShownModel(page, 'start')
+    await openDrawer(page)
+    const project = page.getByTestId('SessionsDrawer').getByRole('group', {name: 'Maple Street'})
+    await expect(project.getByRole('button', {name: /caffeine/})).toHaveCount(0)
+
+    await page.getByTestId('SessionsDrawer-AddModel-p1').click()
+    await page.getByTestId('tab-samples').click()
+    await page.getByTestId('dialog-open-model-samples').getByText('Caffeine').click()
+    await expect(page).toHaveURL(new RegExp(CAFFEINE_PATH))
+    await waitForModelOtherThan(page, 'start')
+    await expectShell2(page)
+
+    if (ff.isMobile) {
+      // A phone's drawer closed as the dialog opened.
+      await expect(page.getByTestId('SessionsDrawer')).toHaveCount(0)
+      await openDrawer(page)
+    }
+    const caffeine = project.getByRole('button', {name: 'caffeine.pdb', exact: true})
+    await expect(caffeine).toHaveAttribute('aria-current', 'page')
+    await expect(project.locator('[data-testid^="SessionsDrawer-Model-"]')).toHaveCount(2)
+    // Filed into the project, not left in Recents.
+    await expect(page.getByTestId('SessionsDrawer').getByRole('group', {name: 'Recents'})
+      .getByRole('button', {name: /caffeine/})).toHaveCount(0)
+  })
+
+  test('removing the model on screen from its row menu goes to the home model', async ({page}) => {
+    await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
+    // box.ifc in Recents, as the recorder lists a model opened outside a
+    // project.
+    await page.addInitScript((boxPath) => {
+      localStorage.setItem('bldrs:workspace-projects', JSON.stringify({
+        version: 1,
+        projects: [],
+        ungrouped: [{id: 'u1', label: 'box.ifc', path: boxPath}],
+      }))
+    }, BOX_PATH)
+    await page.goto(`${BOX_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await rememberShownModel(page, 'start')
+    await openDrawer(page)
+    const drawer = page.getByTestId('SessionsDrawer')
+    const recents = drawer.getByRole('group', {name: 'Recents'})
+    await expect(recents.getByTestId('SessionsDrawer-Recent-u1')).toHaveAttribute('aria-current', 'page')
+
+    await recents.getByRole('button', {name: 'Actions for box.ifc'}).click()
+    await page.getByRole('menuitem', {name: 'Remove'}).click()
+    await expect(page).toHaveURL(new RegExp(`${HOME_PATH}\\?feature=shell2`))
+    await waitForModelOtherThan(page, 'start')
+    await expectShell2(page)
+    // The removed row is gone, and the home model, recorded as it opens, is
+    // the one Recents row, marked as the model on screen.
+    await expect(drawer.getByTestId('SessionsDrawer-Recent-u1')).toHaveCount(0)
+    const rows = recents.locator('[data-testid^="SessionsDrawer-Recent-"]')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toHaveText('index.ifc')
+    await expect(rows).toHaveAttribute('aria-current', 'page')
+  })
+
+  test('the Bldrs menu opens About, Help and Shortcuts', async ({page}) => {
+    await page.goto(`${HOME_PATH}${SHELL2}#${CAMERA_TERM}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await expectShell2(page)
     await openDrawer(page)
@@ -183,6 +256,7 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('about-privacy')).toHaveCount(0)
     await expect(page).not.toHaveURL(/about:/)
+    expect(new URL(page.url()).hash).toContain(CAMERA_TERM)
 
     await mark.click()
     await page.getByRole('menuitem', {name: 'Help'}).click()
@@ -190,6 +264,8 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await expect(page).toHaveURL(/[#;]help:/)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).not.toHaveURL(/help:/)
+    expect(new URL(page.url()).hash).toContain(CAMERA_TERM)
 
     await mark.click()
     await page.getByRole('menuitem', {name: 'Shortcuts'}).click()

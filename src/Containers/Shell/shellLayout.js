@@ -148,7 +148,7 @@ export const SESSIONS_ROW_HEIGHT = 28
 
 
 /** How far a group's model rows are indented under its header, from the mocks */
-export const SESSIONS_ROW_INDENT = '20px'
+export const SESSIONS_ROW_INDENT = 20
 
 
 /** The Sessions drawer's menus' width (a group's or a row's More, the Bldrs mark), as the bars' menus */
