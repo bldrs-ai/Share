@@ -36,7 +36,14 @@ export function treeNodeKey(node) {
  * included. Depth first, so an id that repeats (a STEP key never does)
  * resolves to its first node in display order. Children without an
  * expressID are skipped, as NavTreePanel's mapSpatialNode skips them.
- * An ephemeral solid shares its part's path, so a path key names the part.
+ *
+ * An ephemeral solid that shares its part's path loses to the part, so a
+ * path key names the part. But a body with a path of its own (an
+ * individually addressable STEP body, conway#628; utils/occurrencePaths.js
+ * `resolvePickedOccurrence` shape 1) is ephemeral too and no part has its
+ * key, so an ephemeral match is kept as the fallback, the same preference
+ * `findNodeByOccurrencePath` has. Without it a selected body rooted the
+ * tree at the whole model (codex on #2475).
  *
  * @param {object|null} tree The spatial tree's root (store `rootElement`)
  * @param {string|null|undefined} key A treeNodeKey
@@ -47,10 +54,14 @@ export function findTreePath(tree, key) {
     return null
   }
   const path = []
+  let ephemeralPath = null
   const visit = (node) => {
     path.push(node)
-    if (node.ephemeral !== true && treeNodeKey(node) === key) {
-      return true
+    if (treeNodeKey(node) === key) {
+      if (node.ephemeral !== true) {
+        return true
+      }
+      ephemeralPath = ephemeralPath ?? [...path]
     }
     if (Array.isArray(node.children)) {
       for (const child of node.children) {
@@ -62,7 +73,7 @@ export function findTreePath(tree, key) {
     path.pop()
     return false
   }
-  return visit(tree) ? path : null
+  return visit(tree) ? path : ephemeralPath
 }
 
 
