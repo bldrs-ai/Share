@@ -2,7 +2,8 @@
  * The new app shell's chrome state (`?feature=shell2`; design/new/
  * interface-shell.md §2.4, §6, Slice 2): which panels are open, which are
  * pinned or minimized, how wide the right-hand column is, and the phone
- * sheet's height; since slice 6, the Sessions drawer's chrome.
+ * sheet's height; since slice 6, the Sessions drawer's chrome; since slice
+ * 8, the Apps drawer's.
  *
  * Per page, not per model: none of these fields opts in to
  * session/modelStateFields.js, so an in-app switch to another model keeps
@@ -30,8 +31,9 @@ export const PANEL_WIDTH_DEFAULT = 304
 /**
  * The `panelWidths` key the right-hand stack's one width is kept under.
  * Every panel in the stack, pinned or floating, shares it, so the column
- * keeps one edge (the mocks' single `wRight`). Regions that size apart from
- * it (the chat, slice 7; Apps, slice 8) take keys of their own.
+ * keeps one edge (the mocks' single `wRight`). A region that sizes apart
+ * from it takes a key of its own (the chat, slice 7). The Apps drawer
+ * (slice 8) is the spec's fixed 280px and takes none.
  */
 export const PANEL_COLUMN_RIGHT = 'right'
 
@@ -131,6 +133,15 @@ export default function createShellSlice(set) {
     // it is drawn (Shell/ChatPanel.jsx#ChatSession); a counter, so a second
     // ask while open still focuses.
     chatFocusRequest: 0,
+    // The Apps drawer's chrome (§2.7, Slice 8). Whether Apps is open is
+    // AppsSlice's `isAppsVisible`, which the `apps` hash and both shells
+    // share; this says how a desktop draws it: pinned to the right edge (a
+    // full-height column while open, the 46px app bar while closed), or
+    // floating from the Apps button. A phone draws Apps as a sheet and
+    // ignores it. The search text is here so a close, a pin or a resize
+    // across the breakpoint keeps it.
+    isAppsPinned: false,
+    appsQuery: '',
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -206,5 +217,8 @@ export default function createShellSlice(set) {
     // Clamped to [0, 1].
     setChatVeilOpacity: (opacity) => set(() => ({chatVeilOpacity: Math.max(0, Math.min(1, opacity))})),
     requestChatFocus: () => set((state) => ({chatFocusRequest: state.chatFocusRequest + 1})),
+
+    setIsAppsPinned: (is) => set(() => ({isAppsPinned: is})),
+    setAppsQuery: (query) => set(() => ({appsQuery: query})),
   }
 }

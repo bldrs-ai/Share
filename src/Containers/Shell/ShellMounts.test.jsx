@@ -372,4 +372,31 @@ describe('ShellMounts', () => {
       expect(window.location.hash).not.toMatch(/[#;][sn]:/)
     })
   })
+
+
+  // Slice 8: Apps' always-mounted part, under the Apps kill switch.
+  describe('Apps', () => {
+    const app = {appName: 'ExampleApp', action: '/widgets/event-logger.html', icon: '/icons/LogoB.svg'}
+
+
+    it('keeps the `apps` hash with Apps and every running app\'s frame, with no drawer drawn', () => {
+      useStore.setState({isAppsEnabled: true, isAppsVisible: false, runningApps: [app], selectedApp: app})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      // No view shows the app here, so its frame is mounted and hidden.
+      expect(screen.getByTestId('AppFrame-ExampleApp')).toHaveAttribute('data-shown', 'false')
+      expect(screen.getByTestId('AppFrame-ExampleApp').querySelector('iframe')).not.toBeNull()
+      expect(window.location.hash).not.toMatch(/apps:/)
+      act(() => useStore.getState().setIsAppsVisible(true))
+      expect(window.location.hash).toMatch(/[#;]apps:/)
+      act(() => useStore.getState().setIsAppsVisible(false))
+      expect(window.location.hash).not.toMatch(/apps:/)
+    })
+
+    it('mounts none of it while Apps is disabled, a link\'s `#apps:` included', () => {
+      useStore.setState({isAppsEnabled: false, isAppsVisible: true, runningApps: [app], selectedApp: app})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('AppFrames')).toBeNull()
+      expect(window.location.hash).not.toMatch(/apps:/)
+    })
+  })
 })

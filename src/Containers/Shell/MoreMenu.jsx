@@ -5,10 +5,12 @@ import {
   LoginOutlined as LoginOutlinedIcon,
   LogoutOutlined as LogoutOutlinedIcon,
   MoreVert as MoreVertIcon,
+  WidgetsOutlined as WidgetsIcon,
 } from '@mui/icons-material'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import {startLogin} from '../../Auth0/gateLogin'
 import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
+import {TITLE_APPS} from '../../Components/Apps/component'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
@@ -24,6 +26,13 @@ const MORE_MENU_ID = 'MoreMenu'
 
 
 /**
+ * The More button's id: where focus goes back to when a sheet opened from
+ * the menu closes from inside (the Apps sheet, AppsDrawer.jsx#AppsDrawerBody)
+ */
+export const MORE_BUTTON_ID = 'TopBar2-MoreButton'
+
+
+/**
  * The phone's More menu (design/new/interface-shell.md §2.1, Slice 3): what
  * a desktop's top bar shows that a phone's has no room for.
  *
@@ -36,7 +45,11 @@ const MORE_MENU_ID = 'MoreMenu'
  *   opens ProfileControl's login dialog, which TopBar2 keeps mounted on a
  *   phone too.
  *
- * Apps joins it in slice 8 (#2468); hiding the top bar in slice 9 (#2469).
+ * - Apps (slice 8, #2468), where Apps is enabled (`isAppsEnabled`, the Apps
+ *   kill switch). It flips `isAppsVisible` only; the Apps sheet follows
+ *   through ShellMounts#AppsMounts, which also writes the `apps` hash.
+ *
+ * Hiding the top bar joins it in slice 9 (#2469).
  * There is no Sign up: sign-in is a GitHub or Google connection straight
  * from the login dialog, so Auth0's sign-up screen is never shown, and the
  * first sign-in is the sign-up.
@@ -48,12 +61,14 @@ const MORE_MENU_ID = 'MoreMenu'
 export default function MoreMenu() {
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
   const isLoginEnabled = useStore((state) => state.isLoginEnabled)
+  const isAppsEnabled = useStore((state) => state.isAppsEnabled)
+  const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   const setIsLoginVisible = useStore((state) => state.setIsLoginVisible)
   const {isAuthenticated, logout} = useAuth0()
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
-  if (!isNotesEnabled && !isLoginEnabled) {
+  if (!isNotesEnabled && !isLoginEnabled && !isAppsEnabled) {
     return null
   }
 
@@ -61,6 +76,10 @@ export default function MoreMenu() {
   const onNotes = () => {
     close()
     setIsNotesVisible(true)
+  }
+  const onApps = () => {
+    close()
+    setIsAppsVisible(true)
   }
   // As ProfileControl's Log in: a sign-in started here is not a gate's
   // (Auth0/gateLogin.js).
@@ -84,6 +103,14 @@ export default function MoreMenu() {
       </MenuItem>,
     )
   }
+  if (isAppsEnabled) {
+    items.push(
+      <MenuItem key='apps' onClick={onApps} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-Apps'>
+        <ListItemIcon><WidgetsIcon className='icon-share'/></ListItemIcon>
+        <ListItemText>{TITLE_APPS}</ListItemText>
+      </MenuItem>,
+    )
+  }
   if (isLoginEnabled) {
     items.push(isAuthenticated ?
       <MenuItem key='out' onClick={onSignOut} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-SignOut'>
@@ -100,6 +127,7 @@ export default function MoreMenu() {
     <>
       <ShellIconButton
         ref={setAnchorEl}
+        id={MORE_BUTTON_ID}
         label='More'
         isActive={isOpen}
         aria-haspopup='menu'

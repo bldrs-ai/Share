@@ -5,8 +5,17 @@ import AppsListing from './AppsListing'
 import {removeHashParams} from './hashState'
 
 
-/** @return {ReactElement} */
-export default function AppsPanel() {
+/**
+ * The apps listing in a titled panel, as the old shell's drawers show it.
+ * The new shell's Apps drawer (Containers/Shell/AppsDrawer.jsx) has its own
+ * header and close, and hosts it with `isHosted`: the listing alone, which
+ * it filters by its search.
+ *
+ * @property {boolean} [isHosted] Draw the listing without the panel
+ * @property {string} [query] With `isHosted`, the drawer's search
+ * @return {ReactElement}
+ */
+export default function AppsPanel({isHosted = false, query = ''}) {
   const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
 
 
@@ -17,6 +26,9 @@ export default function AppsPanel() {
   }
 
 
+  if (isHosted) {
+    return <AppsListing query={query}/>
+  }
   return (
     <Panel title='Apps' onClose={onClose} data-testid='AppsPanel'>
       <AppsListing/>
