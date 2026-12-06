@@ -26,6 +26,17 @@ interface Defines {
 
 let commentDeleted = false
 
+// Comments posted since the page loaded, by issue number. The comments GET
+// answers with them after the fixture's, and the issues GET counts them, the
+// way GitHub would: a post re-reads the thread
+// (NoteCardCreate#createNewComment → fetchComments) and a GET without the new
+// comment would take it back off the screen. Module
+// state, like `commentDeleted`: in a browser it lives as long as the page, so
+// every spec starts from the fixture alone.
+const postedComments: Record<string, object[]> = {}
+let nextPostedCommentId = 1
+const POSTED_COMMENT_ID_BASE = 2000000000
+
 // The owner whose every read GitHub refuses as rate-limited, the way it
 // answers a signed-out caller past its hourly budget: 403 with
 // `x-ratelimit-remaining: 0` and the reset as epoch seconds
@@ -70,8 +81,17 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
       const {org, repo} = params
       const createdIssues = createMockIssues(org, repo,
         org === 'bldrs-ai' && repo === 'test-models' ? testModelsIssues : sampleIssues)
+      // An issue counts the comments posted to it, as GitHub's would: the
+      // list is read again when a thread closes (useNotesSync), and a stale
+      // count would take the post back off the row.
+      const counted = org === 'pablo-mayrgundter' && repo === 'Share' ?
+        (createdIssues as {number: number, comments: number}[]).map((issue) => ({
+          ...issue,
+          comments: issue.comments + (postedComments[String(issue.number)] || []).length,
+        })) :
+        createdIssues
       return new Response(
-        JSON.stringify(createdIssues),
+        JSON.stringify(counted),
         {
           status: HTTP_OK,
           headers: {'Content-Type': 'application/json'},
@@ -95,10 +115,11 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
           return new Response(null, {status: HTTP_NOT_FOUND})
         }
 
+        const posted = postedComments[issueNumber] || []
         if (commentDeleted) {
           commentDeleted = false
           return new Response(
-            JSON.stringify(MOCK_COMMENTS_POST_DELETION.data),
+            JSON.stringify([...MOCK_COMMENTS_POST_DELETION.data, ...posted]),
             {
               status: HTTP_OK,
               headers: {'Content-Type': 'application/json'},
@@ -106,7 +127,7 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
           )
         }
         return new Response(
-          JSON.stringify(MOCK_COMMENTS.data),
+          JSON.stringify([...MOCK_COMMENTS.data, ...posted]),
           {
             status: HTTP_OK,
             headers: {'Content-Type': 'application/json'},
@@ -337,15 +358,32 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
 
     http.post<{org: string, repo: string, issueNumber: string}>(
       `${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/:org/:repo/issues/:issueNumber/comments`,
-      ({params}) => {
+      async ({params, request}) => {
         const {org, repo, issueNumber} = params
 
         if (org !== 'pablo-mayrgundter' || repo !== 'Share' || !issueNumber) {
           return new Response(null, {status: HTTP_NOT_FOUND})
         }
-        return new Response(null, {
-          status: HTTP_CREATED,
-        })
+        // GitHub answers 201 with the new comment, which the composer reads
+        // (`id`, `body`, `created_at`, `user.login`, `user.avatar_url`); an
+        // empty 201 made NoteCardCreate#createNewComment throw on `res.data`.
+        // The avatar is empty so the row shows the author's initial and the
+        // run stays off the network, like the fixture comments, which have
+        // none.
+        const {body} = await request.json() as {body: string}
+        const id = POSTED_COMMENT_ID_BASE + nextPostedCommentId++
+        const comment = {
+          id,
+          url: `${request.url.replace(/\/issues\/\d+\/comments$/, '/issues/comments')}/${id}`,
+          html_url: `https://github.com/${org}/${repo}/issues/${issueNumber}#issuecomment-${id}`,
+          body,
+          user: {login: 'cypresstester', id: 1234567, avatar_url: '', type: 'User'},
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          author_association: 'OWNER',
+        }
+        postedComments[issueNumber] = [...(postedComments[issueNumber] || []), comment]
+        return Response.json(comment, {status: HTTP_CREATED})
       }),
 
     http.patch<{org: string, repo: string, issueNumber: string}>(

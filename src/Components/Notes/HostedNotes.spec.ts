@@ -25,6 +25,8 @@ const BOX_TOLERANCE = 1
 const PANEL_BUTTON_DESKTOP = 26
 const TOUCH_TARGET = 44
 const NOTE_HASH = /[#;]i:(\d+)/
+// An issue's comments, read when it opens and posted to by its composer.
+const COMMENTS_URL = /\/repos\/pablo-mayrgundter\/Share\/issues\/\d+\/comments$/
 
 
 /** @return the element's box, failing the test if it has none */
@@ -34,6 +36,27 @@ async function boxOf(locator: Locator) {
     throw new Error('no box')
   }
   return box
+}
+
+
+/**
+ * The count a closed row's footer shows ("1 comment", "N comments"). A row
+ * with none shows no count at all, so that reads as 0.
+ *
+ * @return the row's comment count
+ */
+async function commentCount(row: Locator): Promise<number> {
+  const chip = row.getByTestId('note-comment-count')
+  if (await chip.count() === 0) {
+    return 0
+  }
+  return parseInt(await chip.innerText(), 10)
+}
+
+
+/** @return a predicate for a request to an issue's comments by `method` */
+function isCommentsRequest(method: string) {
+  return (req: Request) => req.method() === method && COMMENTS_URL.test(new URL(req.url()).pathname)
 }
 
 
@@ -114,7 +137,10 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     // Open the first issue: it opens in place, its thread of comments under
     // it inside the same row, with the comment composer and send.
     const first = rows.first()
+    const countBefore = await commentCount(first)
+    const threadRead = page.context().waitForEvent('request', {predicate: isCommentsRequest('GET')})
     await first.getByTestId('note-row-button').click()
+    const commentsUrl = new URL((await threadRead).url()).pathname
     await expect(first).toHaveAttribute('data-selected', 'true')
     await expect(page).toHaveURL(NOTE_HASH)
     const thread = first.getByTestId('note-thread')
@@ -133,10 +159,29 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     const sendBox = await boxOf(send)
     expect(Math.abs(sendBox.width - buttonSize)).toBeLessThanOrEqual(BOX_TOLERANCE)
 
-    // Its head closes it again.
+    // Send posts the comment to this issue's comments (review of #2491):
+    // the composer empties, the comment joins the thread and stays there
+    // once the thread is read again after the post.
+    const commentsBefore = await thread.getByTestId('note-comment').count()
+    const commentPosted = page.context().waitForEvent('request', {predicate: isCommentsRequest('POST')})
+    // The post re-reads the thread; wait for that read to land so the checks
+    // below see the thread as GitHub answers it, not only the local append.
+    const threadReread = page.context().waitForEvent('requestfinished', {predicate: isCommentsRequest('GET')})
+    await send.click()
+    const commentRequest = await commentPosted
+    expect(new URL(commentRequest.url()).pathname).toBe(commentsUrl)
+    expect(commentRequest.postDataJSON()).toMatchObject({body: 'Gauge confirmed.'})
+    await threadReread
+    await expect(comment).toHaveValue('')
+    await expect(thread.getByTestId('note-comment')).toHaveCount(commentsBefore + 1)
+    await expect(thread.getByTestId('note-comment').last()).toContainText('Gauge confirmed.')
+
+    // Its head closes it again, and the closed row counts the new comment.
     await first.getByTestId('note-row-button').click()
     await expect(first).toHaveAttribute('data-selected', 'false')
     await expect(body.getByTestId('note-thread')).toHaveCount(0)
+    await expect(first.getByTestId('note-comment-count')).toHaveText(
+      countBefore + 1 === 1 ? '1 comment' : `${countBefore + 1} comments`)
 
     // Edit from the author's ⋮ menu on a closed row: Save and Cancel are
     // there without opening it (review of #2491), and Cancel leaves editing.

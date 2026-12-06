@@ -380,7 +380,9 @@ The owner compared the build with the mocks on 2026-12-06: "notes: adopt yours, 
 
 **Unit tests:** `Notes/HostedNotes.test.jsx` (the list and the +, no list-level comment composer; creating an issue; signed out +; opening and closing an issue in place with its thread and composer; posting a comment; signed out thread; Save and Cancel when editing a closed issue with no chips; the list read again after a create with a thread and markers open, the thread and markers kept), `Notes/noteWhen.test.js`.
 
-**E2E** (`Notes/HostedNotes.spec.ts`, desktop and phone): signed in, open Notes, rows stacked in the panel and the + after the last (boxes), start an issue (focus in the title, the POST and its payload, the form closes), open the first issue (thread inside the row's box, comments, the composer's send enabled once typed), close it, then edit the closed row from its ⋮ menu (Save and Cancel present, Cancel leaves editing); a `#i:<id>` link opened cold shows that issue open with its thread and the signed-out line.
+**E2E** (`Notes/HostedNotes.spec.ts`, desktop and phone): signed in, open Notes, rows stacked in the panel and the + after the last (boxes), start an issue (focus in the title, the POST and its payload, the form closes), open the first issue (thread inside the row's box, comments, the composer's send enabled once typed), post a comment (the POST to that issue's comments and its body, the composer empties, the comment joins the thread and is still there once the thread is read again), close it (the closed row counts the new comment), then edit the closed row from its ⋮ menu (Save and Cancel present, Cancel leaves editing); a `#i:<id>` link opened cold shows that issue open with its thread and the signed-out line.
+
+**Changed in the GitHub mock** (`__mocks__/api-handlers-github.ts`, review of #2491): a new comment used to get an empty 201, which `NoteCardCreate#createNewComment` can't read (it throws on `res.data`), so no E2E could post one. The mock now answers with the comment, as GitHub does, and until the page reloads its comments read lists the posted comments and its issues read counts them. A post reads the thread again and closing a thread reads the list again, so without that the comment would vanish from the thread and the count from the row.
 
 **Found, not changed:**
 
@@ -389,7 +391,6 @@ The owner compared the build with the mocks on 2026-12-06: "notes: adopt yours, 
 - The mocks' placemark chip names its element (`1 Roof deck`); a note's marker carries coordinates, not an element, so the chip says "Placemark".
 - The old NotesNavBar's previous and next have no counterpart: every issue stays listed, so another issue is one click away.
 - `Connections/RecentFilesList.jsx` has its own private relative-time formatter with other wording; `noteWhen.js` is separate rather than a change to it.
-- The GitHub mock answers a new comment with an empty 201, which `NoteCardCreate#createNewComment` can't read, so the E2E types a comment but doesn't post it; the unit test posts with a full reply.
 
 ### Slice 3: Top bar (#2463)
 
