@@ -2,7 +2,7 @@ import React, {ReactElement, useRef} from 'react'
 import {Box, Paper} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
-import {PANEL_COLUMN_RIGHT} from '../../store/ShellSlice'
+import {PANEL_COLUMN_RIGHT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN} from '../../store/ShellSlice'
 import PanelHeader from './PanelHeader'
 import {PANELS} from './panels'
 import {PANEL_HEADER_HEIGHT_DESKTOP, RESIZE_HANDLE_WIDTH, RESIZE_STEP} from './shellLayout'
@@ -36,8 +36,16 @@ export default function PanelHost() {
   const pinnedPanels = useStore((state) => state.pinnedPanels)
   const minimizedPanels = useStore((state) => state.minimizedPanels)
   const width = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
-  const pinned = pinnedPanels.filter((id) => openPanels.includes(id) && PANELS[id])
-  const floating = openPanels.filter((id) => !pinnedPanels.includes(id) && PANELS[id])
+  // One list, one parent, keyed by id: pinning, unpinning, minimizing and
+  // restoring only change a panel's props and its place in this order, so
+  // React moves its element instead of unmounting it and the tenant keeps
+  // its local state (a half-typed note, a chat draft). Two arrays, or a
+  // body that stops rendering while minimized, would remount it. The sort is
+  // stable: pinned first, each group in the order opened.
+  const isPinnedId = (id) => pinnedPanels.includes(id)
+  const shown = openPanels.filter((id) => PANELS[id])
+  const stack = [...shown.filter(isPinnedId), ...shown.filter((id) => !isPinnedId(id))]
+  const lastPinned = stack.filter(isPinnedId).at(-1)
   return (
     <Box
       sx={{
@@ -49,18 +57,15 @@ export default function PanelHost() {
       }}
       data-testid='PanelHost'
     >
-      {pinned.map((id, i) => (
+      {stack.map((id) => (
         <HostedPanel
           key={id}
           id={id}
           width={width}
-          isPinned={true}
-          isMinimized={minimizedPanels.includes(id)}
-          isLastPinned={i === pinned.length - 1}
+          isPinned={isPinnedId(id)}
+          isMinimized={isPinnedId(id) && minimizedPanels.includes(id)}
+          isLastPinned={id === lastPinned}
         />
-      ))}
-      {floating.map((id) => (
-        <HostedPanel key={id} id={id} width={width} isPinned={false} isMinimized={false}/>
       ))}
     </Box>
   )
@@ -123,11 +128,10 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
       data-minimized={isMinimized}
     >
       <PanelHeader id={id} title={title} isPinned={isPinned} isMinimized={isMinimized}/>
-      {!isMinimized && (
-        <Box sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto'}}>
-          {render()}
-        </Box>
-      )}
+      {/* Hidden, not unmounted, while minimized: the tenant keeps its state. */}
+      <Box hidden={isMinimized} sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: isMinimized ? 'none' : 'block'}}>
+        {render()}
+      </Box>
       <ResizeHandle title={title}/>
     </Paper>
   )
@@ -137,8 +141,9 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
 /**
  * The stack's resize handle, on a panel's left edge (the mocks' `resizer`
  * with `sign` -1): drag it, or focus it and press Left to widen or Right to
- * narrow by RESIZE_STEP. A button, so it is in the Tab order and has a
- * name; ShellSlice clamps the width.
+ * narrow by RESIZE_STEP. A focusable separator (a `div`: a button can't carry
+ * the role) that reports its width to assistive
+ * tech; ShellSlice clamps the width.
  *
  * Only the keys it handles are taken, on its own element (no global
  * listener, §3.4); every other key goes on as before.
@@ -154,6 +159,10 @@ function ResizeHandle({title}) {
   const drag = useRef(null)
 
   const onPointerDown = (event) => {
+    // Primary button only: a right or middle press must not start a drag.
+    if (event.button !== 0) {
+      return
+    }
     event.currentTarget.setPointerCapture?.(event.pointerId)
     drag.current = {x: event.clientX, width}
   }
@@ -174,9 +183,16 @@ function ResizeHandle({title}) {
     }
   }
   return (
+    // ARIA 1.2's focusable separator (a window splitter) takes the value
+    // attributes; the installed jsx-a11y table predates it.
+    // eslint-disable-next-line jsx-a11y/role-supports-aria-props
     <Box
-      component='button'
-      type='button'
+      role='separator'
+      tabIndex={0}
+      aria-orientation='vertical'
+      aria-valuenow={width}
+      aria-valuemin={PANEL_WIDTH_MIN}
+      aria-valuemax={PANEL_WIDTH_MAX}
       aria-label={`Resize ${title}`}
       title='Drag, or press Left or Right, to resize'
       onPointerDown={onPointerDown}

@@ -76,6 +76,8 @@ The pinned column is drawn over the canvas's right edge; the canvas is not resiz
 
 On a phone a panel is a bottom sheet at 46% or 100% of the height, one at a time, titled (Properties, Notes, Apps, Cut planes, Display, bld).
 
+On a desktop, pinning, unpinning, minimizing and restoring keep a panel's tenant mounted, so its local state (a half-typed note, a chat draft) survives: `PanelHost` draws every open panel from one keyed list under one parent, pinned first, and hides a minimized body instead of unmounting it. Crossing the phone/desktop breakpoint swaps `PanelHost` for `PanelSheet` and does remount the tenant; that is out of scope here.
+
 Tenants: Notes, Properties (pinned), Versions, Apps (phone), Cut and Display (phone).
 
 ### 2.5 Sessions drawer

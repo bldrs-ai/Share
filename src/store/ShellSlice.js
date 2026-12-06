@@ -73,7 +73,14 @@ export default function createShellSlice(set) {
     openPanel: (id, isPhone = false) => set((state) => {
       if (isPhone) {
         const isSame = state.openPanels.length === 1 && state.openPanels[0] === id
-        return isSame ? {} : {openPanels: [id], sheetHeight: SHEET_HALF}
+        // The replaced panels leave the pinned and minimized lists too, or
+        // one would reopen pinned or minimized.
+        return isSame ? {} : {
+          openPanels: [id],
+          pinnedPanels: state.pinnedPanels.filter((p) => p === id),
+          minimizedPanels: state.minimizedPanels.filter((p) => p === id),
+          sheetHeight: SHEET_HALF,
+        }
       }
       return state.openPanels.includes(id) ? {} : {openPanels: [...state.openPanels, id]}
     }),
