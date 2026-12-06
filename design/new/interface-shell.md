@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame) and 2 (the panel host, with Notes) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes) and 3 (the top bar) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -34,14 +34,15 @@ Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_
 |---|---|---|
 | Height | ~40px of capsules, floating; the header itself is `pointer-events: none` so the canvas between capsules stays live | 52px, 44px targets |
 | Left | **Sessions** capsule: drawer toggle, and while the drawer is closed a tag for the current session (§4 (c) until sessions exist) | Sessions toggle |
-| Centre | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models | Path nav: crumbs, with Properties after them |
-| Right | **Properties** (dropdown), **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **More** (Notes, Apps, sign in / out) |
+| Centre | **Path** capsule: source chip, format chip, model crumb, element crumb, `+N` more models; then **Properties** (dropdown) in a capsule of its own, as the Main board has it | Path nav: crumbs, with Properties after them |
+| Right | **Notes** (only for a GitHub model; "N new" badge), roster, **Profile**, **Share** (disabled until the model is hosted), **Apps** | **Share**, **Profile**, **More** (Notes, Apps, sign in / out) |
 
-- **Source chip.** For a GitHub model it opens Versions (the commit list, today's `VersionsPanel`). For a local file it says "Save to GitHub to keep versions" and offers Save. For Drive and URL models it names the source.
-- **Format chip.** Shows the format (IFC, STEP, GLB, …) and opens the load report (today's `LoadReportControl` dialog: model, source, location, units, geometry, stage times, the full log, Copy report).
+- **Source chip.** For a GitHub model it opens Versions (the commit list, today's `VersionsPanel`) as a panel host tenant, hash `v`. For a local file it says "Save to GitHub to keep versions" and offers Save. For Drive, URL and hosted (`/share/v/p/`) models it names the source. Built in slice 3 without the local file's Save: the Save dialog lives inside `SaveModelControl`, which the new shell doesn't mount yet, so the chip only names the source and says how to keep versions; the Save offer comes with the slice that hosts Open and Save. A desktop affordance: the phone's path has crumbs and Properties only.
+- **Format chip.** Shows the format the user opened (IFC, STEP, GLB, …: the route's extension, since `model.type` is `glb` for a GLB cache hit) and opens the load report (today's `LoadReportControl` dialog: model, source, location, units, geometry, stage times, the full log, Copy report).
 - **Model crumb.** `model?.name` where the loader extracted one, else the file name (`TopBar.jsx` and `app/modelDisplayName.js#labelForModelPath`).
 - **Element crumb.** The selected element's decoded `Name`, else `Type: expressID` with the type prettified (`utils/ifc.js#prettyType`, `Properties/itemProperties.js#entityTypeName`). Same rules as `TopBar.jsx` today.
-- **Properties dropdown.** 320px wide, at most 420px tall, with a Pin that moves it into the panel host (§2.4).
+- **Properties dropdown.** 320px wide, at most 420px tall, with a Pin that moves it into the panel host (§2.4). Disabled while nothing is selected (the mocks' hint, "Select an element first"); pinned, its button minimizes and restores the pinned panel, and Unpin returns it to the dropdown. On a phone it opens a sheet.
+- **Profile on a phone.** The Mobile board drops it, but its menu holds what has no other home yet (Count my visits, which must stay there, `analytics-consent.md`; the theme; Manage Profile; Clear Local Cache) and its control owns the login dialog that `#login:` and More's Sign in open, so the phone keeps it beside Share.
 
 ### 2.2 Path dropdown (search and the tree)
 
@@ -170,7 +171,7 @@ The shell adds nothing to the one restore step (CLAUDE.md; `model-display-contro
 | The frame, bars, capsules, dropdown primitive, panel host, sheets, hide/peek, `/` key, tool chips, stages | b | this epic |
 | Element-rooted tree with "Up to parent" | b | this epic: a `rootId` prop on `NavTreePanel` (it always roots at `rootElement` today) |
 | Session tokens in the chat | b | this epic: sum the `{type: 'usage'}` events `src/assist/loop.ts` already emits (nothing consumes them today) |
-| Sign up in the Profile and Bldrs menus | b | this epic: Auth0's sign-up screen (today Sign up exists only as a GitHub sign-up link) |
+| Sign up in the Profile and Bldrs menus | b | this epic: Auth0's sign-up screen (today Sign up exists only as a GitHub sign-up link). Not one parameter on today's flow: sign-in goes straight to a GitHub or Google connection (`/popup-auth?connection=…`), which skips Universal Login, so `screen_hint: 'signup'` would show nothing and the first sign-in already creates the account. Left out of slice 3 |
 | Sessions as data: rows, marks (saved, working, input, unread), the current-session tag, New session | c | `open-200` [#2193](https://github.com/bldrs-ai/Share/issues/2193), [#1662](https://github.com/bldrs-ai/Share/issues/1662); `assist-310` [#1672](https://github.com/bldrs-ai/Share/issues/1672), [#2194](https://github.com/bldrs-ai/Share/issues/2194) |
 | Models added from chat, Place, `+N` models, drop's "this session or a new one" | c | `open-210` [#1251](https://github.com/bldrs-ai/Share/issues/1251); `assist-310` #1672 |
 | Image and model attachments in chat | c | `assist-310` (#1659; no story yet) |
@@ -287,22 +288,22 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 
 Two more invisible effects live in the old shell's controls and are mounted here too, each with a hook that the old control and `ShellMounts` both call (as `useNotesSync` is):
 
-- The `refreshAuth` listener, `src/Components/Profile/useRefreshAuthListener.js`, moved unchanged out of `ProfileControl`. A popup sign-in (the anonymous-limit dialog, the reauth modal) ends in the popup, which sets `refreshAuth` and closes; this listener is the only place the page takes the token and tracks the subscription. Without it a popup sign-in never completes under `shell2`. Slice 3 (#2463) mounts `ProfileControl` in the top bar, which calls the same hook, and must remove `ShellMounts`' mount then, or the token is fetched and the subscription tracked twice per sign-in.
+- The `refreshAuth` listener, `src/Components/Profile/useRefreshAuthListener.js`, moved unchanged out of `ProfileControl`. A popup sign-in (the anonymous-limit dialog, the reauth modal) ends in the popup, which sets `refreshAuth` and closes; this listener is the only place the page takes the token and tracks the subscription. Without it a popup sign-in never completes under `shell2`. Slice 3 (#2463) mounts `ProfileControl` in the top bar on both form factors, which calls the same hook, and removed `ShellMounts`' mount, or the token would be fetched and the subscription tracked twice per sign-in.
 - Recording the opened model in the workspace, `src/Components/Workspace/useRecordOpenedModel.js`, moved unchanged out of `ProjectsDrawer`. It lists the model under Ungrouped, or adds it to the project an armed "Add model" capture names and disarms the capture. Without it nothing lists an opened model and an armed capture is never consumed. Slice 6 (#2466, the Sessions drawer) takes it over.
 
 **Hashes not served until their slice.** With `?feature=shell2`, after slice 1 only `c`, `i` and `m` are live: `c` through `CameraControl` and the load, `m` and the notes fetch behind `i` through `useNotesSync`. (`about` also opens the first-visit dialog on load, because the store opens About for an `#about:` link; its menu and hash writes wait for slice 6.) Every other prefix in §3.5 does nothing until the slice that owns its control lands:
 
 | Prefix | Back in | Why that slice |
 |---|---|---|
-| `p` | slice 3 | `PropertiesButton`, hash `p` |
-| `login` | slice 3 | `ProfileControl` in the top bar owns the login dialog |
-| `share` | slice 3 | `ShareControl` (Disabled until hosted, so the dialog itself may wait for it) |
+| `p` | slice 3 (live) | `PropertiesButton`; the hash is written by `ShellMounts#PropertiesSync` |
+| `login` | slice 3 (live) | `ProfileControl` in the top bar owns the login dialog |
+| `share` | slice 3 (live) | `ShareControl`, hosted unchanged (gated for a local file). It writes `share:`; a link carrying it opens nothing, in the old shell too (`Share/hashState.js#isVisibleInitially`) |
 | `cp` | slice 4 | the Cut card in the view card |
 | `n`, `s` | slice 5 | the path dropdown's tree and search |
 | `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
 | `bot` | slice 7 | the chat panel |
 | `apps` | slice 8 | the Apps drawer |
-| `v` | no slice names it | §2.1 gives the source chip the Versions list and D13 leaves its re-homing to #1670; slice 3 builds the chip but lists no Versions panel. Treat as unclaimed until a slice or #1670 takes it. |
+| `v` | slice 3 (live) | The GitHub source chip opens `VersionsPanel` as a panel host tenant; `ShellMounts#VersionsSync` writes the hash. Under `shell2` only: #1670 still owns re-homing Versions in the old shell (D13) |
 | `open` | no slice names it | The Open dialog is not listed in any slice; slice 6 only opens a model from the drawer. Unclaimed. |
 | `ic` | slice 2, by implication | A comment lives in the Notes panel; no slice says so. |
 
@@ -330,11 +331,19 @@ Two more invisible effects live in the old shell's controls and are mounted here
 
 ### Slice 3: Top bar (#2463)
 
-**Add:** `BarDropdown.jsx` (anchor, `open`, `onClose`, Escape, outside click, focus return; the one dropdown every bar menu uses), `PathCapsule.jsx` (source chip, format chip, crumbs; crumb logic extracted from `TopBar.jsx` into `src/Containers/Shell/pathCrumbs.js`, used by both until the old bar goes), `PropertiesButton.jsx` (320×≤420 dropdown with Pin → panel host, hash `p`), `MoreMenu.jsx` (phone). Right capsules: `ProfileControl`, `ShareControl` (Disabled until hosted), an Apps placeholder.
+**Add:** `BarDropdown.jsx` (anchor, `open`, `onClose`, Escape, outside click, focus return; the one dropdown every bar menu uses), `PathCapsule.jsx` (source chip, format chip, crumbs; crumb logic extracted from `TopBar.jsx` into `src/Containers/Shell/pathCrumbs.js`, used by both until the old bar goes), `PropertiesButton.jsx` (320×≤420 dropdown with Pin → panel host, hash `p`), `MoreMenu.jsx` (phone). Right capsules: `ProfileControl`, `ShareControl` (Disabled until hosted).
 
-**Unit tests:** `pathCrumbs.test.js` (named, anonymous, no selection, local vs GitHub source), `BarDropdown.test.jsx`.
+**As built:**
 
-**E2E** (`TopBar2.spec.ts`): select an element, see its crumb; open Properties, pin it; open the load report from the format chip; phone: Properties from the path, Notes from More.
+- `BarDropdown` is a portalled, non-modal MUI `Popper` (the bars' `pointer-events: none` would otherwise reach it) with a `ClickAwayListener` on pointer down that ignores the anchor (whose click is the toggle). Escape is handled on the dropdown itself and stops there; focus moves inside on open and back to the anchor on Escape. `role` is `dialog`, or `presentation` for a menu with a `MenuList` inside.
+- Properties, Versions: panel tenants (`panels.jsx`), synced by `ShellMounts#PropertiesSync` and `#VersionsSync`, which also write the `p` and `v` hashes, mounted while `isPropertiesEnabled` / `isVersionsEnabled` (the old shell's mount conditions; PropertiesControl also needed a selection, but its hash writer is now kept for as long as Properties is enabled). On a desktop Properties is in the host only while pinned. Both tenants render their old content: `PropertiesPanel`'s body without its title bar (`PropertiesBody`, extracted), and `VersionsPanel` unchanged, which still draws its own title row (Refresh, Close) under the host's header.
+- The load report's dialog is `LoadReportControl#LoadReportDialog`, extracted; the format chip opens it and is disabled while `LoadReportControl` would hide its "i".
+- `ProfileControl` and `ShareControl` are hosted unchanged, their toolbar buttons sized to the capsule. `ProfileControl` is mounted once per form factor (on a phone too, §2.1), so its refreshAuth listener runs once.
+- No Apps placeholder: slice 8 adds the button, and a control that does nothing isn't shipped. No Sign up (§4, class b row).
+
+**Unit tests:** `pathCrumbs.test.js` (named, anonymous, no selection, the sources, the format), `BarDropdown.test.jsx`, `TopBar2.test.jsx` (crumbs, chips, Properties dropdown and Pin, flags, the More menu, one refreshAuth listener), `ShellMounts.test.jsx` (the `p` and `v` hashes and syncs).
+
+**E2E** (`TopBar2.spec.ts`): select an element, see its crumb; open Properties, pin it; open the load report from the format chip; phone: Properties from the path, Notes from More; a GitHub model's source chip opens Versions; cold `#p:`, `#v:` and `#login:` links.
 
 **Stop and ask** if `TopBar.spec.ts` (flag off) would need to change for the extraction.
 

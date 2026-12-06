@@ -84,11 +84,13 @@ describeMobileAndDesktop('ShellRoot (?feature=shell2)', () => {
     }
     const gap = {x: (left.x + left.width + centre.x) / 2, y: left.y + (left.height / 2)}
     const onCapsule = {x: centre.x + (centre.width / 2), y: centre.y + (centre.height / 2)}
+    // The capsule has content since slice 3 (chips, crumbs), so its centre
+    // can land on a child: what counts is that the hit is in the capsule.
     const hits = await page.evaluate(([a, b]) => ({
       gap: document.elementFromPoint(a.x, a.y)?.tagName,
-      capsule: document.elementFromPoint(b.x, b.y)?.closest('[data-testid]')?.getAttribute('data-testid'),
+      isOnCapsule: Boolean(document.elementFromPoint(b.x, b.y)?.closest('[data-testid="TopBar2-Path"]')),
     }), [gap, onCapsule])
-    expect(hits).toEqual({gap: 'CANVAS', capsule: 'TopBar2-Path'})
+    expect(hits).toEqual({gap: 'CANVAS', isOnCapsule: true})
   })
 
   test('alerts and the loading backdrop show under the new shell', async ({page}) => {

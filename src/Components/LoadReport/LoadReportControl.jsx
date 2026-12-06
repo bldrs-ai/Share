@@ -23,23 +23,10 @@ export default function LoadReportControl() {
   const loadReportLines = useStore((state) => state.loadReportLines)
   const currentLoadLine = useStore((state) => state.currentLoadLine)
   const [isDialogDisplayed, setIsDialogDisplayed] = useState(false)
-  const [isCopyConfirmVisible, setIsCopyConfirmVisible] = useState(false)
 
   const isLoadRunning = currentLoadLine !== null
   if (isLoadRunning || loadReportLines.length === 0) {
     return null
-  }
-
-  const reportText = loadReportLines.join('\n')
-
-  const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(reportText)
-      setIsCopyConfirmVisible(true)
-    } catch {
-      // Clipboard unavailable (permissions/insecure context) — the user can
-      // still select the <pre> text manually.
-    }
   }
 
   return (
@@ -53,6 +40,42 @@ export default function LoadReportControl() {
         placement='top'
         dataTestId='control-button-load-report'
       />
+      <LoadReportDialog
+        reportText={loadReportLines.join('\n')}
+        isDialogDisplayed={isDialogDisplayed}
+        setIsDialogDisplayed={setIsDialogDisplayed}
+      />
+    </>
+  )
+}
+
+
+/**
+ * The load report itself: the dialog with the report's lines and Copy to
+ * clipboard, and the copy's confirmation. LoadReportControl's "i" opens it
+ * in the old shell; the new shell's format chip does
+ * (Containers/Shell/PathCapsule.jsx, design/new/interface-shell.md §2.1).
+ *
+ * @property {string} reportText The report, one line per load-log line
+ * @property {boolean} isDialogDisplayed Whether the dialog is open
+ * @property {Function} setIsDialogDisplayed Opens or closes it
+ * @return {ReactElement}
+ */
+export function LoadReportDialog({reportText, isDialogDisplayed, setIsDialogDisplayed}) {
+  const [isCopyConfirmVisible, setIsCopyConfirmVisible] = useState(false)
+
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(reportText)
+      setIsCopyConfirmVisible(true)
+    } catch {
+      // Clipboard unavailable (permissions/insecure context) — the user can
+      // still select the <pre> text manually.
+    }
+  }
+
+  return (
+    <>
       <Dialog
         headerIcon={<InfoOutlinedIcon className='icon-share'/>}
         headerText='Load report'

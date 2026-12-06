@@ -1,9 +1,21 @@
-import React from 'react'
+import React, {ReactElement} from 'react'
+import {Box} from '@mui/material'
 import NotesPanel from '../../Components/Notes/NotesPanel'
+import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
+import VersionsPanel from '../../Components/Versions/VersionsPanel'
+import useStore from '../../store/useStore'
 
 
 /** The Notes panel's id in `openPanels` and the registry. */
 export const PANEL_NOTES = 'notes'
+
+
+/** The Properties panel's id (§2.4: a tenant only once pinned, on a desktop). */
+export const PANEL_PROPERTIES = 'properties'
+
+
+/** The Versions panel's id (the GitHub source chip opens it, §2.1). */
+export const PANEL_VERSIONS = 'versions'
 
 
 /**
@@ -29,4 +41,41 @@ export const PANELS = {
     render: () => <NotesPanel/>,
     isEnabled: (state) => state.isNotesEnabled,
   },
+  [PANEL_PROPERTIES]: {
+    title: 'Properties',
+    // PropertiesPanel's content without its own title bar (the header is
+    // the shell's). On a desktop Properties is a dropdown from the top bar
+    // and is here only while pinned; on a phone it is the sheet
+    // (Shell/PropertiesButton.jsx, ShellMounts#PropertiesSync).
+    render: () => (
+      <Box sx={{p: 1}}>
+        <PropertiesBody/>
+      </Box>
+    ),
+    isEnabled: (state) => state.isPropertiesEnabled,
+  },
+  [PANEL_VERSIONS]: {
+    title: 'Versions',
+    render: () => <VersionsTenant/>,
+    // NavTreeAndVersionsDrawer's gate: a GitHub route (`repo` set). The
+    // home model's `/share/v/p/` route enables Versions but has no repo.
+    isEnabled: (state) => state.isVersionsEnabled && state.modelPath?.repo !== undefined,
+  },
+}
+
+
+/**
+ * VersionsPanel hosted unchanged, with the props NavTreeAndVersionsDrawer
+ * gives it: the route's file path, and its branch (CadView passes
+ * `modelPath.branch` down as RootLandscape's `branch`).
+ *
+ * VersionsPanel draws its own title bar (Refresh, and Close on a desktop)
+ * under the host's header. Kept: dropping it is a change to VersionsPanel,
+ * not to where it is hosted.
+ *
+ * @return {ReactElement}
+ */
+function VersionsTenant() {
+  const modelPath = useStore((state) => state.modelPath)
+  return <VersionsPanel filePath={modelPath.filepath} currentRef={modelPath.branch}/>
 }
