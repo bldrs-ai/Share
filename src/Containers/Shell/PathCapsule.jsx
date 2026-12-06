@@ -1,8 +1,8 @@
 import React, {ReactElement, useState} from 'react'
 import {useLocation} from 'react-router-dom'
-import {Box, Typography} from '@mui/material'
+import {Box, ButtonBase, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
-import {ChevronRight as ChevronRightIcon} from '@mui/icons-material'
+import {ChevronRight as ChevronRightIcon, Search as SearchIcon} from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import {LoadReportDialog} from '../../Components/LoadReport/LoadReportControl'
 import {selectReadModel} from '../../store/IFCSlice'
@@ -12,6 +12,7 @@ import PropertiesButton from './PropertiesButton'
 import ShellChip from './ShellChip'
 import {PATH_CRUMB_MAX_WIDTH, PATH_DIVIDER_HEIGHT, PATH_DIVIDER_WIDTH} from './shellLayout'
 import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
+import {PATH_DROPDOWN_ID, openingPathMode, pathDropdownMode, setPathMode} from './pathDropdownState'
 
 
 // The design system's weights, as the workspace TopBar uses them: regular
@@ -33,17 +34,23 @@ const WEIGHT_MEDIUM = 500
  *   snackbar's report, and Versions through a `#v:` link, until the path
  *   dropdown (slice 5) gives a phone more room.
  *
- * The crumbs only name things in this slice: slice 5 (#2465) makes them
- * open search and the tree, so they are text, not buttons, until then.
- * Their naming is the workspace TopBar's (pathCrumbs.js), without the
- * project crumb: §2.1 lists source, format, model and element.
+ * The crumbs, with a search icon after them, are one button that opens
+ * the path dropdown (§2.2, slice 5, #2465): search and the tree. A desktop
+ * opens it on the search field, a phone on the tree (pathDropdownState.js
+ * #openingPathMode). The dropdown itself is mounted once in TopBar2 and
+ * hangs from this button through `crumbsRef`. Where neither search nor the
+ * tree is enabled (§3.1) the crumbs are plain text, as before. Their
+ * naming is the workspace TopBar's (pathCrumbs.js), without the project
+ * crumb: §2.1 lists source, format, model and element.
  *
  * @property {number} height The capsule's height
  * @property {boolean} [isPropertiesShown] Whether to put Properties after
  *   the crumbs (phone)
+ * @property {Function} [crumbsRef] Given the path button, for the dropdown
+ *   to hang from
  * @return {ReactElement}
  */
-export default function PathCapsule({height, isPropertiesShown = false}) {
+export default function PathCapsule({height, isPropertiesShown = false, crumbsRef}) {
   const isMobile = useIsMobile()
   const theme = useTheme()
   const location = useLocation()
@@ -52,6 +59,44 @@ export default function PathCapsule({height, isPropertiesShown = false}) {
   const model = useStore(selectReadModel)
   const selectedElement = useStore((state) => state.selectedElement)
   const {crumbs} = pathCrumbs({pathname: location.pathname, model, selectedElement})
+  const isOpenable = useStore((state) => openingPathMode(state, isMobile) !== null)
+  const isOpen = useStore((state) => pathDropdownMode(state) !== null)
+  const onCrumbsClick = () => {
+    const state = useStore.getState()
+    setPathMode(state, isOpen ? null : openingPathMode(state, isMobile))
+  }
+  const crumbsText = crumbs.map((crumb) => crumb.label).join(', ')
+  const crumbNodes = crumbs.map((crumb, i) => {
+    const isLast = i === crumbs.length - 1
+    return (
+      <React.Fragment key={crumb.key}>
+        {i > 0 && (
+          <ChevronRightIcon
+            aria-hidden='true'
+            sx={{flex: '0 0 auto', mx: -0.75, fontSize: theme.typography.body1.fontSize, color: 'text.secondary'}}
+          />
+        )}
+        <Typography
+          variant='body2'
+          noWrap
+          title={crumb.tip}
+          aria-current={isLast ? 'location' : undefined}
+          sx={{
+            // The model keeps its width; the element takes what is left
+            // and ellipsizes first (the Mobile board's rule).
+            flex: isLast ? '0 1 auto' : '0 0 auto',
+            minWidth: isLast ? 0 : undefined,
+            maxWidth: isLast ? undefined : PATH_CRUMB_MAX_WIDTH,
+            fontWeight: isLast ? WEIGHT_MEDIUM : WEIGHT_REGULAR,
+            cursor: isOpenable ? 'pointer' : 'default',
+          }}
+          data-testid={`TopBar2-Crumb-${crumb.key}`}
+        >
+          {crumb.label}
+        </Typography>
+      </React.Fragment>
+    )
+  })
   return (
     <Capsule
       height={height}
@@ -69,37 +114,37 @@ export default function PathCapsule({height, isPropertiesShown = false}) {
     >
       {!isMobile && <SourceChip/>}
       {!isMobile && <FormatChip/>}
-      {crumbs.map((crumb, i) => {
-        const isLast = i === crumbs.length - 1
-        return (
-          <React.Fragment key={crumb.key}>
-            {i > 0 && (
-              <ChevronRightIcon
-                aria-hidden='true'
-                sx={{flex: '0 0 auto', mx: -0.75, fontSize: theme.typography.body1.fontSize, color: 'text.secondary'}}
-              />
-            )}
-            <Typography
-              variant='body2'
-              noWrap
-              title={crumb.tip}
-              aria-current={isLast ? 'location' : undefined}
-              sx={{
-                // The model keeps its width; the element takes what is left
-                // and ellipsizes first (the Mobile board's rule).
-                flex: isLast ? '0 1 auto' : '0 0 auto',
-                minWidth: isLast ? 0 : undefined,
-                maxWidth: isLast ? undefined : PATH_CRUMB_MAX_WIDTH,
-                fontWeight: isLast ? WEIGHT_MEDIUM : WEIGHT_REGULAR,
-                cursor: 'default',
-              }}
-              data-testid={`TopBar2-Crumb-${crumb.key}`}
-            >
-              {crumb.label}
-            </Typography>
-          </React.Fragment>
-        )
-      })}
+      {isOpenable ? (
+        <ButtonBase
+          ref={crumbsRef}
+          aria-label={`${crumbsText}. Search and browse the model`}
+          aria-haspopup='dialog'
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? PATH_DROPDOWN_ID : undefined}
+          onClick={onCrumbsClick}
+          sx={{
+            'minWidth': 0,
+            'flex': isMobile ? '1 1 auto' : '0 1 auto',
+            'justifyContent': 'flex-start',
+            // The capsule's height, as the shell's other buttons take it,
+            // not 100%: the 44px touch target on a phone.
+            'height': height,
+            'gap': 0.75,
+            'px': 0.5,
+            'borderRadius': `${theme.shape.borderRadius}px`,
+            'backgroundColor': isOpen ? theme.palette.secondary.selected : 'transparent',
+            '&:hover': {backgroundColor: isOpen ? theme.palette.secondary.selected : theme.palette.action.hover},
+            '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
+          }}
+          data-testid='TopBar2-PathButton'
+        >
+          {crumbNodes}
+          <SearchIcon
+            aria-hidden='true'
+            sx={{flex: '0 0 auto', fontSize: theme.typography.body1.fontSize, color: 'text.secondary'}}
+          />
+        </ButtonBase>
+      ) : crumbNodes}
       {isPropertiesShown && (
         <>
           <Box

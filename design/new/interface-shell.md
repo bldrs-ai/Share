@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar) and 4 (the bottom bar's right side) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side) and 5 (the path dropdown) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -52,6 +52,7 @@ Opening the path (click the crumbs, or the search icon) drops one panel under it
 - **Tree mode:** Structure / Type tabs at the top, then an "Up to parent" row, then the tree as a listbox rooted at the selected element.
 - **List mode:** search results.
 - Keys: Up/Down move, Enter accepts, Left/Right collapse/expand, Escape closes. A phone opens in tree mode with no autofocus (the keyboard would cover the tree).
+- Accepting a row closes the dropdown (the mocks' `acceptSug`); slice 5 lets a shift-click add to the selection and stay open. Size: 320px wide, at most 420px tall (the mocks), a phone's full width.
 - Type names are prettified everywhere (`IfcBuildingStorey` → Storey).
 
 The mocks also show "N matches" as the first row while typing, and accepted rows becoming find chips in the bottom bar. Those are search behaviour, §4 (c).
@@ -301,7 +302,7 @@ Two more invisible effects live in the old shell's controls and are mounted here
 | `login` | slice 3 (live) | `ProfileControl` in the top bar owns the login dialog |
 | `share` | slice 3 (live) | `ShareControl`, hosted unchanged (gated for a local file). It writes `share:`; a link carrying it opens nothing, in the old shell too (`Share/hashState.js#isVisibleInitially`) |
 | `cp` | slice 4 (live) | Applied and cleared as in the old shell (CadView's view-terms step on load; `CutPlaneMenu` on a toggle, Clear all or drag), now with `CutPlaneMenu` mounted by `Shell/ViewTools.jsx`; the Cut chip shows a cold link's planes |
-| `n`, `s` | slice 5 | the path dropdown's tree and search |
+| `n`, `s` | slice 5 (live) | The path dropdown: `s` while it shows the search results, `n` while it shows the tree. Written by `ShellMounts#SearchHashSync` and `#NavTreeHashSync` (the dropdown is drawn only while open), from the same store flags the old shell's controls keep, so a link opens the same thing in either shell |
 | `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
 | `bot` | slice 7 | the chat panel |
 | `apps` | slice 8 | the Apps drawer |
@@ -381,6 +382,29 @@ Two more invisible effects live in the old shell's controls and are mounted here
 **E2E** (`PathDropdown.spec.ts`): search a name, select a hit; tree mode, step up, select a node; phone opens tree mode without the keyboard.
 
 **Stop and ask** if scoping results to the subtree turns out to be needed for the slice to make sense; that is #1669/#1699.
+
+**As built:**
+
+- **State is the old flags.** The dropdown is open on the results while `isSearchBarVisible` and on the tree while `isNavTreeVisible` (`Shell/pathDropdownState.js`), each counted only while `isSearchEnabled` / `isNavTreeEnabled` is on. The shell's own actions set one and clear the other; a link carrying both opens the tree and both hashes stay until the user switches or closes. `CadView#resetState` (a model change, Clear) clears both, so it closes the dropdown as it closed the old search bar and drawer. The hash writers are in `ShellMounts`, under the old controls' mount conditions, because the dropdown is drawn only while open; a cold link's flags are set by the slices' `isVisibleInitially`, the same read in both shells, so there is no shell-only branch.
+- **Opening.** The crumbs and a search icon are one button (`TopBar2-PathButton`, the capsule's height: 44px on a phone). A desktop opens the results with the field focused; a phone opens the tree and focuses nothing that brings up the keyboard (BarDropdown focuses its paper). Each falls back to the other mode where its feature is off; with both off the crumbs are text, as before. A second click on the path closes it.
+- **Mounted once.** `PathDropdown` is mounted in `TopBar2` outside the two form factors' layouts and hangs from whichever path button is drawn (`PathCapsule`'s `crumbsRef`). Inside `PathCapsule` it would remount when a resize crosses the breakpoint (the capsule moves between parents) and lose the typed text. The header (switch, `SearchBar`, Close) stays at one place across the list/tree switch, so `SearchBar`'s typed text survives it; the tree's expansion is the store's. `PathDropdown.test.jsx` checks the switch and the breakpoint keep the same field, its text, the root and the expansion.
+- **Search is `SearchBar`, unchanged.** Hosted with `fullWidth` and `takeFocus` on a desktop's results only, and without `onCancel`/`onSuccess`, so a blur doesn't close the dropdown and a search keeps it open on its results. Results are `searchIndex.search(q)`, the call `CadView#applySearchQuery` selects from, so the list holds exactly what the search selected; labelled as the tree labels them, with the type prettified. A hit is selected through the tree's funnel (`selectWithShiftClickEvents`, the same arguments a tree row passes). At most 200 are drawn, with a line saying how many there are (a type search can match thousands); only those are labelled.
+- **A hit per occurrence.** The index holds ids only, and a STEP tree repeats a reused part's NAUO ids under each occurrence of its sub-assembly (`step-occurrence-selection.md`). So each id is looked up in the tree and every node that has it is a hit (`pathDropdownState.js#searchHits`), keyed by its occurrence path and selected through it, as that occurrence's tree row is; a hit shows as selected by the rule the tree's rows use. An IFC id has one node, so nothing changes there. The search itself still selects by id, so after a search every occurrence's hit shows selected.
+- **Nested popups.** `SearchBar`'s Autocomplete popup is portalled, but it is a React descendant of the dropdown, so picking a suggestion doesn't count as a click outside; Escape closes the popup first (MUI stops it there) and the dropdown on the next press. Both are unit-tested.
+- **The tree.** `NavTreePanel` gains four optional props, all off in the old shell: `rootId` (a `NavTree/treeRoot.js` key: an IFC expressID, or `o:` plus a STEP occurrence path, since STEP ids repeat across a reused part's occurrences; an unknown key falls back to the model's root), `isHosted` (no Panel title, Close or toggle; arrow keys move between rows, Right opens then steps in, Left closes then steps out; the types tree's names prettified; an ARIA `tree` of `treeitem` rows with `aria-level`, `aria-selected`, and `aria-expanded` on rows with children), `navigationMode` (the host's Structure / Type) and `rowMinHeight` (hosted only; a phone gets the 44px touch target, as the list's item size and not only the row's CSS, so the virtualized list scrolls to the row it draws). The Structure / Type tabs are the shell's, driving that prop.
+- **The root.** Follows the selection (the STEP occurrence, else the first picked anchor) until the user moves it: "Up to parent", or a shift-click, which keeps the dropdown open on the root it was made on (`pathDropdownState.js#pathTreeRoot`). Each open, and each switch to the tree, follows the selection again; so does a model change, since the user's root is held with the tree it was chosen in. Following, rather than reading the selection once at open, is what makes a cold `/<element>#n:` link, which opens the tree before the selection lands, end rooted at the element as an in-app open does. Selecting without shift closes the dropdown, so the root never jumps under the pointer. Each new root is opened (added to `expandedElements`, nothing closed), so stepping up shows the element among its siblings. The Type tab ignores the root and has no Up row.
+- **Accepting.** A click or Enter on a hit or a tree row selects it and closes the dropdown (the mocks); a shift-click adds to the selection and leaves it open. The tree's eye and expand toggles don't accept.
+- **Focus.** Closing by Close, by Escape or by accepting a row gives focus back to the path button. A pointer down outside leaves it: the user has moved on to what they pressed.
+- **History.** Opening the dropdown adds two history entries, from the `s` / `n` hash writers it shares with the old shell; #2479 records those duplicate entries.
+- **Not built.** The mocks' combobox keys from the field (Up/Down through the suggestions) are `SearchBar`'s Autocomplete's own today; Tab moves from the field into the list. Suggestions, scoped results, "N matches" and find chips stay with #1658.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- "Up to parent" at the model's root is shown in the Disabled stage, as §8's unit test says; the mocks hide it there.
+- The dropdown closes on a pointer down outside it (BarDropdown), a canvas pick included; the old shell's tree drawer stayed open beside the canvas.
+- A phone's dropdown is the full width, `min(420px, 60vh)` tall, so the scene shows under it.
+
+**Found and fixed on main:** selecting a single row after a search cleared the selection, in both old shells and so in the dropdown's hits, which go through the same funnel. That was a bug on main, issue #2476, fixed by PR #2477; `PathDropdown.spec.ts` now asserts that a picked hit is then the selection, alone, in the store and the scene.
 
 ### Slice 6: Sessions drawer (#2466)
 

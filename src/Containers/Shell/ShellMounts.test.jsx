@@ -299,4 +299,39 @@ describe('ShellMounts', () => {
       expect(useStore.getState().openPanels).toEqual(['versions'])
     })
   })
+
+
+  // Slice 5: SearchControl's `s` hash and NavTreeControl's `n` hash, kept
+  // here because the path dropdown is drawn only while open.
+  describe('the path dropdown\'s hashes', () => {
+    beforeEach(() => {
+      useStore.setState({
+        isSearchEnabled: true, isNavTreeEnabled: true, isSearchBarVisible: false, isNavTreeVisible: false,
+      })
+    })
+
+
+    it('keeps the `s` hash with the results and the `n` hash with the tree, as their controls did', () => {
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(window.location.hash).not.toMatch(/[#;][sn]:/)
+      act(() => useStore.getState().setIsSearchBarVisible(true))
+      expect(window.location.hash).toMatch(/[#;]s:/)
+      act(() => {
+        useStore.getState().setIsSearchBarVisible(false)
+        useStore.getState().setIsNavTreeVisible(true)
+      })
+      expect(window.location.hash).not.toMatch(/[#;]s:/)
+      expect(window.location.hash).toMatch(/[#;]n:/)
+      act(() => useStore.getState().setIsNavTreeVisible(false))
+      expect(window.location.hash).not.toMatch(/[#;][sn]:/)
+    })
+
+    it('writes neither while its feature is disabled, as the old shell mounts neither control then', () => {
+      useStore.setState({
+        isSearchEnabled: false, isNavTreeEnabled: false, isSearchBarVisible: true, isNavTreeVisible: true,
+      })
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(window.location.hash).not.toMatch(/[#;][sn]:/)
+    })
+  })
 })
