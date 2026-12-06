@@ -28,17 +28,7 @@ export default function WalkControl() {
   return (
     <TooltipIconButton
       title={title}
-      onClick={() => {
-        const walk = useStore.getState().walkController
-        if (!walk) {
-          return
-        }
-        if (walk.mode === 'off') {
-          walk.startPlacing()
-        } else {
-          walk.exit()
-        }
-      }}
+      onClick={toggleWalk}
       icon={<DirectionsWalkIcon className='icon-share'/>}
       placement='top'
       variant='control'
@@ -47,4 +37,23 @@ export default function WalkControl() {
       dataTestId='control-button-walk'
     />
   )
+}
+
+
+/**
+ * The person button's action, shared with the new shell's Vision menu and
+ * walk chip (Containers/Shell/): from the orbit camera, put a person on
+ * the cursor to drop; while placing or walking, go back to the orbit camera
+ * you left (WalkController#exit).
+ */
+export function toggleWalk() {
+  const walk = useStore.getState().walkController
+  if (!walk) {
+    return
+  }
+  if (walk.mode === 'off') {
+    walk.startPlacing()
+  } else {
+    walk.exit()
+  }
 }

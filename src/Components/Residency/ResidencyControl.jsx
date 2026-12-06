@@ -1,4 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import {createPortal} from 'react-dom'
 import {useTheme} from '@mui/material/styles'
 import {
   Box,
@@ -84,9 +85,26 @@ import {remountKeyOf} from '../remountKey'
  * Color needs a model the palette actually applies to, Residency needs
  * batched instances to evict.
  *
+ * Two hosts, one component, so the effects below (the residency controller
+ * and motion driver, a `#d:` link's display applied on load, the grid
+ * overlay) run exactly once either way, menu open or not:
+ * - The old shell (ElementsControl): the button and its Popover.
+ * - The new shell (`isHosted`, Containers/Shell/ViewTools.jsx; design/new/
+ *   interface-shell.md Slice 4): no button. Mounted for as long as the
+ *   shell is, and the same sections are drawn into `hostEl`, the Display
+ *   card's body (a phone's sheet), while it is open. `onOfferChange` says
+ *   whether there is anything to draw (the button's own condition), so the
+ *   shell can offer Display or not; `onHostClose` closes the card where the
+ *   menu would close itself (Render...).
+ *
+ * @property {boolean} [isHosted] Drawn by the new shell, without a button
+ * @property {HTMLElement|null} [hostEl] Where the new shell wants the
+ *   sections now; null while its Display card is closed
+ * @property {Function} [onHostClose] Hosted: close the card
+ * @property {Function} [onOfferChange] Hosted: `(isOffered) => void`
  * @return {ReactElement|null}
  */
-export default function ResidencyControl() {
+export default function ResidencyControl({isHosted, hostEl, onHostClose, onOfferChange}) {
   const model = useStore((state) => state.model)
   // Remounted for each model object. Everything in the menu is per model
   // (the controller, the motion driver, Auto's last percent), and MUI keeps
@@ -99,16 +117,25 @@ export default function ResidencyControl() {
   // the model into a new object, so it remounts too, which is invisible: the
   // controller and driver were rebuilt for the new object anyway, and the
   // menu is closed while the profile menu is open.
-  return <ResidencyMenu key={remountKeyOf(model)}/>
+  return (
+    <ResidencyMenu
+      key={remountKeyOf(model)}
+      isHosted={isHosted}
+      hostEl={hostEl}
+      onHostClose={onHostClose}
+      onOfferChange={onOfferChange}
+    />
+  )
 }
 
 
 /**
- * The display menu for the store's model. See ResidencyControl.
+ * The display menu for the store's model. See ResidencyControl, whose props
+ * these are.
  *
  * @return {ReactElement|null}
  */
-function ResidencyMenu() {
+function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferChange}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
   const selectedElement = useStore((state) => state.selectedElement)
@@ -152,7 +179,10 @@ function ResidencyMenu() {
   const theme = useTheme()
   const isModelReady = useStore((state) => state.isModelReady)
   const gridOn = appearance.grid
-  const gridRecords = useGridAxes(model, {now: anchorEl !== null, wanted: gridOn, ready: isModelReady})
+  // "Now" is the menu's being open: the Popover's anchor, or the new shell's
+  // card body.
+  const isMenuOpen = isHosted ? hostEl !== null : anchorEl !== null
+  const gridRecords = useGridAxes(model, {now: isMenuOpen, wanted: gridOn, ready: isModelReady})
   const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
   // While the read is out, the section is there, disabled, so the open menu
   // doesn't grow under the pointer when it answers. It goes again only for a
@@ -295,7 +325,14 @@ function ResidencyMenu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  if (!controller && !showColor && !showShading && !volumeFound && !showGrid && !gridPending) {
+  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending)
+  useEffect(() => {
+    if (isHosted) {
+      onOfferChange(isOffered)
+    }
+  }, [isHosted, isOffered, onOfferChange])
+
+  if (!isOffered) {
     return null
   }
 
@@ -373,6 +410,221 @@ function ResidencyMenu() {
   const onVolumeCommitted = () => noteUserDisplayChange()
   const onVolumeReset = () => setModelAppearance({volume: {...VOLUME_DEFAULT}})
 
+  const sections = (
+    <Stack spacing={1} sx={{p: 2, width: '16em'}}>
+      {volumeFound &&
+        <VolumeSection
+          info={volumeFound.info}
+          volume={volume}
+          onWindow={onVolumeWindow}
+          onOpacity={onVolumeOpacity}
+          onCommitted={onVolumeCommitted}
+          onReset={onVolumeReset}
+        />}
+
+      {showShading &&
+        <>
+          <Typography variant='subtitle2'>Shading</Typography>
+          <RadioGroup
+            value={shadingMode}
+            onChange={onShadingMode}
+            data-testid='shading-mode-group'
+          >
+            <FormControlLabel
+              value={ShadingMode.SHADED}
+              control={<Radio size='small'/>}
+              label='Shaded'
+              data-testid='shading-mode-shaded'
+            />
+            <FormControlLabel
+              value={ShadingMode.WIREFRAME}
+              control={<Radio size='small'/>}
+              label='Wireframe'
+              data-testid='shading-mode-wireframe'
+            />
+          </RadioGroup>
+        </>}
+
+      {showShading && showColor && <Divider/>}
+
+      {/*
+        * "Share-assigned" is the whole point of the label — a user
+        * looking at a rainbow jet engine has no way to learn the colors
+        * are synthetic unless the control says so.
+        */}
+      {showColor &&
+        <>
+          <Typography variant='subtitle2'>Color</Typography>
+          <RadioGroup
+            value={colorMode}
+            onChange={onColorMode}
+            data-testid='color-mode-group'
+          >
+            <FormControlLabel
+              value={ColorMode.AUTO}
+              control={<Radio size='small'/>}
+              label='Auto (Share-assigned)'
+              data-testid='color-mode-auto'
+            />
+            <FormControlLabel
+              value={ColorMode.SOURCE}
+              control={<Radio size='small'/>}
+              label='Source'
+              data-testid='color-mode-source'
+            />
+          </RadioGroup>
+        </>}
+
+      {(showShading || showColor) && (showGrid || gridPending) && <Divider/>}
+
+      {(showGrid || gridPending) &&
+        <>
+          <Typography variant='subtitle2'>Grid</Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                size='small'
+                checked={gridOn}
+                onChange={onGrid}
+                disabled={!showGrid}
+                data-testid='grid-toggle'
+              />
+            }
+            label='Show grid'
+          />
+        </>}
+
+      {(showShading || showColor || showGrid || gridPending) && controller && <Divider/>}
+
+      {controller &&
+        <>
+          <Typography variant='subtitle2'>
+            {motionDriver ? 'Residency at rest' : 'Residency'}: {percent}%
+          </Typography>
+          <Slider
+            value={percent}
+            onChange={onSlider}
+            onChangeCommitted={onSliderCommitted}
+            min={0}
+            max={RESIDENCY_FULL}
+            data-testid='residency-slider'
+          />
+          <Typography variant='caption'>Priority</Typography>
+          <RadioGroup
+            value={metric}
+            onChange={onMetric}
+            data-testid='residency-metric-group'
+          >
+            <FormControlLabel
+              value={ResidencyMetric.OCCUPANCY}
+              control={<Radio size='small'/>}
+              label='Screen occupancy'
+              data-testid='residency-metric-occupancy'
+            />
+            <FormControlLabel
+              value={ResidencyMetric.MEMORY}
+              control={<Radio size='small'/>}
+              label='Memory budget'
+              data-testid='residency-metric-memory'
+            />
+            <FormControlLabel
+              value={ResidencyMetric.DISTANCE}
+              control={<Radio size='small'/>}
+              label='Distance from selection'
+              data-testid='residency-metric-distance'
+            />
+          </RadioGroup>
+          <Box>
+            <Typography variant='caption'>
+              {controller.instanceCount.toLocaleString()} parts under control
+            </Typography>
+          </Box>
+        </>}
+
+      {/*
+        * While moving (B3). Under Auto the slider is disabled and shows
+        * what Auto last settled on, so the menu doubles as the readout
+        * for tuning the policy, as the at-rest slider does for B2.
+        */}
+      {controller && motionDriver &&
+        <>
+          <Divider/>
+          <Typography variant='subtitle2' data-testid='motion-residency-label'>
+            While moving: {isMotionAuto ?
+              `Auto${autoPercent === null ? '' : ` (${autoPercent}%)`}` :
+              `${motionResidency.percent}%`}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                size='small'
+                checked={isMotionAuto}
+                onChange={onMotionAuto}
+                data-testid='motion-residency-auto'
+              />
+            }
+            label='Auto (frame budget)'
+          />
+          <Slider
+            value={isMotionAuto && autoPercent !== null ? autoPercent : motionResidency.percent}
+            onChange={onMotionSlider}
+            onChangeCommitted={onMotionSliderCommitted}
+            disabled={isMotionAuto}
+            min={0}
+            max={RESIDENCY_FULL}
+            data-testid='motion-residency-slider'
+          />
+          <Typography variant='caption'>Priority while moving</Typography>
+          <RadioGroup
+            value={motionResidency.metric}
+            onChange={onMotionMetric}
+            data-testid='motion-residency-metric-group'
+          >
+            <FormControlLabel
+              value={ResidencyMetric.OCCUPANCY}
+              control={<Radio size='small'/>}
+              label='Screen occupancy'
+              data-testid='motion-residency-metric-occupancy'
+            />
+            <FormControlLabel
+              value={ResidencyMetric.MEMORY}
+              control={<Radio size='small'/>}
+              label='Memory budget'
+              data-testid='motion-residency-metric-memory'
+            />
+            <FormControlLabel
+              value={ResidencyMetric.DISTANCE}
+              control={<Radio size='small'/>}
+              label='Distance from selection'
+              data-testid='motion-residency-metric-distance'
+            />
+          </RadioGroup>
+        </>}
+
+      {/* Last: the Render panel (look tuning) in the debug dock. */}
+      {isLookOn() &&
+        <>
+          <Divider/>
+          <Button
+            variant='text'
+            size='small'
+            onClick={() => {
+              setAnchorEl(null)
+              setRenderPanelShown(true)
+            }}
+            sx={{justifyContent: 'flex-start', textTransform: 'none'}}
+            data-testid='display-render'
+          >
+            Render...
+          </Button>
+        </>}
+    </Stack>
+  )
+
+  if (isHosted) {
+    return hostEl ? createPortal(sections, hostEl) : null
+  }
+
   return (
     <>
       <TooltipIconButton
@@ -396,214 +648,7 @@ function ResidencyMenu() {
         anchorOrigin={{vertical: 'top', horizontal: 'center'}}
         transformOrigin={{vertical: 'bottom', horizontal: 'center'}}
       >
-        <Stack spacing={1} sx={{p: 2, width: '16em'}}>
-          {volumeFound &&
-            <VolumeSection
-              info={volumeFound.info}
-              volume={volume}
-              onWindow={onVolumeWindow}
-              onOpacity={onVolumeOpacity}
-              onCommitted={onVolumeCommitted}
-              onReset={onVolumeReset}
-            />}
-
-          {showShading &&
-            <>
-              <Typography variant='subtitle2'>Shading</Typography>
-              <RadioGroup
-                value={shadingMode}
-                onChange={onShadingMode}
-                data-testid='shading-mode-group'
-              >
-                <FormControlLabel
-                  value={ShadingMode.SHADED}
-                  control={<Radio size='small'/>}
-                  label='Shaded'
-                  data-testid='shading-mode-shaded'
-                />
-                <FormControlLabel
-                  value={ShadingMode.WIREFRAME}
-                  control={<Radio size='small'/>}
-                  label='Wireframe'
-                  data-testid='shading-mode-wireframe'
-                />
-              </RadioGroup>
-            </>}
-
-          {showShading && showColor && <Divider/>}
-
-          {/*
-            * "Share-assigned" is the whole point of the label — a user
-            * looking at a rainbow jet engine has no way to learn the colors
-            * are synthetic unless the control says so.
-            */}
-          {showColor &&
-            <>
-              <Typography variant='subtitle2'>Color</Typography>
-              <RadioGroup
-                value={colorMode}
-                onChange={onColorMode}
-                data-testid='color-mode-group'
-              >
-                <FormControlLabel
-                  value={ColorMode.AUTO}
-                  control={<Radio size='small'/>}
-                  label='Auto (Share-assigned)'
-                  data-testid='color-mode-auto'
-                />
-                <FormControlLabel
-                  value={ColorMode.SOURCE}
-                  control={<Radio size='small'/>}
-                  label='Source'
-                  data-testid='color-mode-source'
-                />
-              </RadioGroup>
-            </>}
-
-          {(showShading || showColor) && (showGrid || gridPending) && <Divider/>}
-
-          {(showGrid || gridPending) &&
-            <>
-              <Typography variant='subtitle2'>Grid</Typography>
-              <FormControlLabel
-                control={
-                  <Switch
-                    size='small'
-                    checked={gridOn}
-                    onChange={onGrid}
-                    disabled={!showGrid}
-                    data-testid='grid-toggle'
-                  />
-                }
-                label='Show grid'
-              />
-            </>}
-
-          {(showShading || showColor || showGrid || gridPending) && controller && <Divider/>}
-
-          {controller &&
-            <>
-              <Typography variant='subtitle2'>
-                {motionDriver ? 'Residency at rest' : 'Residency'}: {percent}%
-              </Typography>
-              <Slider
-                value={percent}
-                onChange={onSlider}
-                onChangeCommitted={onSliderCommitted}
-                min={0}
-                max={RESIDENCY_FULL}
-                data-testid='residency-slider'
-              />
-              <Typography variant='caption'>Priority</Typography>
-              <RadioGroup
-                value={metric}
-                onChange={onMetric}
-                data-testid='residency-metric-group'
-              >
-                <FormControlLabel
-                  value={ResidencyMetric.OCCUPANCY}
-                  control={<Radio size='small'/>}
-                  label='Screen occupancy'
-                  data-testid='residency-metric-occupancy'
-                />
-                <FormControlLabel
-                  value={ResidencyMetric.MEMORY}
-                  control={<Radio size='small'/>}
-                  label='Memory budget'
-                  data-testid='residency-metric-memory'
-                />
-                <FormControlLabel
-                  value={ResidencyMetric.DISTANCE}
-                  control={<Radio size='small'/>}
-                  label='Distance from selection'
-                  data-testid='residency-metric-distance'
-                />
-              </RadioGroup>
-              <Box>
-                <Typography variant='caption'>
-                  {controller.instanceCount.toLocaleString()} parts under control
-                </Typography>
-              </Box>
-            </>}
-
-          {/*
-            * While moving (B3). Under Auto the slider is disabled and shows
-            * what Auto last settled on, so the menu doubles as the readout
-            * for tuning the policy, as the at-rest slider does for B2.
-            */}
-          {controller && motionDriver &&
-            <>
-              <Divider/>
-              <Typography variant='subtitle2' data-testid='motion-residency-label'>
-                While moving: {isMotionAuto ?
-                  `Auto${autoPercent === null ? '' : ` (${autoPercent}%)`}` :
-                  `${motionResidency.percent}%`}
-              </Typography>
-              <FormControlLabel
-                control={
-                  <Switch
-                    size='small'
-                    checked={isMotionAuto}
-                    onChange={onMotionAuto}
-                    data-testid='motion-residency-auto'
-                  />
-                }
-                label='Auto (frame budget)'
-              />
-              <Slider
-                value={isMotionAuto && autoPercent !== null ? autoPercent : motionResidency.percent}
-                onChange={onMotionSlider}
-                onChangeCommitted={onMotionSliderCommitted}
-                disabled={isMotionAuto}
-                min={0}
-                max={RESIDENCY_FULL}
-                data-testid='motion-residency-slider'
-              />
-              <Typography variant='caption'>Priority while moving</Typography>
-              <RadioGroup
-                value={motionResidency.metric}
-                onChange={onMotionMetric}
-                data-testid='motion-residency-metric-group'
-              >
-                <FormControlLabel
-                  value={ResidencyMetric.OCCUPANCY}
-                  control={<Radio size='small'/>}
-                  label='Screen occupancy'
-                  data-testid='motion-residency-metric-occupancy'
-                />
-                <FormControlLabel
-                  value={ResidencyMetric.MEMORY}
-                  control={<Radio size='small'/>}
-                  label='Memory budget'
-                  data-testid='motion-residency-metric-memory'
-                />
-                <FormControlLabel
-                  value={ResidencyMetric.DISTANCE}
-                  control={<Radio size='small'/>}
-                  label='Distance from selection'
-                  data-testid='motion-residency-metric-distance'
-                />
-              </RadioGroup>
-            </>}
-
-          {/* Last: the Render panel (look tuning) in the debug dock. */}
-          {isLookOn() &&
-            <>
-              <Divider/>
-              <Button
-                variant='text'
-                size='small'
-                onClick={() => {
-                  setAnchorEl(null)
-                  setRenderPanelShown(true)
-                }}
-                sx={{justifyContent: 'flex-start', textTransform: 'none'}}
-                data-testid='display-render'
-              >
-                Render...
-              </Button>
-            </>}
-        </Stack>
+        {sections}
       </Popover>
     </>
   )

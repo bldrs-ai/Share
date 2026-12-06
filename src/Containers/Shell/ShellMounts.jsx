@@ -19,6 +19,7 @@ import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
 import {PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
+import ViewTools from './ViewTools'
 import usePanelSync from './usePanelSync'
 
 
@@ -60,6 +61,10 @@ export default function ShellMounts() {
       {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
       {isVersionsEnabled && <VersionsSync/>}
       {isOpenEnabled && <OpenDialogMount/>}
+      {/* The bottom bar's Cut and Display content and its effects:
+          ElementsControl's CutPlaneMenu and ResidencyControl, hosted
+          without their buttons (slice 4). */}
+      <ViewTools/>
       <FirstVisitAbout/>
       {/* No refreshAuth listener here since slice 3 (#2463): TopBar2 mounts
           ProfileControl on both form factors while login is enabled, and it
