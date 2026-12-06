@@ -8,10 +8,14 @@ import {flags} from '../FeatureFlags'
 // hand — the small map doesn't justify a shared module. (It had drifted:
 // `glbbatched` and `glbcollapse` were missing here, ai-workspace.md D12.)
 // Sub-flags whose presence in the URL also activates the parent.
-const FEATURE_IMPLICATIONS = {
+// Exported for featureImplications.test.js, which fails when the two drift.
+export const FEATURE_IMPLICATIONS = {
   glb: ['glbdraco', 'glbmeshopt', 'glbverbose', 'glbbatched', 'glbcollapse'],
   // `?feature=bot`, the assistant's old name, until #1672 renames the tray.
   assist: ['bot'],
+  // `?feature=shell2`, the new app shell, is the workspace's chrome
+  // (design/new/interface-shell.md §5).
+  workspace: ['shell2'],
 }
 
 
