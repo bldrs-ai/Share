@@ -39,6 +39,7 @@ type ShellWindow = Window & {
     getState: () => {
       selectedAnchorIds: string[]
       selectedElements: string[]
+      viewer?: {getSelectedIds?: () => number[]}
     }
   }
 }
@@ -57,6 +58,22 @@ async function pickedIds(page: Page): Promise<string[]> {
     const state = (window as unknown as ShellWindow).store?.getState()
     const anchors = state?.selectedAnchorIds ?? []
     return anchors.length > 0 ? anchors : (state?.selectedElements ?? [])
+  })
+}
+
+
+/**
+ * @return the selection as the store and the scene hold it, read as
+ *   searchHitRowSelection.spec.ts reads it
+ */
+async function selection(page: Page): Promise<{anchors: string[], selectedElements: string[], sceneSelected: string[]}> {
+  return await page.evaluate(() => {
+    const state = (window as unknown as ShellWindow).store?.getState()
+    return {
+      anchors: [...(state?.selectedAnchorIds ?? [])].sort(),
+      selectedElements: [...(state?.selectedElements ?? [])].sort(),
+      sceneSelected: (state?.viewer?.getSelectedIds?.() ?? []).map(String).sort(),
+    }
   })
 }
 
@@ -97,21 +114,20 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await expect.poll(async () => (await pickedIds(page)).sort()).toEqual(
       (await dropdown.getByTestId('PathDropdown-Result')
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-express-id') ?? ''))).sort())
-    // Picking one hands it to the tree's selection funnel, which goes to its
-    // element path. 'Together' also names elements the viewer can't pick
-    // (canBePickedInScene), which a tree click leaves alone in either shell,
-    // so the element picked is the proxy the other specs use.
+    expect((await pickedIds(page)).length, 'the search selects several hits').toBeGreaterThan(1)
+    // Picking one makes it the selection, alone, in the store and the scene,
+    // as a NavTree row picked after a search does (#2476).
     const hit = dropdown.locator(`[data-testid="PathDropdown-Result"][data-express-id="${TOGETHER_ID}"]`)
     await expect(hit).toContainText('Together')
     await hit.click()
     await expect(dropdown).toHaveCount(0)
     await expect(page).not.toHaveURL(SEARCH_HASH)
-    await expect(page).toHaveURL(new RegExp(`${TOGETHER_PATH}\\?`))
-    // Not asserted: that the selection is then the hit alone. On main, in
-    // both old shells too, that navigation drops `?q=` (app/navigate.js
-    // #withCurrentSearch, #2453) and CadView's search effect then clears the
-    // selection; a NavTree click after a search does the same. Reported on
-    // the PR; fixing it changes flag-off behaviour, so it isn't this slice's.
+    await expect(page).toHaveURL(new RegExp(`${TOGETHER_PATH}[?#]`))
+    expect(new URL(page.url()).searchParams.get('q')).toBeNull()
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([`${TOGETHER_ID}`])
+    await expect.poll(async () => (await selection(page)).sceneSelected).toEqual(
+      (await selection(page)).selectedElements)
+    expect((await selection(page)).sceneSelected).toEqual([`${TOGETHER_ID}`])
   })
 
 
@@ -144,6 +160,37 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
   })
 
 
+  // A cold link with the element and `#n:` opens the tree before the
+  // selection lands; it ends rooted at the element, as the in-app open in
+  // the test above does.
+  test('a cold `/<element>#n:` link roots the tree at the element', async ({page}) => {
+    await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}#n:`)
+    await expectShell2(page)
+    const dropdown = page.getByTestId('PathDropdown')
+    await expect(dropdown).toBeVisible()
+    await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => treeRows(page)).toEqual(['Together'])
+    const up = dropdown.getByTestId('PathDropdown-Up')
+    await expect(up).toHaveAttribute('aria-disabled', 'false')
+    await up.click()
+    const storeyRow = dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${STOREY_ID}"]`)
+    await expect(storeyRow).toBeVisible()
+    expect((await treeRows(page))[0]).toBe(await storeyRow.getAttribute('data-node-label'))
+    // Up to the model's root: the list scrolls the selected row into view,
+    // with a phone's taller rows too.
+    while (await up.getAttribute('aria-disabled') === 'false') {
+      await up.click()
+    }
+    const selectedRow = dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${TOGETHER_ID}"]`)
+    await expect(selectedRow).toHaveAttribute('data-is-selected', 'true')
+    await expect(selectedRow).toBeInViewport()
+    if (ff.isMobile) {
+      const box = await selectedRow.boundingBox()
+      expect(box?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
+    }
+  })
+
+
   test('the path opens where the form factor says, without the keyboard on a phone', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await expectShell2(page)
@@ -155,6 +202,9 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
       await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
       await expect(dropdown.getByTestId('NavTreePanel')).toBeVisible()
       expect(focusedTag).not.toBe('INPUT')
+      // The tree's rows are touch targets too.
+      const rowBox = await dropdown.getByTestId('NavTreeNode').first().boundingBox()
+      expect(rowBox?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
       const box = await page.getByTestId('TopBar2-PathButton').boundingBox()
       expect(box?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
     } else {

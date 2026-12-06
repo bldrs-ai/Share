@@ -21,7 +21,10 @@ import {
   PATH_DROPDOWN_ID,
   PATH_MODE_LIST,
   PATH_MODE_TREE,
+  hitLabel,
+  hitSelection,
   pathDropdownMode,
+  pathTreeRoot,
   searchHits,
   setPathMode,
 } from './pathDropdownState'
@@ -45,11 +48,14 @@ import {
  * - Results: the search's hits (pathDropdownState.js#searchHits), the
  *   same elements a search selects.
  * - Tree: Structure / Type tabs, an "Up to parent" row, then NavTreePanel,
- *   hosted (no title bar; arrow keys). Structure is rooted at the element
- *   that was selected when the tree was shown, and steps up from there.
+ *   hosted (no title bar; arrow keys). Structure is rooted at the selected
+ *   element (pathDropdownState.js#pathTreeRoot), and steps up from there.
  * - Accepting a row (a click, or Enter) selects it as the old shell's tree
  *   does and closes the dropdown, as the mocks do; a shift-click adds to
  *   the selection and leaves it open.
+ * - Closing by Close, Escape or accepting a row gives focus back to the
+ *   path button. A pointer down outside leaves focus where it landed: the
+ *   user has moved on to whatever they pressed.
  *
  * Whether it is open, and on which, is the store's (pathDropdownState.js),
  * so a `#s:` or `#n:` link opens it, and ShellMounts keeps those hashes.
@@ -68,6 +74,12 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
   const isTree = mode === PATH_MODE_TREE
   const height = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
   const onClose = useCallback(() => setPathMode(useStore.getState(), null), [])
+  // BarDropdown already returns focus on Escape and calls plain onClose for
+  // a pointer down outside; Close and accepting a row use this one.
+  const closeToPath = useCallback(() => {
+    onClose()
+    anchorEl?.focus()
+  }, [onClose, anchorEl])
   return (
     <BarDropdown
       anchorEl={anchorEl}
@@ -86,7 +98,7 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
       {/* BarDropdown draws its content only while open, so mode is set. */}
       <PathDropdownBody
         mode={mode}
-        onClose={onClose}
+        onClose={closeToPath}
         pathPrefix={pathPrefix}
         selectWithShiftClickEvents={selectWithShiftClickEvents}
       />
@@ -101,7 +113,7 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
  * the mode switch, so the field keeps what was typed.
  *
  * @property {string} mode PATH_MODE_LIST or PATH_MODE_TREE
- * @property {Function} onClose Closes the dropdown
+ * @property {Function} onClose Closes the dropdown, focusing the path
  * @property {string} pathPrefix App path prefix, for the tree
  * @property {Function} selectWithShiftClickEvents CadView's row selection
  * @return {ReactElement}
@@ -112,11 +124,15 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   const isSearchEnabled = useStore((state) => state.isSearchEnabled)
   const isNavTreeEnabled = useStore((state) => state.isNavTreeEnabled)
   const buttonSize = isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT
-  // The tree's root, a treeRoot.js key; null is the model's root. Taken
-  // from the selection when the tree is shown (on open, or switching to it)
-  // and moved only by "Up to parent": selecting in the tree closes the
-  // dropdown, so the root never jumps under the pointer.
-  const [rootKey, setRootKey] = useState(() => (isTree ? selectionRootKey(useStore.getState()) : null))
+  // The tree's root follows the selection until the user moves it
+  // (pathDropdownState.js#pathTreeRoot). Local state, so each open and each
+  // switch to the tree starts following again; the body isn't remounted
+  // across the phone breakpoint, so a chosen root survives that.
+  const [userRoot, setUserRoot] = useState(null)
+  const selectionKey = useStore(selectionRootKey)
+  const rootElement = useStore((state) => state.rootElement)
+  const rootKey = pathTreeRoot({userRoot, rootElement, selectionKey})
+  const setRootKey = useCallback((key) => setUserRoot({key, tree: rootElement}), [rootElement])
   const [navigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
 
   const showMode = (next) => {
@@ -124,20 +140,24 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
       return
     }
     if (next === PATH_MODE_TREE) {
-      setRootKey(selectionRootKey(useStore.getState()))
+      setUserRoot(null)
     }
     setPathMode(useStore.getState(), next)
   }
 
   // Accepting a row: select it, as the old shell's tree and SearchBar's hits
   // do, then close (the mocks). Shift adds to the selection; the dropdown
-  // stays open for the next one.
+  // stays open for the next one, on the root it shows, so the tree doesn't
+  // jump under the pointer when the shift-click is the first pick.
   const acceptSelection = useCallback((isShiftKeyDown, ...rest) => {
+    if (isShiftKeyDown && isTree) {
+      setRootKey(rootKey)
+    }
     selectWithShiftClickEvents(isShiftKeyDown, ...rest)
     if (!isShiftKeyDown) {
       onClose()
     }
-  }, [selectWithShiftClickEvents, onClose])
+  }, [selectWithShiftClickEvents, onClose, isTree, rootKey, setRootKey])
 
   return (
     <>
@@ -264,6 +284,8 @@ function TreeBody({rootKey, setRootKey, navigationMode, setNavigationMode, pathP
             selectWithShiftClickEvents={selectWithShiftClickEvents}
             rootId={rootKey ?? undefined}
             isHosted
+            // A phone's rows are touch targets (§3.4); a desktop keeps the tree's own.
+            rowMinHeight={isMobile ? TOUCH_TARGET : undefined}
             navigationMode={navigationMode}
           />
         ) : (
@@ -353,13 +375,17 @@ function ResultsBody({selectWithShiftClickEvents}) {
   const model = useStore(selectReadModel)
   const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const selectedElements = useStore((state) => state.selectedElements)
-  const selectedIds = (selectedAnchorIds && selectedAnchorIds.length > 0) ? selectedAnchorIds : selectedElements
+  const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
+  const selectedSolidExpressId = useStore((state) => state.selectedSolidExpressId)
+  const isHitSelected = useMemo(
+    () => hitSelection({selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId}),
+    [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId])
   // CadView builds the index in place at the end of a load, so the model's
   // tree and readiness are what say it changed.
   const hits = useMemo(
-    () => searchHits({searchIndex, query, rootElement, elementTypesMap, model}),
+    () => searchHits({searchIndex, query, rootElement, elementTypesMap}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchIndex, query, rootElement, elementTypesMap, model, isModelReady])
+    [searchIndex, query, rootElement, elementTypesMap, isModelReady])
 
   if (!query || query.trim() === '') {
     return <ResultsNote text='Search by name, type or ID, then press Enter.'/>
@@ -378,11 +404,11 @@ function ResultsBody({selectWithShiftClickEvents}) {
         data-testid='PathDropdown-Results'
       >
         {shown.map((hit) => {
-          const isSelected = (selectedIds ?? []).includes(String(hit.id))
+          const isSelected = isHitSelected(hit)
           const hasChildren = Array.isArray(hit.node?.children) && hit.node.children.length > 0
           return (
             <MenuItem
-              key={hit.id}
+              key={hit.key}
               role='option'
               aria-selected={isSelected}
               selected={isSelected}
@@ -398,8 +424,9 @@ function ResultsBody({selectWithShiftClickEvents}) {
               }}
               data-testid='PathDropdown-Result'
               data-express-id={hit.id}
+              data-occurrence-path={Array.isArray(hit.node?.occurrencePath) ? hit.node.occurrencePath.join('/') : undefined}
             >
-              <Typography variant='body2' noWrap sx={{flex: '1 1 auto', minWidth: 0}}>{hit.label}</Typography>
+              <Typography variant='body2' noWrap sx={{flex: '1 1 auto', minWidth: 0}}>{hitLabel(hit, model)}</Typography>
               <Typography variant='caption' color='text.secondary' noWrap>{hit.type}</Typography>
             </MenuItem>
           )
