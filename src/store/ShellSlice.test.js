@@ -1,0 +1,125 @@
+/* eslint-disable no-magic-numbers */
+import createStore from 'zustand/vanilla'
+import createShellSlice, {
+  PANEL_COLUMN_RIGHT,
+  PANEL_WIDTH_DEFAULT,
+  PANEL_WIDTH_MAX,
+  PANEL_WIDTH_MIN,
+  SHEET_FULL,
+  SHEET_HALF,
+  clampPanelWidth,
+} from './ShellSlice'
+
+
+/** @return {object} vanilla store containing only ShellSlice */
+function makeStore() {
+  return createStore((set) => createShellSlice(set))
+}
+
+
+describe('store/ShellSlice', () => {
+  it('starts with nothing open, the default column width and a half sheet', () => {
+    const state = makeStore().getState()
+    expect(state.openPanels).toEqual([])
+    expect(state.pinnedPanels).toEqual([])
+    expect(state.minimizedPanels).toEqual([])
+    expect(state.panelWidths).toEqual({[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT})
+    expect(state.sheetHeight).toBe(SHEET_HALF)
+  })
+
+
+  describe('the width clamp', () => {
+    it('keeps a width inside 180–560 and rounds it', () => {
+      expect(clampPanelWidth(PANEL_WIDTH_MIN - 1)).toBe(180)
+      expect(clampPanelWidth(PANEL_WIDTH_MAX + 1)).toBe(560)
+      expect(clampPanelWidth(300.6)).toBe(301)
+      expect(clampPanelWidth(180)).toBe(180)
+      expect(clampPanelWidth(560)).toBe(560)
+    })
+
+    it('setPanelWidth clamps what it stores', () => {
+      const store = makeStore()
+      store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, 10)
+      expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(180)
+      store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, 9000)
+      expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(560)
+      store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, 320)
+      expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(320)
+    })
+  })
+
+
+  describe('open and close', () => {
+    it('opens panels in order on a desktop, once each', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes')
+      store.getState().openPanel('props')
+      store.getState().openPanel('notes')
+      expect(store.getState().openPanels).toEqual(['notes', 'props'])
+    })
+
+    it('replaces the open sheet on a phone, and starts it at half height', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes', true)
+      store.getState().setSheetHeight(SHEET_FULL)
+      store.getState().openPanel('props', true)
+      expect(store.getState().openPanels).toEqual(['props'])
+      expect(store.getState().sheetHeight).toBe(SHEET_HALF)
+    })
+
+    it('leaves the sheet\'s height alone when the open sheet is opened again', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes', true)
+      store.getState().setSheetHeight(SHEET_FULL)
+      store.getState().openPanel('notes', true)
+      expect(store.getState().sheetHeight).toBe(SHEET_FULL)
+    })
+
+    it('closing a pinned, minimized panel also unpins and restores it', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes')
+      store.getState().pinPanel('notes')
+      store.getState().toggleMinimized('notes')
+      store.getState().closePanel('notes')
+      expect(store.getState().openPanels).toEqual([])
+      expect(store.getState().pinnedPanels).toEqual([])
+      expect(store.getState().minimizedPanels).toEqual([])
+    })
+  })
+
+
+  describe('pin, unpin and minimize', () => {
+    it('pins only an open panel, once', () => {
+      const store = makeStore()
+      store.getState().pinPanel('notes')
+      expect(store.getState().pinnedPanels).toEqual([])
+      store.getState().openPanel('notes')
+      store.getState().pinPanel('notes')
+      store.getState().pinPanel('notes')
+      expect(store.getState().pinnedPanels).toEqual(['notes'])
+    })
+
+    it('minimizes only a pinned panel, and toggles back', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes')
+      store.getState().toggleMinimized('notes')
+      expect(store.getState().minimizedPanels).toEqual([])
+      store.getState().pinPanel('notes')
+      store.getState().toggleMinimized('notes')
+      expect(store.getState().minimizedPanels).toEqual(['notes'])
+      store.getState().toggleMinimized('notes')
+      expect(store.getState().minimizedPanels).toEqual([])
+    })
+
+    it('unpinning floats the panel again, open and restored', () => {
+      const store = makeStore()
+      store.getState().openPanel('notes')
+      store.getState().pinPanel('notes')
+      store.getState().toggleMinimized('notes')
+      store.getState().unpinPanel('notes')
+      expect(store.getState().openPanels).toEqual(['notes'])
+      expect(store.getState().pinnedPanels).toEqual([])
+      expect(store.getState().minimizedPanels).toEqual([])
+    })
+  })
+})

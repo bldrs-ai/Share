@@ -16,6 +16,7 @@ import createPropertiesSlice from './PropertiesSlice'
 import createRepositorySlice from './RepositorySlice'
 import createSearchSlice from './SearchSlice'
 import createShareSlice from './ShareSlice'
+import createShellSlice from './ShellSlice'
 import createSideDrawerSlice from './SideDrawerSlice'
 import createSourcesSlice from './SourcesSlice'
 import createUIEnabledSlice from './UIEnabledSlice'
@@ -48,6 +49,7 @@ const useStore = create(withModelProjection((set, get) => ({
   ...createPropertiesSlice(set, get),
   ...createRepositorySlice(set, get),
   ...createShareSlice(set, get),
+  ...createShellSlice(set, get),
   ...createSearchSlice(set, get),
   ...createSideDrawerSlice(set, get),
   ...createSourcesSlice(set, get),

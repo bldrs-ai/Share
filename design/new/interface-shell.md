@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slice 1 (the flag and the empty frame) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame) and 2 (the panel host, with Notes) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -70,7 +70,9 @@ The mocks also show "N matches" as the first row while typing, and accepted rows
 
 ### 2.4 Panels
 
-One header for every panel. A floating panel shows **Pin** and **Close**. A pinned panel becomes a column on the right with **Minimize / Restore** and **Unpin**. Width is resizable, clamped to 180–560px, and the resize handle takes Left/Right in 16px steps.
+One header for every panel. A floating panel shows **Pin** and **Close**. A pinned panel becomes a column on the right with **Minimize / Restore** and **Unpin**. Width is resizable, clamped to 180–560px, and the resize handle takes Left/Right in 16px steps. The right-hand stack, pinned and floating, shares one width, as the mocks' single `wRight` does, so the column keeps one edge.
+
+The pinned column is drawn over the canvas's right edge; the canvas is not resized. The mocks narrow the model area instead, but the viewer follows only window resizes (`viewer/three/context/context.js#setupWindowRescale`; post-processing sizes itself from the window) and CadView keeps it at the window's size on purpose, so narrowing it is viewer work, not shell chrome. Until that lands, a pinned panel covers the model's right edge as the old shell's drawers do.
 
 On a phone a panel is a bottom sheet at 46% or 100% of the height, one at a time, titled (Properties, Notes, Apps, Cut planes, Display, bld).
 
@@ -293,10 +295,11 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 
 **Add:**
 
-- `src/store/ShellSlice.js`: `openPanels: string[]`, `pinnedPanels: string[]`, `panelWidths: {[id]: number}`, `minimizedPanels: string[]`, `sheetHeight: 'half' | 'full'`; actions `openPanel(id)`, `closePanel(id)`, `pinPanel(id)`, `unpinPanel(id)`, `setPanelWidth(id, px)` (clamps to 180–560), `toggleMinimized(id)`, `setSheetHeight(h)`. Phone: `openPanel` replaces any open sheet.
+- `src/store/ShellSlice.js`: `openPanels: string[]`, `pinnedPanels: string[]`, `panelWidths: {[id]: number}`, `minimizedPanels: string[]`, `sheetHeight: 'half' | 'full'`; actions `openPanel(id, isPhone)`, `closePanel(id)`, `pinPanel(id)`, `unpinPanel(id)`, `setPanelWidth(id, px)` (clamps to 180–560), `toggleMinimized(id)`, `setSheetHeight(h)`. Phone: `openPanel` replaces any open sheet. `panelWidths` is keyed by column, not panel: the right-hand stack's one width is `panelWidths.right` (§2.4), and the chat and Apps take keys of their own.
 - `src/Containers/Shell/PanelHeader.jsx`: title, Pin/Unpin, Minimize/Restore, Close; props `{id, title, isPinned, isMinimized}`.
 - `src/Containers/Shell/PanelHost.jsx` (desktop: floating stack and the pinned column, resize handle with 16px arrow steps) and `PanelSheet.jsx` (phone: half/full, drag handle). A panel registry maps ids to `{title, render}` so later slices add tenants without editing the host.
-- Notes tenant: `NotesPanel` in the host; a Notes button in `TopBar2` (only for a GitHub model, as `NotesControl` decides today) driving hash `i` through `useHashState`. `NotesControl`'s fetch-and-markers work is already `useNotesSync`, mounted by `ShellMounts` since slice 1; the Notes button replaces that mount's hash handling.
+- Notes tenant: `NotesPanel` in the host; a Notes button in `TopBar2` (only for a GitHub model, as `NotesControl` decides today) that toggles `isNotesVisible`. `NotesControl`'s fetch-and-markers work is already `useNotesSync`, mounted by `ShellMounts` since slice 1, and that mount keeps writing hash `i` through `useHashState`: slice 3 moves a phone's Notes into the More menu, which is mounted only while open, so the hash can't live in the button. The feature's flag and `openPanels` are kept in step both ways by `Shell/usePanelSync.js` (whichever changed wins), mounted beside `useNotesSync`; the registry is `Shell/panels.jsx`.
+- The notes fetch still runs only while Notes is open, as it does in the old shell (`useNotesSync`), so notes' placemarks appear once Notes has been opened, not before. Fetching with the panel closed is a Notes behaviour change and stays with #670.
 
 **Unit tests:** `ShellSlice.test.js` (clamp, phone replace, pin/unpin), `PanelHost.test.jsx`.
 

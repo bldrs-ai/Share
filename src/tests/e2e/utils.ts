@@ -343,6 +343,24 @@ export async function waitForModel(page: Page, options: {pauseRenderer?: boolean
 
 
 /**
+ * Open a link as a fresh page load, and wait for its model. Call it after a
+ * first visit, which registers MSW's service worker (it serves the notes'
+ * GitHub fixtures). From the model's own page a `goto` that differs only in
+ * its hash is a same-document navigation: the store keeps its first-load
+ * state (Notes closed), and the hash writers then strip the link's `i:`. A
+ * link someone opens is a fresh load, so go through about:blank.
+ *
+ * @param page - Playwright page object
+ * @param url - The link, path and hash
+ */
+export async function openLinkCold(page: Page, url: string) {
+  await page.goto('about:blank')
+  await page.goto(url, {waitUntil: 'domcontentloaded'})
+  await waitForModel(page)
+}
+
+
+/**
  * Dismiss the post-load "grace" snackbar (conway #301). After every load the
  * snackbar lingers ~5s on "Model Loaded. Total …" before handing off to the
  * "i" report control (see AlertDialogAndSnackbar). That transient toast would

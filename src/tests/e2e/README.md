@@ -51,6 +51,8 @@ specs. Keep it that way.
   renderer back before it paints, screenshots or moves the camera),
   `captureRenderedFrame` (a fresh frame of the current scene, from the app's
   own render path, read off the drawing buffer; works on a paused viewer),
+  `openLinkCold` (open a hash link as a fresh page load, not a same-document
+  hash change, so the link's own state is what the store starts from),
   and the rest of the page-bootstrap helpers.
 - `homepage.ts`, `workspace.ts` — page-object-ish helpers for those areas.
 - `live/` — the live smoke harness's helpers (`*.live.spec.ts` under

@@ -3,10 +3,10 @@ import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {
   clearState,
   homepageSetup,
+  openLinkCold,
   returningUserVisitsHomepageWaitForModel,
   setIsReturningUser,
   visitHomepageWaitForModel,
-  waitForModel,
 } from '../../tests/e2e/utils'
 
 
@@ -176,21 +176,6 @@ async function expectCameraAtPose(page: Page) {
     }, CAM),
     {timeout: SETTLE_TIMEOUT_MS, message: 'camera never settled on the #c: link\'s pose'},
   ).toBeLessThan(POSE_TOLERANCE)
-}
-
-
-/**
- * Open a link as a fresh page load. Called after a first visit, which
- * registers MSW's service worker (it serves the notes' GitHub fixtures).
- * From the model's own page a `goto` that differs only in its hash is a
- * same-document navigation: the store keeps its first-load state (Notes
- * closed), and the hash writers then strip the link's `i:`. A link someone
- * opens is a fresh load, so go through about:blank.
- */
-async function openLinkCold(page: Page, url: string) {
-  await page.goto('about:blank')
-  await page.goto(url, {waitUntil: 'domcontentloaded'})
-  await waitForModel(page)
 }
 
 
