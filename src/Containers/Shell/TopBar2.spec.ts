@@ -184,6 +184,8 @@ describeMobileAndDesktop('TopBar2 (?feature=shell2)', (ff) => {
       const chip = page.getByTestId('TopBar2-Format')
       await expect(chip).toBeEnabled()
       await chip.click()
+      // The card (Follow-up C) shows the full report one expand away.
+      await page.getByTestId('LoadReportCard-FullToggle').click()
       const report = page.getByTestId('LoadReportText')
       await expect(report).toBeVisible()
       await expect(report).toContainText('Total:')

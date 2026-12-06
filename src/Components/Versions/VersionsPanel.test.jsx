@@ -14,6 +14,10 @@ import useVersions from './useVersions'
 import {MOCK_COMMITS} from './VersionsTimeline.fixture'
 
 
+// A commit's full sha length, as VersionsTimeline tells a sha from a branch.
+const SHA_LENGTH = 40
+
+
 jest.mock('./useVersions')
 jest.mock('../../app/navigate', () => ({
   ...jest.requireActual('../../app/navigate'),
@@ -72,6 +76,33 @@ describe('VersionsPanel', () => {
       expect(getByText(commit.commitDate)).toBeInTheDocument()
       expect(getByText(commit.commitMessage)).toBeInTheDocument()
     })
+  })
+
+  // Follow-up C (#2486): the new shell's panel host draws the mocks' list,
+  // without the old title bar, and its way back to the latest version is
+  // the old Refresh's navigation.
+  it('hosted, draws the list without its title bar, and goes back to the latest on main', async () => {
+    // A full sha pins the route to that commit.
+    const sha = 'f'.repeat(SHA_LENGTH)
+    useVersions.mockImplementation(() => ({
+      commits: MOCK_COMMITS.map((commit, i) => ({...commit, sha: i === 1 ? sha : `sha${i}`})),
+      loading: false,
+    }))
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => {
+      result.current.setModelPath(handleRoute('/share/v/gh', {
+        'org': 'acme', 'repo': 'tower', 'branch': sha, '*': 'models/tower.ifc',
+      }))
+    })
+    const {getAllByRole, getByTestId, queryByTestId, queryByTitle} = render(
+      <VersionsPanel filePath='models/tower.ifc' currentRef={sha} isHosted/>,
+      {wrapper: StoreRouteThemeCtx})
+    expect(queryByTestId('VersionsPanel')).toBeNull()
+    expect(queryByTitle('Refresh')).toBeNull()
+    expect(getAllByRole('menuitemradio')[1]).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(getByTestId('VersionsList-Latest'))
+    expect(navigateToModel).toHaveBeenCalledWith(
+      {pathname: '/share/v/gh/acme/tower/main/models/tower.ifc'}, expect.any(Function))
   })
 
   // A GitHub route result's filepath has no leading slash (routes/github.ts),
