@@ -18,7 +18,7 @@ import {FUNNEL_REPORT_EVENTS} from '../privacy/accountUsageReport'
  *   - Popup (ProfileControl's login, the reauth modal): the main window
  *     opens /popup-auth, the popup round-trips Auth0 to /popup-callback, sets
  *     `refreshAuth` in localStorage and closes; the main window's storage
- *     listener (ProfileControl) then fetches a token, which flips the SDK's
+ *     listener (useRefreshAuthListener) then fetches a token, which flips the SDK's
  *     isAuthenticated false → true in place. That in-page edge is the
  *     signal — the hook only arms on a *settled* signed-out state
  *     (!isLoading && !isAuthenticated), which a cached-session boot never

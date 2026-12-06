@@ -14,7 +14,8 @@ export const FEATURE_IMPLICATIONS = {
   // `?feature=bot`, the assistant's old name, until #1672 renames the tray.
   assist: ['bot'],
   // `?feature=shell2`, the new app shell, is the workspace's chrome
-  // (design/new/interface-shell.md §5).
+  // (design/new/interface-shell.md §5). `shell2` with `disableShell2` still
+  // implies `workspace`; see FeatureFlags.js, to be settled at rollout step 2.
   workspace: ['shell2'],
 }
 

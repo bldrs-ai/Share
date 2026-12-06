@@ -6,7 +6,9 @@ import LoadingBackdrop from '../../Components/LoadingBackdrop'
 import MarkerControl from '../../Components/Markers/MarkerControl'
 import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
 import useNotesSync from '../../Components/Notes/useNotesSync'
+import useRefreshAuthListener from '../../Components/Profile/useRefreshAuthListener'
 import WalkSession from '../../Components/Walk/WalkSession'
+import useRecordOpenedModel from '../../Components/Workspace/useRecordOpenedModel'
 import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
@@ -41,6 +43,8 @@ export default function ShellMounts() {
       {/* OperationsGroup mounts NotesControl only while Notes is enabled. */}
       {isNotesEnabled && <NotesSync/>}
       <FirstVisitAbout/>
+      <AuthRefresh/>
+      <ModelRecorder/>
     </>
   )
 }
@@ -120,4 +124,36 @@ function FirstVisitAbout() {
       onClose={onAboutClose}
     />
   )
+}
+
+
+/**
+ * Takes the token a popup sign-in mints (the anonymous-limit dialog's, the
+ * reauth modal's): the popup sets `refreshAuth` in localStorage and closes,
+ * and only this listener, ProfileControl's in the old shell, reads it and
+ * puts the token in the store. Without it the page never signs in.
+ *
+ * Slice 3 (#2463) mounts ProfileControl in the top bar, which calls the same
+ * hook; it must remove this mount then, or the token is fetched and the
+ * subscription tracked twice per sign-in.
+ *
+ * @return {null}
+ */
+function AuthRefresh() {
+  useRefreshAuthListener()
+  return null
+}
+
+
+/**
+ * Records the opened model in the workspace (Ungrouped, or the project an
+ * armed "Add model" capture names), as ProjectsDrawer does. Without it
+ * nothing lists the model and an armed capture is never consumed. Slice 6
+ * (#2466, the Sessions drawer) takes this over.
+ *
+ * @return {null}
+ */
+function ModelRecorder() {
+  useRecordOpenedModel()
+  return null
 }

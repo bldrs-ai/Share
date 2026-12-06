@@ -26,7 +26,6 @@ import useStore from '../store/useStore'
 import {WORKSPACE_DRAWER_WIDTH_INITIAL} from '../store/WorkspaceSlice'
 import {CONTROL_MARGIN, CONTROL_SIZE, NEW_BUTTON_HEIGHT, ROW_PITCH, TOP_BAR_HEIGHT} from './layoutConstants'
 import {hasStoredWorkspaceUiState} from '../workspace/persistence'
-import {modelPathFromPathname} from '../workspace/modelPath'
 import {labelForModelPath} from '../app/modelDisplayName'
 import {defaultModelPathname, navToDefault, navigateToModel} from '../app/navigate'
 import modelKeyOfPath from '../routes/modelKeyOfPath'
@@ -36,6 +35,7 @@ import {TooltipIconButton} from '../Components/Buttons'
 import HorizonResizerButton from '../Components/SideDrawer/HorizonResizerButton'
 import LogoMenu from '../Components/Workspace/LogoMenu'
 import NewItemButton from '../Components/Workspace/NewItemButton'
+import useRecordOpenedModel from '../Components/Workspace/useRecordOpenedModel'
 import SectionLabel from '../Components/Workspace/SectionLabel'
 import {LogoB} from '../Components/Logo/Logo'
 import {
@@ -50,10 +50,6 @@ import {
   VerticalSplitOutlined as VerticalSplitOutlinedIcon,
 } from '@mui/icons-material'
 
-
-// Model routes all live under the viewer path segment, e.g.
-// /share/v/local-only/file.ifc, /share/v/gh/org/repo/branch/file.ifc.
-const MODEL_ROUTE_RE = /\/v\//
 
 // Narrower than this on drag-release and the drawer collapses to its rail
 // instead of becoming an unusable sliver.
@@ -126,9 +122,7 @@ export default function ProjectsDrawer() {
   const workspaceProjects = useStore((state) => state.workspaceProjects)
   const createWorkspaceProject = useStore((state) => state.createWorkspaceProject)
   const removeWorkspaceProject = useStore((state) => state.removeWorkspaceProject)
-  const addWorkspaceModel = useStore((state) => state.addWorkspaceModel)
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
-  const workspaceCapture = useStore((state) => state.workspaceCapture)
   const armWorkspaceCapture = useStore((state) => state.armWorkspaceCapture)
   const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
@@ -137,7 +131,6 @@ export default function ProjectsDrawer() {
   const isCollapsed = useStore((state) => state.isWorkspaceDrawerCollapsed)
   const setIsCollapsed = useStore((state) => state.setIsWorkspaceDrawerCollapsed)
   const ungroupedModels = useStore((state) => state.ungroupedModels)
-  const addUngroupedModel = useStore((state) => state.addUngroupedModel)
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
   const moveUngroupedModelToProject = useStore((state) => state.moveUngroupedModelToProject)
   const drawerWidth = useStore((state) => state.workspaceDrawerWidth)
@@ -157,46 +150,7 @@ export default function ProjectsDrawer() {
   const drawerRef = useRef(null)
   const nameFieldRef = useRef(null)
 
-  // The model's own route — element selections append numeric segments
-  // to the pathname, and treating those as identity minted a phantom
-  // "model" per selected element (named by its expressID) in Ungrouped.
-  const currentModelPath = MODEL_ROUTE_RE.test(location.pathname) ?
-    modelPathFromPathname(location.pathname) :
-    null
-
-  // An armed capture + a navigation onto a model route records the opened
-  // model into the arming project. Opening a model is a full page load,
-  // so this usually fires on mount of the *next* page — the capture is
-  // persisted for exactly that reason.
-  useEffect(() => {
-    if (currentModelPath === null) {
-      return
-    }
-    const model = {
-      label: labelForModelPath(currentModelPath),
-      path: currentModelPath,
-    }
-    if (workspaceCapture === null) {
-      // No pending "Add model": the user got here some other way — a
-      // shared permalink, a recent, the home model — so the model is
-      // listed under Ungrouped rather than dropped, and can be filed
-      // into a project from there.
-      addUngroupedModel(model)
-      return
-    }
-    // Both sides normalized: arming while an element was selected must
-    // still recognize "same model" on the other side of the reload.
-    if (currentModelPath !== modelPathFromPathname(workspaceCapture.armedPathname)) {
-      addWorkspaceModel(workspaceCapture.projectId, model)
-      disarmWorkspaceCapture()
-    }
-  }, [
-    currentModelPath,
-    workspaceCapture,
-    addWorkspaceModel,
-    addUngroupedModel,
-    disarmWorkspaceCapture,
-  ])
+  const currentModelPath = useRecordOpenedModel()
 
   // NB: there is deliberately no "dialog closed => disarm" effect. The
   // Open dialog closes *before* the model is chosen — `openFile` calls
