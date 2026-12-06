@@ -567,7 +567,12 @@ export const FEATURE_IMPLICATIONS = {
   // The old name of the assistant (ai-workspace.md §13, D12), kept so
   // `?feature=bot` links open the same panel during the port. Remove the
   // alias once the Bot components are renamed (#1672).
-  assist: ['bot'],
+  // `shell2` too: the new shell's bottom bar holds bld (interface-shell.md
+  // §5, D10, decided 2026-12-06). Only a URL `?feature=shell2` implies it:
+  // when shell2 goes default-on through `isActive`, `assist` has to go with
+  // it, as `workspace` does (D14). The bld chip and `/` still read
+  // `assist`, not `shell2`.
+  assist: ['bot', 'shell2'],
   // The new shell is the workspace's chrome (interface-shell.md §5). Only
   // a URL `?feature=shell2` implies it: when shell2 goes default-on through
   // `isActive`, `workspace` has to go with it (D14).

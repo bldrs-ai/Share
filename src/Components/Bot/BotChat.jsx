@@ -50,6 +50,7 @@ import {
   isUserChosenModel,
 } from './assistModelChoice'
 import {assistScope} from './assistSessionKey'
+import {noteAssistUsage} from './assistUsage'
 import {
   assistAuth,
   assistChat,
@@ -135,9 +136,17 @@ export function stepLimitMessage(steps) {
  * JSON-in-a-code-block protocol are gone: the model acts only through the
  * tool registry, whose tools validate their input and return JSON summaries.
  *
+ * The new shell (`?feature=shell2`, Shell/ChatPanel.jsx) hosts this panel
+ * with `isHosted`, which changes only how the reply is sent and where the
+ * meter is (design/new/interface-shell.md §2.6): on a desktop no Send button
+ * (Enter sends; Stop stays) and no meter here, since the bld chip shows it;
+ * on a phone the Send button is disabled while the input is empty. The
+ * session, the chat and everything else are the same either way.
+ *
+ * @property {boolean} [isHosted] Hosted by the new shell's chat
  * @return {ReactElement}
  */
-export default function BotChat() {
+export default function BotChat({isHosted = false}) {
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
   // The hosted transport reads the sign-in at each request (assistState.js).
   const {isAuthenticated, isLoading, user, getAccessTokenSilently} = useAuth0()
@@ -423,8 +432,9 @@ export default function BotChat() {
         <Box ref={messagesEndRef} data-testid='BotChat-MessagesEnd' sx={{height: '1px', width: '100%'}}/>
       </Stack>
 
-      {/* Hosted only: with the user's own key, Bldrs' credits aren't what's spent. */}
-      {credits && !apiKey && (
+      {/* Hosted only: with the user's own key, Bldrs' credits aren't what's spent.
+          In the new shell's desktop chat the bld chip shows it instead. */}
+      {credits && !apiKey && !(isHosted && !isMobile) && (
         <CreditsMeter credits={credits} onMore={() => setCreditsDialog({tier: credits.tier, refusal: null})}/>
       )}
 
@@ -461,10 +471,10 @@ export default function BotChat() {
           >
             <StopIcon/>
           </IconButton>
-        ) : (
+        ) : !(isHosted && !isMobile) && (
           <IconButton
             onClick={handleSend}
-            disabled={undoPending || paused !== null}
+            disabled={undoPending || paused !== null || (isHosted && input.trim() === '')}
             color='primary'
             aria-label='Send'
             data-testid='BotChat-SendButton'
@@ -640,6 +650,11 @@ async function runTurn({text, turn, conversationId}) {
             refusal = {resumeAt: event.resumeAt, tier: event.tier ?? null}
             continue
           }
+        }
+        if (event.type === 'usage') {
+          // The send's tokens, for the new shell's chat (assistUsage.js);
+          // applyEvent leaves the bubbles alone for it.
+          noteAssistUsage(conversationId, event)
         }
         update((chat) => ({
           ...chat,

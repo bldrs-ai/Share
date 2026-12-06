@@ -1,6 +1,6 @@
 # The new app shell (`interface-200`, `?feature=shell2`)
 
-**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side), 5 (the path dropdown) and 6 (the Sessions drawer and the Bldrs menu) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
+**Status:** spec, 2026-12-06. Slices 1 (the flag and the empty frame), 2 (the panel host, with Notes), 3 (the top bar), 4 (the bottom bar's right side), 5 (the path dropdown), 6 (the Sessions drawer and the Bldrs menu) and 7 (the bld chip and the chat) built; the rest not yet. Epic [#2460](https://github.com/bldrs-ai/Share/issues/2460); stories #2461–#2469 (§8). Snapshot [`design/reqs/interface-200.md`](../reqs/interface-200.md), reconciliation [`design/reqs/interface-200-triage.md`](../reqs/interface-200-triage.md).
 
 **Source of truth for layout and behaviour:** the owner's mocks, a private canvas ("Workspace design refresh": the Main, Mobile and Stages boards, https://claude.ai/artifact/QrjenJhs1CjmJvsZjhAJjT). They are the spec for what the user sees and how it moves. They are not source to copy: the mocks are hand-built HTML with literal colours and fake data, and Share builds the same thing out of its own components, store and theme. Where this doc and the mocks disagree on layout, the mocks win and this doc gets fixed. Where they disagree on what Share can do today, this doc wins: §4 says what is real.
 
@@ -78,9 +78,9 @@ The pinned column is drawn over the canvas's right edge; the canvas is not resiz
 
 On a phone a panel is a bottom sheet at 46% or 100% of the height, one at a time, titled (Properties, Notes, Apps, Cut planes, Display, bld).
 
-On a desktop, pinning, unpinning, minimizing and restoring keep a panel's tenant mounted, so its local state (a half-typed note, a chat draft) survives: `PanelHost` draws every open panel from one keyed list under one parent, pinned first, and hides a minimized body instead of unmounting it. Crossing the phone/desktop breakpoint swaps `PanelHost` for `PanelSheet` and does remount the tenant; that is out of scope here.
+On a desktop, pinning, unpinning, minimizing and restoring keep a panel's tenant mounted, so its local state (a half-typed note, a chat draft) survives: `PanelHost` draws every open panel from one keyed list under one parent, pinned first, and hides a minimized body instead of unmounting it. Crossing the phone/desktop breakpoint swaps `PanelHost` for `PanelSheet` and does remount the tenant; that is out of scope here, except for the chat, which is never a remounted tenant: its `BotChat` is portalled once into one DOM node that moves between the desktop frame and the phone sheet (Slice 7, "As built"), so a draft, the scroll and a reply in flight cross the breakpoint too.
 
-Tenants: Notes, Properties (pinned), Versions, Apps (phone), Cut and Display (phone).
+Tenants: Notes, Properties (pinned), Versions, Apps (phone), Cut and Display (phone), bld (phone; a desktop's chat is its own frame, §2.6).
 
 ### 2.5 Sessions drawer
 
@@ -95,6 +95,8 @@ Session rows, marks and the current-session tag need sessions as data, which don
 ### 2.6 Chat
 
 Bottom-left, 440px, resizable. Pin, minimize, and full-scene (a veil over the model, with an opacity slider). No send button on a desktop: Enter sends. A phone has a send button, disabled while empty. Escape leaves full-scene, then closes. `/` opens the chat from anywhere outside an input. The mocks' usage card (Day / Week / Month and resets) and attachments are §4 (c).
+
+The chat is drawn under `assist`, which `shell2` implies (D10, §5). On a desktop it is its own frame, not a `PanelHost` tenant: bottom-left floating, a left column when pinned, the whole space between the bars in full scene. A phone shows it as the `bld` sheet. Like every panel it is drawn over the canvas; the canvas is not resized (§2.4). Slice 7, "As built", has the details.
 
 ### 2.7 Apps
 
@@ -137,8 +139,8 @@ No literal colours in the shell. A value the theme doesn't settle is a question 
 ### 3.4 Keyboard
 
 - `app/shortcutKeys.js` owns `window.onkeydown` for canvas targets (Delete, Escape, H, U, I, R; WASD/Q/E move the camera). The shell must not take those keys.
-- `/` (open chat) is a `keydown` listener added with `addEventListener`, skipped when the target is an input, textarea or contenteditable, so it neither replaces `onkeydown` nor eats a slash typed in search.
-- Escape closes the last thing opened (menu, card, dropdown, panel), then leaves full-scene chat, then does what it does today on the canvas.
+- `/` (open chat) is a `keydown` listener added with `addEventListener`, skipped when the target is an input, textarea, select or contenteditable, or is inside a dialog, menu or listbox, so it neither replaces `onkeydown` nor eats a slash typed in search. It ignores a `/` held with Ctrl, Meta or Alt (Shift is allowed: some layouts need it for `/`), one mid-composition and one another handler already took (`defaultPrevented`). Mounted only under `assist`.
+- Escape closes the last thing opened (menu, card, dropdown, panel), then leaves full-scene chat, then closes the chat, then does what it does today on the canvas. As built (slice 7): a model-settings menu, then a dropdown, then full scene, then the chat, then the canvas; each step is a native listener that skips an Escape already `defaultPrevented` and stops the one it takes (Slice 7, "As built").
 - Every capsule control is a button with an `aria-label`, reachable by Tab, with a visible focus ring.
 
 ### 3.5 Hash state and links
@@ -175,7 +177,7 @@ The shell adds nothing to the one restore step (CLAUDE.md; `model-display-contro
 | Drop a file to open | a | `app/dragAndDrop.js#handleFileDrop` in `ViewerContainer` (inside CadView, unaffected) |
 | The frame, bars, capsules, dropdown primitive, panel host, sheets, hide/peek, `/` key, tool chips, stages | b | this epic |
 | Element-rooted tree with "Up to parent" | b | this epic: a `rootId` prop on `NavTreePanel` (it always roots at `rootElement` today) |
-| Session tokens in the chat | b | this epic: sum the `{type: 'usage'}` events `src/assist/loop.ts` already emits (nothing consumes them today) |
+| Session tokens in the chat | b | this epic (slice 7, built): `Components/Bot/assistUsage.js` sums the `{type: 'usage'}` events `src/assist/loop.ts` emits, per conversation |
 | Sign up in the Profile and Bldrs menus | b | this epic: Auth0's sign-up screen (today Sign up exists only as a GitHub sign-up link). Not one parameter on today's flow: sign-in goes straight to a GitHub or Google connection (`/popup-auth?connection=…`), which skips Universal Login, so `screen_hint: 'signup'` would show nothing and the first sign-in already creates the account. Left out of slice 3 |
 | Sessions as data: rows, marks (saved, working, input, unread), the current-session tag, New session | c | `open-200` [#2193](https://github.com/bldrs-ai/Share/issues/2193), [#1662](https://github.com/bldrs-ai/Share/issues/1662); `assist-310` [#1672](https://github.com/bldrs-ai/Share/issues/1672), [#2194](https://github.com/bldrs-ai/Share/issues/2194) |
 | Models added from chat, Place, `+N` models, drop's "this session or a new one" | c | `open-210` [#1251](https://github.com/bldrs-ai/Share/issues/1251); `assist-310` #1672 |
@@ -201,6 +203,15 @@ The shell adds nothing to the one restore step (CLAUDE.md; `model-display-contro
 - `useAppsRail`: the rail is shown only under `workspace`. Wanted for slice 8.
 
 None breaks. **Caveat:** implications fire only for URL flags (`isFeatureEnabled` checks a static `isActive`, the URL, then implying URL flags). When `shell2` goes default-on through `isActive`, `workspace` must go default-on with it, or `shell2Mode.js` must turn it on itself (D14).
+
+**`shell2` implies `assist`** (D10, decided 2026-12-06; slice 7). `assist: ['bot', 'shell2']` in both mirrors. The bld chip, the chat and `/` still read `assist`, not `shell2`, so the gate is tested with the feature mocked off (`BldChip.test.jsx`, `ShellMounts.chat.test.jsx`, `ShellRoot.chat.test.jsx`). What `assist` turns on under `shell2`, checked by reading each reader:
+
+- `Containers/CadView.jsx` (`installAssistDevHook`): builds the in-memory tool registry and `window.__bldrsAssistTools` for Playwright and the console. No network, no SDK.
+- `Components/ViewCube/ViewCube.jsx`: counts an open chat as a right drawer and moves aside by `rightDrawerWidth`. The new chat is on the left, so the move is spurious; the same move already happens for Notes and Properties under `shell2`. Found, not changed (Slice 7, "As built").
+- `Containers/BottomBar.jsx`, `TabbedPanels.jsx`, `NotesAndPropertiesDrawer.jsx`: old shell, not mounted under `shell2`.
+- New in slice 7: `Shell/BottomBar2.jsx` (the bld chip), `Shell/ShellMounts.jsx#ChatMounts` (`/`, the `bot` hash, the phone sheet sync, the `BotChat` owner) and `Shell/ShellRoot.jsx` (the desktop chat frame).
+
+Nothing loads the AI SDK or calls the relay because the flag is on: the runtime loads on the first send, as before (`ChatPanel.spec.ts` watches the requests from load to that send). **Caveat:** the same as `workspace`'s. When `shell2` goes default-on through `isActive`, `assist` must go default-on with it, or `shell2Mode.js` must turn it on itself, or the bld chip disappears (D14).
 
 **Mode predicate.** One place decides, on the `spaModelNav` pattern (`utils/spaModelNavMode.js#modelPageLoadReason`): `src/utils/shell2Mode.js` exports `shell2Reason()` and `isShell2On()`, reading the static kill switch first, then the URL kill switch, then the flag. A hook computes it synchronously from `useSearchParams` rather than through `useExistInFeature`, which starts `false` and sets in an effect, so flag-on would mount `RootLandscape` for one render and flash the old shell.
 
@@ -234,15 +245,15 @@ Owner: the owner decides each; the proposal is this doc's.
 | D3 | How a model added from chat is placed | `open-210` decides (#1251) |
 | D4 | The roster | Hidden until `assist-400` / `share-201` give it data |
 | D5 | Pro-plan state in the model picker | Today's `BotSettings` behaviour until `assist-310` changes it |
-| D6 | The bld chip's meter: plan allowance or context window | Plan allowance, as `CreditsMeter` shows today |
+| D6 | The bld chip's meter: plan allowance or context window | **Decided 2026-12-06:** plan allowance, as `CreditsMeter` shows today |
 | D7 | Where the ViewCube toggle, Help and Shortcuts go (the mocks drop them) | **Decided 2026-12-06,** as proposed, for now: ViewCube in the Display card; Help and Shortcuts in the Bldrs menu |
 | D8 | What the Sessions drawer lists until sessions exist | **Decided 2026-12-06,** as proposed: projects and their models (today's ProjectsDrawer list) |
 | D9 | Model tabs (`open-210`'s plan) or the mocks' `+N` | `+N`; `open-210` revisits with several models |
-| D10 | Does `shell2` imply `assist` | No. The bld chip and `/` exist only where `assist` is on |
+| D10 | Does `shell2` imply `assist` | **Decided 2026-12-06:** yes, `assist: ['bot', 'shell2']` in both mirrors (§5). The bld chip, the chat and `/` still read `assist` |
 | D11 | Profile menu entries the mock leaves out (Manage Profile, Manage Subscription / Upgrade, "Use my usage to improve Bldrs", "Count my visits") | Keep them all; "Count my visits" must stay (`analytics-consent.md`) |
 | D12 | #1676 (assistant panel placement) overlaps slice 7 | Close #1676 in favour of slice 7 once it lands, if `assist-310` agrees |
 | D13 | #1670 re-homes Versions; this shell answers it only under `shell2` | Leave #1670 open until the old shell is deleted |
-| D14 | `workspace` at default-on (§5 caveat) | Flip `workspace` default-on in the same PR |
+| D14 | `workspace` and `assist` at default-on (§5 caveats) | Flip `workspace` and `assist` default-on in the same PR |
 | D15 | What a link recipient sees while #2449 decides progressive reveal | Every control Enabled; no reveal |
 
 
@@ -306,7 +317,7 @@ Two more invisible effects live in the old shell's controls and are mounted here
 | `cp` | slice 4 (live) | Applied and cleared as in the old shell (CadView's view-terms step on load; `CutPlaneMenu` on a toggle, Clear all or drag), now with `CutPlaneMenu` mounted by `Shell/ViewTools.jsx`; the Cut chip shows a cold link's planes |
 | `n`, `s` | slice 5 (live) | The path dropdown: `s` while it shows the search results, `n` while it shows the tree. Written by `ShellMounts#SearchHashSync` and `#NavTreeHashSync` (the dropdown is drawn only while open), from the same store flags the old shell's controls keep, so a link opens the same thing in either shell |
 | `about`, `help` | slice 6 (live) | `ShellMounts#AboutMount` and `#HelpMount` draw the dialogs and write the hashes; the Bldrs menu only flips `isAboutVisible` / `isHelpVisible`, since it is drawn only while the drawer is open. The old shell never wrote `help:` (HelpControl only reads it); the new shell does, so a closed Help leaves the URL |
-| `bot` | slice 7 | the chat panel |
+| `bot` | slice 7 (live) | `ShellMounts#ChatMounts` writes it from `isBotVisible` while the chat is open, under `assist`; a cold `#bot:` link opens the chat (the store reads it, as in the old shell) |
 | `apps` | slice 8 | the Apps drawer |
 | `v` | slice 3 (live) | The GitHub source chip opens `VersionsPanel` as a panel host tenant; `ShellMounts#VersionsSync` writes the hash. Under `shell2` only: #1670 still owns re-homing Versions in the old shell (D13) |
 | `open` | slice 3 (live) | `ShellMounts#OpenDialogMount` renders the Open dialog and writes the hash, because the alert's "Open" action and ShareControl's local-file "Open a file" already open it and only the old shell's button rendered it. Since slice 6 the Sessions drawer's "Add model" opens it the same way; the mount stays in `ShellMounts`. |
@@ -447,6 +458,37 @@ Two more invisible effects live in the old shell's controls and are mounted here
 **E2E** (`ChatPanel.spec.ts`, `assist` on, relay mocked as the existing Bot specs do): `/` opens, a reply shows in the chip, Escape closes; phone sends with the button.
 
 **Stop and ask** if the hosted stream doesn't report usage (session tokens then wait), or if `BotChat` can't be hosted without changing its session handling.
+
+**As built:**
+
+- **Gate.** `assist`, which `shell2` implies (D10, §5). `BottomBar2` draws the chip, `ShellRoot` the desktop frame and `ShellMounts` the chat's mounts only where `useExistInFeature('assist')` is true.
+- **What stays in `ShellMounts`.** `ChatMounts`: the `bot` hash (`useHashState`), `/` (`useSlashKey`), leaving full scene when the chat closes, the sync for the form factor (a phone's `usePanelSync` between `isBotVisible` and the `chat` sheet; a desktop closes a `chat` sheet left open), and `ChatSession`, the one owner of `BotChat`. The chip and the frames only flip store flags.
+- **One `BotChat`, moved, never remounted.** `ChatSession` portals `<BotChat isHosted/>` once into a detached `div` it keeps for its life, and moves that `div` into whichever host is registered last (`chatHost.jsx`, the `viewHosts.jsx` shape): the desktop frame's body or the phone sheet's (`ChatPanelBody.jsx`). Portalling into each host instead would remount `BotChat` on every pin, minimize, full-scene change and breakpoint crossing, losing the draft, the settings view and a streaming reply. A DOM move resets scroll offsets, so `ChatSession` tracks the message list's offset (a capture-phase scroll listener) and restores it after each move. `ChatPanel.test.jsx` holds the same input element, draft, Stop button and growing reply across every layout step with the real `BotChat`; `ChatPanel.spec.ts` does the same in a browser, plus the scroll (a band of the scroll range, since the browser's scroll anchoring moves the offset on a reflow).
+- **`BotChat`'s session handling is unchanged.** It is hosted with its module-level session (`assistState.js`) as it is attached today. Two additions, both inert outside the shell: `isHosted` (a desktop drops the Send button, since Enter sends, and the inline meter, which the chip shows; a phone keeps both and disables Send while empty), and feeding each `usage` event to `assistUsage.js`.
+- **The desktop frame.** `ChatPanel.jsx`, one `Paper` (`role=region`, "bld") whose placement follows the store: floating bottom-left (`CHAT_FLOAT_HEIGHT`, resizable width), pinned as a full-height left column, or full scene between the bars with a veil at `chatVeilOpacity` (slider in the header) and the chat centred at its width. Header: Full scene, Minimize/Restore and Pin/Unpin (not in full scene), Close. `PanelHost#ResizeHandle` is exported and gained `column`, `edge` and `defaultWidth`; the chat's width is `panelWidths.chat`, 440px by default (`ShellSlice#chatWidthOf`). `BotChat`'s own title row (New chat, settings, close) stays under the frame's header, as VersionsPanel's does in the panel host.
+- **The phone.** The `bld` sheet in `PanelSheet` (registry entry `chat`). The chip is a 44px target and its tap opens the sheet without focusing the input, so no keyboard jumps up.
+- **The chip.** `BldChip.jsx`: "bld", the `/` key cap on a desktop, and the opening line of the newest reply (`chatState.js#replySummary`: Markdown marks stripped, cut at `BLD_SUMMARY_MAX_CHARS`), or "Ask bld". With the chat open on a desktop the summary gives way to `CreditsMeter` (only once the relay has reported credits, and not with the user's own key; its "more" reopens `QuotaLimitDialog` with no refusal, so no funnel event) and a model chip that opens `BotSettings`, unchanged, in a `BarDropdown`, applied on its OK. Clicking the chip while open closes the chat.
+- **Session tokens.** `Components/Bot/assistUsage.js` sums the loop's `usage` events per conversation; the frame shows "N tokens in this chat" above the messages once there is a count for the chat on screen. A New chat starts again; a reload starts again.
+- **Escape.** A native listener on the frame (and on the moved node, for the phone sheet) runs `ChatPanel#handleChatEscape`: it skips an Escape already `defaultPrevented` (a select menu, a dropdown, a dialog inside took it), leaves full scene if on, else closes the chat and focuses the chip. Native listeners because the menus are portals: a React handler would see a portalled menu's Escape too. A later step (Apps' drawer, slice 8; Present mode, slice 9) adds its own native listener on its own element, calls `preventDefault` on the Escape it takes, and skips one already prevented; the chat's step then leaves it alone.
+- **Z-order.** The chat paints before the panel slot, so right panels, the view card, the bars, poppers and dialogs paint over it, its veil included.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- The chip's summary is the reply's first line, not a model-written summary.
+- `/` with Shift is allowed (layouts that need it); with Ctrl, Meta or Alt it isn't. `/` is also skipped inside a dialog, menu or listbox.
+- Full scene is desktop only; a phone's sheet already goes to 100%.
+- Minimize works on the floating chat too (the header row only), not just pinned.
+- The veil blocks the canvas while in full scene; its default opacity is 0.85 (`CHAT_VEIL_OPACITY_DEFAULT`).
+- Invented sizes, in `shellLayout.js`: floating height 560, veil slider 96, chip max width 360, meter 200, summary 80 characters, settings dropdown 320, key cap 18.
+- Pinned is a left column (the chat lives bottom-left; the right column is the panel host's).
+- The chip's model chip hosts the whole `BotSettings`, the user's key included, and applies on OK, as it does in `BotChat`.
+- A phone's chip shows no meter or model chip; `BotChat` keeps its inline meter there.
+- Closing the chat leaves full scene, so it reopens floating or pinned.
+
+**Found, not changed:**
+
+- ViewCube moves aside for an open chat by `rightDrawerWidth` (§5), though the chat is on the left. Under `shell2` it already does so for Notes and Properties, whose widths it doesn't know either; a fix belongs with the panel host's widths, not this slice.
+- The chip says "Ask bld" after a reload until `BotChat` has first mounted, because the saved conversation is restored only when `BotChat` mounts (`assistState.js`).
 
 ### Slice 8: Apps drawer (#2468)
 

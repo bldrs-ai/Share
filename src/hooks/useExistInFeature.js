@@ -11,8 +11,10 @@ import {flags} from '../FeatureFlags'
 // Exported for featureImplications.test.js, which fails when the two drift.
 export const FEATURE_IMPLICATIONS = {
   glb: ['glbdraco', 'glbmeshopt', 'glbverbose', 'glbbatched', 'glbcollapse'],
-  // `?feature=bot`, the assistant's old name, until #1672 renames the tray.
-  assist: ['bot'],
+  // `?feature=bot`, the assistant's old name, until #1672 renames the tray;
+  // and `?feature=shell2`, whose bottom bar holds bld (design/new/
+  // interface-shell.md §5, D10). See FeatureFlags.js for the default-on caveat.
+  assist: ['bot', 'shell2'],
   // `?feature=shell2`, the new app shell, is the workspace's chrome
   // (design/new/interface-shell.md §5). `shell2` with `disableShell2` still
   // implies `workspace`; see FeatureFlags.js, to be settled at rollout step 2.

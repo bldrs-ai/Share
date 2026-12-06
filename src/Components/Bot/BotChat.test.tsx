@@ -22,7 +22,8 @@ import {
   assistModelChoice,
   resetAssistModelChoice,
 } from './assistModelChoice'
-import {ANON_TOKEN_KEY, assistKeyStore, markCreditsExhausted, overflowNotice, resetAssistChat} from './assistState'
+import {ANON_TOKEN_KEY, assistChat, assistKeyStore, markCreditsExhausted, overflowNotice, resetAssistChat} from './assistState'
+import {assistUsage, chatTokens, resetAssistUsage} from './assistUsage'
 import {BOT_TITLE} from './component'
 import {reportAssistCondition} from './reportAssistCondition'
 
@@ -384,6 +385,16 @@ describe('BotChat', () => {
       } finally {
         relay.stop()
       }
+    })
+
+    // The shell's tokens line (Containers/Shell/ChatPanelBody.jsx, #2467)
+    // reads this sum; the relay's scripted stream ends with a usage chunk.
+    it('counts the turn\'s tokens for the chat on screen, from the stream\'s usage', async () => {
+      act(() => resetAssistUsage())
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send('Hello bot')
+      expect(await screen.findByText('Test received.')).toBeInTheDocument()
+      await waitFor(() => expect(chatTokens(assistUsage.get(), assistChat.get().conversationId)).toBeGreaterThan(0))
     })
 
     it('re-sends a step the relay refused as too large, re-sized, and counts it in GA with structured fields only', async () => {

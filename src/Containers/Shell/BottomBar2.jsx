@@ -1,6 +1,8 @@
 import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
+import useExistInFeature from '../../hooks/useExistInFeature'
+import BldChip from './BldChip'
 import Capsule from './Capsule'
 import SelectionChip from './SelectionChip'
 import ToolChips from './ToolChips'
@@ -11,10 +13,10 @@ import {BAR_INSET, barHeights} from './shellLayout'
 
 /**
  * The new shell's bottom bar (design/new/interface-shell.md §2.3): the bld
- * chip on the left (only where `assist` is on, D10, slice 7 #2467), and on
- * the right the selection chip, then the tools capsule: a chip per tool
- * that is on and the Vision eye with its menu (slice 4, #2464). The left
- * slot stays empty until bld lands.
+ * chip on the left (slice 7, #2467: only where `assist` is on, which
+ * `?feature=shell2` implies, D10), and on the right the selection chip,
+ * then the tools capsule: a chip per tool that is on and the Vision eye
+ * with its menu (slice 4, #2464).
  *
  * - Desktop: `[Selected N] [tool chips… eye]`, and the Cut or Display card
  *   above the bar's right end while one is open (ViewCard).
@@ -38,6 +40,7 @@ export default function BottomBar2({deselectItems}) {
   // State, not a ref: the menu hangs from the eye, and the card gives focus
   // back to it.
   const [visionEl, setVisionEl] = useState(null)
+  const isAssistOn = useExistInFeature('assist')
   return (
     <>
       <Box
@@ -59,6 +62,8 @@ export default function BottomBar2({deselectItems}) {
         }}
         data-testid='BottomBar2'
       >
+        {/* Pushed to the left end by its own auto margin. */}
+        {isAssistOn && <BldChip height={capsuleHeight}/>}
         <SelectionChip height={capsuleHeight} deselectItems={deselectItems}/>
         <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='BottomBar2-Vision'>
           {!isMobile && <ToolChips height={capsuleHeight}/>}

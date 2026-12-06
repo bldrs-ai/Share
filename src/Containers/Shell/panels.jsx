@@ -5,6 +5,8 @@ import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
 import VersionsPanel from '../../Components/Versions/VersionsPanel'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import ChatPanelBody from './ChatPanelBody'
+import {CHAT_TITLE} from './chatState'
 import ViewCardBody from './ViewCardBody'
 
 
@@ -26,6 +28,13 @@ export const PANEL_CUT = VIEW_CARD_CUT
 
 /** The phone's Display sheet (§2.3: the desktop's Display card). */
 export const PANEL_DISPLAY = VIEW_CARD_DISPLAY
+
+
+/**
+ * The chat's phone sheet (§2.4, §2.6). A desktop draws the chat in its own
+ * frame (ChatPanel.jsx) and never in the host (ShellMounts#DesktopChatSync).
+ */
+export const PANEL_CHAT = 'chat'
 
 
 /**
@@ -94,6 +103,16 @@ export const PANELS = {
   [PANEL_DISPLAY]: {
     title: 'Display',
     render: () => <ViewCardBody card={VIEW_CARD_DISPLAY}/>,
+    isEnabled: () => true,
+  },
+  // A phone's chat (§2.6), kept in step with `isBotVisible` by
+  // ShellMounts#PhoneChatSync, which is mounted only where `assist` is on;
+  // so the gate is that mount, not a store flag. The body is the element
+  // the one BotChat is moved into (ChatPanel.jsx#ChatSession), so a switch
+  // to the desktop frame doesn't remount the chat.
+  [PANEL_CHAT]: {
+    title: CHAT_TITLE,
+    render: () => <ChatPanelBody/>,
     isEnabled: () => true,
   },
 }

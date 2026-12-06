@@ -1,6 +1,7 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
+import {HASH_PREFIX_BOT} from '../../Components/Bot/hashState'
 import {HASH_PREFIX_ABOUT} from '../../Components/About/hashState'
 import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
@@ -20,13 +21,16 @@ import {ShortcutsDialog} from '../../Components/ShortcutsControl'
 import useNotesSync from '../../Components/Notes/useNotesSync'
 import WalkSession from '../../Components/Walk/WalkSession'
 import useRecordOpenedModel from '../../Components/Workspace/useRecordOpenedModel'
+import useExistInFeature from '../../hooks/useExistInFeature'
 import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
-import {PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
+import {ChatSession, openChat} from './ChatPanel'
+import {PANEL_CHAT, PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
 import ViewTools from './ViewTools'
 import usePanelSync from './usePanelSync'
+import useSlashKey from './useSlashKey'
 
 
 /**
@@ -46,6 +50,7 @@ export default function ShellMounts() {
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   const isSearchEnabled = useStore((state) => state.isSearchEnabled)
   const isNavTreeEnabled = useStore((state) => state.isNavTreeEnabled)
+  const isAssistOn = useExistInFeature('assist')
   return (
     <>
       {/* Perf + Render panels (backtick, Display > Render...), fixed at the
@@ -96,8 +101,81 @@ export default function ShellMounts() {
           it closed (a link, a drop, the Open dialog) must still be listed,
           and an armed "Add model" capture consumed. */}
       <ModelRecorder/>
+      {/* The chat's hash, `/`, its phone sheet sync and its one BotChat
+          (slice 7, #2467), only where the assistant is on, as the old
+          shell's BottomBar mounts BotControl only then. `?feature=shell2`
+          implies `assist` (D10), but this reads `assist` itself. */}
+      {isAssistOn && <ChatMounts/>}
     </>
   )
+}
+
+
+/**
+ * The chat's work outside its frame (design/new/interface-shell.md §2.6,
+ * Slice 7). The frame is drawn only while the chat is open, and a phone's
+ * is a panel sheet another panel can replace, so what must run with it
+ * closed is here, mounted once:
+ * - the `bot` hash kept in step with `isBotVisible`, as BotControl's
+ *   ControlButtonWithHashState does in the old shell; the flag reads `#bot:`
+ *   initially (BotSlice) in either shell, so a link made in one opens the
+ *   chat in the other;
+ * - `/` (useSlashKey): opens the chat, restored, with its input focused;
+ * - where the chat shows: a phone's sheet kept in step with the flag both
+ *   ways (usePanelSync, like Notes), and on a desktop out of the host, which
+ *   draws it as its own frame (ChatPanel);
+ * - a chat that closes leaves full-scene, so it doesn't reopen over a veil;
+ * - ChatSession, the one owner of the chat's BotChat.
+ *
+ * Exported for ChatPanel.test.jsx, which hosts the real BotChat through it.
+ *
+ * @return {ReactElement}
+ */
+export function ChatMounts() {
+  const isMobile = useIsMobile()
+  const isBotVisible = useStore((state) => state.isBotVisible)
+  const setIsChatFullScene = useStore((state) => state.setIsChatFullScene)
+  useHashState(HASH_PREFIX_BOT, isBotVisible)
+  useSlashKey(openChat)
+  useEffect(() => {
+    if (!isBotVisible) {
+      setIsChatFullScene(false)
+    }
+  }, [isBotVisible, setIsChatFullScene])
+  return (
+    <>
+      {isMobile ? <PhoneChatSync/> : <DesktopChatSync/>}
+      <ChatSession/>
+    </>
+  )
+}
+
+
+/** @return {null} */
+function PhoneChatSync() {
+  const isBotVisible = useStore((state) => state.isBotVisible)
+  const setIsBotVisible = useStore((state) => state.setIsBotVisible)
+  usePanelSync(PANEL_CHAT, isBotVisible, setIsBotVisible)
+  return null
+}
+
+
+/**
+ * A desktop draws the chat in its own frame, never in the panel host: a
+ * phone's chat sheet carried over a resize leaves the host, and the flag
+ * stays as it was, so the chat moves to its frame still open.
+ *
+ * @return {null}
+ */
+function DesktopChatSync() {
+  const isInHost = useStore((state) => state.openPanels.includes(PANEL_CHAT))
+  const closePanel = useStore((state) => state.closePanel)
+  useEffect(() => {
+    if (isInHost) {
+      closePanel(PANEL_CHAT)
+    }
+  }, [isInHost, closePanel])
+  return null
 }
 
 
