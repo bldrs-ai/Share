@@ -1,4 +1,4 @@
-import React, {ReactElement, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import React, {ReactElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react'
 import {createPortal} from 'react-dom'
 import {Box, Paper, Slider, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -12,6 +12,7 @@ import {
   Remove as MinimizeIcon,
 } from '@mui/icons-material'
 import BotChat from '../../Components/Bot/BotChat'
+import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
 import {PANEL_COLUMN_CHAT, CHAT_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
@@ -23,6 +24,7 @@ import {CHAT_TITLE, ESCAPE_LEAVE_FULL_SCENE, chatEscapeStep} from './chatState'
 import {
   BAR_INSET,
   CHAT_FLOAT_HEIGHT,
+  CHAT_VEIL_SLIDER_STEP,
   CHAT_VEIL_SLIDER_WIDTH,
   PANEL_BUTTON_DESKTOP,
   PANEL_HEADER_GAP,
@@ -99,6 +101,9 @@ export function handleChatEscape(event, isMobile) {
  * old shell's way: the chat and a reply in flight live in assistState.js,
  * and BotChat itself attaches the session for the model route on mount
  * (assistForward.js `attachAssistSession`). Nothing here touches either.
+ * Its draft outlives a close in assistDraft.js, not here: kept mounted
+ * while closed, BotChat would still run its effects (a credits dialog
+ * opening over the page, a paused turn sent on a key change).
  *
  * It renders into a detached element of its own, which this moves into
  * whichever frame body is mounted (chatHost.jsx): the desktop frame
@@ -108,7 +113,11 @@ export function handleChatEscape(event, isMobile) {
  * phone/desktop breakpoint: React sees one portal into one container the
  * whole time. Moving an element resets its scroll offsets, so the message
  * list's is tracked while it is on screen and put back after each move
- * and each layout change.
+ * and each layout change; except that a list drawn for the first time
+ * since it opened, or with something new in it since it was last on
+ * screen (a reply that came in while minimized), goes to its newest
+ * message instead. BotChat scrolls there itself when a message lands, but
+ * not while it is detached or hidden, where a scroll does nothing.
  *
  * Also here, because they must follow `BotChat` wherever it is drawn: the
  * focus asked for by `/` and the bld chip (`chatFocusRequest`), and the
@@ -125,11 +134,25 @@ export function ChatSession() {
   const {hostEl} = useChatHost()
   const chatFocusRequest = useStore((state) => state.chatFocusRequest)
   const layout = useStore((state) => `${state.isChatPinned}|${state.isChatMinimized}|${state.isChatFullScene}`)
+  const isMinimized = useStore((state) => state.isChatMinimized)
+  // What BotChat scrolls to the end for (BotChat.jsx), to see one land
+  // while the list is out of sight.
+  const messages = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().messages)
+  const paused = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().paused)
   const width = useStore(chatWidthOf)
   const [node] = useState(createSessionElement)
   // The message list's last scroll offset while on screen; null when there
   // is none to restore (closed, or not scrolled since it opened).
   const scrollTop = useRef(null)
+  // The list is to open at its newest message when next on screen, not at
+  // `scrollTop`: it hasn't been drawn since the chat opened, or something
+  // was added while it was out of sight.
+  const toNewest = useRef(true)
+  // Whether the list can be seen: attached, and not minimized (a phone's
+  // sheet has no minimize). Read by the effect below after each change.
+  const isOnScreen = Boolean(hostEl) && (isMobile || !isMinimized)
+  const isOnScreenRef = useRef(isOnScreen)
+  isOnScreenRef.current = isOnScreen
   // The last focus request served; requests made before this mounted are
   // not this chat's to serve.
   const servedFocus = useRef(chatFocusRequest)
@@ -155,11 +178,18 @@ export function ChatSession() {
 
   useEffect(() => {
     if (!isBotVisible) {
-      // A chat opened again starts at its newest message (BotChat scrolls
-      // there on mount), not where the last one was left.
+      // A chat opened again starts at its newest message, not where the
+      // last one was left.
       scrollTop.current = null
+      toNewest.current = true
     }
   }, [isBotVisible])
+
+  useEffect(() => {
+    if (!isOnScreenRef.current) {
+      toNewest.current = true
+    }
+  }, [messages, paused])
 
   // Into the mounted body, or out of the page while there is none. A
   // layout effect, so no frame paints the chat in the old place, and after
@@ -173,10 +203,17 @@ export function ChatSession() {
       node.remove()
     }
     const scroller = node.querySelector(SCROLLER_SELECTOR)
-    if (scroller && scrollTop.current !== null && scroller.scrollTop !== scrollTop.current) {
+    if (!scroller || !isOnScreen) {
+      return
+    }
+    if (toNewest.current) {
+      toNewest.current = false
+      scrollTop.current = null
+      scroller.scrollTop = scroller.scrollHeight
+    } else if (scrollTop.current !== null && scroller.scrollTop !== scrollTop.current) {
       scroller.scrollTop = scrollTop.current
     }
-  }, [hostEl, node, layout, width, isMobile])
+  }, [hostEl, node, layout, width, isMobile, isOnScreen])
 
   useEffect(() => {
     if (!isBotVisible || !hostEl || chatFocusRequest === servedFocus.current) {
@@ -255,6 +292,21 @@ function DesktopChat() {
     paper.addEventListener('keydown', onKeyDown)
     return () => paper.removeEventListener('keydown', onKeyDown)
   }, [paper])
+
+  // Full scene answers Escape wherever focus is. A click on the veil or
+  // the empty space beside the chat leaves focus on `body`, outside the
+  // listeners above, and the canvas's handler (app/shortcutKeys.js) takes
+  // only keys aimed at the canvas. An Escape one of the chat's own steps
+  // took is prevented and stopped before it gets here, and one a menu took
+  // is prevented, so this never acts on it a second time.
+  useEffect(() => {
+    if (!isFullScene) {
+      return undefined
+    }
+    const onKeyDown = (event) => handleChatEscape(event, false)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isFullScene])
 
   const bars = barHeights(false)
   const edge = `1px solid ${theme.palette.secondary.workspaceBorder}`
@@ -384,7 +436,7 @@ function ChatHeader({isPinned, isMinimized, isFullScene}) {
           size='small'
           min={0}
           max={1}
-          step={0.05}
+          step={CHAT_VEIL_SLIDER_STEP}
           value={veilOpacity}
           onChange={(event, value) => setChatVeilOpacity(value)}
           aria-label='Veil opacity'

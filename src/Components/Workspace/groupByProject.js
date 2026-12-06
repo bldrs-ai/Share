@@ -13,8 +13,16 @@
  * #2193 / #1672 / #2194 and not built here.
  *
  * Recents is ProjectsDrawer's Ungrouped: the models opened outside any
- * project, newest first.
+ * project, in the order each caller names (`recentsOrder`).
  */
+
+
+/** Recents as WorkspaceSlice stores them: the first recorded first */
+export const RECENTS_OLDEST_FIRST = 'oldestFirst'
+
+
+/** Recents reversed: the last recorded first */
+export const RECENTS_NEWEST_FIRST = 'newestFirst'
 
 
 /**
@@ -37,9 +45,10 @@
  *
  * - Projects in their stored order, each expanded while its id is in
  *   `expandedProjectIds` (WorkspaceSlice, shared with ProjectsDrawer).
- * - Recents: the ungrouped models, the last recorded first (WorkspaceSlice
+ * - Recents: the ungrouped models in `recentsOrder` (WorkspaceSlice
  *   appends a model the first time it is recorded and leaves it in place
- *   after), expanded unless `isRecentsCollapsed`.
+ *   after, so its own order is RECENTS_OLDEST_FIRST), expanded unless
+ *   `isRecentsCollapsed`.
  * - A search (`query`, trimmed, case-insensitive) keeps the models whose
  *   name contains it, and every model of a project whose name contains it.
  *   A group with nothing to show is left out, and the groups shown are
@@ -50,13 +59,27 @@
  * @param {Array<object>} args.projects WorkspaceSlice `workspaceProjects`
  * @param {Array<object>} args.ungrouped WorkspaceSlice `ungroupedModels`
  * @param {Array<string>} args.expandedProjectIds WorkspaceSlice's
- * @param {boolean} args.isRecentsCollapsed ShellSlice's
- * @param {string} args.query The drawer's search text
+ * @param {string} args.recentsOrder RECENTS_OLDEST_FIRST or RECENTS_NEWEST_FIRST
  * @param {Function} args.labelOf A model entry's name (workspaceModelLabel)
+ * @param {boolean} [args.isRecentsCollapsed] ShellSlice's; a drawer without
+ *   a Recents collapse leaves it out
+ * @param {string} [args.query] The drawer's search text; a drawer without a
+ *   search leaves it out
  * @return {{isSearching: boolean, projects: Array<ProjectGroup>,
  *   recents: {isExpanded: boolean, models: Array<ModelRow>}}}
  */
-export function groupByProject({projects, ungrouped, expandedProjectIds, isRecentsCollapsed, query, labelOf}) {
+export function groupByProject({
+  projects,
+  ungrouped,
+  expandedProjectIds,
+  recentsOrder,
+  labelOf,
+  isRecentsCollapsed = false,
+  query = '',
+}) {
+  if (recentsOrder !== RECENTS_OLDEST_FIRST && recentsOrder !== RECENTS_NEWEST_FIRST) {
+    throw new Error(`groupByProject: unknown recentsOrder ${recentsOrder}`)
+  }
   const needle = query.trim().toLowerCase()
   const isSearching = needle !== ''
   const matches = (text) => text.toLowerCase().includes(needle)
@@ -77,7 +100,7 @@ export function groupByProject({projects, ungrouped, expandedProjectIds, isRecen
     }
   }
 
-  const recentRows = rowsOf([...ungrouped].reverse())
+  const recentRows = rowsOf(recentsOrder === RECENTS_NEWEST_FIRST ? [...ungrouped].reverse() : ungrouped)
   const recents = isSearching ?
     {isExpanded: true, models: recentRows.filter((row) => matches(row.label))} :
     {isExpanded: !isRecentsCollapsed, models: recentRows}

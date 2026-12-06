@@ -28,6 +28,7 @@ import {
   APP_ICON_SIZE,
   BAR_INSET,
   PANEL_BUTTON_DESKTOP,
+  PANEL_HEADER_GAP,
   PANEL_HEADER_HEIGHT_DESKTOP,
   PANEL_HEADER_PAD_END,
   TOP_BAR_HEIGHT_DESKTOP,
@@ -156,7 +157,7 @@ function DrawerPaper({isPinned}) {
           flex: '0 0 auto',
           display: 'flex',
           alignItems: 'center',
-          gap: '2px',
+          gap: `${PANEL_HEADER_GAP}px`,
           boxSizing: 'border-box',
           // A pinned column starts at the window's top, so its header is the
           // top bar's height and lines up with it.

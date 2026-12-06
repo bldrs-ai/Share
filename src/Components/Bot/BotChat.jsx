@@ -49,6 +49,7 @@ import {
   assistModelChoice,
   isUserChosenModel,
 } from './assistModelChoice'
+import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
 import {assistScope} from './assistSessionKey'
 import {noteAssistUsage} from './assistUsage'
 import {
@@ -168,7 +169,19 @@ export default function BotChat({isHosted = false}) {
   const isStreaming = streamingTurn !== null
   const isPaused = paused !== null && Number.isFinite(paused.notBefore)
   const quotaActions = useQuotaActions()
-  const [input, setInput] = useState('')
+  // The draft outlives the panel (assistDraft.js), per model and sign-in.
+  // Read once, on mount: while mounted the input is the panel's own, as it
+  // always was, so a model change with the panel open keeps what is typed,
+  // and each change is written under the session it was typed in.
+  const userSub = user?.sub ?? null
+  const draftKey = assistDraftKey({modelRoute, scope: assistScope({isAuthenticated, userSub})})
+  const draftKeyRef = useRef(draftKey)
+  draftKeyRef.current = draftKey
+  const [input, setInputState] = useState(() => readAssistDraft(draftKey))
+  const setInput = useCallback((text) => {
+    setInputState(text)
+    writeAssistDraft(draftKeyRef.current, text)
+  }, [])
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   // The out-of-credits dialog, `{tier, refusal}`, or null when closed.
   // `refusal` is `{id, count}` when relay refusals opened (or re-opened) it:
@@ -200,7 +213,6 @@ export default function BotChat({isHosted = false}) {
   // once Auth0 has settled: a reload's first, signed-out render must not
   // read as a sign-out. Its first call restores the chat and any paused
   // turn; a sign-in change later sends a paused turn at once on the new tier.
-  const userSub = user?.sub ?? null
   useEffect(() => {
     if (!isLoading) {
       attachAssistSession({modelRoute, scope: assistScope({isAuthenticated, userSub})})
@@ -263,14 +275,14 @@ export default function BotChat({isHosted = false}) {
     }
     setInput('')
     void submitTurn(content)
-  }, [input, isStreaming, undoPending, paused])
+  }, [input, isStreaming, undoPending, paused, setInput])
 
   const handleCancelPaused = useCallback(() => {
     const text = cancelPausedTurn()
     if (text !== null) {
       setInput(text)
     }
-  }, [])
+  }, [setInput])
 
   const handleStop = useCallback(() => {
     assistChat.update((chat) => ({...chat, stoppedTurn: chat.streamingTurn}))
@@ -281,7 +293,7 @@ export default function BotChat({isHosted = false}) {
     forgetAssistConversation()
     newAssistChat()
     setInput('')
-  }, [])
+  }, [setInput])
 
   // Undo is a stack (assist/session.ts): only the newest undoable step
   // offers it, and undoing it may take newer steps with it via the API, so
@@ -450,7 +462,8 @@ export default function BotChat({isHosted = false}) {
           fullWidth
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => event.key === 'Enter' && handleSend()}
+          // Not while an IME composes: that Enter commits the candidate.
+          onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && handleSend()}
           placeholder='Type a message…'
           inputProps={{'aria-label': 'Message the assistant'}}
           sx={{

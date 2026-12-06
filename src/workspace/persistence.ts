@@ -6,9 +6,14 @@ const WORKSPACE_PROJECTS_VERSION = 1
 const WORKSPACE_CAPTURE_KEY = 'bldrs:workspace-capture'
 const WORKSPACE_UI_KEY = 'bldrs:workspace-ui'
 const MS_PER_MINUTE = 60_000
-/** Armed captures expire after this long — see loadWorkspaceCapture */
+/**
+ * Armed captures expire after this long: at page load (loadWorkspaceCapture)
+ * and, for a capture armed in this page, where the recorder consumes it
+ * (Components/Workspace/useRecordOpenedModel.js), since an in-app open
+ * never reloads.
+ */
 const CAPTURE_TTL_MINUTES = 10
-const CAPTURE_TTL_MS = CAPTURE_TTL_MINUTES * MS_PER_MINUTE
+export const CAPTURE_TTL_MS = CAPTURE_TTL_MINUTES * MS_PER_MINUTE
 
 
 /** A model reference inside a project — path is the in-app navigate path */

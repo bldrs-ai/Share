@@ -127,7 +127,7 @@ describe('NavTreePanel, hosted and rooted', () => {
     const {rerender} = renderPanel({isHosted: true, navigationMode: NAV_MODE_SPATIAL, rootId: '154'})
     expect(screen.queryByText(TITLE)).toBeNull()
     expect(screen.queryByLabelText('spatial-tree')).toBeNull()
-    expect(screen.getByRole('group', {name: 'Model structure'})).toBeInTheDocument()
+    expect(screen.getByRole('tree', {name: 'Model structure'})).toBeInTheDocument()
     rerender(
       <ShareMock>
         <NavTreePanel
@@ -170,6 +170,50 @@ describe('NavTreePanel, hosted and rooted', () => {
     fireEvent.keyDown(document.activeElement, {key: 'ArrowRight'})
     await act(async () => {})
     expect(document.activeElement).toBe(label('Together'))
+  })
+
+  it('hosted, is an ARIA tree: levels, selection, and expansion only on rows with children', () => {
+    useStore.setState({selectedAnchorIds: ['396'], selectedElements: ['396'], expandedElements: ['89', '112', '139']})
+    renderPanel({isHosted: true, rootId: '139'})
+    expect(screen.getByRole('tree', {name: 'Model structure'})).toBeInTheDocument()
+    const item = (name) => document.querySelector(`[data-node-label="${name}"]`).closest('[role="treeitem"]')
+    expect(screen.getAllByRole('treeitem')).toHaveLength(2)
+    expect(item('Building')).toHaveAttribute('aria-level', '1')
+    expect(item('Building')).toHaveAttribute('aria-expanded', 'true')
+    expect(item('Level 1')).toHaveAttribute('aria-level', '2')
+    expect(item('Level 1')).toHaveAttribute('aria-expanded', 'false')
+    expect(item('Level 1')).toHaveAttribute('aria-selected', 'false')
+    fireEvent.keyDown(within(item('Level 1')).getByTestId('NavTreeNodeLabel'), {key: 'ArrowRight'})
+    expect(item('Level 1')).toHaveAttribute('aria-expanded', 'true')
+    expect(item('Together')).toHaveAttribute('aria-level', '3')
+    expect(item('Together')).toHaveAttribute('aria-selected', 'true')
+    // A leaf is neither open nor closed.
+    expect(item('Together')).not.toHaveAttribute('aria-expanded')
+    expect(item('Wall A')).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('without isHosted, has no tree roles', () => {
+    renderPanel({rootId: '154'})
+    expect(screen.queryByRole('tree')).toBeNull()
+    expect(screen.queryAllByRole('treeitem')).toHaveLength(0)
+    expect(document.querySelector('[aria-level]')).toBeNull()
+  })
+
+  it('hosted with rowMinHeight, sizes every row to at least it, in the list and on the row', () => {
+    renderPanel({isHosted: true, rootId: '154', rowMinHeight: 44})
+    const items = screen.getAllByRole('treeitem')
+    expect(items).toHaveLength(3)
+    // react-window positions each row by the item size it was given.
+    expect(items.map((item) => item.style.height)).toEqual(['44px', '44px', '44px'])
+    expect(items.map((item) => item.style.top)).toEqual(['0px', '44px', '88px'])
+    expect(screen.getAllByTestId('NavTreeNode').map((row) => row.style.minHeight)).toEqual(['44px', '44px', '44px'])
+  })
+
+  it('without isHosted, ignores rowMinHeight', () => {
+    renderPanel({rootId: '154', rowMinHeight: 44})
+    const rows = screen.getAllByTestId('NavTreeNode')
+    expect(rows.map((row) => row.parentElement.style.height)).toEqual(['24px', '24px', '24px'])
+    expect(rows.map((row) => row.style.minHeight)).toEqual(['', '', ''])
   })
 
   it('without isHosted, leaves the arrow keys alone', () => {

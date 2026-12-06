@@ -1,6 +1,9 @@
-import React from 'react'
-import {act, cleanup, fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react'
+import React, {ReactElement} from 'react'
+import {useLocation} from 'react-router-dom'
+import {act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within} from '@testing-library/react'
 import {navToDefault, navigateToModel} from '../../app/navigate'
+import Dialog from '../../Components/Dialog'
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {getModelSessionHost} from '../../session/modelSession'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
@@ -10,12 +13,17 @@ import {SESSIONS_DRAWER_WIDTH, TOUCH_TARGET} from './shellLayout'
 
 
 // The in-app open is navigate.js's own, tested there; here it only has to
-// be the call the drawer makes, with the router's navigate.
-jest.mock('../../app/navigate', () => ({
-  defaultModelPathname: (appPrefix) => `${appPrefix}/v/p/index.ifc`,
-  navToDefault: jest.fn(),
-  navigateToModel: jest.fn(),
-}))
+// be the call the drawer makes, with the router's navigate. The removals'
+// navigation home is the real one, spied, so a test can read where the
+// router went.
+jest.mock('../../app/navigate', () => {
+  const actual = jest.requireActual('../../app/navigate')
+  return {
+    defaultModelPathname: actual.defaultModelPathname,
+    navToDefault: jest.fn(actual.navToDefault),
+    navigateToModel: jest.fn(),
+  }
+})
 // The page's session host, as ProjectsDrawer.test.jsx fakes it: a removal
 // closes the model its last entry named (#2455).
 jest.mock('../../session/modelSession', () => {
@@ -34,16 +42,48 @@ const PHONE_WIDTH = 390
 
 
 /**
- * The drawer with its toggle, as the shell has them (the toggle in the top
- * bar, the drawer in the sessions slot).
+ * The router's location, drawn so a test can read it.
+ *
+ * @return {ReactElement}
+ */
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid='location'>{location.pathname}</output>
+}
+
+
+/**
+ * The Open dialog as ShellMounts mounts it, without its tabs: an MUI dialog
+ * on `isOpenModelVisible`, so it takes focus and hands it back on close as
+ * the real one does.
+ *
+ * @return {ReactElement}
+ */
+function OpenDialogStandIn() {
+  const isOpen = useStore((state) => state.isOpenModelVisible)
+  const setIsOpen = useStore((state) => state.setIsOpenModelVisible)
+  return (
+    <Dialog headerText='Open' isDialogDisplayed={isOpen} setIsDialogDisplayed={setIsOpen}>
+      <span>Open a model</span>
+    </Dialog>
+  )
+}
+
+
+/**
+ * The drawer with its toggle, as the shell has them: the drawer in the
+ * sessions slot, then the toggle in the top bar, then ShellMounts' Open
+ * dialog.
  *
  * @return {object} the render
  */
 function renderDrawer() {
   return render(
     <ShareMock initialEntries={[ROUTE]}>
-      <SessionsToggle size={TOUCH_TARGET}/>
       <SessionsDrawer/>
+      <SessionsToggle size={TOUCH_TARGET}/>
+      <OpenDialogStandIn/>
+      <LocationProbe/>
     </ShareMock>,
   )
 }
@@ -106,18 +146,25 @@ describe('SessionsDrawer', () => {
   })
 
 
-  it('draws nothing while closed, and the toggle opens and closes it', () => {
+  it('draws nothing while closed, and the toggle opens and closes it, saying so with aria-expanded', () => {
     useStore.setState({isSessionsDrawerOpen: false})
     renderDrawer()
     expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
     const toggle = screen.getByRole('button', {name: 'Sessions'})
-    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).not.toHaveAttribute('aria-controls')
+    expect(toggle).not.toHaveAttribute('aria-pressed')
     fireEvent.click(toggle)
     expect(screen.getByRole('navigation', {name: 'Sessions'})).toBeInTheDocument()
-    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(toggle).toHaveAttribute('aria-controls', 'SessionsDrawer')
+    expect(document.getElementById(toggle.getAttribute('aria-controls')))
+      .toBe(screen.getByRole('navigation', {name: 'Sessions'}))
+    act(() => toggle.focus())
     fireEvent.click(toggle)
     expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
   })
 
   it('is a 264px column on a desktop and the whole screen on a phone', () => {
@@ -170,25 +217,29 @@ describe('SessionsDrawer', () => {
     expect(navigateToModel.mock.calls[1][0]).toBe(RECENT.path)
   })
 
-  it('closes on a pick on a phone, with 44px rows', () => {
+  it('closes on a pick on a phone, with 44px rows, giving focus to the toggle', () => {
     resizeTo(PHONE_WIDTH)
     renderDrawer()
     const row = screen.getByTestId('SessionsDrawer-Model-m2')
     expect(getComputedStyle(row.parentElement).height).toBe(`${TOUCH_TARGET}px`)
+    act(() => row.focus())
     fireEvent.click(row)
     expect(navigateToModel.mock.calls[0][0]).toBe(WALL.path)
     expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+    expect(document.getElementById(SESSIONS_TOGGLE_ID)).toHaveFocus()
   })
 
-  it('moves focus into a phone\'s drawer when it opens, not a desktop\'s', () => {
-    resizeTo(PHONE_WIDTH)
-    renderDrawer()
-    expect(screen.getByRole('button', {name: 'Collapse sessions'})).toHaveFocus()
-    cleanup()
-    resizeTo(DESKTOP_WIDTH)
-    renderDrawer()
-    expect(screen.getByRole('button', {name: 'Collapse sessions'})).not.toHaveFocus()
-  })
+  it.each([['desktop', DESKTOP_WIDTH], ['phone', PHONE_WIDTH]])(
+    'moves focus into the drawer when it opens, on a %s, to its first control', (name, width) => {
+      resizeTo(width)
+      useStore.setState({isSessionsDrawerOpen: false})
+      renderDrawer()
+      const toggle = screen.getByRole('button', {name: 'Sessions'})
+      act(() => toggle.focus())
+      fireEvent.click(toggle)
+      expect(screen.getByRole('button', {name: 'Collapse sessions'})).toHaveFocus()
+      expect(screen.getByRole('navigation', {name: 'Sessions'}).contains(document.activeElement)).toBe(true)
+    })
 
   it('Add model arms the capture on this route and opens the Open dialog', () => {
     renderDrawer()
@@ -197,24 +248,48 @@ describe('SessionsDrawer', () => {
     expect(useStore.getState().isOpenModelVisible).toBe(true)
   })
 
+  // The dialog hands focus back on close to what had it as it opened; on a
+  // phone the Add model row is gone with the drawer by then.
+  it('on a phone, Add model closes the drawer and the Open dialog\'s close gives focus to the toggle', async () => {
+    resizeTo(PHONE_WIDTH)
+    renderDrawer()
+    const addModel = screen.getByTestId('SessionsDrawer-AddModel-p1')
+    act(() => addModel.focus())
+    fireEvent.click(addModel)
+    expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+    const dialog = screen.getByRole('dialog')
+    // MUI's trap focuses the dialog's container, around the role='dialog'
+    // paper.
+    expect(document.activeElement.contains(dialog)).toBe(true)
+    fireEvent.keyDown(dialog, {key: 'Escape'})
+    expect(useStore.getState().isOpenModelVisible).toBe(false)
+    await waitFor(() => expect(document.getElementById(SESSIONS_TOGGLE_ID)).toHaveFocus())
+  })
+
   it('offers no Add model where the Open dialog isn\'t mounted (isOpenEnabled off)', () => {
     useStore.setState({isOpenEnabled: false})
     renderDrawer()
     expect(screen.queryByTestId('SessionsDrawer-AddModel-p1')).toBeNull()
   })
 
-  it('removes a model and closes it as ProjectsDrawer does', () => {
+  it('removes a model and closes it as ProjectsDrawer does, staying on the model on screen', () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'Remove model wall.ifc'}))
     expect(useStore.getState().workspaceProjects[0].models).toEqual([BOX])
-    expect(getModelSessionHost().closeRemoved).toHaveBeenCalled()
+    expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(WALL.path)]])
+    expect(navToDefault).not.toHaveBeenCalled()
+    expect(screen.getByTestId('location')).toHaveTextContent(ROUTE)
   })
 
   it('the model on screen removed: goes to the home model', () => {
     getModelSessionHost().closeRemoved.mockReturnValueOnce(true)
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'Remove model box.ifc'}))
-    expect(navToDefault).toHaveBeenCalledWith(expect.any(Function), '/share')
+    expect(useStore.getState().workspaceProjects[0].models).toEqual([WALL])
+    expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(BOX.path)]])
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/share\/v\/p\/index\.ifc$/)
+    // Not the home model itself, so it isn't closed ahead of the navigation.
+    expect(getModelSessionHost().close).not.toHaveBeenCalled()
   })
 
   it('a project\'s More menu makes a new project and deletes this one', async () => {
@@ -232,7 +307,9 @@ describe('SessionsDrawer', () => {
     await armClickAway()
     fireEvent.click(screen.getByRole('menuitem', {name: 'Delete project'}))
     expect(useStore.getState().workspaceProjects.map((p) => p.name)).toEqual(['Oak Lane'])
-    expect(getModelSessionHost().closeRemoved).toHaveBeenCalled()
+    // Both of its models, the one on screen among them.
+    expect(getModelSessionHost().closeRemoved.mock.calls)
+      .toEqual([[modelKeyOfPath(BOX.path)], [modelKeyOfPath(WALL.path)]])
   })
 
   it('offers New project as a row while there are no projects', () => {
@@ -255,6 +332,7 @@ describe('SessionsDrawer', () => {
     await armClickAway()
     fireEvent.click(screen.getByRole('menuitem', {name: 'Remove'}))
     expect(useStore.getState().ungroupedModels).toEqual([])
+    expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(RECENT.path)]])
   })
 
   it('searches the names, showing matches open and the collapse buttons disabled', () => {
@@ -290,6 +368,19 @@ describe('SessionsDrawer', () => {
     expect(screen.getByRole('button', {name: 'Expand Recents'})).toBeInTheDocument()
   })
 
+  it('Escape on the toggle closes an open drawer, focus staying on the toggle', () => {
+    renderDrawer()
+    const toggle = screen.getByRole('button', {name: 'Sessions'})
+    act(() => toggle.focus())
+    fireEvent.keyDown(toggle, {key: 'Escape'})
+    expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+    // Closed, it does nothing.
+    fireEvent.keyDown(toggle, {key: 'Escape'})
+    expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+  })
+
   it('Escape closes it and gives focus back to the toggle', () => {
     renderDrawer()
     const field = screen.getByRole('textbox', {name: 'Search sessions'})
@@ -299,10 +390,11 @@ describe('SessionsDrawer', () => {
     expect(document.getElementById(SESSIONS_TOGGLE_ID)).toHaveFocus()
   })
 
-  it('the collapse button closes it', () => {
+  it('the collapse button closes it and gives focus back to the toggle', () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'Collapse sessions'}))
     expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
+    expect(document.getElementById(SESSIONS_TOGGLE_ID)).toHaveFocus()
   })
 
   // The menu is portalled out of the drawer but is its React descendant, so
@@ -323,6 +415,7 @@ describe('SessionsDrawer', () => {
     await armClickAway()
     fireEvent.click(screen.getByRole('menuitem', {name: 'New project'}))
     fireEvent.keyDown(screen.getByTestId('projects-new-name'), {key: 'Escape'})
+    await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
     expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
   })
 

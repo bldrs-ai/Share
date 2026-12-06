@@ -61,7 +61,7 @@ export function isVersionsPanelEnabled(state) {
 
 /**
  * The panel host's tenants (design/new/interface-shell.md §2.4, Slice 2):
- * id → `{title, render, isEnabled}`. PanelHost and PanelSheet draw whatever
+ * id → `{title, render, isEnabled, isPhoneOnly}`. PanelHost and PanelSheet draw whatever
  * `openPanels` names from here, so a later slice adds a tenant with an
  * entry and a usePanelSync call, without editing the host.
  *
@@ -71,6 +71,8 @@ export function isVersionsPanelEnabled(state) {
  *   not drawn even if open, as the old shell's drawers gate each panel on
  *   its `is*Enabled` flag (§3.1). Notes: NotesAndPropertiesDrawer and
  *   OperationsGroup gate on `isNotesEnabled` (a GitHub model).
+ * - `isPhoneOnly` (optional): drawn as a phone's sheet only; the desktop
+ *   host (PanelHost) never draws it.
  */
 export const PANELS = {
   [PANEL_NOTES]: {
@@ -119,10 +121,15 @@ export const PANELS = {
   // so the gate is that mount, not a store flag. The body is the element
   // the one BotChat is moved into (ChatPanel.jsx#ChatSession), so a switch
   // to the desktop frame doesn't remount the chat.
+  // `isPhoneOnly`: the desktop host skips it. Were it drawn there for the
+  // one frame before DesktopChatSync closes it, its body would register as
+  // the newest chat host and BotChat would move into the right-hand column
+  // and back (chatHost.jsx).
   [PANEL_CHAT]: {
     title: CHAT_TITLE,
     render: () => <ChatPanelBody/>,
     isEnabled: () => true,
+    isPhoneOnly: true,
   },
   // A phone's Apps (§2.7), kept in step with `isAppsVisible` by
   // ShellMounts#AppsMounts. The body is the desktop drawer's; a running
@@ -130,10 +137,16 @@ export const PANELS = {
   // sheet replaced by another panel, or a resize to a desktop, leaves the
   // app running. Gated on the Apps kill switch, as the old shell's drawers
   // and TabbedPanels gate Apps.
+  // `isPhoneOnly`, the chat's rule: a desktop has the drawer. Were the body
+  // drawn in the desktop host for the one commit before DesktopAppsSync
+  // closes a sheet carried over a resize, its app slot would register as the
+  // newest and the running app's frame would be laid over the host for that
+  // frame (appFrameHost.jsx).
   [PANEL_APPS]: {
     title: TITLE_APPS,
     render: () => <AppsDrawerBody/>,
     isEnabled: (state) => Boolean(state.isAppsEnabled),
+    isPhoneOnly: true,
   },
 }
 

@@ -1,5 +1,6 @@
 import {isFeatureEnabled} from '../FeatureFlags'
 import {isPerfVisible, setPerfVisible} from '../utils/PerfMonitor'
+import {isEditableTarget} from '../utils/editableTarget'
 
 
 /**
@@ -72,19 +73,6 @@ export function toggleDebugPanels() {
 
 
 /**
- * @param {EventTarget|null} target
- * @return {boolean} whether a keypress there is someone typing
- */
-function isTypingTarget(target) {
-  if (!target || typeof target !== 'object') {
-    return false
-  }
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true
-}
-
-
-/**
  * Listen for the backtick key on `win` and toggle the panels. Ignored while
  * typing in a field (a note, search, the assistant's chat, a Render panel
  * number), with a modifier held, and on key repeat.
@@ -96,7 +84,7 @@ export function installDebugPanelsShortcut(win = window) {
   const onKeyDown = (event) => {
     if (event.key !== DEBUG_PANELS_KEY || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey ||
-        isTypingTarget(event.target)) {
+        isEditableTarget(event.target)) {
       return
     }
     event.preventDefault()
