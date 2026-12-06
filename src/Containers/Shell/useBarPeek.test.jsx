@@ -61,12 +61,14 @@ function Harness() {
 /**
  * @param {object} point
  * @param {Element} [target]
+ * @param {number} [buttons] the buttons held down, as PointerEvent#buttons
  */
-function moveTo({x, y}, target = window) {
+function moveTo({x, y}, target = window, buttons = 0) {
   act(() => {
     const event = new Event('pointermove', {bubbles: true})
     event.clientX = x
     event.clientY = y
+    event.buttons = buttons
     target.dispatchEvent(event)
   })
 }
@@ -134,6 +136,22 @@ describe('useBarPeek', () => {
     expect(peeks()).toEqual({top: false, bottom: true})
     moveTo({x: 10, y: 5})
     expect(peeks().top).toBe(true)
+  })
+
+  // An orbit or a cut-plane drag that sweeps into the zone isn't a reach
+  // for the bar; a peek already held survives a drag in its zone.
+  it('peeks nothing for a drag that enters the zone, but keeps a peek a drag moves in', () => {
+    render(<Harness/>)
+    const PRIMARY = 1
+    moveTo({x: MIDDLE.x, y: MAIN.bottom - 5}, window, PRIMARY)
+    expect(useStore.getState().peekBars.bottom).toBe(false)
+    moveTo({x: MIDDLE.x, y: 5}, window, PRIMARY)
+    expect(useStore.getState().peekBars.top).toBe(false)
+    moveTo({x: MIDDLE.x, y: MAIN.bottom - 5})
+    expect(useStore.getState().peekBars.bottom).toBe(true)
+    moveTo({x: MIDDLE.x, y: MAIN.bottom - 2}, window, PRIMARY)
+    wait(PEEK_LEAVE_DELAY_MS * 3)
+    expect(useStore.getState().peekBars.bottom).toBe(true)
   })
 
   it('ends a peek PEEK_LEAVE_DELAY_MS after the pointer leaves, not before', () => {

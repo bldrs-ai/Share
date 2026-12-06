@@ -100,7 +100,7 @@ function DrawerPaper({isPinned}) {
       event.preventDefault()
       event.stopPropagation()
       setIsAppsVisible(false)
-      document.getElementById(APPS_BUTTON_ID)?.focus()
+      document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true})
     }
     paper.addEventListener('keydown', onKeyDown)
     return () => paper.removeEventListener('keydown', onKeyDown)
@@ -117,7 +117,7 @@ function DrawerPaper({isPinned}) {
   const onCloseOrCollapse = () => {
     setIsAppsVisible(false)
     if (!isPinned) {
-      document.getElementById(APPS_BUTTON_ID)?.focus()
+      document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true})
     }
   }
   return (
@@ -233,7 +233,7 @@ export function AppsDrawerBody() {
       event.preventDefault()
       event.stopPropagation()
       setIsAppsVisible(false)
-      document.getElementById(MORE_BUTTON_ID)?.focus()
+      document.getElementById(MORE_BUTTON_ID)?.focus({preventScroll: true})
     }
     body.addEventListener('keydown', onKeyDown)
     return () => body.removeEventListener('keydown', onKeyDown)
@@ -433,7 +433,7 @@ function AppBar() {
   const onUnpin = () => {
     setIsAppsPinned(false)
     // The top bar's Apps button is back once this bar is gone.
-    requestAnimationFrame(() => document.getElementById(APPS_BUTTON_ID)?.focus())
+    requestAnimationFrame(() => document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true}))
   }
   return (
     <Paper

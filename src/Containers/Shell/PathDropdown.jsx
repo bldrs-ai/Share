@@ -78,7 +78,7 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
   // a pointer down outside; Close and accepting a row use this one.
   const closeToPath = useCallback(() => {
     onClose()
-    anchorEl?.focus()
+    anchorEl?.focus({preventScroll: true})
   }, [onClose, anchorEl])
   return (
     <BarDropdown

@@ -172,6 +172,46 @@ describe('ShellRoot, Present mode', () => {
     }
   })
 
+  // The eye is still translated below the root when it gets focus; a
+  // focus that scrolls would jump the whole shell (HideBars.spec.ts
+  // samples the scroll in a browser, where jsdom has none).
+  it('focuses the eye without scrolling it into view', () => {
+    renderShell()
+    const eye = document.getElementById(VISION_BUTTON_ID)
+    const focus = jest.spyOn(eye, 'focus')
+    act(() => useStore.getState().setIsPresentMode(true))
+    escapeOn(screen.getByTestId('canvas'))
+    expect(focus).toHaveBeenCalledWith({preventScroll: true})
+  })
+
+  // An Escape that ends an IME composition belongs to the composition.
+  it('leaves an Escape that belongs to an IME composition alone', () => {
+    renderShell()
+    act(() => useStore.getState().setIsPresentMode(true))
+    const canvas = screen.getByTestId('canvas')
+    fireEvent.keyDown(canvas, {key: 'Escape', code: 'Escape', isComposing: true})
+    expect(useStore.getState().isPresentMode).toBe(true)
+    fireEvent.keyDown(canvas, {key: 'Escape', code: 'Escape', keyCode: 229})
+    expect(useStore.getState().isPresentMode).toBe(true)
+    escapeOn(canvas)
+    expect(useStore.getState().isPresentMode).toBe(false)
+  })
+
+  // The cue promises "Press Esc"; a field nothing else takes Escape in
+  // doesn't keep the user in (interface-shell.md, slice 9 decisions).
+  it('leaves on an Escape typed in a text field that nothing else takes', () => {
+    renderShell()
+    act(() => useStore.getState().setIsPresentMode(true))
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    try {
+      escapeOn(field)
+      expect(useStore.getState().isPresentMode).toBe(false)
+    } finally {
+      field.remove()
+    }
+  })
+
   it('lets the chat take its Escape first: one closes the chat, the next leaves; the selection stays', () => {
     useStore.setState({isBotVisible: true})
     renderShell()

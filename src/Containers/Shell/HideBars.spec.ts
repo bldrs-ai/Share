@@ -31,6 +31,19 @@ const TAB_PRESSES = 12
 const APP = 'ExampleApp'
 // The registry entry's card text; the card itself has no accessible name.
 const APP_CARD_TEXT = 'Events Logger'
+const TYPED = 'still here'
+// Longer than a bar's slide back (presentModeState.js, 280ms).
+const SAMPLE_MS = 400
+// Enough frames in SAMPLE_MS to have seen the slide, on a slow runner.
+const MIN_SAMPLES = 5
+
+
+type MarkedFrame = HTMLIFrameElement & {
+  contentWindow: (Window & {appMark?: string}) | null
+  loadCount?: number
+}
+
+type Sample = {scroll: number, drift: number | null}
 
 
 type Box = {x: number, y: number, width: number, height: number}
@@ -126,6 +139,126 @@ async function canvasCentre(page: Page): Promise<{x: number, y: number}> {
 
 
 /**
+ * A point on the scene clear of a phone's half-height sheet: centred
+ * across, a third of the way down.
+ *
+ * @param page
+ * @return the point, checked to be uncovered
+ */
+async function scenePoint(page: Page): Promise<{x: number, y: number}> {
+  const point = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement
+    const rect = canvas.getBoundingClientRect()
+    const x = Math.round(rect.left + (rect.width / 2))
+    const y = Math.round(rect.top + (rect.height / 3))
+    return {x, y, isCanvas: document.elementFromPoint(x, y) === canvas}
+  })
+  expect(point.isCanvas, 'the scene point is not covered').toBe(true)
+  return point
+}
+
+
+/**
+ * Press Escape and watch the next SAMPLE_MS of frames from inside the page:
+ * the shell root's scroll, and, with an app running, how far its frame is
+ * from its slot. A focus that scrolls the root (overflow: hidden, but still
+ * scrolled by focus) to show a bar still sliding back shows up as a
+ * non-zero scroll on the first frames, gone by the end of the slide, so a
+ * check after the slide would miss it.
+ *
+ * @param page
+ * @return the samples, one per frame
+ */
+async function pressEscapeAndSample(page: Page): Promise<Sample[]> {
+  await page.evaluate((sampleMs) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any
+    w.escapeSamples = {samples: [], isDone: false}
+    const root = document.querySelector('[data-testid="ShellRoot"]') as HTMLElement
+    const drift = () => {
+      const frame = document.querySelector('[data-testid^="AppFrame-"]')
+      const slot = document.querySelector('[data-testid="AppsDrawer-AppSlot"]')
+      if (!frame || !slot) {
+        return null
+      }
+      const [f, s] = [frame.getBoundingClientRect(), slot.getBoundingClientRect()]
+      return Math.max(Math.abs(f.x - s.x), Math.abs(f.y - s.y), Math.abs(f.width - s.width), Math.abs(f.height - s.height))
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') {
+        return
+      }
+      const start = performance.now()
+      const tick = () => {
+        w.escapeSamples.samples.push({scroll: root.scrollTop, drift: drift()})
+        if (performance.now() - start < sampleMs) {
+          requestAnimationFrame(tick)
+        } else {
+          w.escapeSamples.isDone = true
+        }
+      }
+      requestAnimationFrame(tick)
+    }, {capture: true, once: true})
+  }, SAMPLE_MS)
+  await page.keyboard.press('Escape')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.waitForFunction(() => (window as any).escapeSamples.isDone)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const samples: Sample[] = await page.evaluate(() => (window as any).escapeSamples.samples)
+  expect(samples.length).toBeGreaterThanOrEqual(MIN_SAMPLES)
+  return samples
+}
+
+
+/**
+ * @param page
+ * @return the running app's frame element
+ */
+function frameEl(page: Page): Locator {
+  return page.getByTestId(`AppFrame-${APP}`).locator('iframe')
+}
+
+
+/**
+ * Mark the running app's document three ways (AppsDrawer.spec.ts): a value
+ * typed into its form, a property on its window, and a counter of the
+ * frame's later loads.
+ *
+ * @param page
+ */
+async function startAndMarkApp(page: Page) {
+  const app = page.frameLocator(`[data-testid="AppFrame-${APP}"] iframe`)
+  await expect(app.getByRole('heading', {name: 'Event Logger'})).toBeVisible()
+  await app.locator('#iframe-message').fill(TYPED)
+  await frameEl(page).evaluate((el: MarkedFrame) => {
+    if (el.contentWindow) {
+      el.contentWindow.appMark = 'set before'
+    }
+    el.loadCount = 0
+    el.addEventListener('load', () => {
+      el.loadCount = (el.loadCount ?? 0) + 1
+    })
+  })
+}
+
+
+/**
+ * The app's document is the one marked: not reloaded, not replaced.
+ *
+ * @param page
+ * @param step What just happened, for the failure message
+ */
+async function expectAppKept(page: Page, step: string) {
+  const state = await frameEl(page).evaluate((el: MarkedFrame) => ({
+    mark: el.contentWindow?.appMark,
+    loads: el.loadCount,
+    typed: (el.contentDocument?.getElementById('iframe-message') as HTMLInputElement | null)?.value,
+  }))
+  expect({step, ...state}).toEqual({step, mark: 'set before', loads: 0, typed: TYPED})
+}
+
+
+/**
  * Open the Vision menu from the eye and pick Present mode.
  *
  * @param page
@@ -152,12 +285,35 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await expectShell2(page)
     await expectBars(page, 'inside', 'inside')
+    // The canvas is outside the shell's layout and follows the window, so
+    // its box holding guards only against a 3D re-render (a resize of the
+    // renderer); the panel's and the chat's boxes are what would move if
+    // hiding a bar took it out of the layout.
     const canvas = page.locator('#viewer-container canvas').first()
     const before = await boxOf(canvas)
+    let panel: Locator
+    if (ff.isMobile) {
+      await page.getByTestId('TopBar2-More').click()
+      await page.getByRole('menuitem', {name: 'Notes'}).click()
+      panel = page.getByTestId('PanelSheet')
+    } else {
+      await page.getByTestId('TopBar2-Notes').click()
+      panel = page.getByRole('region', {name: 'Notes'})
+    }
+    await expect(panel).toBeVisible()
+    const panels = [panel]
+    if (!ff.isMobile) {
+      await page.getByTestId('BldChip-Button').click()
+      panels.push(page.getByTestId('ChatPanel'))
+      await expect(panels[1]).toBeVisible()
+    }
+    const panelBoxes = () => Promise.all(panels.map(boxOf))
+    const panelsBefore = await panelBoxes()
 
     await pickPresentMode(page, false)
     await expectBars(page, 'outside', 'outside')
     expect(await boxOf(canvas)).toEqual(before)
+    expect(await panelBoxes()).toEqual(panelsBefore)
     // The cue, once, through the app's snackbar.
     const snackbar = page.getByTestId('snackbar')
     await expect(snackbar).toContainText(ff.isMobile ? 'Tap a handle to bring the bars back' : 'Press Esc to leave Present mode')
@@ -174,11 +330,14 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
       await expect(page.getByRole('button', {name: 'Show the top bar'})).toBeVisible()
       await bottomHandle.tap()
       await expectBars(page, 'outside', 'inside')
-      const centre = await canvasCentre(page)
-      await page.touchscreen.tap(centre.x, centre.y)
+      const scene = await scenePoint(page)
+      await page.touchscreen.tap(scene.x, scene.y)
       await expectBars(page, 'outside', 'outside')
       await bottomHandle.tap()
       await expectBars(page, 'outside', 'inside')
+      expect(await panelBoxes()).toEqual(panelsBefore)
+      // The phone leaves from the menu, which gives focus to nothing in a
+      // bar, so there is no focus scroll to sample here.
       await pickPresentMode(page, true)
       await expectBars(page, 'inside', 'inside')
       await expect(bottomHandle).toHaveCount(0)
@@ -190,8 +349,15 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
         const isInBar = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-shell-bar]')))
         expect(isInBar, `Tab ${i + 1} landed in a hidden bar`).toBe(false)
       }
+      // Leave from the canvas: an Escape in the chat's input would close
+      // the chat first.
+      await canvas.focus()
+      const samples = await pressEscapeAndSample(page)
+      expect(samples.map((sample) => sample.scroll)).toEqual(samples.map(() => 0))
+      await expectBars(page, 'inside', 'inside')
     }
     expect(await boxOf(canvas)).toEqual(before)
+    expect(await panelBoxes()).toEqual(panelsBefore)
   })
 
   if (!ff.isMobile) {
@@ -224,7 +390,10 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
       // On the canvas, where its own handler would deselect on Escape
       // (app/shortcutKeys.js). Focused without a click, which would pick.
       await page.locator('#viewer-container canvas').first().focus()
-      await page.keyboard.press('Escape')
+      // The eye gets focus while it is still sliding back from below the
+      // root's edge; focusing it must not scroll the root to show it.
+      const samples = await pressEscapeAndSample(page)
+      expect(samples.map((sample) => sample.scroll)).toEqual(samples.map(() => 0))
       await expectBars(page, 'inside', 'inside')
       // Escape left Present mode and went no further: the canvas's own
       // Escape (deselect) did not also run.
@@ -234,7 +403,7 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
 
     // An app's frame is fixed over its slot (AppFrames.jsx); a transform on
     // any ancestor of either would move it. Only the bars are transformed.
-    test('a running app\'s frame stays over its slot through Present mode', async ({page}) => {
+    test('a running app\'s frame stays over its slot, and its document loaded, through Present mode', async ({page}) => {
       await returningUserVisitsHomepageWaitForModel(page, SHELL2)
       await expectShell2(page)
       await page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true}).click()
@@ -253,17 +422,36 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
         }).toBeLessThanOrEqual(BOX_TOLERANCE)
       }
       await expectFrameOverSlot()
+      await startAndMarkApp(page)
       const before = await boxOf(frame)
 
       await pickPresentMode(page, false)
       await expectBars(page, 'outside', 'outside')
       await expectFrameOverSlot()
       expect(await boxOf(frame)).toEqual(before)
+      await expectAppKept(page, 'entered')
 
-      await page.keyboard.press('Escape')
+      // A peek and its leave, from the middle of main (left of the drawer).
+      const viewport = page.viewportSize() as {width: number, height: number}
+      const mainBox = await boxOf(page.getByTestId('ShellRoot-Main'))
+      const midX = mainBox.x + (mainBox.width / 2)
+      await page.mouse.move(midX, viewport.height - EDGE_OFFSET)
+      await expectBars(page, 'outside', 'inside')
+      await page.mouse.move(midX, viewport.height / 2)
+      await expectBars(page, 'outside', 'outside')
+      await expectAppKept(page, 'peeked')
+
+      // From the canvas: focus is in the app's form, whose Escape is the
+      // app's document's.
+      await page.locator('#viewer-container canvas').first().focus()
+      const samples = await pressEscapeAndSample(page)
+      // Every frame of the slide back, not just its end.
+      expect(samples.map((sample) => (sample.drift ?? Infinity) <= BOX_TOLERANCE)).toEqual(samples.map(() => true))
+      expect(samples.map((sample) => sample.scroll)).toEqual(samples.map(() => 0))
       await expectBars(page, 'inside', 'inside')
       await expectFrameOverSlot()
       expect(await boxOf(frame)).toEqual(before)
+      await expectAppKept(page, 'left')
     })
   }
 })

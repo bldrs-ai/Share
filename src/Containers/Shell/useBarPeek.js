@@ -138,11 +138,16 @@ export default function useBarPeek(mainEl, isEnabled) {
       const mainRect = mainEl.getBoundingClientRect()
       const state = useStore.getState()
       for (const edge of EDGES) {
-        if (isInEdgeZone(mainRect, pointer, edge)) {
+        const isPeeked = state.peekBars[edge]
+        // A drag (an orbit, a cut plane) that sweeps into the zone isn't a
+        // reach for the bar: only a pointer with no button down peeks one.
+        // A bar already peeked isn't dropped by a drag: the zone lies inside
+        // the bar's own box, so the leave below finds it held.
+        if (isInEdgeZone(mainRect, pointer, edge) && !event.buttons) {
           // Peeked; the leave starts once the pointer moves out.
           cancel(edge)
           state.setPeekBar(edge, true)
-        } else if (state.peekBars[edge]) {
+        } else if (isPeeked) {
           // A hold that isn't the pointer's (a menu, an input's focus) can
           // end without the pointer moving, so a held bar still gets a
           // leave, which looks again when it runs.

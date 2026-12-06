@@ -66,7 +66,7 @@ export default function ViewCard({returnFocusEl}) {
         event.stopPropagation()
         event.preventDefault()
         setViewCard(null)
-        returnFocusEl?.focus()
+        returnFocusEl?.focus({preventScroll: true})
       }
     }
     card.addEventListener('keydown', onKeyDown)

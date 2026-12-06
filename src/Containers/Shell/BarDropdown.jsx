@@ -91,7 +91,7 @@ export default function BarDropdown({
       event.stopPropagation()
       event.preventDefault()
       onClose()
-      anchorEl?.focus()
+      anchorEl?.focus({preventScroll: true})
     }
   }
   const onClickAway = (event) => {

@@ -50,6 +50,10 @@ export const BAR_MENU_ATTR = 'data-shell-bar-menu'
 export const BAR_HANG_ATTR = 'data-shell-bar-hang'
 
 
+/** The keyCode a browser gives a key the IME is handling */
+const IME_KEY_CODE = 229
+
+
 /** The cue on entering, on a desktop (§2.8) */
 export const PRESENT_CUE_DESKTOP = 'Press Esc to leave Present mode'
 
@@ -199,7 +203,9 @@ export function setPresentMode(is, isMobile) {
  * @return {boolean} whether it was Present mode's
  */
 export function handlePresentEscape(event, isMobile) {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
+  // An Escape that ends an IME composition is the composition's; 229 is
+  // what some browsers send for keys that go to the IME.
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === IME_KEY_CODE) {
     return false
   }
   const state = useStore.getState()
@@ -212,6 +218,10 @@ export function handlePresentEscape(event, isMobile) {
   event.preventDefault()
   event.stopPropagation()
   flushSync(() => state.setIsPresentMode(false))
-  document.getElementById(VISION_BUTTON_ID)?.focus()
+  // preventScroll: the eye is still translated below the root's bottom
+  // edge, sliding back, and focusing it would make the browser scroll the
+  // root (overflow: hidden, but still scrollable by focus) to show it,
+  // jumping every panel up a bar's height for the length of the slide.
+  document.getElementById(VISION_BUTTON_ID)?.focus({preventScroll: true})
   return true
 }

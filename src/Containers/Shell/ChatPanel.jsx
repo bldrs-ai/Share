@@ -86,7 +86,7 @@ export function handleChatEscape(event, isMobile) {
     state.setIsChatFullScene(false)
   } else {
     state.setIsBotVisible(false)
-    document.getElementById(BLD_CHIP_BUTTON_ID)?.focus()
+    document.getElementById(BLD_CHIP_BUTTON_ID)?.focus({preventScroll: true})
   }
   return true
 }

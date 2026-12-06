@@ -18,7 +18,7 @@ export const SESSIONS_TOGGLE_ID = 'SessionsToggle'
  * it back here on close; SessionsDrawer.jsx#addModel).
  */
 export function focusSessionsToggle() {
-  document.getElementById(SESSIONS_TOGGLE_ID)?.focus()
+  document.getElementById(SESSIONS_TOGGLE_ID)?.focus({preventScroll: true})
 }
 
 
