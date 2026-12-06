@@ -15,11 +15,14 @@ import {findUrls} from '../../utils/strings'
 import {addCameraUrlParams, parseHashParams, setCameraFromParams} from '../Camera/CameraControl'
 import {removeCameraUrlParams} from '../Camera/hashState'
 import {HASH_PREFIX_CAMERA} from '../Camera/hashState'
+import {PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Containers/Shell/shellLayout'
+import {useIsMobile} from '../Hooks'
 import NoteBody from './NoteBody'
 import NoteContent from './NoteContent'
-import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
+import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT, navBackToIssue} from './hashState'
 import NoteFooter from './NoteFooter'
 import NoteMenu from './NoteMenu'
+import NoteRow from './NoteRow'
 import {deleteComment} from '../../net/github/Comments'
 
 
@@ -35,6 +38,11 @@ import {deleteComment} from '../../net/github/Comments'
  * @property {string} [title] Notes only
  * @property {string} [username] Author
  * @property {boolean} [isNote] Is note, or if not is comment. Default: true
+ * @property {boolean} [isHosted] Drawn in the new shell's Notes panel
+ *   (HostedNotes; design/new/interface-shell.md, "Follow-up B"): the same
+ *   handlers, laid out by NoteRow. Its head closes an open issue, as the
+ *   old shell's NotesNavBar back button does.
+ * @property {ReactElement} [children] An open issue's thread (hosted only)
  * @return {ReactElement}
  */
 export default function NoteCard({
@@ -50,6 +58,8 @@ export default function NoteCard({
   username = '',
   isNote = true,
   locked = false,
+  isHosted = false,
+  children,
 }) {
   assertDefined(...arguments)
   const accessToken = useStore((state) => state.accessToken)
@@ -76,6 +86,9 @@ export default function NoteCard({
   const setEditOriginalBody = useStore((state) => state.setEditOriginalBody)
 
   const signalCommentMutated = useStore((state) => state.signalCommentMutated)
+  const setSelectedPlaceMarkId = useStore((state) => state.setSelectedPlaceMarkId)
+  const setSelectedPlaceMarkInNoteIdData = useStore((state) => state.setSelectedPlaceMarkInNoteIdData)
+  const isMobile = useIsMobile()
 
   const handleEditBodyChange = (newBody) => {
     setEditBody(newBody) // Update local editBody state
@@ -145,6 +158,18 @@ export default function NoteCard({
       setCameraFromParams(firstCamera)
     }
     setHashParams(window.location, HASH_PREFIX_NOTES, {id: id})
+  }
+
+
+  /**
+   * Closes the open issue, back to the list: what NotesNavBar's back
+   * button does in the old shell. The hosted row's head calls it.
+   */
+  function deselectCard() {
+    setSelectedPlaceMarkId(null)
+    setSelectedNoteId(null)
+    setSelectedPlaceMarkInNoteIdData(null)
+    navBackToIssue()
   }
 
 
@@ -305,6 +330,76 @@ export default function NoteCard({
   }
 
 
+  const menu = synched && user && user.nickname === username &&
+    <NoteMenu
+      onEditClick={() => {
+        setEditMode(true)
+        setEditModeGlobal(id, true)
+        setEditBody(body)
+        setEditOriginalBody(id, body)
+        setEditBodyGlobal(id, body) // Update global editBody state
+      }}
+      onDeleteClick={() => isNote ? onDeleteNote(noteNumber) : onDeleteComment(id)}
+      noteNumber={noteNumber}
+      buttonSize={isHosted ? (isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP) : undefined}
+    />
+
+  const footer = (
+    <NoteFooter
+      accessToken={accessToken}
+      editMode={editMode}
+      embeddedCameras={embeddedCameraParams}
+      id={id}
+      isNote={isNote}
+      noteNumber={noteNumber}
+      numberOfComments={numberOfComments}
+      onClickCamera={showCameraView}
+      onClickShare={isNote ? shareIssue : shareComment}
+      selectCard={selectCard}
+      selected={selected}
+      submitNoteUpdate={submitNoteUpdate}
+      submitCommentUpdate={submitCommentUpdate}
+      synched={synched}
+      username={username}
+      isHosted={isHosted}
+    />
+  )
+
+  if (isHosted) {
+    let content = null
+    if (editMode) {
+      content = (
+        <NoteBodyEdit
+          handleTextUpdate={(event) => handleEditBodyChange(event.target.value)}
+          value={editBody}
+          isHosted
+        />
+      )
+    } else if (isNote && selected) {
+      content = <NoteContent markdownContent={editBody} isHosted/>
+    } else if (!isNote) {
+      content = <NoteContent markdownContent={editBody} issueID={selectedNoteId} commentID={id} isHosted/>
+    }
+    return (
+      <NoteRow
+        isNote={isNote}
+        id={id}
+        title={title}
+        username={username}
+        avatarUrl={avatarUrl}
+        date={date}
+        selected={selected}
+        onToggle={selected ? deselectCard : selectCard}
+        menu={menu || null}
+        content={content}
+        footer={footer}
+      >
+        {children}
+      </NoteRow>
+    )
+  }
+
+
   return (
     <Card elevation={1} data-testid='note-card' ref={noteCardRef}>
       <CardHeader
@@ -312,20 +407,7 @@ export default function NoteCard({
         avatar={<Avatar alt={username} src={avatarUrl}/>}
         sx={{alignItems: 'flex-start'}}
         subheader={<>{username}<br/>{dateParts[0]} {dateParts[1]}</>}
-        action={
-          synched && user && user.nickname === username &&
-             <NoteMenu
-               onEditClick={() => {
-                 setEditMode(true)
-                 setEditModeGlobal(id, true)
-                 setEditBody(body)
-                 setEditOriginalBody(id, body)
-                 setEditBodyGlobal(id, body) // Update global editBody state
-               }}
-               onDeleteClick={() => isNote ? onDeleteNote(noteNumber) : onDeleteComment(id)}
-               noteNumber={noteNumber}
-             />
-        }
+        action={menu}
       />
       {isNote && !editMode && !selected &&
        <NoteBody selectCard={selectCard} markdownContent={editBody} issueID={id} commentID={null}/>}
@@ -341,23 +423,7 @@ export default function NoteCard({
          locked={locked}
        />
       }
-      <NoteFooter
-        accessToken={accessToken}
-        editMode={editMode}
-        embeddedCameras={embeddedCameraParams}
-        id={id}
-        isNote={isNote}
-        noteNumber={noteNumber}
-        numberOfComments={numberOfComments}
-        onClickCamera={showCameraView}
-        onClickShare={isNote ? shareIssue : shareComment}
-        selectCard={selectCard}
-        selected={selected}
-        submitNoteUpdate={submitNoteUpdate}
-        submitCommentUpdate={submitCommentUpdate}
-        synched={synched}
-        username={username}
-      />
+      {footer}
     </Card>
   )
 }

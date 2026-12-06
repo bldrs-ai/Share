@@ -1,0 +1,158 @@
+import {Locator, Page, Request, expect, test} from '@playwright/test'
+import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
+import {
+  auth0Login,
+  homepageSetup,
+  openLinkCold,
+  returningUserVisitsHomepageWaitForModel,
+} from '../../tests/e2e/utils'
+
+
+/**
+ * interface-200 follow-up B (#2485; design/new/interface-shell.md,
+ * "Follow-up B"): under `?feature=shell2` the Notes panel is the mocks'
+ * panel with the owner's change. Its items are issues, the list ends with a
+ * blue + that starts a new one, and an opened issue shows its thread of
+ * comments in place, with a comment composer and send. Desktop panel and
+ * phone sheet alike. GitHub is __mocks__/api-handlers-github.ts.
+ */
+
+const SHELL2 = '?feature=shell2'
+// The home model's notes repo (Share.jsx), which the GitHub mock answers.
+const CREATE_ISSUE_URL = /\/repos\/pablo-mayrgundter\/Share\/issues$/
+// One device pixel of rounding in a box measurement.
+const BOX_TOLERANCE = 1
+const PANEL_BUTTON_DESKTOP = 26
+const TOUCH_TARGET = 44
+const NOTE_HASH = /[#;]i:(\d+)/
+
+
+/** @return the element's box, failing the test if it has none */
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox()
+  if (!box) {
+    throw new Error('no box')
+  }
+  return box
+}
+
+
+/**
+ * Opens Notes the way each form factor does: the top bar's Notes button on
+ * a desktop, More > Notes on a phone (slice 3).
+ *
+ * @return the panel (desktop) or the sheet (phone)
+ */
+async function openNotes(page: Page, isMobile: boolean): Promise<Locator> {
+  if (isMobile) {
+    await page.getByTestId('TopBar2-More').click()
+    await page.getByRole('menuitem', {name: 'Notes'}).click()
+    const sheet = page.getByTestId('PanelSheet')
+    await expect(sheet).toBeVisible()
+    return sheet
+  }
+  await page.getByTestId('TopBar2-Notes').click()
+  const panel = page.getByRole('region', {name: 'Notes'})
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+
+describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)', (ff) => {
+  const buttonSize = ff.isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
+
+  test.beforeEach(async ({page}) => {
+    await homepageSetup(page)
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+  })
+
+
+  test('lists issues, starts a new one from the blue +, and opens one to its thread of comments', async ({page}) => {
+    await auth0Login(page)
+    const panel = await openNotes(page, ff.isMobile)
+    const body = panel.getByTestId('NotesPanel')
+    const rows = body.getByTestId('note-row')
+    await expect(rows.first()).toBeVisible()
+    const rowCount = await rows.count()
+    expect(rowCount).toBeGreaterThan(1)
+
+    // The list: rows stacked inside the panel, the + row after the last.
+    const panelBox = await boxOf(panel)
+    const firstBox = await boxOf(rows.first())
+    const secondBox = await boxOf(rows.nth(1))
+    expect(firstBox.x).toBeGreaterThanOrEqual(panelBox.x)
+    expect(firstBox.x + firstBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + BOX_TOLERANCE)
+    expect(secondBox.y).toBeGreaterThanOrEqual(firstBox.y + firstBox.height)
+    const plus = body.getByRole('button', {name: 'New issue'})
+    await plus.scrollIntoViewIfNeeded()
+    const plusBox = await boxOf(plus)
+    const lastBox = await boxOf(rows.last())
+    expect(plusBox.y).toBeGreaterThanOrEqual(lastBox.y + lastBox.height)
+    expect(Math.abs(plusBox.width - buttonSize)).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(plusBox.height - buttonSize)).toBeLessThanOrEqual(BOX_TOLERANCE)
+    // No comment composer at the list level.
+    await expect(body.getByRole('textbox', {name: 'Add a comment'})).toHaveCount(0)
+
+    // Start a new issue: the + opens the form, focus in its title, and
+    // Create posts the issue to GitHub and closes the form.
+    await plus.click()
+    const title = body.getByRole('textbox', {name: 'Issue title'})
+    await expect(title).toBeFocused()
+    const create = body.getByRole('button', {name: 'Create issue'})
+    await expect(create).toBeDisabled()
+    await title.fill('Check the deck gauge')
+    await body.getByRole('textbox', {name: 'Issue description'}).fill('Between the two beams.')
+    const posted = page.context().waitForEvent('request', {
+      predicate: (req: Request) => req.method() === 'POST' && CREATE_ISSUE_URL.test(new URL(req.url()).pathname),
+    })
+    await create.click()
+    const request = await posted
+    expect(request.postDataJSON()).toMatchObject({title: 'Check the deck gauge', body: 'Between the two beams.'})
+    await expect(title).toHaveCount(0)
+    await expect(body.getByRole('button', {name: 'New issue'})).toBeVisible()
+
+    // Open the first issue: it opens in place, its thread of comments under
+    // it inside the same row, with the comment composer and send.
+    const first = rows.first()
+    await first.getByTestId('note-row-button').click()
+    await expect(first).toHaveAttribute('data-selected', 'true')
+    await expect(page).toHaveURL(NOTE_HASH)
+    const thread = first.getByTestId('note-thread')
+    await expect(thread.getByTestId('note-comment').first()).toBeVisible()
+    await expect(thread).toContainText('testComment_1')
+    const rowBox = await boxOf(first)
+    const threadBox = await boxOf(thread)
+    expect(threadBox.y).toBeGreaterThan(rowBox.y)
+    expect(threadBox.y + threadBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + BOX_TOLERANCE)
+    await expect(rows).toHaveCount(rowCount)
+    const comment = thread.getByRole('textbox', {name: 'Add a comment'})
+    const send = thread.getByRole('button', {name: 'Post comment'})
+    await expect(send).toBeDisabled()
+    await comment.fill('Gauge confirmed.')
+    await expect(send).toBeEnabled()
+    const sendBox = await boxOf(send)
+    expect(Math.abs(sendBox.width - buttonSize)).toBeLessThanOrEqual(BOX_TOLERANCE)
+
+    // Its head closes it again.
+    await first.getByTestId('note-row-button').click()
+    await expect(first).toHaveAttribute('data-selected', 'false')
+    await expect(body.getByTestId('note-thread')).toHaveCount(0)
+  })
+
+
+  test('a #i: link to an issue opens it in place, with its thread', async ({page}) => {
+    const panel = await openNotes(page, ff.isMobile)
+    const first = panel.getByTestId('note-row').first()
+    await first.getByTestId('note-row-button').click()
+    await expect(page).toHaveURL(NOTE_HASH)
+    const id = await first.getAttribute('data-note-id')
+    const link = page.url()
+
+    await openLinkCold(page, link)
+    const row = page.locator(`[data-testid="note-row"][data-note-id="${id}"]`)
+    await expect(row).toHaveAttribute('data-selected', 'true')
+    await expect(row.getByTestId('note-thread')).toContainText('testComment_1')
+    // Signed out: the thread asks to sign in instead of a composer.
+    await expect(row.getByTestId('note-thread')).toContainText('Please login to leave comments.')
+  })
+})

@@ -77,11 +77,11 @@ export function isVersionsPanelEnabled(state) {
 export const PANELS = {
   [PANEL_NOTES]: {
     title: 'Notes',
-    // Under `shell2` (which implies `workspace`) NotesPanel already draws
-    // its desktop list without a title bar, the header being the shell's;
-    // on a phone its title row shows only NotesNavBar (PanelTitle hides
-    // the title and close there). Hosted unchanged.
-    render: () => <NotesPanel/>,
+    // The mocks' Notes panel (Follow-up B, #2485): `isHosted` draws
+    // HostedNotes, issues with a blue + to start one and an opened issue's
+    // thread of comments, under the host's header on a desktop and in the
+    // phone sheet. The old shell's NotesPanel is unchanged.
+    render: () => <NotesPanel isHosted/>,
     isEnabled: (state) => state.isNotesEnabled,
   },
   [PANEL_PROPERTIES]: {

@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react'
+import React, {useEffect, useRef, useState} from 'react'
 import {useAuth0} from '@auth0/auth0-react'
 import {Avatar, Box, Card, CardActions, CardContent, CardHeader, InputBase, Stack} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -9,7 +9,17 @@ import {GitHubRateLimitError, rateLimitMessage} from '../../net/github/rateLimit
 import {assertStringNotEmpty} from '../../utils/assert'
 import {TooltipIconButton} from '../Buttons'
 import {PlacemarkHandlers as placemarkHandlers} from '../Markers/MarkerControl'
-import {AddLocationOutlined as AddLocationIcon, Check as CheckIcon} from '@mui/icons-material'
+import {useIsMobile} from '../Hooks'
+import ShellIconButton from '../../Containers/Shell/ShellIconButton'
+import {NOTE_COMPOSER_PAD, PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Containers/Shell/shellLayout'
+import NoteAccentButton from './NoteAccentButton'
+import {
+  Add as AddIcon,
+  AddLocationOutlined as AddLocationIcon,
+  Check as CheckIcon,
+  Close as CloseIcon,
+  Send as SendIcon,
+} from '@mui/icons-material'
 
 
 /**
@@ -17,6 +27,12 @@ import {AddLocationOutlined as AddLocationIcon, Check as CheckIcon} from '@mui/i
  *
  * @param {string} username
  * @param {string} avatarUrl
+ * @param {boolean} [isHosted] Drawn in the new shell's Notes panel
+ *   (HostedNotes; design/new/interface-shell.md, "Follow-up B"). Same
+ *   createIssue / createComment calls, laid out as the mocks' composer: a
+ *   new issue is a title and a description with the blue + to create it
+ *   (the owner's change: the mocks' list had a send there), and a comment
+ *   is one field with Place mark and the blue send.
  * @return {React.Component} React component
  */
 export default function NoteCardCreate({
@@ -24,6 +40,7 @@ export default function NoteCardCreate({
   avatarUrl = '',
   isNote = true,
   noteNumber = '',
+  isHosted = false,
 }) {
   const {user, isAuthenticated} = useAuth0()
   const accessToken = useStore((state) => state.accessToken)
@@ -36,6 +53,7 @@ export default function NoteCardCreate({
   const selectedNoteId = useStore((state) => state.selectedNoteId)
   const toggleIsCreateNoteVisible = useStore((state) => state.toggleIsCreateNoteVisible)
   const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
   const body = useStore((state) => state.body)
   const setBody = useStore((state) => state.setBody)
   const {togglePlaceMarkActive} = placemarkHandlers()
@@ -45,6 +63,16 @@ export default function NoteCardCreate({
   const placeMarkId = useStore((state) => state.placeMarkId)
   const editModes = useStore((state) => state.editModes)
   const [placeMarkEnabled, setPlaceMarkEnabled] = useState()
+  const isMobile = useIsMobile()
+  const titleRef = useRef(null)
+
+  // The hosted issue form opens from the blue +; focus moves into it, as
+  // the shell's other surfaces take focus when opened (interface-shell.md §3.4).
+  useEffect(() => {
+    if (isHosted && isNote) {
+      titleRef.current?.focus()
+    }
+  }, [isHosted, isNote])
 
 
   useEffect(() => {
@@ -62,10 +90,24 @@ export default function NoteCardCreate({
    * @return {void}
    */
   async function createNote() {
+    await createNoteWithBody(body)
+  }
+
+
+  /**
+   * createNote with the body given. The old shell's form keeps the body in
+   * the store's `body`, the one draft its comment box shares; the hosted
+   * form keeps its own (`description`), so a new issue's description never
+   * turns up in an open issue's comment composer.
+   *
+   * @param {string} issueBody
+   * @return {void}
+   */
+  async function createNoteWithBody(issueBody) {
     assertStringNotEmpty(title)
     const issuePayload = {
       title,
-      body: body || '',
+      body: issueBody || '',
     }
     await createIssue(repository, issuePayload, accessToken)
     toggleIsCreateNoteVisible()
@@ -139,6 +181,86 @@ export default function NoteCardCreate({
   }
 
   const submitEnabled = (title !== null && title !== '') || (!isNote && body !== null && body !== '')
+  if (isHosted) {
+    const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
+    const iconSx = {fontSize: theme.typography.body1.fontSize}
+    const fieldSx = {px: '6px', font: 'inherit', minHeight: PANEL_BUTTON_DESKTOP}
+    const composerSx = {
+      flex: '0 0 auto',
+      display: 'flex',
+      gap: '4px',
+      padding: NOTE_COMPOSER_PAD,
+      borderRadius: `${theme.shape.borderRadius}px`,
+      backgroundColor: theme.palette.background.paper,
+      boxShadow: `inset 0 0 0 1px ${theme.palette.action.disabled}`,
+    }
+    if (isNote) {
+      return (
+        <Box sx={{...composerSx, flexDirection: 'column'}} data-testid='note-create-issue'>
+          <InputBase
+            value={title || ''}
+            onChange={(event) => setTitle(event.target.value)}
+            fullWidth
+            inputRef={titleRef}
+            placeholder='Title'
+            inputProps={{'maxLength': 256, 'aria-label': 'Issue title'}}
+            sx={fieldSx}
+          />
+          <InputBase
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            fullWidth
+            multiline
+            placeholder='Description (optional)'
+            inputProps={{'aria-label': 'Issue description'}}
+            sx={fieldSx}
+            data-testid='CreateNote'
+          />
+          <Stack direction='row' justifyContent='flex-end' sx={{gap: '4px'}}>
+            <ShellIconButton label='Cancel' onClick={toggleIsCreateNoteVisible} size={buttonSize}>
+              <CloseIcon sx={iconSx}/>
+            </ShellIconButton>
+            <NoteAccentButton
+              label='Create issue'
+              onClick={() => createNoteWithBody(description)}
+              size={buttonSize}
+              isDisabled={!submitEnabled}
+            >
+              <AddIcon sx={iconSx}/>
+            </NoteAccentButton>
+          </Stack>
+        </Box>
+      )
+    }
+    return (
+      <Box sx={{...composerSx, alignItems: 'flex-end'}} data-testid='note-create-comment'>
+        <InputBase
+          value={body || ''}
+          onChange={(event) => setBody(event.target.value)}
+          fullWidth
+          multiline
+          placeholder='Add a comment'
+          inputProps={{'aria-label': 'Add a comment'}}
+          sx={{...fieldSx, flex: '1 1 auto', alignSelf: 'center'}}
+          data-testid='CreateComment'
+        />
+        <ShellIconButton
+          label='Place mark'
+          isPressed={placeMarkId === tempId && isPlaceMarkActivated}
+          disabled={!placeMarkEnabled}
+          onClick={() => togglePlaceMarkActive(tempId)}
+          size={buttonSize}
+        >
+          <AddLocationIcon sx={iconSx}/>
+        </ShellIconButton>
+        <NoteAccentButton label='Post comment' onClick={createNewComment} size={buttonSize} isDisabled={!submitEnabled}>
+          <SendIcon sx={iconSx}/>
+        </NoteAccentButton>
+      </Box>
+    )
+  }
+
+
   return (
     <Card
       elevation={1}

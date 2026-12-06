@@ -1,10 +1,13 @@
 import React, {ReactElement, useState} from 'react'
-import {Box, CardActions, Stack} from '@mui/material'
+import {Box, ButtonBase, CardActions, Stack} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
+import ShellIconButton from '../../Containers/Shell/ShellIconButton'
+import {NOTE_CHIP_HEIGHT, PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Containers/Shell/shellLayout'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
+import {useIsMobile} from '../Hooks'
 import {PlacemarkHandlers as placemarkHandlers} from '../Markers/MarkerControl'
 import {MARKER_COLOR_ACTIVE_CSS, MARKER_COLOR_INACTIVE_CSS} from '../Markers/component'
 import {
@@ -22,6 +25,11 @@ import {
 
 /**
  * @property {Array<number>} noteNumber Array of expressIDs
+ * @property {boolean} [isHosted] Drawn in the new shell's Notes panel
+ *   (NoteRow; design/new/interface-shell.md, "Follow-up B"): the mocks'
+ *   chips (placemark, camera view, comment count) and, on an open issue or
+ *   a comment, small icon buttons for the same actions. Add Comment and
+ *   Discussion are left out: the row itself opens the thread.
  * @return {ReactElement}
  */
 export default function NoteFooter({
@@ -40,6 +48,7 @@ export default function NoteFooter({
   submitCommentUpdate,
   synched,
   username,
+  isHosted = false,
 }) {
   const isScreenshotEnabled = useExistInFeature('screenshot')
 
@@ -61,6 +70,7 @@ export default function NoteFooter({
 
   const {user} = useAuth0()
   const theme = useTheme()
+  const isMobile = useIsMobile()
 
   const hasCameras = embeddedCameras.length > 0
   const selectedNoteId = useStore((state) => state.selectedNoteId)
@@ -95,6 +105,120 @@ export default function NoteFooter({
     } else {
       hasActiveMarker = marker ? marker.id === selectedPlaceMarkId : false
     }
+  }
+
+
+  if (isHosted) {
+    const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
+    const iconSx = {fontSize: theme.typography.body1.fontSize}
+    const isOwn = synched && user && user.nickname === username
+    const isOpen = (isNote && selected) || !isNote
+    // The mocks' placemark chip: a small pill on the pressed fill. A
+    // phone's is the touch target's height, as its one button needs it.
+    const chipSx = {
+      height: isMobile ? TOUCH_TARGET : NOTE_CHIP_HEIGHT,
+      padding: '0 8px 0 4px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '4px',
+      borderRadius: `${theme.shape.borderRadius}px`,
+      backgroundColor: theme.palette.action.selected,
+      boxShadow: `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
+      font: 'inherit',
+    }
+    const hasCount = isNote && !selected && numberOfComments > 0
+    if (!marker && !hasCameras && !hasCount && !isOpen) {
+      return null
+    }
+    return (
+      <Stack direction='row' alignItems='center' flexWrap='wrap' sx={{gap: '4px'}} data-testid='note-footer'>
+        {marker &&
+         <Box component='span' title='This note has a placemark on the model' sx={chipSx} data-testid='note-placemark-chip'>
+           <PlaceIcon
+             aria-hidden='true'
+             sx={{...iconSx, color: hasActiveMarker ? MARKER_COLOR_ACTIVE_CSS : MARKER_COLOR_INACTIVE_CSS}}
+           />
+           Placemark
+         </Box>}
+        {hasCameras &&
+         <ButtonBase
+           onClick={onClickCamera}
+           aria-label='Show the camera view'
+           title='Show the camera view'
+           sx={chipSx}
+           data-testid='Show the camera view'
+         >
+           <PhotoCameraIcon aria-hidden='true' sx={{...iconSx, color: 'action.active'}}/>
+           View
+         </ButtonBase>}
+        {hasCount &&
+         <Box component='span' sx={{color: 'text.secondary'}} data-testid='note-comment-count'>
+           {numberOfComments === 1 ? '1 comment' : `${numberOfComments} comments`}
+         </Box>}
+        {isOpen &&
+         <>
+           {isOwn && editMode &&
+            <ShellIconButton
+              label='Add placemark'
+              isPressed={placeMarkId === id && placeMarkActivated}
+              onClick={() => togglePlaceMarkActive(id)}
+              size={buttonSize}
+            >
+              <AddLocationIcon sx={iconSx}/>
+            </ShellIconButton>}
+           {isScreenshotEnabled && screenshotUri &&
+            <img src={screenshotUri} width={buttonSize} height={buttonSize} alt='screenshot'/>}
+           {isScreenshotEnabled &&
+            <ShellIconButton label='Take screenshot' onClick={() => setScreenshotUri(viewer.takeScreenshot())} size={buttonSize}>
+              <PhotoCameraIcon sx={iconSx}/>
+            </ShellIconButton>}
+           {editMode &&
+            <>
+              <ShellIconButton
+                label='Save'
+                onClick={() => isNote ? submitNoteUpdate(id) : submitCommentUpdate(id)}
+                size={buttonSize}
+                data-testid='note-edit-save'
+              >
+                <CheckIcon sx={iconSx}/>
+              </ShellIconButton>
+              <ShellIconButton
+                label='Cancel'
+                onClick={() => {
+                  setEditBodyGlobal(id, editOriginalBodies[id])
+                  setEditModeGlobal(id, false)
+                }}
+                size={buttonSize}
+              >
+                <CloseIcon sx={iconSx}/>
+              </ShellIconButton>
+            </>}
+           <Box sx={{flex: '1 1 auto'}}/>
+           <ShellIconButton
+             label={isNote ? 'Share this issue' : 'Share this comment'}
+             onClick={() => {
+               if (isNote) {
+                 onClickShare()
+               } else {
+                 onClickShare(selectedNoteId, id)
+               }
+               setShareIssue(!shareIssue)
+             }}
+             size={buttonSize}
+             data-testid='note-share'
+           >
+             <ShareIcon sx={iconSx}/>
+           </ShellIconButton>
+           <ShellIconButton
+             label='Open in GitHub'
+             onClick={isNote ? openGithubIssue : openGithubComment}
+             size={buttonSize}
+           >
+             <GitHubIcon sx={iconSx}/>
+           </ShellIconButton>
+         </>}
+      </Stack>
+    )
   }
 
 

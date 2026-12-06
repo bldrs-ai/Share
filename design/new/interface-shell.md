@@ -82,6 +82,8 @@ On a desktop, pinning, unpinning, minimizing and restoring keep a panel's tenant
 
 Tenants: Notes, Properties (pinned), Versions, Apps (phone), Cut and Display (phone), bld (phone; a desktop's chat is its own frame, §2.6).
 
+Notes is drawn as the mocks draw it, with one change the owner made on 2026-12-06: the list's items are GitHub issues, and the list ends with a blue + that starts a new issue where the mocks have a message composer and a send. An issue opens in place, inside its own row, and its thread is comments, with a comment composer and send at the end. Desktop panel and phone sheet draw the same body (`Notes/HostedNotes.jsx`; Follow-up B).
+
 ### 2.5 Sessions drawer
 
 A left column, 264px, beside the bars and panels; it covers the canvas's left edge, since the viewer follows window resizes only (§2.4; Slice 6, "As built"). Header "Sessions" with collapse, New session and search. Project groups (uppercase label, collapse, a More menu with New project and Delete) and a fixed Recents group. The current session lists its models indented, with Export GLB and Save per model and "Add model". The foot is the Bldrs mark menu: About, Help, Shortcuts, Pricing and News. The mocks also show Sign up while signed out; it is left out until sign-up exists as its own screen (§4's Sign up row).
@@ -349,6 +351,44 @@ Two more invisible effects live in the old shell's controls and are mounted here
 **E2E** (`PanelHost.spec.ts`): desktop opens Notes floating, pins it, resizes by keyboard, unpins, closes; phone opens the sheet, goes full, closes. `#i:` opens Notes cold.
 
 **Stop and ask** if `NotesPanel` needs a behaviour change to live outside `SideDrawer`.
+
+### Follow-up B: Notes as issues (#2485)
+
+The owner compared the build with the mocks on 2026-12-06: "notes: adopt yours, with the change that top-level items are issues, not comments, so a blue + button instead of a send, to initiate a new item. once a top-level item is activated, its thread is comments."
+
+**As built:**
+
+- **One body for both form factors.** `panels.jsx` renders `<NotesPanel isHosted/>`, and `isHosted` returns `Notes/HostedNotes.jsx` before any of the old shell's layout. The old shell never passes the prop, so its drawers, `TabbedPanels` and the workspace drawer render exactly as before. Header, pin, float, resize and the phone sheet stay the host's (`PanelHeader`, `PanelHost`, `PanelSheet`).
+- **The list.** One bordered row per issue on the panel body's padding (`NOTES_BODY_PAD`, gap `NOTES_ROW_GAP`). A row's head is one button: avatar (`NOTE_AVATAR_DESKTOP` 20px, `NOTE_AVATAR_PHONE` 32px), author, when it was written, and the issue's title under them. Under the head, chips at the mocks' placemark chip's size (`NOTE_CHIP_HEIGHT`): **Placemark** when the issue has a marker (the pin keeps the active and inactive marker colours), **View** when its body carries a camera link (the old footer's camera button), and a grey "N comments" while the row is closed. The when-text is `Notes/noteWhen.js`, in the mocks' words ("10 min ago", "1 h ago", "Yesterday", "2 days ago", then a date).
+- **The blue +.** After the last row, where the mocks put the composer, a composer-shaped row says "New issue" and ends with the blue + (`NoteAccentButton`, the theme's accent). It opens the old create-note flow (`isCreateNoteVisible`) in place of the row: Title, an optional Description, Cancel and a blue + named "Create issue", which calls the same `createIssue`. Focus moves into the title. Signed out, the + shows the old shell's "Please login to create notes." with Cancel. There is no comment composer at the list level.
+- **An opened issue.** The head toggles: it selects the issue as the old card's body did (`selectCard`: `selectedNoteId`, `#i:<id>`, the camera it carries) and, on an open issue, closes it as the old NotesNavBar's back button did (`deselectCard`: clears the selected placemark and the `ic` term). The open row takes the selected wash and shows the body (markdown and its placemark links, as before), a row of actions, then its thread, inside the same row, behind the mocks' left rule (`NOTE_THREAD_RULE`). The other rows stay listed. A link or a placemark that opens an issue scrolls its row into view.
+- **The thread is comments.** Each comment is author, when and its text, with its own actions. At the end, the comment composer: one field, Place mark (the old temporary placemark toggle) and the blue send, "Post comment", on the old `createComment`. Signed out it says "Please login to leave comments."; a locked issue says "The note is locked."
+- **Everything else stays reachable.** Edit and delete stay in the author's ⋮ menu at the row's (or comment's) top right; editing swaps the text for a field and shows Add placemark, Save and Cancel in the actions row. Share copies the issue's link (or a comment's, with its `ic` term) and Open in GitHub opens it, both on an open issue and on each comment. Take screenshot stays behind `?feature=screenshot`.
+- **Data flow unchanged.** The comments fetch and its markers moved verbatim from `Notes.jsx` into `Notes/useNoteComments.js`, which both lists call, so the old and new panels read and write the same store fields and hash terms. NoteCard, NoteFooter, NoteCardCreate, NoteContent, NoteBodyEdit and NoteMenu each take `isHosted` (NoteMenu a `buttonSize`) and draw the new layout from their own handlers (`Notes/NoteRow.jsx` lays out a row); the old render paths are untouched. No analytics added.
+
+**Decisions the spec left open, made here (owner may revisit):**
+
+- An issue's row shows its title, not its body: issues carry both, and bodies often hold raw placemark and camera links. The body shows once the issue is open.
+- The new-issue form keeps its description in its own state, not in the store's `body` that the old form shares with the comment box, so a new issue's description never appears in an open issue's comment composer.
+- Comments render as author and time over the text, not the mocks' one-line "**Name**: text", since a comment is markdown that can run to paragraphs and carries its own actions.
+- The open issue's actions (Share, Open in GitHub) and each comment's sit in a row under the text, as small icon buttons; on a closed row only the chips show.
+- No Enter-to-send: the comment field is multiline, as the old one is, and posts with the send button.
+- Copy: the signed-out and locked messages are the old shell's words ("Please login to create notes.", "Please login to leave comments.", "The note is locked."), so they still say "notes" where the new labels say "issue". The empty list says "No issues yet."
+
+**Invented or mapped values:** the mocks' 13px and 12px text are the theme's `body2` (16px; the theme has no smaller size, as for the rest of the shell), the grey 12px when-text is `text.secondary`; `#00f0ff40` is `secondary.selected`; the row's 0.12 ring `secondary.workspaceEdge`; the composer's and thread rule's 0.26 outline `action.disabled`; the chips' `#eeeeee` `action.selected`; the composer's white `background.paper`; the + and send `accent.main` on `accent.contrastText`, hover `accent.dark`. Buttons are 26px on a desktop (`PANEL_BUTTON_DESKTOP`) and 44px on a phone, where the chips are 44px tall too.
+
+**Unit tests:** `Notes/HostedNotes.test.jsx` (the list and the +, no list-level comment composer; creating an issue; signed out +; opening and closing an issue in place with its thread and composer; posting a comment; signed out thread), `Notes/noteWhen.test.js`.
+
+**E2E** (`Notes/HostedNotes.spec.ts`, desktop and phone): signed in, open Notes, rows stacked in the panel and the + after the last (boxes), start an issue (focus in the title, the POST and its payload, the form closes), open the first issue (thread inside the row's box, comments, the composer's send enabled once typed), close it; a `#i:<id>` link opened cold shows that issue open with its thread and the signed-out line.
+
+**Found, not changed:**
+
+- The old shell's create form keeps the description in the store's `body` after creating a note, where its comment box picks it up. Left as is in the old shell.
+- The mocks' New dots, unread count, `@bld` mentions and session chips have no data behind them in Notes today (no read state; no link from an issue to a session), so they are not drawn.
+- The mocks' placemark chip names its element (`1 Roof deck`); a note's marker carries coordinates, not an element, so the chip says "Placemark".
+- The old NotesNavBar's previous and next have no counterpart: every issue stays listed, so another issue is one click away.
+- `Connections/RecentFilesList.jsx` has its own private relative-time formatter with other wording; `noteWhen.js` is separate rather than a change to it.
+- The GitHub mock answers a new comment with an empty 201, which `NoteCardCreate#createNewComment` can't read, so the E2E types a comment but doesn't post it; the unit test posts with a full reply.
 
 ### Slice 3: Top bar (#2463)
 
