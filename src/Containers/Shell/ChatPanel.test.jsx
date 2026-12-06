@@ -239,7 +239,7 @@ describe('ChatPanel', () => {
   it('keeps BotChat\'s own settings view open across the phone breakpoint', async () => {
     renderChat()
     act(() => openChat({focus: false}))
-    fireEvent.click(await screen.findByTestId('BotSettings-OpenButton'))
+    fireEvent.click(await screen.findByTestId('ChatPanel-Settings'))
     expect(screen.getByTestId('BotSettings')).toBeInTheDocument()
     resizeTo(PHONE_WIDTH)
     expect(screen.getByTestId('PanelSheet')).toHaveAttribute('data-panel', 'chat')
@@ -379,7 +379,7 @@ describe('ChatPanel', () => {
       renderChat()
       act(() => openChat())
       act(() => useStore.getState().setIsChatFullScene(true))
-      fireEvent.click(await screen.findByTestId('BotSettings-OpenButton'))
+      fireEvent.click(await screen.findByTestId('ChatPanel-Settings'))
       const select = within(screen.getByTestId('BotSettings')).getByRole('combobox')
       fireEvent.mouseDown(select)
       const listbox = await screen.findByRole('listbox')
@@ -412,11 +412,16 @@ describe('ChatPanel', () => {
 
 
   describe('sending', () => {
-    it('has no Send button on a desktop (Enter sends) and no meter, which the chip shows', async () => {
+    it('draws Send on a desktop only while there is text (Enter sends), and no meter, which the chip shows', async () => {
       assistCredits.update(() => ({tier: 'free', used: 1, limit: 4, exhausted: false}))
       renderChat()
       act(() => openChat({focus: false}))
-      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      const input = await screen.findByRole('textbox', {name: 'Message the assistant'})
+      expect(input).toHaveAttribute('placeholder', 'Ask about this model')
+      expect(screen.queryByTestId('BotChat-SendButton')).not.toBeInTheDocument()
+      fireEvent.change(input, {target: {value: 'hello'}})
+      expect(screen.getByTestId('BotChat-SendButton')).toBeEnabled()
+      fireEvent.change(input, {target: {value: ''}})
       expect(screen.queryByTestId('BotChat-SendButton')).not.toBeInTheDocument()
       expect(screen.queryByTestId('BotChat-CreditsMeter')).not.toBeInTheDocument()
       // Stop stays, to end a reply.
@@ -448,6 +453,64 @@ describe('ChatPanel', () => {
   })
 
 
+  describe('one header, as the mocks draw it (Follow-up A)', () => {
+    it('has New chat, Settings, Full scene, Pin, Minimize and Close in the frame\'s header, and no second one', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      const header = screen.getByTestId('ChatPanel-Header')
+      const names = within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+      expect(names).toEqual(['New chat', 'Chat settings', 'Full scene', 'Pin bld', 'Minimize bld', 'Close bld'])
+      expect(screen.queryByText('AI Assistant')).not.toBeInTheDocument()
+      expect(within(screen.getByTestId('ChatPanel')).getAllByRole('heading')).toHaveLength(1)
+    })
+
+    it('toggles the settings view from the header, and shows the messages again on reopening', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      const settings = await screen.findByTestId('ChatPanel-Settings')
+      fireEvent.click(settings)
+      expect(screen.getByTestId('BotSettings')).toBeInTheDocument()
+      expect(settings).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(settings)
+      expect(screen.queryByTestId('BotSettings')).not.toBeInTheDocument()
+      fireEvent.click(settings)
+      act(() => useStore.getState().setIsBotVisible(false))
+      act(() => openChat({focus: false}))
+      expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toBeInTheDocument()
+      expect(screen.queryByTestId('BotSettings')).not.toBeInTheDocument()
+    })
+
+    it('has New chat and Settings in a phone sheet\'s header too', async () => {
+      resizeTo(PHONE_WIDTH)
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      const header = screen.getByTestId('PanelHeader-chat')
+      expect(within(header).getByRole('button', {name: 'New chat'})).toBeInTheDocument()
+      expect(within(header).getByRole('button', {name: 'Chat settings'})).toBeInTheDocument()
+    })
+
+    it('draws the mocks\' bubbles: an author line, the user\'s on the right, bld\'s on the left; a line while empty', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      expect(await screen.findByTestId('BotChat-Empty')).toHaveTextContent('Ask about this model.')
+      act(() => assistChat.update((chat) => ({
+        ...chat,
+        messages: [
+          {id: 'u1', kind: 'user', text: 'Where is the roof?'},
+          {id: 'a1', kind: 'assistant', text: 'On top.', live: false, turn: 't1'},
+        ],
+      })))
+      expect(screen.queryByTestId('BotChat-Empty')).not.toBeInTheDocument()
+      const rows = screen.getAllByTestId('HostedMessage')
+      expect(rows.map((row) => within(row).getByTestId('HostedMessage-Author').textContent)).toEqual(['You', 'bld'])
+      expect(rows.map((row) => getComputedStyle(row).justifyContent)).toEqual(['flex-end', 'flex-start'])
+      expect(within(rows[1]).getByTestId('BotChat-Reply')).toHaveTextContent('On top.')
+    })
+  })
+
+
   it('shows the chat\'s session tokens, and none for a new chat', async () => {
     renderChat()
     act(() => openChat({focus: false}))
@@ -456,7 +519,7 @@ describe('ChatPanel', () => {
     act(() => noteAssistUsage(assistChat.get().conversationId,
       {type: 'usage', inputTokens: 1200, outputTokens: 34, totalTokens: 1234}))
     expect(screen.getByTestId('ChatPanel-Tokens')).toHaveTextContent('1,234 tokens in this chat')
-    fireEvent.click(screen.getByTestId('BotChat-NewChatButton'))
+    fireEvent.click(screen.getByTestId('ChatPanel-NewChat'))
     expect(screen.queryByTestId('ChatPanel-Tokens')).not.toBeInTheDocument()
   })
 
@@ -503,7 +566,7 @@ describe('ChatPanel', () => {
       renderChat()
       act(() => openChat({focus: false}))
       fireEvent.change(await screen.findByRole('textbox', {name: 'Message the assistant'}), {target: {value: DRAFT}})
-      fireEvent.click(screen.getByTestId('BotChat-NewChatButton'))
+      fireEvent.click(screen.getByTestId('ChatPanel-NewChat'))
       act(() => useStore.getState().setIsBotVisible(false))
       act(() => openChat({focus: false}))
       expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue('')

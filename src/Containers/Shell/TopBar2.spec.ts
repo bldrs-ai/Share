@@ -38,6 +38,12 @@ const VERSIONS_HASH = /[#;]v:/
 const NOTES_HASH = /[#;]i:/
 
 const githubPath = `/share/v/gh/bldrs-ai/test-models/main/${VERSION_HISTORY_PATH}`
+// The mocks' glyphs (shellLayout.js ICON_SIZE_TOP_DESKTOP, ICON_SIZE_PHONE),
+// mirrored: 20px in the desktop top bar's buttons, 22px in a phone's.
+const ICON_TOP_DESKTOP = 20
+const ICON_PHONE = 22
+// The gap between the bar's groups, and the bar's own inset (BAR_INSET).
+const BAR_INSET = 4
 
 
 type ShellWindow = Window & {
@@ -308,5 +314,62 @@ describeMobileAndDesktop('TopBar2 (?feature=shell2)', (ff) => {
     await page.getByTestId('menu-open-login-dialog').click()
     await expect(page.getByTestId('login-with-github')).toBeVisible()
     await expect(page).toHaveURL(/[#;]login:/)
+  })
+
+
+  // Follow-up A (#2484): the bar is left-justified, as the mocks lay it out.
+  test('the bar is left-justified: the path starts beside Sessions, the actions at the right end', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    const bar = await boxOf(page, 'TopBar2')
+    const sessions = await boxOf(page, 'TopBar2-Sessions')
+    const path = await boxOf(page, 'TopBar2-Path')
+    const actions = await boxOf(page, 'TopBar2-Actions')
+    // Sessions at the left edge, the path one gap after it.
+    expect(Math.abs(sessions.x - (bar.x + BAR_INSET))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(path.x - (sessions.x + sessions.width + BAR_INSET))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    // The actions at the right edge.
+    expect(Math.abs((actions.x + actions.width) - (bar.x + bar.width - BAR_INSET))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    if (ff.isMobile) {
+      // The Mobile board's path stretches to the actions.
+      expect(Math.abs(actions.x - (path.x + path.width + BAR_INSET))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    } else {
+      // A short path doesn't fill its group: room is left after it, before
+      // the actions, rather than on both sides of a centred path.
+      expect(actions.x - (path.x + path.width)).toBeGreaterThan(BAR_INSET * 2)
+    }
+  })
+
+  // Follow-up A, task 6: the icons at the mocks' size and ink.
+  test('a top bar icon is the mocks\' size', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    const icon = page.getByTestId('TopBar2-SessionsToggle').locator('svg')
+    const box = await icon.boundingBox()
+    const size = ff.isMobile ? ICON_PHONE : ICON_TOP_DESKTOP
+    expect(box?.width).toBeCloseTo(size, 0)
+    expect(box?.height).toBeCloseTo(size, 0)
+    // The hosted Share button's icon too.
+    const share = await page.getByTestId('TopBar2-Actions').getByTestId('control-button-share').locator('svg').boundingBox()
+    expect(share?.width).toBeCloseTo(size, 0)
+  })
+
+  // Follow-up A, task 4: Notes are issues.
+  test('Notes shows an issue\'s icon', async ({page}) => {
+    await routeVersionFixture(page)
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await page.goto(`${githubPath}${SHELL2}`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    if (ff.isMobile) {
+      await page.getByRole('button', {name: 'More'}).click()
+      const notes = page.getByRole('menu', {name: 'More'}).getByRole('menuitem', {name: 'Notes'})
+      await expect(notes.getByTestId('AdjustOutlinedIcon')).toBeVisible()
+      await expect(notes.getByTestId('ChatOutlinedIcon')).toHaveCount(0)
+    } else {
+      const notes = page.getByTestId('TopBar2-Notes')
+      await expect(notes.getByTestId('AdjustOutlinedIcon')).toBeVisible()
+      await expect(notes.getByTestId('ChatOutlinedIcon')).toHaveCount(0)
+    }
   })
 })

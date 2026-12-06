@@ -19,6 +19,7 @@ import useStore from '../../store/useStore'
 import {ResizeHandle} from './PanelHost'
 import ShellIconButton from './ShellIconButton'
 import ChatPanelBody from './ChatPanelBody'
+import ChatHeaderActions from './chatHeaderActions'
 import {useChatHost} from './chatHost'
 import {CHAT_TITLE, ESCAPE_LEAVE_FULL_SCENE, chatEscapeStep} from './chatState'
 import {
@@ -389,9 +390,12 @@ function DesktopChat() {
 
 
 /**
- * The desktop chat's header: the title, then Full scene (with the veil's
- * opacity slider while on), Minimize or Restore and Pin or Unpin (both
- * hidden in full-scene, which fills the scene anyway), and Close.
+ * The desktop chat's one header (Follow-up A, #2484: the mocks draw no
+ * second one inside the chat): the title, then (with the veil's opacity
+ * slider while in full-scene) New chat and Settings (chatHeaderActions.jsx),
+ * Full scene, Pin or Unpin and Minimize or Restore in the mocks' order (both
+ * hidden in full-scene, which fills the scene anyway), and Close, which the
+ * mocks leave to the chip and Escape but the build keeps in reach.
  *
  * @property {boolean} isPinned A column on the left
  * @property {boolean} isMinimized Collapsed to this header
@@ -406,7 +410,7 @@ function ChatHeader({isPinned, isMinimized, isFullScene}) {
   const setIsChatFullScene = useStore((state) => state.setIsChatFullScene)
   const veilOpacity = useStore((state) => state.chatVeilOpacity)
   const setChatVeilOpacity = useStore((state) => state.setChatVeilOpacity)
-  const iconSx = {fontSize: theme.typography.body1.fontSize}
+  // The icons take the header's glyph from ShellIconButton.
   const size = PANEL_BUTTON_DESKTOP
   return (
     <Box
@@ -446,6 +450,7 @@ function ChatHeader({isPinned, isMinimized, isFullScene}) {
           data-testid='ChatPanel-VeilOpacity'
         />
       )}
+      <ChatHeaderActions size={size}/>
       <ShellIconButton
         label={isFullScene ? 'Leave full scene' : 'Full scene'}
         isPressed={isFullScene}
@@ -455,29 +460,29 @@ function ChatHeader({isPinned, isMinimized, isFullScene}) {
         }}
         size={size}
       >
-        {isFullScene ? <LeaveFullSceneIcon sx={iconSx}/> : <FullSceneIcon sx={iconSx}/>}
+        {isFullScene ? <LeaveFullSceneIcon/> : <FullSceneIcon/>}
       </ShellIconButton>
       {!isFullScene && (
         <>
-          <ShellIconButton
-            label={`${isMinimized ? 'Restore' : 'Minimize'} ${CHAT_TITLE}`}
-            onClick={() => setIsChatMinimized(!isMinimized)}
-            size={size}
-          >
-            {isMinimized ? <RestoreIcon sx={iconSx}/> : <MinimizeIcon sx={iconSx}/>}
-          </ShellIconButton>
           <ShellIconButton
             label={`${isPinned ? 'Unpin' : 'Pin'} ${CHAT_TITLE}`}
             isPressed={isPinned}
             onClick={() => setIsChatPinned(!isPinned)}
             size={size}
           >
-            {isPinned ? <PinnedIcon sx={iconSx}/> : <PinIcon sx={iconSx}/>}
+            {isPinned ? <PinnedIcon/> : <PinIcon/>}
+          </ShellIconButton>
+          <ShellIconButton
+            label={`${isMinimized ? 'Restore' : 'Minimize'} ${CHAT_TITLE}`}
+            onClick={() => setIsChatMinimized(!isMinimized)}
+            size={size}
+          >
+            {isMinimized ? <RestoreIcon/> : <MinimizeIcon/>}
           </ShellIconButton>
         </>
       )}
       <ShellIconButton label={`Close ${CHAT_TITLE}`} onClick={() => setIsBotVisible(false)} size={size}>
-        <CloseIcon sx={iconSx}/>
+        <CloseIcon/>
       </ShellIconButton>
     </Box>
   )

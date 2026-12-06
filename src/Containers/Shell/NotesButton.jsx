@@ -1,7 +1,11 @@
 import React, {ReactElement} from 'react'
-import {ChatOutlined as ChatOutlinedIcon} from '@mui/icons-material'
+import {AdjustOutlined as IssueIcon} from '@mui/icons-material'
 import useStore from '../../store/useStore'
 import ShellIconButton from './ShellIconButton'
+
+
+/** The new shell's glyph for Notes: an issue's (GitHub's open-issue ring and dot) */
+export const NotesIcon = IssueIcon
 
 
 /**
@@ -16,6 +20,11 @@ import ShellIconButton from './ShellIconButton'
  * (slice 3, #2463), which is mounted only while open, so the hash can't
  * live in the button the way ControlButtonWithHashState keeps it in the
  * old one.
+ *
+ * Its icon is an issue's (Follow-up A, #2484): Notes are GitHub issues, and
+ * the speech bubble it had read as the chat. NotesIcon is the one glyph for
+ * Notes in the new shell, so a phone's More menu row shows the same. The
+ * old shell's NotesControl keeps its own.
  *
  * @property {number} size The button's size: the capsule's height
  * @return {ReactElement}
@@ -32,7 +41,7 @@ export default function NotesButton({size}) {
       size={size}
       data-testid='TopBar2-Notes'
     >
-      <ChatOutlinedIcon className='icon-share'/>
+      <NotesIcon className='icon-share'/>
     </ShellIconButton>
   )
 }

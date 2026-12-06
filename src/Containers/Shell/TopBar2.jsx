@@ -15,19 +15,25 @@ import PropertiesButton from './PropertiesButton'
 import SessionsToggle from './SessionsToggle'
 import {APPS_COLLAPSED, appsMode} from './appsState'
 import {BAR_TOP, BarEdgeContext, barHideProps, useIsBarHidden} from './presentModeState'
-import {BAR_INSET, barHeights} from './shellLayout'
+import {BAR_INSET, PATH_GROUP_BASIS, barHeights, shellIconSize} from './shellLayout'
 
 
 /**
  * The new shell's top bar (design/new/interface-shell.md §2.1): Sessions on
- * the left, the path in the centre, the model's actions on the right.
+ * the left, the path after it, the model's actions on the right.
  * Slice 2 (#2462) put the Notes button in the actions; slice 3 (#2463) the
  * path, Properties, Profile and Share, and a phone's More menu; slice 6
  * (#2466) the Sessions toggle (SessionsToggle); slice 8 (#2468) the Apps
  * button (AppsButton). The capsule height is the button size: 32px on a
  * desktop, the 44px target on a phone.
  *
- * - Desktop: `[Sessions] … [Path][Properties] … [Notes][Profile][Share][Apps]`.
+ * The row is left-justified, as the mocks lay it out (Follow-up A, #2484):
+ * the path's group takes the width the other two leave (PATH_GROUP_BASIS)
+ * and holds the path at its left end, so the path starts beside Sessions
+ * and grows with its crumbs, and the actions sit at the right end. On a
+ * phone the path capsule itself stretches (PathCapsule), to the same end.
+ *
+ * - Desktop: `[Sessions][Path][Properties] … [Notes][Profile][Share][Apps]`.
  *   Apps is there while Apps is enabled (`isAppsEnabled`, its kill switch),
  *   except while the pinned drawer is collapsed: the app bar on the right
  *   edge holds the button then (AppsDrawer.jsx#AppBar).
@@ -91,7 +97,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
           p: `${BAR_INSET}px`,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
           gap: `${BAR_INSET}px`,
           // The row itself lets the canvas between capsules take the pointer.
           pointerEvents: 'none',
@@ -109,10 +115,12 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
             sx={{
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'flex-start',
               gap: `${BAR_INSET}px`,
               minWidth: 0,
-              flex: '0 1 auto',
+              flex: `1 1 ${PATH_GROUP_BASIS}px`,
             }}
+            data-testid='TopBar2-PathGroup'
           >
             <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
             {isPropertiesEnabled && (
@@ -149,7 +157,9 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
  * with a 5px margin, from the theme's StandardButton) sized to the
  * capsule's height, so ProfileControl and ShareControl sit in it as the
  * shell's own buttons do. Their accent focus ring matches ShellIconButton's
- * (§3.4). Layout only; the controls are unchanged.
+ * (§3.4), and so do their icons' size and ink (Follow-up A): the glyph of
+ * the bar's group in `action.active`, over `.icon-share`'s 40px and full
+ * contrast. Layout only; the controls are unchanged.
  *
  * @param {number} size The capsule's height
  * @param {object} theme The MUI theme
@@ -162,6 +172,13 @@ function hostedButtonSx(size, theme) {
       height: size,
       margin: 0,
       padding: 0,
+    },
+    '& .MuiToggleButton-root svg': {
+      width: shellIconSize(size),
+      height: shellIconSize(size),
+      fontSize: shellIconSize(size),
+      fill: 'currentColor',
+      color: theme.palette.action.active,
     },
     '& .MuiToggleButton-root.Mui-focusVisible': {
       outline: `2px solid ${theme.palette.accent.main}`,
