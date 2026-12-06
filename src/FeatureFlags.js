@@ -572,6 +572,9 @@ export const FEATURE_IMPLICATIONS = {
   // when shell2 goes default-on through `isActive`, `assist` has to go with
   // it, as `workspace` does (D14). The bld chip and `/` still read
   // `assist`, not `shell2`.
+  // Known gap, as for `workspace` below: `shell2` with `disableShell2`
+  // renders the old shell but still gets `assist`, so the old shell's
+  // assistant button and panel show. To be settled at rollout step 2.
   assist: ['bot', 'shell2'],
   // The new shell is the workspace's chrome (interface-shell.md §5). Only
   // a URL `?feature=shell2` implies it: when shell2 goes default-on through

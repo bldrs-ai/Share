@@ -43,7 +43,10 @@ export default function PanelHost() {
   // body that stops rendering while minimized, would remount it. The sort is
   // stable: pinned first, each group in the order opened.
   const isPinnedId = (id) => pinnedPanels.includes(id)
-  const shown = openPanels.filter((id) => PANELS[id])
+  // A phone-only tenant (the chat, drawn on a desktop as its own frame) is
+  // never drawn here, even for the frame in which a phone's sheet carried
+  // over a resize is still open (ShellMounts#DesktopChatSync closes it).
+  const shown = openPanels.filter((id) => PANELS[id] && !PANELS[id].isPhoneOnly)
   const stack = [...shown.filter(isPinnedId), ...shown.filter((id) => !isPinnedId(id))]
   const lastPinned = stack.filter(isPinnedId).at(-1)
   return (

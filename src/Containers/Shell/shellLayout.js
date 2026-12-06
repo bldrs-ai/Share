@@ -173,6 +173,10 @@ export const CHAT_FLOAT_HEIGHT = 560
 export const CHAT_VEIL_SLIDER_WIDTH = 96
 
 
+/** The veil's opacity slider moves in steps of this much (of 0 to 1) */
+export const CHAT_VEIL_SLIDER_STEP = 0.05
+
+
 /** The bld chip's widest on a desktop: its summary ellipsizes past it */
 export const BLD_CHIP_MAX_WIDTH = 360
 

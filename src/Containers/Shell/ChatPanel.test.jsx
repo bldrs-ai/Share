@@ -4,14 +4,18 @@ import BotChat from '../../Components/Bot/BotChat'
 import {assistChat, assistCredits, resetAssistChat} from '../../Components/Bot/assistState'
 import {noteAssistUsage, resetAssistUsage} from '../../Components/Bot/assistUsage'
 import {ASSIST_MODEL_CHOICE_KEY, resetAssistModelChoice} from '../../Components/Bot/assistModelChoice'
+import {useIsMobile} from '../../Components/Hooks'
 import ShareMock from '../../ShareMock'
-import {CHAT_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
+import {CHAT_VEIL_OPACITY_DEFAULT, CHAT_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import BldChip from './BldChip'
 import ChatPanel, {BLD_CHIP_BUTTON_ID, openChat} from './ChatPanel'
+import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import {ChatMounts} from './ShellMounts'
 import {ChatHostProvider} from './chatHost'
-import {RESIZE_STEP} from './shellLayout'
+import {PANEL_NOTES} from './panels'
+import {CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
 
 
 // Signed out unless a test says otherwise; settled, so BotChat attaches its
@@ -51,18 +55,99 @@ function resizeTo(width) {
  * owner and syncs. The chip's button stands in for the bld chip, where a
  * closed chat gives focus back.
  *
+ * @param {object} [opts]
+ * @param {boolean} [opts.withChip] The real bld chip instead of the stand-in
+ * @param {boolean} [opts.withHost] ShellRoot's panel slot: the desktop
+ *   panel host, or the phone sheet
  * @return {object} the render
  */
-function renderChat() {
+function renderChat({withChip = false, withHost = false} = {}) {
   return render(
     <ShareMock>
       <ChatHostProvider>
-        <button id={BLD_CHIP_BUTTON_ID}>chip</button>
+        {withChip ? <BldChip height={28}/> : <button id={BLD_CHIP_BUTTON_ID}>chip</button>}
         <ChatPanel/>
-        <PanelSheet/>
+        {withHost ? <PanelSlot/> : <PanelSheet/>}
         <ChatMounts/>
       </ChatHostProvider>
     </ShareMock>)
+}
+
+
+/**
+ * ShellRoot's panel slot: the host on a desktop, the sheet on a phone.
+ *
+ * @return {object}
+ */
+function PanelSlot() {
+  return useIsMobile() ? <PanelSheet/> : <PanelHost/>
+}
+
+
+/**
+ * Give the message list a height to scroll in, which jsdom has none of:
+ * every `BotChat-Messages` element scrolls through `SCROLL_HEIGHT` px and
+ * keeps the offset it is given. Undone by the returned function.
+ *
+ * @return {Function} restores the prototype
+ */
+function fakeScrollingList() {
+  const offsets = new WeakMap()
+  const isList = (el) => el.getAttribute?.('data-testid') === 'BotChat-Messages'
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get() {
+      return isList(this) ? SCROLL_HEIGHT : 0
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+    configurable: true,
+    get() {
+      return offsets.get(this) ?? 0
+    },
+    set(value) {
+      if (isList(this)) {
+        offsets.set(this, value)
+      }
+    },
+  })
+  return () => {
+    delete HTMLElement.prototype.scrollHeight
+    delete HTMLElement.prototype.scrollTop
+  }
+}
+const SCROLL_HEIGHT = 2000
+// Where the user leaves the list: neither its top nor its end.
+const PART_WAY = 300
+// Opacities past the veil's range.
+const ABOVE_ONE = 1.5
+const BELOW_ZERO = -0.5
+
+
+/** @return {HTMLElement} the chat's message list */
+function messageList() {
+  return screen.getByTestId('BotChat-Messages')
+}
+
+
+/**
+ * Scroll the list as the user does: the offset, then the scroll event.
+ *
+ * @param {number} top
+ */
+function userScrollsTo(top) {
+  const list = messageList()
+  list.scrollTop = top
+  fireEvent.scroll(list)
+}
+
+
+/** @param {string} id a reply to add to the chat */
+function addReply(id) {
+  act(() => assistChat.update((chat) => ({
+    ...chat,
+    messages: [...chat.messages, {id, kind: 'assistant', text: `reply ${id}`}],
+  })))
 }
 
 
@@ -200,7 +285,7 @@ describe('ChatPanel', () => {
 
 
   describe('the Escape ladder', () => {
-    it('leaves full scene, then closes and gives focus to the chip; then it is not the chat\'s', async () => {
+    it('leaves full scene, then closes and gives focus to the chip', async () => {
       renderChat()
       act(() => openChat())
       const input = await screen.findByRole('textbox', {name: 'Message the assistant'})
@@ -219,11 +304,61 @@ describe('ChatPanel', () => {
       expect(useStore.getState().isBotVisible).toBe(false)
       expect(screen.queryByTestId('ChatPanel')).not.toBeInTheDocument()
       expect(document.getElementById(BLD_CHIP_BUTTON_ID)).toHaveFocus()
+    })
 
-      // Closed, an Escape goes on to whatever is under it (the canvas's
-      // handler), untaken.
-      const after = fireEvent.keyDown(document.getElementById(BLD_CHIP_BUTTON_ID), {key: 'Escape'})
-      expect(after).toBe(true)
+    it('closed from full scene, leaves the next Escape to whatever is under it', async () => {
+      renderChat()
+      act(() => openChat())
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Full scene'}))
+      // Closed while in full scene: its window listener must go with it.
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Close bld'}))
+      expect(screen.queryByTestId('ChatPanel')).not.toBeInTheDocument()
+      const after = fireEvent.keyDown(document.body, {key: 'Escape'})
+      expect(after).toBe(true) // untaken, for the canvas's handler
+    })
+
+    it('leaves full scene for an Escape from anywhere, the veil\'s focus on body included', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Full scene'}))
+      // A click on the veil takes focus off every control: it lands on body.
+      fireEvent.mouseDown(screen.getByTestId('ChatPanel-Veil'))
+      act(() => document.activeElement?.blur())
+      expect(document.activeElement).toBe(document.body)
+      const taken = fireEvent.keyDown(document.body, {key: 'Escape'})
+      expect(taken).toBe(false)
+      expect(useStore.getState().isChatFullScene).toBe(false)
+      expect(useStore.getState().isBotVisible).toBe(true)
+      // Out of full scene, an Escape on body is not the chat's.
+      expect(fireEvent.keyDown(document.body, {key: 'Escape'})).toBe(true)
+      expect(useStore.getState().isBotVisible).toBe(true)
+    })
+
+    it('takes one Escape from the input in full scene once: it leaves full scene and doesn\'t also close', async () => {
+      renderChat()
+      act(() => openChat())
+      const input = await screen.findByRole('textbox', {name: 'Message the assistant'})
+      act(() => useStore.getState().setIsChatFullScene(true))
+      fireEvent.keyDown(input, {key: 'Escape'})
+      expect(useStore.getState().isChatFullScene).toBe(false)
+      expect(useStore.getState().isBotVisible).toBe(true)
+    })
+
+    it('leaves an Escape on body that a menu already took', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      act(() => useStore.getState().setIsChatFullScene(true))
+      const takeIt = (event) => event.preventDefault()
+      document.body.addEventListener('keydown', takeIt)
+      try {
+        fireEvent.keyDown(document.body, {key: 'Escape'})
+      } finally {
+        document.body.removeEventListener('keydown', takeIt)
+      }
+      expect(useStore.getState().isChatFullScene).toBe(true)
     })
 
     it('leaves an Escape something inside already took', async () => {
@@ -323,5 +458,201 @@ describe('ChatPanel', () => {
     expect(screen.getByTestId('ChatPanel-Tokens')).toHaveTextContent('1,234 tokens in this chat')
     fireEvent.click(screen.getByTestId('BotChat-NewChatButton'))
     expect(screen.queryByTestId('ChatPanel-Tokens')).not.toBeInTheDocument()
+  })
+
+  describe('a draft', () => {
+    /**
+     * Type a draft, close the chat by `close`, open it again: the draft is
+     * in the input.
+     *
+     * @param {Function} close
+     * @param {object} [opts]
+     * @param {boolean} [opts.isPhone]
+     */
+    async function draftSurvives(close, {isPhone = false} = {}) {
+      if (isPhone) {
+        resizeTo(PHONE_WIDTH)
+      }
+      renderChat({withChip: true})
+      act(() => openChat({focus: false}))
+      fireEvent.change(await screen.findByRole('textbox', {name: 'Message the assistant'}), {target: {value: DRAFT}})
+      close()
+      expect(useStore.getState().isBotVisible).toBe(false)
+      expect(chatInput()).toBeNull()
+      act(() => openChat({focus: false}))
+      expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue(DRAFT)
+    }
+
+    it('survives Escape in the input', async () => {
+      await draftSurvives(() => fireEvent.keyDown(chatInput(), {key: 'Escape'}))
+    })
+
+    it('survives the header\'s Close', async () => {
+      await draftSurvives(() => fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Close bld'})))
+    })
+
+    it('survives the bld chip closing the chat', async () => {
+      await draftSurvives(() => fireEvent.click(screen.getByTestId('BldChip-Button')))
+    })
+
+    it('survives a phone\'s chat sheet replaced by another sheet', async () => {
+      await draftSurvives(() => act(() => useStore.getState().openPanel(PANEL_NOTES, true)), {isPhone: true})
+    })
+
+    it('is gone after New chat', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      fireEvent.change(await screen.findByRole('textbox', {name: 'Message the assistant'}), {target: {value: DRAFT}})
+      fireEvent.click(screen.getByTestId('BotChat-NewChatButton'))
+      act(() => useStore.getState().setIsBotVisible(false))
+      act(() => openChat({focus: false}))
+      expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue('')
+    })
+
+    it('is not offered on another model', async () => {
+      act(() => useStore.setState({modelPath: {filepath: '/a.ifc'}}))
+      renderChat()
+      act(() => openChat({focus: false}))
+      fireEvent.change(await screen.findByRole('textbox', {name: 'Message the assistant'}), {target: {value: DRAFT}})
+      act(() => useStore.getState().setIsBotVisible(false))
+      act(() => useStore.setState({modelPath: {filepath: '/b.ifc'}}))
+      act(() => openChat({focus: false}))
+      expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue('')
+      // And still there on the model it was typed about.
+      act(() => useStore.getState().setIsBotVisible(false))
+      act(() => useStore.setState({modelPath: {filepath: '/a.ifc'}}))
+      act(() => openChat({focus: false}))
+      expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue(DRAFT)
+    })
+  })
+
+
+  describe('the message list\'s scroll', () => {
+    let restoreScroll
+
+    beforeEach(() => {
+      restoreScroll = fakeScrollingList()
+      // A conversation long enough to scroll.
+      act(() => assistChat.update((chat) => ({
+        ...chat,
+        messages: Array.from({length: 12}, (_, i) => ({id: `m${i}`, kind: i % 2 ? 'assistant' : 'user', text: `line ${i}`})),
+      })))
+    })
+
+    afterEach(() => {
+      restoreScroll()
+    })
+
+    it('opens at the newest message, and again after a close', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      expect(messageList().scrollTop).toBe(SCROLL_HEIGHT)
+      userScrollsTo(PART_WAY)
+      act(() => useStore.getState().setIsBotVisible(false))
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      expect(messageList().scrollTop).toBe(SCROLL_HEIGHT)
+    })
+
+    it('keeps the user\'s offset across a layout move with nothing new', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      userScrollsTo(PART_WAY)
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Pin bld'}))
+      expect(messageList().scrollTop).toBe(PART_WAY)
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Minimize bld'}))
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Restore bld'}))
+      expect(messageList().scrollTop).toBe(PART_WAY)
+    })
+
+    it('goes to the newest message on restore when a reply came in while minimized', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      userScrollsTo(PART_WAY)
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Minimize bld'}))
+      addReply('late')
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Restore bld'}))
+      expect(messageList().scrollTop).toBe(SCROLL_HEIGHT)
+    })
+  })
+
+
+  it('never draws the chat in the desktop panel host, as when a phone\'s chat sheet crosses to a desktop', async () => {
+    resizeTo(PHONE_WIDTH)
+    renderChat({withHost: true})
+    act(() => openChat({focus: false}))
+    await screen.findByRole('textbox', {name: 'Message the assistant'})
+    expect(useStore.getState().openPanels).toContain('chat')
+    const session = screen.getByTestId('ChatSession')
+    // Every element the session is put into, and every chat body the panel
+    // host draws (one would register as the newest chat host, chatHost.jsx),
+    // as it happens, frames that never paint included.
+    const parents = []
+    const hostedBodies = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const added of record.addedNodes) {
+          if (added === session) {
+            parents.push(record.target)
+          }
+          if (added.nodeType === Node.ELEMENT_NODE && record.target.closest('[data-testid="PanelHost"]') !== null &&
+            (added.matches('[data-testid="ChatPanel-Host"]') || added.querySelector('[data-testid="ChatPanel-Host"]'))) {
+            hostedBodies.push(added)
+          }
+        }
+      }
+    })
+    observer.observe(document.body, {childList: true, subtree: true})
+    try {
+      resizeTo(DESKTOP_WIDTH)
+      expect(screen.getByTestId('ChatPanel').contains(session)).toBe(true)
+      // The state a crossing can leave for a frame, whichever order the
+      // components see the new width in: a desktop, with `chat` still open
+      // as a panel until DesktopChatSync closes it.
+      act(() => useStore.getState().openPanel('chat'))
+      expect(screen.getByTestId('ChatPanel').contains(session)).toBe(true)
+      await act(() => Promise.resolve())
+    } finally {
+      observer.disconnect()
+    }
+    expect(parents.length).toBeGreaterThan(0)
+    for (const parent of parents) {
+      expect(parent.closest('[data-testid="PanelHost"]'), 'a parent inside the panel host').toBeNull()
+    }
+    expect(hostedBodies, 'a chat body drawn in the panel host').toEqual([])
+    expect(useStore.getState().openPanels).not.toContain('chat')
+  })
+
+
+  describe('the veil\'s opacity', () => {
+    /** @return {number} the veil's opacity as drawn */
+    function veilOpacity() {
+      return Number(getComputedStyle(screen.getByTestId('ChatPanel-Veil')).opacity)
+    }
+
+    it('follows its slider, within 0 to 1', async () => {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Full scene'}))
+      const slider = screen.getByRole('slider', {name: 'Veil opacity'})
+      expect(veilOpacity()).toBeCloseTo(CHAT_VEIL_OPACITY_DEFAULT)
+      // The slider's thumb is a native range input: a key or a drag reaches
+      // it as a change.
+      fireEvent.change(slider, {target: {value: 0}})
+      expect(veilOpacity()).toBe(0)
+      fireEvent.change(slider, {target: {value: CHAT_VEIL_SLIDER_STEP}})
+      expect(veilOpacity()).toBeCloseTo(CHAT_VEIL_SLIDER_STEP)
+      fireEvent.change(slider, {target: {value: 1}})
+      expect(veilOpacity()).toBe(1)
+      // Past its ends, from anywhere that sets it: clamped.
+      act(() => useStore.getState().setChatVeilOpacity(ABOVE_ONE))
+      expect(veilOpacity()).toBe(1)
+      act(() => useStore.getState().setChatVeilOpacity(BELOW_ZERO))
+      expect(veilOpacity()).toBe(0)
+    })
   })
 })

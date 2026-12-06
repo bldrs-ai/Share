@@ -1,4 +1,5 @@
 import {useEffect, useRef} from 'react'
+import {isEditableTarget} from '../../utils/editableTarget'
 
 
 const SKIP_INSIDE = [
@@ -18,14 +19,10 @@ const SKIP_INSIDE = [
  *   included) a `/` must not jump out of
  */
 export function isTypingTarget(target) {
-  if (!target || typeof target.closest !== 'function') {
-    return false
-  }
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+  if (isEditableTarget(target)) {
     return true
   }
-  return target.closest(SKIP_INSIDE) !== null
+  return typeof target?.closest === 'function' && target.closest(SKIP_INSIDE) !== null
 }
 
 

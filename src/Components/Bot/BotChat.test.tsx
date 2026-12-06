@@ -308,6 +308,35 @@ describe('BotChat', () => {
     expect(mockView.selected).toEqual(['e9'])
   })
 
+  // The draft is kept outside the panel (assistDraft.js), so closing it
+  // loses nothing typed; sending, or a New chat, empties it.
+  it('keeps an unsent draft when the panel unmounts and comes back, and not after it is sent', async () => {
+    const first = render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+    fireEvent.change(screen.getByPlaceholderText('Type a message…'), {target: {value: 'half a thought'}})
+    first.unmount()
+    const second = render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+    expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('half a thought')
+    fireEvent.click(screen.getByTestId('BotChat-SendButton'))
+    expect(await screen.findByText('Test received.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('BotChat-SendButton')).toBeInTheDocument())
+    second.unmount()
+    render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+    expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('')
+  })
+
+  it('doesn\'t send on an Enter that commits an IME composition', async () => {
+    render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+    const input = screen.getByPlaceholderText('Type a message…')
+    fireEvent.change(input, {target: {value: 'にほんご'}})
+    fireEvent.keyDown(input, {key: 'Enter', isComposing: true})
+    expect(input).toHaveValue('にほんご')
+    expect(screen.queryByText('にほんご')).toBeNull()
+    // The Enter after the composition sends.
+    fireEvent.keyDown(input, {key: 'Enter'})
+    expect(input).toHaveValue('')
+    expect(await screen.findByText('Test received.')).toBeInTheDocument()
+  })
+
   it('Stop ends a streaming reply and says so', async () => {
     render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
     send(SCRIPT.longPrompt)

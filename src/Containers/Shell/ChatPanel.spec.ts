@@ -31,11 +31,18 @@ const SCROLL_PART_WAY = 0.5
 const SCROLL_BAND_LOW = 0.2
 const SCROLL_BAND_HIGH = 0.8
 const SCROLL_BAND = [SCROLL_BAND_LOW, SCROLL_BAND_HIGH]
-// The smallest touch target a phone gets (interface-shell.md §2.4).
-const PHONE_TARGET_MIN = 44
+// The smallest touch target a phone gets (interface-shell.md §2.4), as
+// shellLayout.js's TOUCH_TARGET; mirrored, as the other Shell specs do.
+const TOUCH_TARGET = 44
 // Enough Markdown replies (a list and a table each) that the list scrolls
 // even at a full-scene chat's height.
 const TALL_REPLIES = 5
+// How far from its end, in px, the list may stop and still count as at its
+// end (subpixel heights round).
+const SCROLL_END_SLACK = 2
+// Where on the full-scene veil to click: its top-left corner, clear of the
+// chat drawn in the middle.
+const VEIL_CLICK_INSET = 10
 
 
 /** Fail unless the new shell, not the old one, is on the page. */
@@ -118,7 +125,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
 
     if (ff.isMobile) {
       // A phone opens it from the chip, a 44px target, with no keyboard up.
-      expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(PHONE_TARGET_MIN)
+      expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_TARGET)
       await chip.tap()
       await expect(chatFrame(page, true)).toBeVisible()
       await expect(chatInput(page)).not.toBeFocused()
@@ -165,7 +172,60 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
   })
 
 
+  test('a draft and the newest message are there when the chat opens again', async ({page}) => {
+    await visitHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    const chip = page.getByTestId('BldChip-Button')
+    await chip.click()
+    await expect(chatFrame(page, ff.isMobile)).toBeVisible()
+
+    // A conversation long enough to scroll, then a draft typed after it.
+    for (let i = 0; i < TALL_REPLIES; i++) {
+      await send(page, ff.isMobile, SCRIPT.markdownPrompt)
+      await expect(page.getByTestId('BotChat-Reply')).toHaveCount(i + 1)
+      await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+    }
+    await chatInput(page).fill(DRAFT)
+    const messages = page.getByTestId('BotChat-Messages')
+    expect(await messages.evaluate((el) => el.scrollHeight > el.clientHeight), 'the list overflows').toBe(true)
+
+    if (ff.isMobile) {
+      await chatFrame(page, true).getByRole('button', {name: 'Close bld'}).tap()
+    } else {
+      await chatInput(page).press('Escape')
+    }
+    await expect(chatFrame(page, ff.isMobile)).toHaveCount(0)
+    await chip.click()
+    await expect(chatFrame(page, ff.isMobile)).toBeVisible()
+
+    await expect(chatInput(page)).toHaveValue(DRAFT)
+    // At its end, not its top. The end marker, not the last reply: a
+    // phone's half sheet leaves the list a few lines tall, under the reply.
+    await expect(page.getByTestId('BotChat-MessagesEnd')).toBeInViewport()
+    await expect.poll(() => messages.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThanOrEqual(SCROLL_END_SLACK)
+  })
+
+
+  // Full scene, pin and resize are a desktop's: a phone shows the chat as a
+  // sheet.
   if (!ff.isMobile) {
+    test('Escape leaves full scene after a click on the veil, where focus is on the page', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.locator('body').press('/')
+      const panel = chatFrame(page, false)
+      await panel.getByRole('button', {name: 'Full scene'}).click()
+      await expect(panel).toHaveAttribute('data-full-scene', 'true')
+      // The veil's corner, beside the chat in the middle.
+      await page.getByTestId('ChatPanel-Veil').click({position: {x: VEIL_CLICK_INSET, y: VEIL_CLICK_INSET}})
+      expect(await page.evaluate(() => document.activeElement === document.body), 'focus on body').toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(panel).toHaveAttribute('data-full-scene', 'false')
+      await expect(panel).toBeVisible()
+    })
+
+
     test('a typed / stays text in the path search and the chat; Escape leaves full scene, then closes', async ({page}) => {
       await visitHomepageWaitForModel(page, SHELL2)
       await expectShell2(page)
