@@ -1,5 +1,6 @@
 import {Page, expect, test} from '@playwright/test'
 import {SCRIPT} from '../../assist/openrouterSse.fixture'
+import type {MockAiRelay} from '../../__mocks__/api-handlers-openrouter'
 import {DESKTOP_VIEWPORT, MOBILE_VIEWPORT, describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForModel} from '../../tests/e2e/utils'
 
@@ -43,6 +44,16 @@ const SCROLL_END_SLACK = 2
 // Where on the full-scene veil to click: its top-left corner, clear of the
 // chat drawn in the middle.
 const VEIL_CLICK_INSET = 10
+
+
+// The relay's figures for the used-up state (micro-USD, as on the wire; the
+// user is shown only a share), as CreditsMeter.spec.ts steers them.
+const RELAY_LIMIT = 20000
+// The tallest the bottom bar is on a desktop (shellLayout.js
+// BOTTOM_BAR_HEIGHT_DESKTOP), mirrored.
+const BOTTOM_BAR_DESKTOP = 36
+// The mocks' meter track in the chip: 44x4 (shellLayout.js BLD_METER_TRACK_*).
+const METER_TRACK = {width: 44, height: 4}
 
 
 /** Fail unless the new shell, not the old one, is on the page. */
@@ -121,7 +132,9 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
     await expectShell2(page)
     const chip = page.getByTestId('BldChip-Button')
     await expect(chip).toBeVisible()
-    await expect(page.getByTestId('BldChip-Summary')).toHaveText('Ask bld')
+    // Before any reply: the / key cap alone on a desktop, the bld mark and
+    // name on a phone (Follow-up A, the mocks' parts).
+    await expect(chip).toHaveText(ff.isMobile ? 'bld' : '/')
 
     if (ff.isMobile) {
       // A phone opens it from the chip, a 44px target, with no keyboard up.
@@ -138,7 +151,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       await expect(chatFrame(page, false)).toBeVisible()
       await expect(chatInput(page)).toBeFocused()
       await expect(chatInput(page)).toHaveValue('')
-      // No Send button on a desktop: Enter sends.
+      // No Send button on a desktop while the input is empty: Enter sends.
       await expect(page.getByTestId('BotChat-SendButton')).toHaveCount(0)
     }
     await expect(page).toHaveURL(/[#;]bot:/)
@@ -160,7 +173,11 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
     }
     await expect(chatFrame(page, ff.isMobile)).toHaveCount(0)
     await expect(page).not.toHaveURL(/[#;]bot:/)
-    await expect(page.getByTestId('BldChip-Summary')).toHaveText(SCRIPT.fallback)
+    if (ff.isMobile) {
+      await expect(chip).toHaveText('bld')
+    } else {
+      await expect(page.getByTestId('BldChip-Summary')).toHaveText(SCRIPT.fallback)
+    }
   })
 
 
@@ -341,4 +358,128 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       }
     })
   }
+
+
+  // Follow-up A (#2484): the chat and the chip as the mocks draw them.
+  test('one header holds the chat\'s controls; the mocks\' bubbles and composer', async ({page}) => {
+    await visitHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    if (ff.isMobile) {
+      await page.getByTestId('BldChip-Button').tap()
+    } else {
+      await page.locator('body').press('/')
+    }
+    const frame = chatFrame(page, ff.isMobile)
+    await expect(frame).toBeVisible()
+    // One header: the old panel's own ("AI Assistant") is gone, and its New
+    // chat and Settings are in the frame's.
+    await expect(frame.getByText('AI Assistant')).toHaveCount(0)
+    await expect(frame.getByRole('heading')).toHaveCount(1)
+    const header = ff.isMobile ? frame.getByTestId('PanelHeader-chat') : frame.getByTestId('ChatPanel-Header')
+    for (const name of ['New chat', 'Chat settings', 'Close bld']) {
+      await expect(header.getByRole('button', {name})).toBeVisible()
+    }
+    if (!ff.isMobile) {
+      for (const name of ['Full scene', 'Pin bld', 'Minimize bld']) {
+        await expect(header.getByRole('button', {name})).toBeVisible()
+      }
+    }
+    await header.getByRole('button', {name: 'Chat settings'}).click()
+    await expect(frame.getByTestId('BotSettings')).toBeVisible()
+    await header.getByRole('button', {name: 'Chat settings'}).click()
+    await expect(frame.getByTestId('BotSettings')).toHaveCount(0)
+
+    // The composer: "Ask about this model", Send inside the field.
+    await expect(frame.getByTestId('BotChat-Empty')).toHaveText('Ask about this model.')
+    await expect(chatInput(page)).toHaveAttribute('placeholder', 'Ask about this model')
+    await chatInput(page).fill('hello')
+    const send_ = frame.getByTestId('BotChat-SendButton')
+    const composer = await frame.getByTestId('BotChat-Composer').boundingBox()
+    const sendBox = await send_.boundingBox()
+    expect(composer && sendBox).toBeTruthy()
+    if (composer && sendBox) {
+      expect(sendBox.x).toBeGreaterThanOrEqual(composer.x)
+      expect(sendBox.x + sendBox.width).toBeLessThanOrEqual(composer.x + composer.width + 1)
+    }
+    await send_.click()
+    await expect(page.getByTestId('BotChat-Reply').last()).toHaveText(SCRIPT.fallback)
+
+    // The bubbles: an author line each, the user's on the right, bld's on the left.
+    const rows = frame.getByTestId('HostedMessage')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0).getByTestId('HostedMessage-Author')).toHaveText('You')
+    await expect(rows.nth(1).getByTestId('HostedMessage-Author')).toHaveText('bld')
+    const list = await frame.getByTestId('BotChat-Messages').boundingBox()
+    const mine = await rows.nth(0).getByTestId('HostedMessage-Bubble').boundingBox()
+    const theirs = await rows.nth(1).getByTestId('HostedMessage-Bubble').boundingBox()
+    expect(list && mine && theirs).toBeTruthy()
+    if (list && mine && theirs) {
+      const listRight = list.x + list.width
+      // Right-aligned and left-aligned, within a pixel of the list's edges.
+      expect(Math.abs((mine.x + mine.width) - listRight)).toBeLessThanOrEqual(SCROLL_END_SLACK)
+      expect(Math.abs(theirs.x - list.x)).toBeLessThanOrEqual(SCROLL_END_SLACK)
+    }
+
+    // New chat from the header clears it.
+    await header.getByRole('button', {name: 'New chat'}).click()
+    await expect(rows).toHaveCount(0)
+    await expect(frame.getByTestId('BotChat-Empty')).toBeVisible()
+  })
+
+
+  test('the bld chip: the mocks\' parts, and the used-up state inside it', async ({page}) => {
+    await visitHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    const chip = page.getByTestId('BldChip')
+    if (ff.isMobile) {
+      // The Mobile board's chip: the bld mark and its name, a 44px target.
+      const button = page.getByTestId('BldChip-Button')
+      await expect(button).toHaveText('bld')
+      await expect(button.locator('svg')).toHaveCount(1)
+      expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_TARGET)
+      await expect(page.getByTestId('BldChip-KeyCap')).toHaveCount(0)
+      return
+    }
+    // A desktop's: the / key cap where the icon goes, nothing else before a reply.
+    await expect(page.getByTestId('BldChip-Button')).toHaveText('/')
+    await expect(page.getByTestId('BldChip-Button').locator('svg')).toHaveCount(0)
+
+    // Used up: the relay refuses for credits. The dialog opens for the wall;
+    // dismissed, the chip keeps the state inside it.
+    await page.locator('body').press('/')
+    await page.evaluate((r: MockAiRelay) => {
+      (window as unknown as {__mockAiRelay?: unknown}).__mockAiRelay = r
+    }, {used: RELAY_LIMIT - 10, limit: RELAY_LIMIT, exhausted: true})
+    await send(page, false, 'hello there')
+    const dialog = page.getByTestId('dialog-ai-credits')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', {name: 'Not now'}).click()
+    await expect(dialog).toHaveCount(0)
+
+    const meter = page.getByTestId('BldChip-Meter')
+    await expect(meter).toHaveAttribute('data-state', 'exhausted')
+    await expect(meter).toHaveAccessibleName('All of your free AI credits used')
+    // The meter is the mocks' bare 44x4 track, and the model button follows it.
+    const track = await meter.locator('[aria-hidden="true"]').first().boundingBox()
+    expect(track?.width).toBeCloseTo(METER_TRACK.width, 0)
+    expect(track?.height).toBeCloseTo(METER_TRACK.height, 0)
+    await expect(page.getByTestId('BldChip-Model')).toBeVisible()
+    // Nothing drawn outside the chip: no sentence under it, and the chip
+    // and every part of it inside the bottom bar.
+    await expect(page.getByText('All of your free AI credits used')).toHaveCount(0)
+    const chipBox = await chip.boundingBox()
+    const bar = await page.getByTestId('BottomBar2').boundingBox()
+    expect(chipBox && bar).toBeTruthy()
+    if (chipBox && bar) {
+      expect(bar.height).toBeLessThanOrEqual(BOTTOM_BAR_DESKTOP + 1)
+      expect(chipBox.y).toBeGreaterThanOrEqual(bar.y)
+      expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(bar.y + bar.height + 1)
+    }
+    // The words are in the usage card, with the way out.
+    await meter.click()
+    const card = page.getByRole('dialog', {name: 'AI credits'})
+    await expect(card.getByTestId('BldChip-UsageText')).toHaveText('All of your free AI credits used')
+    await card.getByTestId('BldChip-UsageMore').click()
+    await expect(dialog).toBeVisible()
+  })
 })

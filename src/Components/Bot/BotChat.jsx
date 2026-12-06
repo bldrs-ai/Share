@@ -13,6 +13,7 @@ import {
 } from '@mui/material'
 import {
   AddCommentOutlined as NewChatIcon,
+  KeyboardReturn as ReturnIcon,
   Send as SendIcon,
   Settings as SettingsIcon,
   Stop as StopIcon,
@@ -32,6 +33,7 @@ import BotSettings from './BotSettings'
 import AssistantMarkdown from './AssistantMarkdown'
 import ChatMessage from './ChatMessage'
 import CreditsMeter from './CreditsMeter'
+import HostedMessage from './HostedMessage'
 import ReplyFeedback, {FEEDBACK_CLASS} from './ReplyFeedback'
 import TaskChip from './TaskChip'
 import {modelChoiceOf, ratableReplyIds} from './assistFeedback'
@@ -49,6 +51,7 @@ import {
   assistModelChoice,
   isUserChosenModel,
 } from './assistModelChoice'
+import {hostedNewChatRequests, hostedSettingsView} from './assistChatView'
 import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
 import {assistScope} from './assistSessionKey'
 import {noteAssistUsage} from './assistUsage'
@@ -112,6 +115,13 @@ const REPLY_GROUP_SX = {
 }
 
 
+/** The hosted chat's input hint and its empty list's line, from the mocks. */
+export const HOSTED_PLACEHOLDER = 'Ask about this model'
+
+/** The hosted list's gap between messages, in theme spacing: the mocks' 6px. */
+const HOSTED_MESSAGE_GAP = 0.75
+
+
 /**
  * @param {number} steps
  * @return {string} what the panel says when a turn hit the step cap
@@ -138,11 +148,21 @@ export function stepLimitMessage(steps) {
  * tool registry, whose tools validate their input and return JSON summaries.
  *
  * The new shell (`?feature=shell2`, Shell/ChatPanel.jsx) hosts this panel
- * with `isHosted`, which changes only how the reply is sent and where the
- * meter is (design/new/interface-shell.md §2.6): on a desktop no Send button
- * (Enter sends; Stop stays) and no meter here, since the bld chip shows it;
- * on a phone the Send button is disabled while the input is empty. The
- * session, the chat and everything else are the same either way.
+ * with `isHosted` (design/new/interface-shell.md §2.6). Hosted, it is drawn
+ * as the mocks draw the chat (Follow-up A, #2484), and only its look and
+ * where its controls live change:
+ * - No header of its own: the shell's frame has the one header, with New
+ *   chat and Settings in it, which reach this panel through
+ *   assistChatView.js (the settings view is read from there, and each New
+ *   chat request is served once).
+ * - The mocks' bubbles (HostedMessage.jsx) and a line in the empty list.
+ * - The mocks' composer: one rounded field, "Ask about this model", with
+ *   the Send (return) button inside it. On a desktop Send is drawn only
+ *   while there is text (Enter sends either way); on a phone it is always
+ *   drawn, disabled while the input is empty. Stop takes its place while a
+ *   reply streams.
+ * - No meter here on a desktop, since the bld chip shows it.
+ * The session, the chat, the draft and everything else are the same either way.
  *
  * @property {boolean} [isHosted] Hosted by the new shell's chat
  * @return {ReactElement}
@@ -182,7 +202,13 @@ export default function BotChat({isHosted = false}) {
     setInputState(text)
     writeAssistDraft(draftKeyRef.current, text)
   }, [])
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  // Hosted, the settings view is the shell header's to open (assistChatView.js).
+  const [isLocalSettingsOpen, setIsLocalSettingsOpen] = useState(false)
+  const isHostedSettingsOpen = useSyncExternalStore(hostedSettingsView.subscribe, hostedSettingsView.get)
+  const isSettingsOpen = isHosted ? isHostedSettingsOpen : isLocalSettingsOpen
+  const setIsSettingsOpen = isHosted ? hostedSettingsView.set : setIsLocalSettingsOpen
+  // A chat opened again shows its messages, as the old panel's does.
+  useEffect(() => (isHosted ? () => hostedSettingsView.set(false) : undefined), [isHosted])
   // The out-of-credits dialog, `{tier, refusal}`, or null when closed.
   // `refusal` is `{id, count}` when relay refusals opened (or re-opened) it:
   // the dialog sends one quota_limit_reached per refusal, once per id
@@ -260,7 +286,7 @@ export default function BotChat({isHosted = false}) {
   const handleClose = useCallback(() => {
     setIsSettingsOpen(false)
     setIsBotVisible(false)
-  }, [setIsBotVisible])
+  }, [setIsBotVisible, setIsSettingsOpen])
 
   const handleApiKeySave = useCallback((value) => {
     assistKeyStore.set(OPENROUTER_KEY_ID, value)
@@ -294,6 +320,21 @@ export default function BotChat({isHosted = false}) {
     newAssistChat()
     setInput('')
   }, [setInput])
+
+  // Hosted: the header's New chat (assistChatView.js). Requests made before
+  // this mounted aren't this panel's to serve; one made while an undo waits
+  // is dropped, as the old header's disabled button would.
+  const newChatRequest = useSyncExternalStore(hostedNewChatRequests.subscribe, hostedNewChatRequests.get)
+  const servedNewChat = useRef(newChatRequest)
+  useEffect(() => {
+    if (!isHosted || newChatRequest === servedNewChat.current) {
+      return
+    }
+    servedNewChat.current = newChatRequest
+    if (!assistChat.get().undoPending) {
+      handleNewChat()
+    }
+  }, [isHosted, newChatRequest, handleNewChat])
 
   // Undo is a stack (assist/session.ts): only the newest undoable step
   // offers it, and undoing it may take newer steps with it via the API, so
@@ -351,6 +392,15 @@ export default function BotChat({isHosted = false}) {
 
   const ratable = ratableReplyIds(messages, streamingTurn)
   const bubble = (message, index) => {
+    if (isHosted) {
+      const hosted = <HostedMessage key={message.id ?? index} message={message} testId={BUBBLE_TEST_IDS[message.kind]}/>
+      return ratable.has(message.id) ? (
+        <Box key={message.id} data-testid='BotChat-ReplyGroup' sx={REPLY_GROUP_SX}>
+          {hosted}
+          <ReplyFeedback message={message} alwaysShown={isMobile}/>
+        </Box>
+      ) : hosted
+    }
     const isUser = message.kind === 'user'
     const fg = isUser ? userText : botText
     // The model's replies are Markdown; the user's own words, the panel's
@@ -396,19 +446,93 @@ export default function BotChat({isHosted = false}) {
     )
   }
 
+  const inputKeyDown = (event) => {
+    // Not while an IME composes: that Enter commits the candidate.
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      handleSend()
+    }
+  }
+
+  const stopButton = (
+    <IconButton
+      onClick={handleStop}
+      color='primary'
+      aria-label='Stop the reply'
+      data-testid='BotChat-StopButton'
+    >
+      <StopIcon/>
+    </IconButton>
+  )
+
+  // The mocks' composer (hosted): one rounded field on the page's paper,
+  // with Send, a return arrow, inside it. A desktop draws Send only while
+  // there is text, as the mocks do, so Enter is the way it is told; a phone
+  // always draws its target, disabled until there is something to send.
+  const hostedComposer = () => {
+    const isEmpty = input.trim() === ''
+    let action = null
+    if (isStreaming) {
+      action = stopButton
+    } else if (isMobile || input !== '') {
+      action = (
+        <IconButton
+          onClick={handleSend}
+          disabled={undoPending || paused !== null || isEmpty}
+          aria-label='Send'
+          title='Send (Enter)'
+          sx={{flex: '0 0 auto', borderRadius: `${theme.shape.borderRadius}px`, color: theme.palette.action.active}}
+          data-testid='BotChat-SendButton'
+        >
+          <ReturnIcon fontSize={isMobile ? 'medium' : 'small'} data-testid='SendIcon'/>
+        </IconButton>
+      )
+    }
+    return (
+      <Box
+        sx={{
+          flex: '0 0 auto',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          p: 0.5,
+          borderRadius: `${theme.shape.borderRadius}px`,
+          backgroundColor: theme.palette.background.paper,
+          boxShadow: `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
+        }}
+        data-testid='BotChat-Composer'
+      >
+        <InputBase
+          fullWidth
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={inputKeyDown}
+          placeholder={HOSTED_PLACEHOLDER}
+          inputProps={{'aria-label': 'Message the assistant'}}
+          sx={{
+            ...(isMobile ? theme.typography.body1 : theme.typography.body2),
+            color: theme.palette.text.primary,
+            px: 1,
+          }}
+        />
+        {action}
+      </Box>
+    )
+  }
+
   const renderChat = () => (
     <Box
       sx={{
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        gap: '0.75em',
+        gap: isHosted ? 1 : '0.75em',
+        ...(isHosted ? {p: 1, boxSizing: 'border-box'} : {}),
       }}
       data-testid='BotChat'
     >
       <Stack
         direction='column'
-        spacing={2}
+        spacing={isHosted ? HOSTED_MESSAGE_GAP : 2}
         ref={messagesContainerRef}
         data-testid='BotChat-Messages'
         role='log'
@@ -418,11 +542,21 @@ export default function BotChat({isHosted = false}) {
           flex: 1,
           overflowY: 'auto',
           pb: 0.75,
-          backgroundColor: theme.palette.background.paper,
+          // Hosted, the list is on the frame's own paper, as the mocks draw it.
+          backgroundColor: isHosted ? 'transparent' : theme.palette.background.paper,
         }, {
           '& .rce-mbox': {marginBottom: 8},
         })}
       >
+        {(isHosted && messages.length === 0 && !isPaused) && (
+          <Typography
+            variant='body2'
+            sx={{color: theme.palette.text.secondary, textAlign: 'center', py: 2}}
+            data-testid='BotChat-Empty'
+          >
+            {`${HOSTED_PLACEHOLDER}.`}
+          </Typography>
+        )}
         {messages.map((message, index) => (message.kind === 'tasks' ?
           <TaskChip
             key={message.id}
@@ -450,62 +584,49 @@ export default function BotChat({isHosted = false}) {
         <CreditsMeter credits={credits} onMore={() => setCreditsDialog({tier: credits.tier, refusal: null})}/>
       )}
 
-      <Box
-        sx={{
-          display: 'flex',
-          gap: 1,
-          borderTop: `1px solid ${theme.palette.divider}`,
-          paddingTop: '0.75em',
-        }}
-      >
-        <InputBase
-          fullWidth
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          // Not while an IME composes: that Enter commits the candidate.
-          onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && handleSend()}
-          placeholder='Type a message…'
-          inputProps={{'aria-label': 'Message the assistant'}}
+      {isHosted ? hostedComposer() : (
+        <Box
           sx={{
-            color: theme.palette.text.primary,
-            backgroundColor: theme.palette.background.default,
-            borderRadius: 2,
-            px: 2,
-            py: 1,
-            boxShadow: `inset 0 0 0 1px ${theme.palette.divider}`,
+            display: 'flex',
+            gap: 1,
+            borderTop: `1px solid ${theme.palette.divider}`,
+            paddingTop: '0.75em',
           }}
-        />
-        {isStreaming ? (
-          <IconButton
-            onClick={handleStop}
-            color='primary'
-            aria-label='Stop the reply'
-            data-testid='BotChat-StopButton'
-          >
-            <StopIcon/>
-          </IconButton>
-        ) : !(isHosted && !isMobile) && (
-          <IconButton
-            onClick={handleSend}
-            disabled={undoPending || paused !== null || (isHosted && input.trim() === '')}
-            color='primary'
-            aria-label='Send'
-            data-testid='BotChat-SendButton'
-          >
-            <SendIcon data-testid='SendIcon'/>
-          </IconButton>
-        )}
-      </Box>
+        >
+          <InputBase
+            fullWidth
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={inputKeyDown}
+            placeholder='Type a message…'
+            inputProps={{'aria-label': 'Message the assistant'}}
+            sx={{
+              color: theme.palette.text.primary,
+              backgroundColor: theme.palette.background.default,
+              borderRadius: 2,
+              px: 2,
+              py: 1,
+              boxShadow: `inset 0 0 0 1px ${theme.palette.divider}`,
+            }}
+          />
+          {isStreaming ? stopButton : (
+            <IconButton
+              onClick={handleSend}
+              disabled={undoPending || paused !== null}
+              color='primary'
+              aria-label='Send'
+              data-testid='BotChat-SendButton'
+            >
+              <SendIcon data-testid='SendIcon'/>
+            </IconButton>
+          )}
+        </Box>
+      )}
     </Box>
   )
 
-  return (
-    <Panel
-      title='AI Assistant'
-      onClose={handleClose}
-      actions={settingsActions}
-      data-testid='BotPanel'
-    >
+  const body = (
+    <>
       {isSettingsOpen ? (
         <BotSettings
           apiKey={apiKey}
@@ -525,6 +646,29 @@ export default function BotChat({isHosted = false}) {
         refusal={creditsDialog?.refusal ?? null}
         feature={AI_CREDITS_FEATURE}
       />
+    </>
+  )
+  // Hosted: no header of its own (the frame's has New chat and Settings),
+  // and the settings view padded as the old Panel's paper pads it.
+  if (isHosted) {
+    return (
+      <Box
+        sx={{height: '100%', overflow: isSettingsOpen ? 'auto' : 'hidden', ...(isSettingsOpen ? {p: 1} : {})}}
+        data-testid='BotPanel'
+        data-hosted='true'
+      >
+        {body}
+      </Box>
+    )
+  }
+  return (
+    <Panel
+      title='AI Assistant'
+      onClose={handleClose}
+      actions={settingsActions}
+      data-testid='BotPanel'
+    >
+      {body}
     </Panel>
   )
 }

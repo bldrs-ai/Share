@@ -37,12 +37,70 @@ export function barHeights(isMobile) {
 export const TOUCH_TARGET = 44
 
 
+/**
+ * The desktop top bar's group of the path: it takes the width the other two
+ * groups leave, from this basis, and holds the path at its left end, so the
+ * actions sit at the bar's right end and the path starts by Sessions (the
+ * mocks' `flex: 1 1 240px` breadcrumb region, Follow-up A).
+ */
+export const PATH_GROUP_BASIS = 240
+
+
+/**
+ * An icon's size in the shell's icon buttons, per control group (the mocks'
+ * glyphs, Follow-up A): 20px in the desktop top bar's buttons, 18px in the
+ * desktop bottom bar's, 16px in a desktop panel header's, 22px in a phone's
+ * 44px targets, and 20px in a phone menu's rows. Picked by the button's size
+ * (shellIconSize); a button can name its own.
+ */
+export const ICON_SIZE_TOP_DESKTOP = 20
+
+
+/** The desktop bottom bar's icon buttons' glyph (see ICON_SIZE_TOP_DESKTOP) */
+export const ICON_SIZE_BOTTOM_DESKTOP = 18
+
+
+/** A desktop panel header's icon buttons' glyph (see ICON_SIZE_TOP_DESKTOP) */
+export const ICON_SIZE_PANEL_DESKTOP = 16
+
+
+/** A phone's 44px icon buttons' glyph (see ICON_SIZE_TOP_DESKTOP) */
+export const ICON_SIZE_PHONE = 22
+
+
+/** A phone menu row's leading glyph, as the Mobile board's More menu (see ICON_SIZE_TOP_DESKTOP) */
+export const ICON_SIZE_MENU_PHONE = 20
+
+
 /** A desktop panel header's height, from the mocks */
 export const PANEL_HEADER_HEIGHT_DESKTOP = 30
 
 
 /** A desktop panel header's buttons, from the mocks */
 export const PANEL_BUTTON_DESKTOP = 26
+
+
+/**
+ * The glyph for an icon button of this size: the control group a size
+ * belongs to (ICON_SIZE_TOP_DESKTOP). A desktop panel header's buttons are
+ * PANEL_BUTTON_DESKTOP; the bottom bar's are its capsule's height (28px);
+ * the top bar's theirs (32px); a phone's are TOUCH_TARGET.
+ *
+ * @param {number} buttonSize The button's width and height, in px
+ * @return {number} the icon's size, in px
+ */
+export function shellIconSize(buttonSize) {
+  if (buttonSize >= TOUCH_TARGET) {
+    return ICON_SIZE_PHONE
+  }
+  if (buttonSize <= PANEL_BUTTON_DESKTOP) {
+    return ICON_SIZE_PANEL_DESKTOP
+  }
+  if (buttonSize <= BOTTOM_BAR_HEIGHT_DESKTOP - (2 * BAR_INSET)) {
+    return ICON_SIZE_BOTTOM_DESKTOP
+  }
+  return ICON_SIZE_TOP_DESKTOP
+}
 
 
 /** The gap between a panel header's title and its buttons, from the mocks */
@@ -182,11 +240,27 @@ export const BLD_CHIP_MAX_WIDTH = 360
 
 
 /**
- * The usage meter's width in the bld chip with the chat open, from the
- * Vision menu's 240px less the chip's own label: the meter's sentence fits
- * on one line at caption size.
+ * The usage meter in the bld chip with the chat open: a bare track, its
+ * sentence in the tooltip and the usage card (the mocks' 44x4 track,
+ * Follow-up A). Its width.
  */
-export const BLD_METER_WIDTH = 200
+export const BLD_METER_TRACK_WIDTH = 44
+
+
+/** The bld chip's meter track: its height, as the mocks' */
+export const BLD_METER_TRACK_HEIGHT = 4
+
+
+/** The hairline between the bld chip's meter and its model button: its height, from the mocks */
+export const BLD_DIVIDER_HEIGHT = 14
+
+
+/** The bld chip's model button: its label ellipsizes past this, from the mocks */
+export const BLD_MODEL_MAX_WIDTH = 150
+
+
+/** The usage card the bld chip's meter opens: its width, from the mocks */
+export const BLD_USAGE_CARD_WIDTH = 264
 
 
 /** The most characters of the last reply the bld chip shows before it ellipsizes */

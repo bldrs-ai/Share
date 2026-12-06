@@ -1,7 +1,6 @@
 import React, {ReactElement, useState} from 'react'
 import {Divider, ListItemIcon, ListItemText, MenuItem, MenuList} from '@mui/material'
 import {
-  ChatOutlined as ChatOutlinedIcon,
   LoginOutlined as LoginOutlinedIcon,
   LogoutOutlined as LogoutOutlinedIcon,
   Check as CheckIcon,
@@ -15,9 +14,10 @@ import {endSessionLogoutOptions} from '../../Auth0/logoutOptions'
 import {TITLE_APPS} from '../../Components/Apps/component'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
+import {NotesIcon} from './NotesButton'
 import ShellIconButton from './ShellIconButton'
 import {PRESENT_MODE_LABEL, setPresentMode} from './presentModeState'
-import {TOUCH_TARGET} from './shellLayout'
+import {ICON_SIZE_MENU_PHONE, TOUCH_TARGET} from './shellLayout'
 
 
 /** The More menu's width, from the Mobile board */
@@ -107,7 +107,7 @@ export default function MoreMenu() {
   if (isNotesEnabled) {
     items.push(
       <MenuItem key='notes' onClick={onNotes} sx={{minHeight: TOUCH_TARGET}} data-testid='MoreMenu-Notes'>
-        <ListItemIcon><ChatOutlinedIcon className='icon-share'/></ListItemIcon>
+        <ListItemIcon><NotesIcon className='icon-share'/></ListItemIcon>
         <ListItemText>Notes</ListItemText>
       </MenuItem>,
     )
@@ -177,7 +177,23 @@ export default function MoreMenu() {
         sx={{width: MORE_MENU_WIDTH}}
         data-testid='MoreMenu'
       >
-        <MenuList aria-label='More' autoFocusItem={isOpen} sx={{p: 0.5}}>
+        <MenuList
+          aria-label='More'
+          autoFocusItem={isOpen}
+          // The rows' leading icons at the Mobile board's glyph and ink
+          // (Follow-up A), over `.icon-share`'s 40px; the check mark keeps
+          // its own size.
+          sx={{
+            'p': 0.5,
+            '& .MuiListItemIcon-root svg': {
+              width: ICON_SIZE_MENU_PHONE,
+              height: ICON_SIZE_MENU_PHONE,
+              fontSize: ICON_SIZE_MENU_PHONE,
+              fill: 'currentColor',
+              color: 'action.active',
+            },
+          }}
+        >
           {items}
         </MenuList>
       </BarDropdown>
