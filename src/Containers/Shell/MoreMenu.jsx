@@ -1,10 +1,12 @@
 import React, {ReactElement, useState} from 'react'
-import {ListItemIcon, ListItemText, MenuItem, MenuList} from '@mui/material'
+import {Divider, ListItemIcon, ListItemText, MenuItem, MenuList} from '@mui/material'
 import {
   ChatOutlined as ChatOutlinedIcon,
   LoginOutlined as LoginOutlinedIcon,
   LogoutOutlined as LogoutOutlinedIcon,
+  Check as CheckIcon,
   MoreVert as MoreVertIcon,
+  SlideshowOutlined as PresentIcon,
   WidgetsOutlined as WidgetsIcon,
 } from '@mui/icons-material'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
@@ -14,6 +16,7 @@ import {TITLE_APPS} from '../../Components/Apps/component'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
+import {PRESENT_MODE_LABEL, setPresentMode} from './presentModeState'
 import {TOUCH_TARGET} from './shellLayout'
 
 
@@ -49,12 +52,15 @@ export const MORE_BUTTON_ID = 'TopBar2-MoreButton'
  *   kill switch). It flips `isAppsVisible` only; the Apps sheet follows
  *   through ShellMounts#AppsMounts, which also writes the `apps` hash.
  *
- * Hiding the top bar joins it in slice 9 (#2469).
+ * - Present mode (slice 9, #2469), after a divider, as in the Vision menu:
+ *   a toggle, ticked while on, that closes the menu. On a peeked top bar,
+ *   unticking it brings both bars back.
+ *
  * There is no Sign up: sign-in is a GitHub or Google connection straight
  * from the login dialog, so Auth0's sign-up screen is never shown, and the
  * first sign-in is the sign-up.
  *
- * Draws nothing while it would be empty.
+ * Draws nothing while it would be empty but for Present mode.
  *
  * @return {ReactElement|null}
  */
@@ -65,9 +71,12 @@ export default function MoreMenu() {
   const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   const setIsLoginVisible = useStore((state) => state.setIsLoginVisible)
+  const isPresentMode = useStore((state) => state.isPresentMode)
   const {isAuthenticated, logout} = useAuth0()
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
+  // Present mode alone doesn't make the menu worth drawing: the Vision
+  // menu offers it on a phone too.
   if (!isNotesEnabled && !isLoginEnabled && !isAppsEnabled) {
     return null
   }
@@ -123,6 +132,25 @@ export default function MoreMenu() {
       </MenuItem>,
     )
   }
+  const onPresentMode = () => {
+    close()
+    setPresentMode(!isPresentMode, true)
+  }
+  items.push(<Divider key='present-divider'/>)
+  items.push(
+    <MenuItem
+      key='present'
+      role='menuitemcheckbox'
+      aria-checked={isPresentMode}
+      onClick={onPresentMode}
+      sx={{minHeight: TOUCH_TARGET}}
+      data-testid='MoreMenu-PresentMode'
+    >
+      <ListItemIcon><PresentIcon className='icon-share'/></ListItemIcon>
+      <ListItemText>{PRESENT_MODE_LABEL}</ListItemText>
+      {isPresentMode && <CheckIcon fontSize='small' sx={{ml: 1}}/>}
+    </MenuItem>,
+  )
   return (
     <>
       <ShellIconButton

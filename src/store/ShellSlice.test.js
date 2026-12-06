@@ -141,4 +141,50 @@ describe('store/ShellSlice', () => {
       expect(store.getState().minimizedPanels).toEqual([])
     })
   })
+
+
+  // Slice 9 (#2469): one Present mode, not a flag per bar (D1).
+  describe('Present mode', () => {
+    it('starts off with no bar peeked', () => {
+      const state = makeStore().getState()
+      expect(state.isPresentMode).toBe(false)
+      expect(state.peekBars).toEqual({top: false, bottom: false})
+    })
+
+    it('peeks a bar only in Present mode, one edge at a time', () => {
+      const store = makeStore()
+      store.getState().setPeekBar('bottom', true)
+      expect(store.getState().peekBars).toEqual({top: false, bottom: false})
+      store.getState().setIsPresentMode(true)
+      store.getState().setPeekBar('bottom', true)
+      expect(store.getState().peekBars).toEqual({top: false, bottom: true})
+      store.getState().setPeekBar('top', true)
+      store.getState().setPeekBar('bottom', false)
+      expect(store.getState().peekBars).toEqual({top: true, bottom: false})
+    })
+
+    it('keeps the peeks object when nothing changes, so a pointer moving in the zone re-renders nothing', () => {
+      const store = makeStore()
+      store.getState().setIsPresentMode(true)
+      store.getState().setPeekBar('top', true)
+      const before = store.getState().peekBars
+      store.getState().setPeekBar('top', true)
+      store.getState().clearPeekBars()
+      store.getState().clearPeekBars()
+      const cleared = store.getState().peekBars
+      expect(cleared).not.toBe(before)
+      store.getState().clearPeekBars()
+      expect(store.getState().peekBars).toBe(cleared)
+    })
+
+    it('drops every peek on entering and on leaving', () => {
+      const store = makeStore()
+      store.getState().setIsPresentMode(true)
+      store.getState().setPeekBar('top', true)
+      store.getState().setIsPresentMode(false)
+      expect(store.getState().peekBars).toEqual({top: false, bottom: false})
+      store.getState().setIsPresentMode(true)
+      expect(store.getState().peekBars).toEqual({top: false, bottom: false})
+    })
+  })
 })

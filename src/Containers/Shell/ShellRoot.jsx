@@ -1,4 +1,4 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, useState} from 'react'
 import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
@@ -8,6 +8,7 @@ import BottomBar2 from './BottomBar2'
 import ChatPanel from './ChatPanel'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
+import PresentMode from './PresentMode'
 import SessionsDrawer from './SessionsDrawer'
 import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
@@ -64,6 +65,13 @@ import {barHeights} from './shellLayout'
  * phone sheet) give AppFrames, in ShellMounts, the slot its frame is laid
  * over (appFrameHost.jsx).
  *
+ * Present mode (slice 9, #2469) hides both bars by a transform on each
+ * bar's own element (presentModeState.js#barHideProps), so nothing here moves
+ * or resizes: the panel slot, the chat, the card and the Apps slot keep
+ * the places the bars' heights give them. PresentMode, last in main so
+ * its phone handles paint over the rest, adds the Escape step, the
+ * desktop's edge peek over main and the phone's handles.
+ *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
  * @property {Function} selectWithShiftClickEvents For multi-select by the tree
@@ -76,6 +84,8 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const bars = barHeights(isMobile)
   const isAssistOn = useExistInFeature('assist')
   const appsLayout = useStore((state) => appsMode(state, isMobile))
+  // State, not a ref: the edge peek listens once main exists.
+  const [mainEl, setMainEl] = useState(null)
   return (
     <ViewHostsProvider>
       <ChatHostProvider>
@@ -90,6 +100,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
               <SessionsDrawer/>
             </Box>
             <Box
+              ref={setMainEl}
               sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
               data-testid='ShellRoot-Main'
             >
@@ -108,6 +119,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
                 {isMobile ? <PanelSheet/> : <PanelHost/>}
               </Box>
               <BottomBar2 deselectItems={deselectItems}/>
+              <PresentMode mainEl={mainEl}/>
             </Box>
             {!isMobile && (
               <Box

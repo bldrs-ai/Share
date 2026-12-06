@@ -219,3 +219,32 @@ export const APPS_ROW_HEIGHT = SESSIONS_ROW_HEIGHT
  * in either shell
  */
 export const APP_ICON_SIZE = 27
+
+
+/**
+ * Present mode's edge zone on a desktop (§2.8, §3.2, Slice 9): the pointer
+ * this close to the top or bottom edge of the shell's main area peeks that
+ * hidden bar (useBarPeek.js).
+ */
+export const PEEK_EDGE_ZONE = 20
+
+
+/**
+ * How long a desktop peek stays after the last thing holding it lets go
+ * (the pointer leaving the bar and what hangs from it, an input in it
+ * losing focus), so a pointer that overshoots the bar for a moment doesn't
+ * send it away. The spec asks for "a short delay" and gives no value.
+ */
+export const PEEK_LEAVE_DELAY_MS = 600
+
+
+/**
+ * A phone's Present mode handle (§2.8): the grip drawn at a hidden bar's
+ * edge, the phone sheet's grip (PanelSheet.jsx), inside a TOUCH_TARGET hit
+ * area. Its width.
+ */
+export const PRESENT_HANDLE_WIDTH = 40
+
+
+/** The Present mode handle's grip: its height, as the sheet's */
+export const PRESENT_HANDLE_HEIGHT = 4
