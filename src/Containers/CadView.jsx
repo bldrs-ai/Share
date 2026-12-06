@@ -291,6 +291,10 @@ export default function CadView({
   // This render's `selectItemsInScene`, for the funnel registered with
   // `tools/selectionFunnel.js` (see the effect near the end).
   const selectItemsInSceneRef = useRef(null)
+  // Set by selectItemsInScene when the element-path navigation it is about
+  // to make drops the URL's `?q=`; consumed by the [searchParams] effect,
+  // which must not read that as the user taking the query away (#2476).
+  const isQueryDroppedBySelectionRef = useRef(false)
   // open-205 #2043: a double-click during the load, made before the model's
   // index — on a parse-time preview mesh (selectFromPreviewPick: the element
   // id) or on a durable batch still streaming in (selectFromStreamingPick:
@@ -2804,6 +2808,14 @@ export default function CadView({
         if (enabledFeatures) {
           path += `?feature=${enabledFeatures}`
         }
+        // This selection replaces a search's: the element link carries no
+        // `?q=`, and the [searchParams] effect that runs on it must leave
+        // this selection alone rather than clear it as a query the user took
+        // away (#2476). Last before the navigation, so nothing above that
+        // throws into the catch below can leave the flag up unconsumed.
+        if (new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM)) {
+          isQueryDroppedBySelectionRef.current = true
+        }
         navWith(
           navigate,
           path,
@@ -3222,8 +3234,23 @@ export default function CadView({
   // gone then cleared the selection the left model was being left with, in
   // its session, so a return to it showed none (codex on #2445, round 5); a
   // query arriving searched the left model's index.
+  //
+  // Nor when the query went with the selection funnel's own element link
+  // (selectItemsInScene sets the flag): a row or pick that replaces a search
+  // is the selection, and clearing it here left nothing selected, the path
+  // watcher then skipping the re-select because the viewer, updated by a
+  // later effect, still held the search's ids (#2476). Cleared on every run,
+  // a switch's too, so a flag never outlives the navigation that set it and
+  // swallows a later removal the user makes. The switch check stays the
+  // effect's first statement (viewTermsSeam.test.js).
   useEffect(() => {
     if (modelSwitch.isSwitch()) {
+      isQueryDroppedBySelectionRef.current = false
+      return
+    }
+    const isQueryDroppedBySelection = isQueryDroppedBySelectionRef.current
+    isQueryDroppedBySelectionRef.current = false
+    if (isQueryDroppedBySelection && !new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM)) {
       return
     }
     onSearchParams()
