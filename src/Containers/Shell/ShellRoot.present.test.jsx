@@ -185,6 +185,21 @@ describe('ShellRoot, Present mode', () => {
     expect(selectItemsInScene).not.toHaveBeenCalled()
   })
 
+  // Full scene's step listens on window (ChatPanel.jsx#DesktopChat), after
+  // document, and comes first on the ladder: with focus on the body, the
+  // first Escape leaves full scene, the second Present mode.
+  it('leaves full scene before Present mode, with focus on the body', () => {
+    useStore.setState({isBotVisible: true, isChatFullScene: true})
+    renderShell()
+    act(() => useStore.getState().setIsPresentMode(true))
+    escapeOn(document.body)
+    expect(useStore.getState().isChatFullScene).toBe(false)
+    expect(useStore.getState().isPresentMode).toBe(true)
+    escapeOn(document.body)
+    expect(useStore.getState().isPresentMode).toBe(false)
+    expect(useStore.getState().isBotVisible).toBe(true)
+  })
+
   it('lets a menu on a peeked bar take its Escape first, and closes only the menu', () => {
     renderShell()
     act(() => useStore.getState().setIsPresentMode(true))

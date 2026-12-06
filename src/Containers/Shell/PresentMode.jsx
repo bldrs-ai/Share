@@ -34,9 +34,10 @@ export default function PresentMode({mainEl}) {
     if (!isPresentMode) {
       return undefined
     }
-    document.addEventListener('keydown', handlePresentEscape)
-    return () => document.removeEventListener('keydown', handlePresentEscape)
-  }, [isPresentMode])
+    const onKeyDown = (event) => handlePresentEscape(event, isMobile)
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isPresentMode, isMobile])
 
   useEffect(() => {
     if (!isPresentMode || !isMobile) {

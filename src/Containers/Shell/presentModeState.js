@@ -185,18 +185,28 @@ export function setPresentMode(is, isMobile) {
  *   `window` itself would run after `onkeydown`, which was registered at
  *   app start, and a capturing one would run before every element's step.
  *
+ * One earlier step is on `window` itself: a desktop chat in full scene
+ * leaves full scene on an Escape that reached `window` untaken
+ * (ChatPanel.jsx#DesktopChat), so it is answered even with focus on the
+ * body. That step comes before this one on the ladder, so while it is
+ * listening this one stands aside; the next Escape is Present mode's.
+ *
  * Leaving gives focus to the Vision eye; the render is flushed first, or
  * the eye would still be in an inert bar and refuse it.
  *
  * @param {KeyboardEvent} event a native keydown
+ * @param {boolean} isMobile A phone draws no full scene
  * @return {boolean} whether it was Present mode's
  */
-export function handlePresentEscape(event) {
+export function handlePresentEscape(event, isMobile) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
     return false
   }
   const state = useStore.getState()
   if (!state.isPresentMode) {
+    return false
+  }
+  if (!isMobile && state.isBotVisible && state.isChatFullScene) {
     return false
   }
   event.preventDefault()
