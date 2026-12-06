@@ -859,7 +859,9 @@ export default function CadView({
    *    caller has built. A query only: a URL without one leaves the selection
    *    (a return's kept one; a load's, which is new and empty or a replay's),
    *    where the [searchParams] effect's `onSearchParams` clears it, which is
-   *    the user taking a query away within a model. That effect does nothing
+   *    the user taking a query away within a model; not when the selection
+   *    funnel's own element link dropped the query, whose selection replaces
+   *    the search's (selectItemsInScene's flag, #2476). That effect does nothing
    *    across a switch (store/modelSwitch.js), so a query that comes with one
    *    is applied here, over this model's index (codex on #2445, rounds 3
    *    and 5).

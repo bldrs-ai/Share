@@ -73,6 +73,24 @@ async function searchFor(page: Page): Promise<string[]> {
 
 
 /**
+ * Step Back until the URL is the one wanted. A step can land on a duplicate
+ * of the entry it left: the app pushes some hash and search writes as their
+ * own entries (e.g. the search bar re-writing a query-less URL, the `#n:`
+ * term), so the count of steps to a URL is not part of what is tested.
+ *
+ * @param page
+ * @param isThere whether the URL is the wanted one
+ */
+async function goBackUntil(page: Page, isThere: (url: URL) => boolean) {
+  for (let step = 0; step < MAX_BACK_STEPS && !isThere(new URL(page.url())); step++) {
+    await page.goBack()
+  }
+  await expect.poll(() => isThere(new URL(page.url()))).toBe(true)
+}
+const MAX_BACK_STEPS = 4
+
+
+/**
  * The NavTree panel, opened if it isn't. On a phone the panels share one
  * tabbed drawer, so the tree's tab is brought to the front.
  *
@@ -167,6 +185,28 @@ describeMobileAndDesktop('Search: selecting a row after a search', () => {
     await searchFor(page)
     await page.goBack()
     await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBeNull()
+    await expectSelectionSettledOn(page, [])
+    expect((await selection(page)).selectedElements).toEqual([])
+  })
+
+  // The click's flag (CadView#isQueryDroppedBySelectionRef) is for its own
+  // navigation only: each step Back after it shows that URL's state, as a
+  // cold link to it does. The last step is the user taking the query away,
+  // which clears the selection; a flag left up by the click would swallow it
+  // and keep the hits.
+  test('Back after clicking a hit restores the search, then clears it', async ({page}) => {
+    await visitHomepageWaitForModel(page)
+    const hits = await searchFor(page)
+    const panel = await navTree(page)
+    await panel.locator(`[data-express-id="${HIT_ID}"]`).getByTestId('NavTreeNodeLabel').click()
+    await expect(page).toHaveURL(new RegExp(`/index\\.ifc/(\\d+/)*${HIT_ID}(\\?|#|$)`))
+    await expectSelectionSettledOn(page, [HIT_ID])
+
+    await goBackUntil(page, (url) => url.searchParams.get('q') === QUERY)
+    await expectSelectionSettledOn(page, hits)
+
+    await goBackUntil(page, (url) => url.searchParams.get('q') === null)
+    await expect(page).toHaveURL(/\/index\.ifc(#|$)/)
     await expectSelectionSettledOn(page, [])
     expect((await selection(page)).selectedElements).toEqual([])
   })
