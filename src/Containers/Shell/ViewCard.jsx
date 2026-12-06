@@ -7,7 +7,7 @@ import useStore from '../../store/useStore'
 import ShellIconButton from './ShellIconButton'
 import ViewCardBody from './ViewCardBody'
 import {PANELS, isPanelOn} from './panels'
-import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_HEIGHT_DESKTOP, barHeights} from './shellLayout'
+import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIGHT_DESKTOP, barHeights} from './shellLayout'
 
 
 /**
@@ -42,20 +42,33 @@ export default function ViewCard({returnFocusEl}) {
     }
   }, [card, viewCard])
 
+  // A native listener, not a React onKeyDown: Cut and Display's rows are
+  // React children of ViewTools portalled into this card, and React's
+  // synthetic events bubble along the React tree, so a key pressed on a
+  // hosted row would never reach a handler on the card. A control that used
+  // Escape itself (defaultPrevented) keeps it.
+  useEffect(() => {
+    if (!card) {
+      return undefined
+    }
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.stopPropagation()
+        event.preventDefault()
+        setViewCard(null)
+        returnFocusEl?.focus()
+      }
+    }
+    card.addEventListener('keydown', onKeyDown)
+    return () => card.removeEventListener('keydown', onKeyDown)
+  }, [card, setViewCard, returnFocusEl])
+
   if (!viewCard) {
     return null
   }
   // The phone sheet's title too (panels.jsx), the mocks' `popTitles`.
   const title = PANELS[viewCard].title
   const close = () => setViewCard(null)
-  const onKeyDown = (event) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      event.preventDefault()
-      close()
-      returnFocusEl?.focus()
-    }
-  }
   return (
     <Paper
       ref={setCard}
@@ -63,7 +76,6 @@ export default function ViewCard({returnFocusEl}) {
       aria-label={title}
       tabIndex={-1}
       elevation={3}
-      onKeyDown={onKeyDown}
       sx={{
         'position': 'absolute',
         'bottom': barHeights(false).bottom + BAR_INSET,
@@ -88,7 +100,7 @@ export default function ViewCard({returnFocusEl}) {
           alignItems: 'center',
           minHeight: PANEL_HEADER_HEIGHT_DESKTOP,
           pl: 1.5,
-          pr: '6px',
+          pr: PANEL_HEADER_PAD_END,
         }}
       >
         <Typography

@@ -25,10 +25,7 @@ import ShellIconButton from './ShellIconButton'
 import ToolMenuItem from './ToolMenuItem'
 import {useOnTools} from './viewToolsState'
 import {useViewHosts} from './viewHosts'
-
-
-/** The Vision menu's width, from the mocks */
-export const VISION_MENU_WIDTH = 240
+import {VISION_MENU_WIDTH} from './shellLayout'
 
 
 /** Why Isolate and Hide can't act: they act on the selection */
@@ -64,9 +61,10 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
  *   the reason: Isolate and Hide need a selection (and the model), Hide
  *   and Cut are not offered during isolation, Walk needs the model (and is
  *   left out where the viewer has no walk controller, as WalkControl is).
- * - Hide is a toggle of "something is hidden": with a selection it hides
- *   it; with nothing selected and something hidden it shows everything
- *   again, as the old shell's Show all.
+ * - Hide is a checkbox of "something is hidden": ticked, it shows
+ *   everything again (the old shell's Show all), whatever is selected;
+ *   unticked with a selection, it hides it. Hiding more while some are
+ *   hidden is the selection chip's Hide.
  *
  * @property {HTMLElement|null} anchorEl The eye, once mounted
  * @property {Function} setAnchorEl The eye's callback ref
@@ -170,7 +168,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             icon={<HideIcon sx={iconSx}/>}
             isChecked={hasHidden && !isIsolated}
             disabledHint={hideHint}
-            onClick={() => (canIsolateOrHide ? hideSelected(viewer) : unhideAll(viewer))}
+            onClick={() => (hasHidden ? unhideAll(viewer) : hideSelected(viewer))}
             data-testid='VisionMenu-Hide'
           />
           <ToolMenuItem

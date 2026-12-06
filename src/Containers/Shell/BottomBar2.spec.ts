@@ -36,6 +36,9 @@ const TEST_TIMEOUT_MS = 120_000
 // The live view link's debounced write, with room for a slow CI paint.
 const LINK_TIMEOUT_MS = 10_000
 const TOUCH_TARGET = 44
+// A model with several materials: displayPermalink.spec.ts's fixture, whose
+// `#d:wire=1` cold link puts every material in wireframe.
+const AS1_PATH = '/share/v/gh/bldrs-ai/test-models/main/step/nist/as1-colorless.stp'
 
 
 type BarState = {
@@ -45,6 +48,7 @@ type BarState = {
   cutPlanes: string[],
   walkMode: string,
   viewCard: string | null,
+  clipperDirections: string[],
 }
 
 
@@ -60,6 +64,9 @@ function barState(page: Page): Promise<BarState> {
       cutPlanes: s.cutPlanes.map((plane: {direction: string}) => plane.direction),
       walkMode: s.walkMode,
       viewCard: s.viewCard,
+      // The scene's planes (the clipper's), as backgroundSessions.spec.ts
+      // reads them: a store entry alone would pass with no plane drawn.
+      clipperDirections: (s.viewer?.clipper?.planes ?? []).map((plane: {direction: string}) => plane.direction).sort(),
     }
   })
 }
@@ -108,6 +115,54 @@ async function pickAtCentre(page: Page, isMobile: boolean) {
   } else {
     await page.mouse.dblclick(point.x, point.y)
   }
+}
+
+
+/**
+ * @param page
+ * @return the grid overlay's point count in the scene, or null with no overlay
+ */
+function gridPoints(page: Page): Promise<number | null> {
+  return page.evaluate(() => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const scene = (window as any).store.getState().viewer.context.getScene()
+    const overlay = scene.children.find((child: any) => child.userData?.isGridOverlay === true)
+    return overlay ? overlay.geometry.attributes.position.count : null
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+  })
+}
+
+
+/**
+ * @param page
+ * @return how many of the model's materials are wireframe, and how many there are
+ */
+function wireframeState(page: Page): Promise<{wireframe: number, total: number}> {
+  return page.evaluate(() => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const model = (window as any).store.getState().model
+    let wireframe = 0
+    let total = 0
+    const visit = (obj: any) => {
+      const mat = obj?.material
+      for (const m of (Array.isArray(mat) ? mat : (mat ? [mat] : []))) {
+        total++
+        if (m.wireframe) {
+          wireframe++
+        }
+      }
+    }
+    if (model?.isMesh || model?.isBatchedMesh) {
+      visit(model)
+    }
+    model?.traverse?.((obj: any) => {
+      if (obj !== model && (obj.isMesh || obj.isBatchedMesh)) {
+        visit(obj)
+      }
+    })
+    return {wireframe, total}
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+  })
 }
 
 
@@ -191,6 +246,28 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
   })
 
 
+  test('with something hidden and another element selected, the ticked Hide shows everything again', async ({page}) => {
+    await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    // Hide the selection, then select another element.
+    let menu = await openVision(page)
+    await menu.getByTestId('VisionMenu-Hide').click()
+    await expect.poll(async () => (await barState(page)).hiddenCount).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await pickAtCentre(page, ff.isMobile)
+    await expect.poll(async () => (await barState(page)).selectedCount).toBeGreaterThan(0)
+
+    menu = await openVision(page)
+    const hide = menu.getByTestId('VisionMenu-Hide')
+    await expect(hide).toHaveAttribute('aria-checked', 'true')
+    await hide.click()
+    await expect.poll(async () => (await barState(page)).hiddenCount).toBe(0)
+    await expect(hide).toHaveAttribute('aria-checked', 'false')
+  })
+
+
   test('a cut plane added from the Cut card shows in the bar and the link, and clears', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await expectShell2(page)
@@ -225,6 +302,7 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     await waitForModelReady(page)
     await expectShell2(page)
     await expect.poll(async () => (await barState(page)).cutPlanes).toEqual(['x', 'z'])
+    await expect.poll(async () => (await barState(page)).clipperDirections).toEqual(['x', 'z'])
     if (ff.isMobile) {
       await expect(page.getByTestId('BottomBar2-VisionBadge')).toHaveText('1')
       const menu = await openVision(page)
@@ -240,16 +318,9 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     await openLinkCold(page, `${GRID_MODEL}${SHELL2}`)
     await waitForModelReady(page)
     await expectShell2(page)
-    const gridPoints = () => page.evaluate(() => {
-      /* eslint-disable @typescript-eslint/no-explicit-any */
-      const scene = (window as any).store.getState().viewer.context.getScene()
-      const overlay = scene.children.find((child: any) => child.userData?.isGridOverlay === true)
-      return overlay ? overlay.geometry.attributes.position.count : null
-      /* eslint-enable @typescript-eslint/no-explicit-any */
-    })
     // On by default, drawn with no card ever opened: the Display menu's
     // effects run under the new shell.
-    await expect.poll(gridPoints).toBe(GRID_POINTS)
+    await expect.poll(() => gridPoints(page)).toBe(GRID_POINTS)
 
     const menu = await openVision(page)
     await menu.getByTestId('VisionMenu-Display').click()
@@ -258,11 +329,41 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     const toggle = card.getByTestId('grid-toggle').locator('input')
     await expect(toggle).toBeChecked()
     await toggle.uncheck()
-    await expect.poll(gridPoints).toBeNull()
+    await expect.poll(() => gridPoints(page)).toBeNull()
     await expect.poll(() => displayToken(page), {timeout: LINK_TIMEOUT_MS}).toBe('d:grid=0')
     await toggle.check()
-    await expect.poll(gridPoints).toBe(GRID_POINTS)
+    await expect.poll(() => gridPoints(page)).toBe(GRID_POINTS)
     await expect.poll(async () => (await barState(page)).viewCard).toBe('display')
+  })
+
+
+  test('a cold #d:wire=1 link draws the model in wireframe', async ({page}) => {
+    await setupVirtualPathIntercept(page, AS1_PATH, '')
+    await openLinkCold(page, `${AS1_PATH}${SHELL2}#d:wire=1`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    // The scene's materials, as displayPermalink.spec.ts asserts under the
+    // old shell; nothing opened a card.
+    await expect.poll(async () => {
+      const {wireframe, total} = await wireframeState(page)
+      return total > 0 && wireframe === total
+    }).toBe(true)
+    expect(await barState(page)).toEqual(expect.objectContaining({viewCard: null}))
+  })
+
+
+  test('a cold #d:grid=0 link opens with no grid drawn and the Display switch off', async ({page}) => {
+    await setupVirtualPathIntercept(page, GRID_MODEL, '')
+    await openLinkCold(page, `${GRID_MODEL}${SHELL2}#d:grid=0`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    expect(await gridPoints(page)).toBeNull()
+    const menu = await openVision(page)
+    await menu.getByTestId('VisionMenu-Display').click()
+    const card = page.getByRole('region', {name: 'Display'})
+    await expect(card.getByTestId('grid-toggle').locator('input')).not.toBeChecked()
+    // Opening the card isn't a change of the user's: the token stays as given.
+    expect(await displayToken(page)).toBe('d:grid=0')
   })
 
 

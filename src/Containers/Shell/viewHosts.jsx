@@ -1,4 +1,4 @@
-import React, {ReactElement, createContext, useContext, useMemo, useState} from 'react'
+import React, {ReactElement, createContext, useCallback, useContext, useMemo, useRef, useState} from 'react'
 
 
 const ViewHostsContext = createContext(null)
@@ -27,21 +27,55 @@ const ViewHostsContext = createContext(null)
  * @return {ReactElement}
  */
 export function ViewHostsProvider({children}) {
-  const [cutEl, setCutEl] = useState(null)
-  const [displayEl, setDisplayEl] = useState(null)
+  const [hostEls, setHostEls] = useState({cut: [], display: []})
   const [isDisplayOffered, setIsDisplayOffered] = useState(false)
+  const addHost = useCallback((slot, el) => {
+    setHostEls((cur) => ({...cur, [slot]: [...cur[slot], el]}))
+  }, [])
+  const removeHost = useCallback((slot, el) => {
+    setHostEls((cur) => ({...cur, [slot]: cur[slot].filter((e) => e !== el)}))
+  }, [])
+  // The newest registered body is the one drawn into.
+  const cutEl = hostEls.cut.at(-1) ?? null
+  const displayEl = hostEls.display.at(-1) ?? null
   const value = useMemo(
-    () => ({cutEl, setCutEl, displayEl, setDisplayEl, isDisplayOffered, setIsDisplayOffered}),
-    [cutEl, displayEl, isDisplayOffered])
+    () => ({cutEl, displayEl, addHost, removeHost, isDisplayOffered, setIsDisplayOffered}),
+    [cutEl, displayEl, addHost, removeHost, isDisplayOffered])
   return <ViewHostsContext.Provider value={value}>{children}</ViewHostsContext.Provider>
 }
 
 
 /**
  * @return {object} the shell's view hosts (ViewHostsProvider): `cutEl`,
- *   `displayEl` (each an HTMLElement or null), `isDisplayOffered`, and a
- *   setter for each
+ *   `displayEl` (each an HTMLElement or null), `isDisplayOffered`, and
+ *   `addHost` / `removeHost` (use useHostRef instead of calling them)
  */
 export function useViewHosts() {
   return useContext(ViewHostsContext)
+}
+
+
+/**
+ * A callback ref for a card body that registers its element in a view host
+ * slot and removes exactly that element on unmount. Two bodies can be
+ * mounted at once for a moment (a phone's sheet carried to a desktop mounts
+ * a panel host body while the desktop card mounts its own), so the slot
+ * keeps every registered element and a body leaving never clears one that
+ * is still mounted, whatever order they mount and unmount in.
+ *
+ * @param {string} slot 'cut' or 'display'
+ * @return {Function} a callback ref
+ */
+export function useHostRef(slot) {
+  const {addHost, removeHost} = useViewHosts()
+  const ownEl = useRef(null)
+  return useCallback((el) => {
+    if (el) {
+      ownEl.current = el
+      addHost(slot, el)
+    } else {
+      removeHost(slot, ownEl.current)
+      ownEl.current = null
+    }
+  }, [slot, addHost, removeHost])
 }
