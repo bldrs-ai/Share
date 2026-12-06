@@ -1,10 +1,12 @@
 import React, {ReactElement} from 'react'
 import {Box} from '@mui/material'
+import {TITLE_APPS} from '../../Components/Apps/component'
 import NotesPanel from '../../Components/Notes/NotesPanel'
 import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
 import VersionsPanel from '../../Components/Versions/VersionsPanel'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import {AppsDrawerBody} from './AppsDrawer'
 import ChatPanelBody from './ChatPanelBody'
 import {CHAT_TITLE} from './chatState'
 import ViewCardBody from './ViewCardBody'
@@ -35,6 +37,13 @@ export const PANEL_DISPLAY = VIEW_CARD_DISPLAY
  * frame (ChatPanel.jsx) and never in the host (ShellMounts#DesktopChatSync).
  */
 export const PANEL_CHAT = 'chat'
+
+
+/**
+ * The phone's Apps sheet (§2.4, §2.7). A desktop draws Apps as its own
+ * drawer (AppsDrawer.jsx) and never in the host (ShellMounts#AppsMounts).
+ */
+export const PANEL_APPS = 'apps'
 
 
 /**
@@ -114,6 +123,17 @@ export const PANELS = {
     title: CHAT_TITLE,
     render: () => <ChatPanelBody/>,
     isEnabled: () => true,
+  },
+  // A phone's Apps (§2.7), kept in step with `isAppsVisible` by
+  // ShellMounts#AppsMounts. The body is the desktop drawer's; a running
+  // app's frame is not in it but laid over its slot (AppFrames.jsx), so the
+  // sheet replaced by another panel, or a resize to a desktop, leaves the
+  // app running. Gated on the Apps kill switch, as the old shell's drawers
+  // and TabbedPanels gate Apps.
+  [PANEL_APPS]: {
+    title: TITLE_APPS,
+    render: () => <AppsDrawerBody/>,
+    isEnabled: (state) => Boolean(state.isAppsEnabled),
   },
 }
 

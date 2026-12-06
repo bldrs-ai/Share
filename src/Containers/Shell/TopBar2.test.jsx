@@ -356,8 +356,9 @@ describe('TopBar2', () => {
       expect(auth.logout).toHaveBeenCalledTimes(1)
     })
 
+    // Apps joined the menu in slice 8 (#2468), so "empty" also needs Apps off.
     it('is not offered when it would be empty', () => {
-      useStore.setState({isNotesEnabled: false, isLoginEnabled: false})
+      useStore.setState({isNotesEnabled: false, isLoginEnabled: false, isAppsEnabled: false})
       renderBar()
       expect(screen.queryByRole('button', {name: 'More'})).toBeNull()
     })

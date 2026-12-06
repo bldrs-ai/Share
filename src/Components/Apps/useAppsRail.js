@@ -1,3 +1,4 @@
+import useShell2 from '../../Containers/Shell/useShell2'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
 import {useIsMobile} from '../Hooks'
@@ -17,6 +18,12 @@ import AppsRegistry from './AppsRegistry.json'
  * through the bar), the drawer is closed (the drawer is the bar's
  * expanded form), and something is docked.
  *
+ * Under the new shell (`?feature=shell2`, design/new/interface-shell.md
+ * §2.7) the bar is the Apps drawer pinned and closed: the 46px app bar on
+ * the right edge (Containers/Shell/AppsDrawer.jsx#AppBar), which shows
+ * whether or not anything is docked, since it also holds the Apps button.
+ * The same predicate, so the ViewCube moves clear of that bar too.
+ *
  * @return {{isVisible: boolean, docked: Array<{app: object, isPinned: boolean}>}}
  */
 export default function useAppsRail() {
@@ -25,6 +32,8 @@ export default function useAppsRail() {
   const runningApps = useStore((state) => state.runningApps)
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
   const isWorkspaceEnabled = useExistInFeature('workspace')
+  const isShell2 = useShell2()
+  const isAppsPinned = useStore((state) => state.isAppsPinned)
   const isMobile = useIsMobile()
 
   // Pinned first, in pin order, from the registry (they may not have been
@@ -38,6 +47,8 @@ export default function useAppsRail() {
     ...running.map((app) => ({app, isPinned: false})),
   ]
 
-  const isVisible = Boolean(isWorkspaceEnabled && !isMobile && isAppsEnabled && !isAppsVisible && docked.length > 0)
+  const isVisible = isShell2 ?
+    Boolean(!isMobile && isAppsEnabled && isAppsPinned && !isAppsVisible) :
+    Boolean(isWorkspaceEnabled && !isMobile && isAppsEnabled && !isAppsVisible && docked.length > 0)
   return {isVisible, docked}
 }

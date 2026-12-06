@@ -195,3 +195,23 @@ export const BLD_SETTINGS_WIDTH = PATH_DROPDOWN_WIDTH
 
 /** The bld chip's `/` key cap: its side, a desktop chip's inner height less the capsule's padding */
 export const BLD_KEY_CAP_SIZE = 18
+
+
+/** The Apps drawer's width on a desktop, floating or pinned (§2.7; the mocks' 280px) */
+export const APPS_DRAWER_WIDTH = 280
+
+
+/** The pinned Apps drawer collapsed to its app bar on the right edge (§2.7; the mocks' 46px) */
+export const APP_BAR_WIDTH = 46
+
+
+/** A desktop Apps drawer row (a running app, the app view's header), as the Sessions drawer's */
+export const APPS_ROW_HEIGHT = SESSIONS_ROW_HEIGHT
+
+
+/**
+ * An app's icon in the Apps drawer's rows and the app bar: the old Apps
+ * rail's 27px icon (Components/Apps/AppsRail.jsx), so an app looks the same
+ * in either shell
+ */
+export const APP_ICON_SIZE = 27

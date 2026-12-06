@@ -1,0 +1,77 @@
+import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET} from './shellLayout'
+
+
+/**
+ * Where the new shell draws Apps (design/new/interface-shell.md §2.7, Slice
+ * 8), from the store and the form factor. One definition for the drawer, the
+ * top bar's Apps button, the slot in ShellRoot's row and the overlays that
+ * must stay clear of it (the panel slot, the Cut/Display card), so they
+ * can't disagree.
+ *
+ * - `closed`: nothing drawn (Apps closed and not pinned, or the Apps kill
+ *   switch, `isAppsEnabled`, off).
+ * - `floating`: the 280px drawer hanging from the Apps button, between the
+ *   bars, over the canvas's right edge.
+ * - `pinned`: a full-height 280px column on the right edge; the bars and the
+ *   panel stack end left of it.
+ * - `collapsed`: pinned but closed: the 46px app bar on the right edge,
+ *   holding the Apps button (the old shell's Apps rail is the drawer's
+ *   collapsed form the same way, Components/Apps/useAppsRail.js).
+ * - `sheet`: a phone's Apps sheet in the panel host.
+ *
+ * Open or closed is AppsSlice's `isAppsVisible`, the `apps` hash's flag in
+ * both shells; pinned is ShellSlice's `isAppsPinned`, per page.
+ */
+export const APPS_CLOSED = 'closed'
+export const APPS_FLOATING = 'floating'
+export const APPS_PINNED = 'pinned'
+export const APPS_COLLAPSED = 'collapsed'
+export const APPS_SHEET = 'sheet'
+
+
+/**
+ * @param {object} state Store state: `isAppsEnabled`, `isAppsVisible`,
+ *   `isAppsPinned`
+ * @param {boolean} isMobile
+ * @return {string} one of the modes above
+ */
+export function appsMode(state, isMobile) {
+  if (!state.isAppsEnabled) {
+    return APPS_CLOSED
+  }
+  if (isMobile) {
+    return state.isAppsVisible ? APPS_SHEET : APPS_CLOSED
+  }
+  if (state.isAppsPinned) {
+    return state.isAppsVisible ? APPS_PINNED : APPS_COLLAPSED
+  }
+  return state.isAppsVisible ? APPS_FLOATING : APPS_CLOSED
+}
+
+
+/**
+ * @param {string} mode An `appsMode`
+ * @return {number} the width the Apps slot takes in ShellRoot's row, beside
+ *   main, in px: the pinned column or the app bar; else none
+ */
+export function appsSlotWidth(mode) {
+  if (mode === APPS_PINNED) {
+    return APPS_DRAWER_WIDTH
+  }
+  return mode === APPS_COLLAPSED ? APP_BAR_WIDTH : 0
+}
+
+
+/**
+ * The rule for the right edge (Slice 8, "As built"): Apps is nearest it. A
+ * pinned column or app bar is a slot in the row, so main, and everything in
+ * it, already ends left of it. A floating drawer is drawn over main's right
+ * edge, so the right-hand panel stack and the Cut/Display card move left by
+ * this much while it is open, and sit beside it rather than under it.
+ *
+ * @param {string} mode An `appsMode`
+ * @return {number} px to keep clear at main's right edge
+ */
+export function appsOverlayWidth(mode) {
+  return mode === APPS_FLOATING ? APPS_DRAWER_WIDTH + BAR_INSET : 0
+}

@@ -6,6 +6,7 @@ import {PANEL_COLUMN_RIGHT} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import ShellIconButton from './ShellIconButton'
 import ViewCardBody from './ViewCardBody'
+import {appsMode, appsOverlayWidth} from './appsState'
 import {PANELS, isPanelOn} from './panels'
 import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIGHT_DESKTOP, barHeights} from './shellLayout'
 
@@ -17,7 +18,9 @@ import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIG
  * (adding several planes, dragging one), so unlike a bar dropdown it does
  * not close on a pointer down outside it: Close or Escape inside it closes
  * it, and Escape gives focus back to the Vision eye. It moves left of the
- * right-hand panel stack while one is open, as the mocks' card does.
+ * right-hand panel stack while one is open, as the mocks' card does, and
+ * left of a floating Apps drawer (slice 8; a pinned one already ends main,
+ * appsState.js#appsOverlayWidth).
  *
  * Drawn in ShellRoot-Main (`pointer-events: none`), so the card turns them
  * back on for itself. A phone shows the same body as a sheet instead
@@ -32,6 +35,7 @@ export default function ViewCard({returnFocusEl}) {
   const setViewCard = useStore((state) => state.setViewCard)
   const panelWidth = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
   const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id)))
+  const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false)))
   const [card, setCard] = useState(null)
 
   // Focus moves into the card as it opens, so Escape reaches it after a
@@ -79,7 +83,7 @@ export default function ViewCard({returnFocusEl}) {
       sx={{
         'position': 'absolute',
         'bottom': barHeights(false).bottom + BAR_INSET,
-        'right': isPanelOpen ? `calc(${panelWidth}px + ${theme.spacing(2)})` : BAR_INSET,
+        'right': isPanelOpen ? `calc(${appsWidth + panelWidth}px + ${theme.spacing(2)})` : appsWidth + BAR_INSET,
         'pointerEvents': 'auto',
         'maxHeight': `calc(100% - ${barHeights(false).top + barHeights(false).bottom + (4 * BAR_INSET)}px)`,
         'display': 'flex',

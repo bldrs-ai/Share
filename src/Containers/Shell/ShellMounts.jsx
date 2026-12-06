@@ -1,6 +1,7 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
+import {HASH_PREFIX_APPS} from '../../Components/Apps/hashState'
 import {HASH_PREFIX_BOT} from '../../Components/Bot/hashState'
 import {HASH_PREFIX_ABOUT} from '../../Components/About/hashState'
 import CameraControl from '../../Components/Camera/CameraControl'
@@ -26,8 +27,9 @@ import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
+import AppFrames from './AppFrames'
 import {ChatSession, openChat} from './ChatPanel'
-import {PANEL_CHAT, PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
+import {PANEL_APPS, PANEL_CHAT, PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
 import ViewTools from './ViewTools'
 import usePanelSync from './usePanelSync'
 import useSlashKey from './useSlashKey'
@@ -50,6 +52,7 @@ export default function ShellMounts() {
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   const isSearchEnabled = useStore((state) => state.isSearchEnabled)
   const isNavTreeEnabled = useStore((state) => state.isNavTreeEnabled)
+  const isAppsEnabled = useStore((state) => state.isAppsEnabled)
   const isAssistOn = useExistInFeature('assist')
   return (
     <>
@@ -106,8 +109,74 @@ export default function ShellMounts() {
           shell's BottomBar mounts BotControl only then. `?feature=shell2`
           implies `assist` (D10), but this reads `assist` itself. */}
       {isAssistOn && <ChatMounts/>}
+      {/* Apps' hash, its phone sheet sync and every running app's frame
+          (slice 8, #2468), only where Apps is enabled, as TopBar and
+          OperationsGroup mount AppsControl only then. */}
+      {isAppsEnabled && <AppsMounts/>}
     </>
   )
+}
+
+
+/**
+ * Apps' work outside its drawer (design/new/interface-shell.md §2.7, Slice
+ * 8). The drawer is drawn only while open or pinned, and a phone's is a
+ * panel sheet another panel can replace, so what must run with it closed is
+ * here, mounted once:
+ * - the `apps` hash kept in step with `isAppsVisible`, as AppsControl's
+ *   ControlButtonWithHashState does in the old shell; the flag reads
+ *   `#apps:` initially (AppsSlice) in either shell, so a link made in one
+ *   opens Apps in the other;
+ * - where Apps shows: a phone's sheet kept in step with the flag both ways
+ *   (usePanelSync, like Notes), and on a desktop out of the host, which
+ *   draws it as its own drawer (AppsDrawer, in ShellRoot's Apps slot);
+ * - AppFrames, every running app's frame, under one parent for the app's
+ *   whole life, so closing the drawer, or any change to where it is drawn,
+ *   leaves the app running (AppFrames.jsx, appFrameHost.jsx).
+ * AppFrames comes after the form factor's sync, whose element type changes
+ * at the breakpoint, in a fixed place in this fragment, so React never
+ * remounts it.
+ *
+ * @return {ReactElement}
+ */
+export function AppsMounts() {
+  const isMobile = useIsMobile()
+  const isAppsVisible = useStore((state) => state.isAppsVisible)
+  useHashState(HASH_PREFIX_APPS, isAppsVisible)
+  return (
+    <>
+      {isMobile ? <PhoneAppsSync/> : <DesktopAppsSync/>}
+      <AppFrames/>
+    </>
+  )
+}
+
+
+/** @return {null} */
+function PhoneAppsSync() {
+  const isAppsVisible = useStore((state) => state.isAppsVisible)
+  const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
+  usePanelSync(PANEL_APPS, isAppsVisible, setIsAppsVisible)
+  return null
+}
+
+
+/**
+ * A desktop draws Apps as its own drawer, never in the panel host: a phone's
+ * Apps sheet carried over a resize leaves the host, and the flag stays as it
+ * was, so Apps moves to its drawer still open (DesktopChatSync's rule).
+ *
+ * @return {null}
+ */
+function DesktopAppsSync() {
+  const isInHost = useStore((state) => state.openPanels.includes(PANEL_APPS))
+  const closePanel = useStore((state) => state.closePanel)
+  useEffect(() => {
+    if (isInHost) {
+      closePanel(PANEL_APPS)
+    }
+  }, [isInHost, closePanel])
+  return null
 }
 
 

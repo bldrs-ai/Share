@@ -5,6 +5,7 @@ import {useIsMobile} from '../../Components/Hooks'
 import ProfileControl from '../../Components/Profile/ProfileControl'
 import ShareControl from '../../Components/Share/ShareControl'
 import useStore from '../../store/useStore'
+import AppsButton from './AppsButton'
 import Capsule from './Capsule'
 import MoreMenu from './MoreMenu'
 import NotesButton from './NotesButton'
@@ -12,6 +13,7 @@ import PathCapsule from './PathCapsule'
 import PathDropdown from './PathDropdown'
 import PropertiesButton from './PropertiesButton'
 import SessionsToggle from './SessionsToggle'
+import {APPS_COLLAPSED, appsMode} from './appsState'
 import {BAR_INSET, barHeights} from './shellLayout'
 
 
@@ -20,13 +22,17 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * the left, the path in the centre, the model's actions on the right.
  * Slice 2 (#2462) put the Notes button in the actions; slice 3 (#2463) the
  * path, Properties, Profile and Share, and a phone's More menu; slice 6
- * (#2466) the Sessions toggle (SessionsToggle); slice 8 (#2468) brings Apps. The capsule
- * height is the button size: 32px on a desktop, the 44px target on a phone.
+ * (#2466) the Sessions toggle (SessionsToggle); slice 8 (#2468) the Apps
+ * button (AppsButton). The capsule height is the button size: 32px on a
+ * desktop, the 44px target on a phone.
  *
- * - Desktop: `[Sessions] … [Path][Properties] … [Notes][Profile][Share]`.
+ * - Desktop: `[Sessions] … [Path][Properties] … [Notes][Profile][Share][Apps]`.
+ *   Apps is there while Apps is enabled (`isAppsEnabled`, its kill switch),
+ *   except while the pinned drawer is collapsed: the app bar on the right
+ *   edge holds the button then (AppsDrawer.jsx#AppBar).
  *   Properties is a capsule of its own after the path, as in the mocks.
  * - Phone: `[Sessions][Path, then Properties][Share][Profile][More]`, with
- *   Notes in More. The Mobile board drops Profile, but its menu holds what
+ *   Notes and Apps in More. The Mobile board drops Profile, but its menu holds what
  *   has no other home yet (Count my visits, which must stay there,
  *   analytics-consent.md; theme; Manage Profile; Clear Local Cache), and
  *   its control owns the login dialog that `#login:` and More's Sign in
@@ -58,6 +64,8 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const isLoginEnabled = useStore((state) => state.isLoginEnabled)
   const isShareEnabled = useStore((state) => state.isShareEnabled)
+  const isAppsButtonShown = useStore((state) => (
+    !isMobile && state.isAppsEnabled && appsMode(state, false) !== APPS_COLLAPSED))
   const height = barHeights(isMobile).top
   const capsuleHeight = height - (2 * BAR_INSET)
   // State, not a ref: a cold `#s:` or `#n:` link opens the dropdown on the
@@ -112,6 +120,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
         {(isNotesEnabled && !isMobile) && <NotesButton size={capsuleHeight}/>}
         {(isLoginEnabled && !isMobile) && <ProfileControl/>}
         {isShareEnabled && <ShareControl/>}
+        {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
         {(isLoginEnabled && isMobile) && <ProfileControl/>}
         {isMobile && <MoreMenu/>}
       </Capsule>

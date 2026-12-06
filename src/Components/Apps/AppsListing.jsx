@@ -3,17 +3,22 @@ import {Grid} from '@mui/material'
 import useStore from '../../store/useStore'
 import AppEntry from './AppEntry'
 import AppsRegistry from './AppsRegistry.json'
+import {matchesAppQuery} from './appsQuery'
 
 
-/** @return {ReactElement} */
-export default function AppsListing() {
+/**
+ * @property {string} [query] Show only the apps it matches (appsQuery.js);
+ *   every app when absent, as the old shell's drawer lists them
+ * @return {ReactElement}
+ */
+export default function AppsListing({query = ''}) {
   const setSelectedApp = useStore((state) => state.setSelectedApp)
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
   const togglePinnedApp = useStore((state) => state.togglePinnedApp)
   return (
     <Grid container spacing={1}>
-      {AppsRegistry.map((itemJson, index) => (
-        <Grid key={index}>
+      {AppsRegistry.filter((itemJson) => matchesAppQuery(itemJson, query)).map((itemJson) => (
+        <Grid key={itemJson.appName}>
           <AppEntry
             onClickCb={() => setSelectedApp(itemJson)}
             itemJson={itemJson}

@@ -3,6 +3,7 @@ import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
+import AppsDrawer from './AppsDrawer'
 import BottomBar2 from './BottomBar2'
 import ChatPanel from './ChatPanel'
 import PanelHost from './PanelHost'
@@ -12,6 +13,8 @@ import ShellMounts from './ShellMounts'
 import TopBar2 from './TopBar2'
 import {ViewHostsProvider} from './viewHosts'
 import {ChatHostProvider} from './chatHost'
+import {AppFrameHostProvider} from './appFrameHost'
+import {appsMode, appsOverlayWidth, appsSlotWidth} from './appsState'
 import {barHeights} from './shellLayout'
 
 
@@ -51,6 +54,16 @@ import {barHeights} from './shellLayout'
  * the bars paint over it) or the phone sheet (chatHost.jsx). Both only
  * where `assist` is on.
  *
+ * The Apps slot (slice 8, #2468) is the row's last column, on a desktop
+ * only: the Apps drawer pinned takes its width there (a full-height column
+ * or the 46px app bar), so main and everything in it end left of it, and a
+ * floating drawer is drawn from it over main's right edge, with the panel
+ * slot moved left by its width (appsState.js#appsOverlayWidth): Apps is
+ * nearest the right edge and the panel stack sits beside it, never under
+ * it. AppFrameHostProvider lets the views that show an app (the drawer, the
+ * phone sheet) give AppFrames, in ShellMounts, the slot its frame is laid
+ * over (appFrameHost.jsx).
+ *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
  * @property {Function} selectWithShiftClickEvents For multi-select by the tree
@@ -62,34 +75,51 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const vh = useStore((state) => state.vh)
   const bars = barHeights(isMobile)
   const isAssistOn = useExistInFeature('assist')
+  const appsLayout = useStore((state) => appsMode(state, isMobile))
   return (
     <ViewHostsProvider>
       <ChatHostProvider>
-        <Stack
-          direction='row'
-          alignItems='stretch'
-          sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
-          data-testid='ShellRoot'
-        >
-          <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
-            <SessionsDrawer/>
-          </Box>
-          <Box
-            sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
-            data-testid='ShellRoot-Main'
+        <AppFrameHostProvider>
+          <Stack
+            direction='row'
+            alignItems='stretch'
+            sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
+            data-testid='ShellRoot'
           >
-            <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
-            {isAssistOn && <ChatPanel/>}
-            <Box
-              sx={{position: 'absolute', top: bars.top, bottom: bars.bottom, right: 0, ...(isMobile ? {left: 0} : {})}}
-              data-testid='ShellRoot-PanelSlot'
-            >
-              {isMobile ? <PanelSheet/> : <PanelHost/>}
+            <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
+              <SessionsDrawer/>
             </Box>
-            <BottomBar2 deselectItems={deselectItems}/>
-          </Box>
-          <ShellMounts/>
-        </Stack>
+            <Box
+              sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
+              data-testid='ShellRoot-Main'
+            >
+              <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
+              {isAssistOn && <ChatPanel/>}
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: bars.top,
+                  bottom: bars.bottom,
+                  right: appsOverlayWidth(appsLayout),
+                  ...(isMobile ? {left: 0} : {}),
+                }}
+                data-testid='ShellRoot-PanelSlot'
+              >
+                {isMobile ? <PanelSheet/> : <PanelHost/>}
+              </Box>
+              <BottomBar2 deselectItems={deselectItems}/>
+            </Box>
+            {!isMobile && (
+              <Box
+                sx={{position: 'relative', flex: '0 0 auto', width: appsSlotWidth(appsLayout)}}
+                data-testid='ShellRoot-AppsSlot'
+              >
+                <AppsDrawer/>
+              </Box>
+            )}
+            <ShellMounts/>
+          </Stack>
+        </AppFrameHostProvider>
       </ChatHostProvider>
     </ViewHostsProvider>
   )
