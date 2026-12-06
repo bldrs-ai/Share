@@ -1,10 +1,15 @@
 import React from 'react'
-import {act, cleanup, render} from '@testing-library/react'
+import {act, cleanup, render, waitFor} from '@testing-library/react'
+import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import * as FirstTime from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import ShellMounts from './ShellMounts'
 
+
+// The refreshAuth listener is the real hook (a stub couldn't show the event
+// reaching the token call); only the SDK behind it is faked.
+jest.mock('../../Auth0/Auth0Proxy', () => ({useAuth0: jest.fn()}))
 
 // Each must-mount piece as a stub that says it rendered, and with what, so
 // a piece dropped from ShellMounts fails here rather than as a broken
@@ -57,7 +62,11 @@ describe('ShellMounts', () => {
       model,
       isNotesEnabled: true,
       isAboutVisible: false,
+      workspaceCapture: null,
+      ungroupedModels: [],
+      accessToken: '',
     })
+    useAuth0.mockReturnValue({getAccessTokenSilently: jest.fn(() => Promise.resolve('popup-token'))})
   })
 
   afterEach(() => {
@@ -119,5 +128,27 @@ describe('ShellMounts', () => {
       isFirstSpy.mockRestore()
       setVisitedSpy.mockRestore()
     }
+  })
+
+  // Under shell2 ProfileControl isn't mounted, and its listener is the
+  // only thing that finishes a popup sign-in.
+  it('takes a popup sign-in\'s token when `refreshAuth` is set', async () => {
+    const getAccessTokenSilently = jest.fn(() => Promise.resolve('popup-token'))
+    useAuth0.mockReturnValue({getAccessTokenSilently})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {key: 'refreshAuth', newValue: 'true'}))
+    })
+    await waitFor(() => expect(useStore.getState().accessToken).toBe('popup-token'))
+    expect(getAccessTokenSilently).toHaveBeenCalled()
+  })
+
+  // Under shell2 ProjectsDrawer isn't mounted, and its effect is the only
+  // thing that records an opened model.
+  it('records the opened model in the workspace', () => {
+    render(<ShareMock initialEntries={['/share/v/gh/org/repo/main/a.ifc']}><ShellMounts/></ShareMock>)
+    expect(useStore.getState().ungroupedModels).toEqual([
+      expect.objectContaining({path: '/share/v/gh/org/repo/main/a.ifc'}),
+    ])
   })
 })

@@ -1,0 +1,74 @@
+import {useEffect} from 'react'
+import {useLocation} from 'react-router-dom'
+import {labelForModelPath} from '../../app/modelDisplayName'
+import useStore from '../../store/useStore'
+import {modelPathFromPathname} from '../../workspace/modelPath'
+
+
+// Model routes all live under the viewer path segment, e.g.
+// /share/v/local-only/file.ifc, /share/v/gh/org/repo/branch/file.ifc.
+const MODEL_ROUTE_RE = /\/v\//
+
+
+/**
+ * Records the model on screen in the workspace: under Ungrouped, or into
+ * the project an armed "Add model" capture names. Returns the model's own
+ * path (null off a model route).
+ *
+ * A hook so a shell without the ProjectsDrawer keeps it: the new shell
+ * (`?feature=shell2`, design/new/interface-shell.md Slice 1) mounts it
+ * through ShellMounts, so an opened model is still listed and an armed
+ * capture is still consumed. Moved here unchanged from ProjectsDrawer.
+ *
+ * @return {string|null} currentModelPath
+ */
+export default function useRecordOpenedModel() {
+  const addWorkspaceModel = useStore((state) => state.addWorkspaceModel)
+  const workspaceCapture = useStore((state) => state.workspaceCapture)
+  const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
+  const addUngroupedModel = useStore((state) => state.addUngroupedModel)
+  const location = useLocation()
+
+  // The model's own route — element selections append numeric segments
+  // to the pathname, and treating those as identity minted a phantom
+  // "model" per selected element (named by its expressID) in Ungrouped.
+  const currentModelPath = MODEL_ROUTE_RE.test(location.pathname) ?
+    modelPathFromPathname(location.pathname) :
+    null
+
+  // An armed capture + a navigation onto a model route records the opened
+  // model into the arming project. Opening a model is a full page load,
+  // so this usually fires on mount of the *next* page — the capture is
+  // persisted for exactly that reason.
+  useEffect(() => {
+    if (currentModelPath === null) {
+      return
+    }
+    const model = {
+      label: labelForModelPath(currentModelPath),
+      path: currentModelPath,
+    }
+    if (workspaceCapture === null) {
+      // No pending "Add model": the user got here some other way — a
+      // shared permalink, a recent, the home model — so the model is
+      // listed under Ungrouped rather than dropped, and can be filed
+      // into a project from there.
+      addUngroupedModel(model)
+      return
+    }
+    // Both sides normalized: arming while an element was selected must
+    // still recognize "same model" on the other side of the reload.
+    if (currentModelPath !== modelPathFromPathname(workspaceCapture.armedPathname)) {
+      addWorkspaceModel(workspaceCapture.projectId, model)
+      disarmWorkspaceCapture()
+    }
+  }, [
+    currentModelPath,
+    workspaceCapture,
+    addWorkspaceModel,
+    addUngroupedModel,
+    disarmWorkspaceCapture,
+  ])
+
+  return currentModelPath
+}

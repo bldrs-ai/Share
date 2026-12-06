@@ -93,6 +93,7 @@ describeMobileAndDesktop('ShellRoot (?feature=shell2)', () => {
 
   test('alerts and the loading backdrop show under the new shell', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+    await expect(page.getByTestId('ShellRoot')).toBeVisible()
     await page.evaluate(() => (window as unknown as ShellWindow).store?.getState().setAlert('Shell alert'))
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -122,6 +123,7 @@ describeMobileAndDesktop('ShellRoot (?feature=shell2)', () => {
   test('a #c: reached on the same page moves the camera', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await page.goto(`${HOME_MODEL}${SHELL2}#${CAM_HASH}`, {waitUntil: 'domcontentloaded'})
+    await expect(page.getByTestId('ShellRoot')).toBeVisible()
     await expectCameraAtPose(page)
   })
 

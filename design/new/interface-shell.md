@@ -285,6 +285,27 @@ Each slice is one PR and one story. Each ends with its E2E green on desktop and 
 
 **Must mount in `ShellRoot`,** or flag-on breaks features: `DebugDock`, `WalkSession`, `AlertDialogAndSnackbar`, `LoadingBackdrop` (from `RootLandscape`); `CameraControl` (invisible, keeps `#c:` in sync) and `MarkerControl` with the `viewer.context`, model and post-processor props `OperationsGroup` passes; the first-visit About (`AboutControl`'s `isFirst()` logic, which `LogoMenu` owns under `workspace`; the shell mirrors `LogoMenu`'s dialog and close) until slice 6 brings the Bldrs menu; `NotesControl`'s fetch (`useNotesSync`, gated on `isNotesEnabled` as `OperationsGroup` gates the control) with the `i` hash kept in step, so a placemark link puts its marker down. A cold link's `#c:` is applied by `CadView#bindRoot` with or without `CameraControl`; what needs `CameraControl` is a `#c:` reached without a load (Back, Forward, a same-page link).
 
+Two more invisible effects live in the old shell's controls and are mounted here too, each with a hook that the old control and `ShellMounts` both call (as `useNotesSync` is):
+
+- The `refreshAuth` listener, `src/Components/Profile/useRefreshAuthListener.js`, moved unchanged out of `ProfileControl`. A popup sign-in (the anonymous-limit dialog, the reauth modal) ends in the popup, which sets `refreshAuth` and closes; this listener is the only place the page takes the token and tracks the subscription. Without it a popup sign-in never completes under `shell2`. Slice 3 (#2463) mounts `ProfileControl` in the top bar, which calls the same hook, and must remove `ShellMounts`' mount then, or the token is fetched and the subscription tracked twice per sign-in.
+- Recording the opened model in the workspace, `src/Components/Workspace/useRecordOpenedModel.js`, moved unchanged out of `ProjectsDrawer`. It lists the model under Ungrouped, or adds it to the project an armed "Add model" capture names and disarms the capture. Without it nothing lists an opened model and an armed capture is never consumed. Slice 6 (#2466, the Sessions drawer) takes it over.
+
+**Hashes not served until their slice.** With `?feature=shell2`, after slice 1 only `c`, `i` and `m` are live: `c` through `CameraControl` and the load, `m` and the notes fetch behind `i` through `useNotesSync`. (`about` also opens the first-visit dialog on load, because the store opens About for an `#about:` link; its menu and hash writes wait for slice 6.) Every other prefix in §3.5 does nothing until the slice that owns its control lands:
+
+| Prefix | Back in | Why that slice |
+|---|---|---|
+| `p` | slice 3 | `PropertiesButton`, hash `p` |
+| `login` | slice 3 | `ProfileControl` in the top bar owns the login dialog |
+| `share` | slice 3 | `ShareControl` (Disabled until hosted, so the dialog itself may wait for it) |
+| `cp` | slice 4 | the Cut card in the view card |
+| `n`, `s` | slice 5 | the path dropdown's tree and search |
+| `about`, `help` | slice 6 | the Bldrs menu (Help per D7) |
+| `bot` | slice 7 | the chat panel |
+| `apps` | slice 8 | the Apps drawer |
+| `v` | no slice names it | §2.1 gives the source chip the Versions list and D13 leaves its re-homing to #1670; slice 3 builds the chip but lists no Versions panel. Treat as unclaimed until a slice or #1670 takes it. |
+| `open` | no slice names it | The Open dialog is not listed in any slice; slice 6 only opens a model from the drawer. Unclaimed. |
+| `ic` | slice 2, by implication | A comment lives in the Notes panel; no slice says so. |
+
 **Unit tests:** `shell2Mode.test.js` (each reason, the static kill switch beating a URL flag); `ShellRoot.test.jsx` (renders the regions; does not render `RootLandscape`); the implication in both mirrors (a test that the two `FEATURE_IMPLICATIONS` agree, if none exists).
 
 **E2E** (`ShellRoot.spec.ts`, `describeMobileAndDesktop`): with `?feature=shell2`, the frame's test ids are visible and `RootLandscape-RootStack` is absent; the model loads; the canvas takes the pointer between capsules; an alert and the loading backdrop show; a `#c:` link restores the camera, cold and on the same page; a placemark link (`#m:…;i:`, opened cold so Notes starts open) shows its marker; a first visit gets About. Without the flag, `RootLandscape-RootStack` is present.

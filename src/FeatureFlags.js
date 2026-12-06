@@ -571,6 +571,9 @@ export const FEATURE_IMPLICATIONS = {
   // The new shell is the workspace's chrome (interface-shell.md §5). Only
   // a URL `?feature=shell2` implies it: when shell2 goes default-on through
   // `isActive`, `workspace` has to go with it (D14).
+  // Known gap: a link carrying both `shell2` and `disableShell2` renders the
+  // old shell (`utils/shell2Mode.js` decides that) but still gets `workspace`
+  // through this implication. To be settled at rollout step 2 (spec §5).
   workspace: ['shell2'],
 }
 
