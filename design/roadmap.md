@@ -1,7 +1,7 @@
 # Bldrs Share Roadmap
 
-**Status:** Draft v0.28 — one restore step and link recipients added to §1
-**Date:** 2026-12-03
+**Status:** Draft v0.29 — the Interface group and `interface-200` added to §3.1
+**Date:** 2026-12-06
 **Owner:** Pablo
 **Source baseline:** `Share Requirements` Google Doc (Aug 2021, last updated Nov 2022); PDF extract is in this repo's history.
 
@@ -225,6 +225,16 @@ User changes the model, not just the view of it, by hand or through the agent. B
 | Create | `create-310` | Agent write tools (NEW) | ⬜ | AI | `apps-t300`, `create-t300` | <a href="https://github.com/bldrs-ai/Share/issues/1919" target="_blank" rel="noopener noreferrer">#1919</a> |
 | Create | `create-320` | Generative model creation: engine selection (NEW) | ⬜ | AI | `create-t300` | <a href="https://github.com/bldrs-ai/Share/issues/1920" target="_blank" rel="noopener noreferrer">#1920</a> |
 
+#### Interface
+
+The app's own chrome: the bars, panels and drawers every other epic's features are reached through, the same on desktop and phone. It hosts features and owns none of them. Design: [interface-shell.md](new/interface-shell.md).
+
+**Status:** Spec landed 2026-12-06; nothing built. The new shell (`interface-200`) is planned as nine slices behind `?feature=shell2`, which implies `workspace`; the current workspace chrome (`open-200`) stays as it is until the new shell is default-on, then is deleted.
+
+| Verb | ID | Name | Status | Phase | Tracks | Issue |
+|---|---|---|---|---|---|---|
+| Interface | `interface-200` | The new app shell (NEW) | ⬜ | AI | — | <a href="https://github.com/bldrs-ai/Share/issues/2460" target="_blank" rel="noopener noreferrer">#2460</a> |
+
 ### 3.2 Tracks
 
 Each track has a tracking issue (the Issue column) that holds its status, its work items as sub-issues and its open decisions, and a long-form design doc. Tracks are named `<feature>-t<band><nn>` (provisional, 2026-11-18): the primary feature group and the band of the epics it mainly serves; the old `T<n>` numbers are in the ID lineage. T9 is bizdev's and keeps its number. How tracks are written down and tracked: [`design/tracks/tracks-rubric.md`](tracks/tracks-rubric.md). The Phase column also says how much of the MVP the track carries: *launch gate* means required; *polish* or *Post* means not load-bearing.
@@ -438,6 +448,7 @@ Standing convention (the original migration is done):
 
 # Changelog
 
+- **v0.29 (2026-12-06):** added the **Interface** verb group and epic `interface-200` The new app shell (<a href="https://github.com/bldrs-ai/Share/issues/2460" target="_blank" rel="noopener noreferrer">#2460</a>), stories <a href="https://github.com/bldrs-ai/Share/issues/2461" target="_blank" rel="noopener noreferrer">#2461</a>–<a href="https://github.com/bldrs-ai/Share/issues/2469" target="_blank" rel="noopener noreferrer">#2469</a>. The owner chose the code `interface-200` (2026-12-06): a new group, because the shell is chrome that hosts every group's features rather than a verb of its own, and the 2xx (MLP) band. It replaces the workspace chrome behind `?feature=shell2`; sessions, search and the assistant stay with `open-200`, `search-320` and `assist-310`. Design: [interface-shell.md](new/interface-shell.md); [snapshot](reqs/interface-200.md), [triage](reqs/interface-200-triage.md). No other IDs changed; §6.0 is unchanged.
 - **v0.28 (2026-12-03):** two cross-cutting rules in §1, from the owner's review of Track `open-t200`'s background sessions. (1) One restore step: a link, a load and a return to a kept model restore a model's view through the same step, a hard requirement with named exceptions ([model-display-controls.md §6.5](new/model-display-controls.md#65-reading-it-back--one-apply-step-for-a-link-a-load-and-a-return)). (2) Link recipients: someone signed out or without a workspace lands on what the sender saw, with a stripped-down workspace or none, folded into the workspace's progressive reveal ([reqs/workspace.md](reqs/workspace.md)). The View and Share status lines point at both. No IDs changed; §6.0 is unchanged.
 - **v0.27 (2026-12-02):** added epic `view-250` Walk through a model (<a href="https://github.com/bldrs-ai/Share/issues/2433" target="_blank" rel="noopener noreferrer">#2433</a>, owner's request): drop a person into the model and walk it in first person with WASD and mouse look, following floors and stopped by walls, E at IFC doors, and WASD in the orbit view too; stories <a href="https://github.com/bldrs-ai/Share/issues/2429" target="_blank" rel="noopener noreferrer">#2429</a>–<a href="https://github.com/bldrs-ai/Share/issues/2432" target="_blank" rel="noopener noreferrer">#2432</a>. An MLP-band hypothesis; `view-240` is skipped because it is an alias of `view-230`. Built in the same PR, all four stories ([street-view-walk.md](new/street-view-walk.md)). §6.0 is unchanged.
 - **v0.26 (2026-11-30):** placed formats and the Earth layer (owner's request, after evaluating VoxCity and VoxCityGML). §1 now says where a format goes (an Open epic when it brings its own audience, a task under `open-100` otherwise, no format track) and where a layer from another renderer goes (a View epic, with its renderer hosting in a track). Added epics `open-310` VoxCity (<a href="https://github.com/bldrs-ai/Share/issues/2399" target="_blank" rel="noopener noreferrer">#2399</a>, stories <a href="https://github.com/bldrs-ai/Share/issues/2400" target="_blank" rel="noopener noreferrer">#2400</a>, <a href="https://github.com/bldrs-ai/Share/issues/2401" target="_blank" rel="noopener noreferrer">#2401</a>), `open-320` CityGML and CityJSON (<a href="https://github.com/bldrs-ai/Share/issues/2402" target="_blank" rel="noopener noreferrer">#2402</a>) and `view-310` the Earth (<a href="https://github.com/bldrs-ai/Share/issues/2403" target="_blank" rel="noopener noreferrer">#2403</a>, story <a href="https://github.com/bldrs-ai/Share/issues/2404" target="_blank" rel="noopener noreferrer">#2404</a>), and Track `apps-t301` (<a href="https://github.com/bldrs-ai/Share/issues/2405" target="_blank" rel="noopener noreferrer">#2405</a>): Portal/NetGL guest renderers in the viewer, Cesium's Earth first, the drawing half of the apps architecture beside `apps-t300`'s tools. Design: [city-models.md](new/city-models.md), [apps-t301](tracks/apps-t301/README.md). §8 gains the city-generation app. All Pro-band hypotheses; §6.0 is unchanged.
