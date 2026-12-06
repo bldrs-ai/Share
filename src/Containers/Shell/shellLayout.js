@@ -146,6 +146,16 @@ export const PATH_CRUMB_MAX_WIDTH = '40%'
 export const LOAD_REPORT_WIDTH = 348
 
 
+/**
+ * The viewport height the load report's card leaves free, so on a short
+ * window it ends inside the viewport and scrolls inside (#2486 review): the
+ * top bar and the inset above it, the 4px BarDropdown hangs the card under
+ * the chip (one BAR_INSET), and two insets below the card. Its full log
+ * still caps itself at LOAD_REPORT_LOG_MAX_HEIGHT.
+ */
+export const LOAD_REPORT_VIEWPORT_MARGIN = TOP_BAR_HEIGHT_DESKTOP + (4 * BAR_INSET)
+
+
 /** The load report's label column (Model, Geometry, Units), from the mocks */
 export const LOAD_REPORT_LABEL_WIDTH = 72
 

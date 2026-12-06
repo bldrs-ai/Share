@@ -52,8 +52,16 @@ describe('LoadReport/loadReportLayout', () => {
   it('names units it doesn\'t know as the loader wrote them, and a count it couldn\'t read as ?', () => {
     const layout = loadReportLayout(['Total: 1.000s | vertices=? units=0.3048 m'])
     expect(layout.geometry).toBe('? vertices')
-    // The summary splits on spaces; a factor unit keeps its number.
-    expect(layout.units).toBe('0.3048')
+    // ShareIfcLoader writes a factor unit with a space; it is kept whole.
+    expect(layout.units).toBe('0.3048 m')
+  })
+
+  it('keeps a spaced value whole when another field follows it', () => {
+    const layout = loadReportLayout(
+      ['Total: 1.000s, 2 → 3 MB heap | vertices=12 units=0.3048 m triangles=4 engineWasmMb=7'])
+    expect(layout.units).toBe('0.3048 m')
+    expect(layout.geometry).toBe('4 triangles, 12 vertices')
+    expect(layout.total.memory).toBe('2 → 3 MB heap')
   })
 
   it('makes a stage-shaped line after Total a note', () => {

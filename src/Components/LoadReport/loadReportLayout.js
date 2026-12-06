@@ -95,16 +95,21 @@ export function loadReportLayout(lines) {
 
 
 /**
+ * A summary field: a key, `=`, then its value up to the next ` key=` or the
+ * end, so a value with a space in it is kept whole (ShareIfcLoader's
+ * `units=0.3048 m` for a model in neither metres nor millimetres).
+ */
+const SUMMARY_FIELD = /([^\s=]+)=(.*?)(?=\s+[^\s=]+=|\s*$)/g
+
+
+/**
  * @param {string|undefined} summary The Total line's text after ` | `
  * @return {object} its `key=value` fields
  */
 function summaryFields(summary) {
   const fields = {}
-  for (const token of (summary ?? '').split(/\s+/)) {
-    const eq = token.indexOf('=')
-    if (eq > 0) {
-      fields[token.slice(0, eq)] = token.slice(eq + 1)
-    }
+  for (const [, key, value] of (summary ?? '').matchAll(SUMMARY_FIELD)) {
+    fields[key] = value
   }
   return fields
 }

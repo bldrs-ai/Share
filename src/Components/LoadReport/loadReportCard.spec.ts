@@ -19,6 +19,8 @@ const SHELL2 = '?feature=shell2'
 const LOAD_REPORT_WIDTH = 348
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
+// A short desktop window, lower than the card with its full log open.
+const SHORT_VIEWPORT = {width: 1280, height: 420}
 
 
 /** Fail unless the new shell, not the old one, is on the page. */
@@ -101,5 +103,35 @@ describeMobileAndDesktop('Load report card (?feature=shell2)', (ff) => {
     await page.keyboard.press('Escape')
     await expect(card).toHaveCount(0)
     await expect(chip).toBeFocused()
+  })
+
+  test('on a short window the card ends inside it and scrolls to Copy report', async ({page, context}) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.setViewportSize(SHORT_VIEWPORT)
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    await page.getByTestId('TopBar2-Format').click()
+    const card = page.getByRole('dialog', {name: 'Load report'})
+    await expect(card).toBeVisible()
+    await card.getByTestId('LoadReportCard-FullToggle').click()
+    await expect(card.getByRole('region', {name: 'Full load report'})).toBeVisible()
+
+    // The dropdown is bounded by the viewport, not by its content.
+    const cardBox = await card.boundingBox()
+    if (!cardBox) {
+      throw new Error('no box')
+    }
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(SHORT_VIEWPORT.height)
+
+    // Copy report is reached by scrolling inside the card, and works.
+    const copy = card.getByTestId('LoadReportCard-Copy')
+    await copy.scrollIntoViewIfNeeded()
+    const copyBox = await copy.boundingBox()
+    if (!copyBox) {
+      throw new Error('no box')
+    }
+    expect(copyBox.y + copyBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height + BOX_TOLERANCE)
+    await copy.click()
+    await expect(copy).toHaveText('Report copied')
   })
 })

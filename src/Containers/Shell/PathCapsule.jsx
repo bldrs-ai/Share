@@ -11,7 +11,13 @@ import BarDropdown from './BarDropdown'
 import Capsule from './Capsule'
 import PropertiesButton from './PropertiesButton'
 import ShellChip from './ShellChip'
-import {LOAD_REPORT_WIDTH, PATH_CRUMB_MAX_WIDTH, PATH_DIVIDER_HEIGHT, PATH_DIVIDER_WIDTH} from './shellLayout'
+import {
+  LOAD_REPORT_VIEWPORT_MARGIN,
+  LOAD_REPORT_WIDTH,
+  PATH_CRUMB_MAX_WIDTH,
+  PATH_DIVIDER_HEIGHT,
+  PATH_DIVIDER_WIDTH,
+} from './shellLayout'
 import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
 import {PATH_DROPDOWN_ID, openingPathMode, pathDropdownMode, setPathMode} from './pathDropdownState'
 
@@ -248,7 +254,9 @@ function FormatChip() {
         onClose={() => setIsReportOpen(false)}
         id={LOAD_REPORT_ID}
         label='Load report'
-        sx={{width: LOAD_REPORT_WIDTH}}
+        // Bounded by the viewport, so the card (which scrolls inside)
+        // keeps Full report and Copy report on screen on a short window.
+        sx={{width: LOAD_REPORT_WIDTH, maxHeight: `calc(100dvh - ${LOAD_REPORT_VIEWPORT_MARGIN}px)`}}
         data-testid='TopBar2-LoadReport'
       >
         <LoadReportCard lines={loadReportLines}/>
