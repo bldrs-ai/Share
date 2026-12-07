@@ -137,6 +137,8 @@ describe('PathDropdown', () => {
       isModelReady: true,
       expandedElements: ['89', '112', '139'],
       expandedTypes: [],
+      collapsedElements: [],
+      collapsedTypes: [],
       selectedElement: null,
       selectedElements: [],
       selectedAnchorIds: [],
@@ -167,7 +169,8 @@ describe('PathDropdown', () => {
     expect(pathButton).toHaveAttribute('aria-expanded', 'true')
     expect(document.activeElement).toBe(searchField())
     expect(screen.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
-    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+    // Expanded by default (Follow-up T, #2533), past the opened ids.
+    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
     fireEvent.click(pathButton)
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
@@ -180,7 +183,7 @@ describe('PathDropdown', () => {
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
-    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
     expect(document.activeElement).not.toBe(searchField())
     expect(document.activeElement?.tagName).not.toBe('INPUT')
   })
@@ -292,9 +295,10 @@ describe('PathDropdown', () => {
       expect(up()).toHaveAccessibleName('Up to parent: Level 1')
       fireEvent.click(up())
       await settle()
-      // The parent is opened, so the element shows among its siblings.
+      // The parent is open (the tree opens expanded, Follow-up T), so the
+      // element shows among its siblings, with nothing written for it.
       expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
-      expect(useStore.getState().expandedElements).toContain('154')
+      expect(useStore.getState().expandedElements).not.toContain('154')
       fireEvent.click(up())
       fireEvent.click(up())
       act(() => up().focus())
@@ -466,10 +470,26 @@ describe('PathDropdown', () => {
     })
 
     it('filters the tree to the hits and the nodes down to them, in both tabs', async () => {
-      useStore.setState({isNavTreeVisible: true})
+      // The user closed the storey (Follow-up T: the tree opens expanded).
+      useStore.setState({isNavTreeVisible: true, collapsedElements: ['154']})
       await renderBar()
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+      act(() => useStore.setState({collapsedElements: []}))
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
+      act(() => useStore.setState({collapsedElements: ['154']}))
+      await settle()
       fireEvent.change(searchField(), {target: {value: 'together'}})
+      await settle()
+      // The filtered tree opens whole: the closed storey's hit shows.
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
+      // Its carets are its own, and leave the tree's expansion alone.
+      const building = within(document.querySelector('[data-node-label="Building"]'))
+      fireEvent.click(building.getByTestId('NavTreeNodeToggle'))
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building'])
+      expect(useStore.getState().collapsedElements).toEqual(['154'])
+      fireEvent.click(building.getByTestId('NavTreeNodeToggle'))
       await settle()
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
       fireEvent.click(screen.getByTestId('PathDropdown-Tab-Type'))
@@ -485,6 +505,7 @@ describe('PathDropdown', () => {
       await settle()
       // The tree's own expansion is back: the filter opened nothing of it.
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+      expect(useStore.getState().collapsedElements).toEqual(['154'])
     })
   })
 

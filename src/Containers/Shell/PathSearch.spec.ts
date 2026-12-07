@@ -88,6 +88,33 @@ async function treeRows(page: Page): Promise<string[]> {
 }
 
 
+/**
+ * @return the labels of every row of the dropdown's tree, drawn or not: the
+ *   tree is paged (Follow-up T, #2533), so its list is scrolled through and
+ *   each row read by its index
+ */
+async function allTreeRows(page: Page): Promise<string[]> {
+  return await page.getByTestId('PathDropdown').getByTestId('NavTreePanel').evaluate(async (tree) => {
+    const scroller = tree.firstElementChild as HTMLElement
+    const rows = new Map<number, string>()
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    for (let top = 0; ; top += scroller.clientHeight) {
+      scroller.scrollTop = top
+      await frame()
+      tree.querySelectorAll('[data-row-index]').forEach((row) => {
+        rows.set(Number(row.getAttribute('data-row-index')),
+          row.querySelector('[data-node-label]')?.getAttribute('data-node-label') ?? '')
+      })
+      if (top + scroller.clientHeight >= scroller.scrollHeight) {
+        break
+      }
+    }
+    scroller.scrollTop = 0
+    return [...rows.keys()].sort((a, b) => a - b).map((index) => rows.get(index) ?? '')
+  })
+}
+
+
 /** Open Momentum on its lower storey, cold. */
 async function openOnLowerStorey(page: Page) {
   await returningUserVisitsHomepageWaitForModel(page, SHELL2)
@@ -185,7 +212,7 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
       // The tree, filtered as the text is typed: the matches and the nodes
       // down to them, expanded, without Enter.
       await field.fill('together')
-      await expect.poll(async () => (await treeRows(page)).filter((row) => row === 'Together').length)
+      await expect.poll(async () => (await allTreeRows(page)).filter((row) => row === 'Together').length)
         .toBe(TOGETHER_COUNT)
       expect(new URL(page.url()).searchParams.get('q')).toBeNull()
       await field.fill('nothingmatches')
@@ -279,14 +306,14 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
     await expect(dropdown.getByTestId('NavTreePanel')).toBeVisible()
     const field = dropdown.getByRole('combobox')
 
-    // With nothing selected the tree opens collapsed to its root; the
-    // filter opens it down to the matches.
-    await expect.poll(() => treeRows(page)).toEqual(['Bldrs'])
+    // The tree, filtered to the Togethers by their start: an exact match
+    // would find nothing and say so instead. Counted over every row, as the
+    // tree is paged (Follow-up T).
     await field.fill(PARTIAL_QUERY)
-    // Opened down to the Togethers (how many rows are drawn is the
-    // virtualized list's, smaller on a phone; the list below counts them).
-    await expect.poll(async () => (await treeRows(page)).includes('Together')).toBe(true)
-    expect((await treeRows(page))[0]).toBe('Bldrs')
+    await expect.poll(async () => (await allTreeRows(page)).filter((row) => row === 'Together').length)
+      .toBe(TOGETHER_COUNT)
+    await expect(dropdown.getByTestId('PathDropdown-Note')).toHaveCount(0)
+    expect((await allTreeRows(page))[0]).toBe('Bldrs')
     expect(new URL(page.url()).searchParams.get('q')).toBeNull()
 
     // The list, the same hits, before Enter.
