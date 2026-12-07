@@ -213,7 +213,8 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     // The top bar's first capsule beside the open drawer is the path: since
     // Follow-up J (#2512) the Sessions toggle is not drawn while it is open.
     const path = page.getByTestId('TopBar2-Path')
-    expect(Math.abs(await leftOf(main) - SESSIONS_WIDTH)).toBeLessThanOrEqual(BOX_TOLERANCE)
+    // Polled: the column opens by a tween of its width (interface-shell.md §2.5).
+    await expect.poll(async () => Math.abs(await leftOf(main) - SESSIONS_WIDTH)).toBeLessThanOrEqual(BOX_TOLERANCE)
     const pathBefore = await leftOf(path)
     await dragBy(page, sessionsHandle, DRAG)
     await expect.poll(async () => (await sessions.boundingBox())?.width).toBe(SESSIONS_WIDTH + DRAG)

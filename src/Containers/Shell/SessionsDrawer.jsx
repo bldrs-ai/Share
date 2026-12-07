@@ -138,7 +138,10 @@ export default function SessionsDrawer() {
   const isMobile = useIsMobile()
   // A closing drawer stays drawn for the length of the tween, on a desktop
   // only: a phone's is the whole screen and goes at once.
-  const isLingering = useLingering(isOpen, isMobile || !canTween() ? 0 : SESSIONS_TWEEN_MS)
+  const isTweening = useTweening(isOpen, isMobile || !canTween() ? 0 : SESSIONS_TWEEN_MS)
+  const isLingering = isTweening && !isOpen
+  // The drawer's own width, which its right edge resizes (Follow-up I).
+  const width = useStore(sessionsDrawerWidthOf)
   const drawer = (isOpen || isLingering) ? <OpenSessionsDrawer/> : null
   // A lingering drawer is on its way out: it gives up focus as the close
   // commits and takes none back (`inert`). The top bar's Sessions button
@@ -163,9 +166,12 @@ export default function SessionsDrawer() {
     <Box
       sx={isMobile ? {display: 'contents'} : {
         'height': '100%',
-        'width': isOpen ? SESSIONS_DRAWER_WIDTH : 0,
-        'overflow': 'hidden',
-        'transition': `width ${SESSIONS_TWEEN_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+        'width': isOpen ? width : 0,
+        // Clipped and eased only for the length of an open or a close. At
+        // rest the column must follow a resize drag at once, and must not
+        // clip the drawer's resize handle, which straddles its right edge.
+        'overflow': isTweening ? 'hidden' : 'visible',
+        'transition': isTweening ? `width ${SESSIONS_TWEEN_MS}ms cubic-bezier(0.4, 0, 0.2, 1)` : 'none',
         '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
       }}
       data-testid='SessionsDrawer-Clip'
@@ -194,31 +200,32 @@ function canTween() {
 
 
 /**
- * True for `ms` after `isOn` falls, so what it shows can tween out before
- * it unmounts. With `ms` 0 it is never true: the fall is at once.
+ * True for `ms` after `isOn` changes, either way: the length of the tween
+ * the change starts. With `ms` 0 it is never true: the change is at once.
  *
  * @param {boolean} isOn
  * @param {number} ms
  * @return {boolean}
  */
-function useLingering(isOn, ms) {
+function useTweening(isOn, ms) {
   const [wasOn, setWasOn] = useState(isOn)
-  const [isLingering, setIsLingering] = useState(false)
+  const [isTweening, setIsTweening] = useState(false)
   // Derived during render, not in an effect: an effect would leave one
-  // commit between the fall and the linger, and the drawer would unmount
+  // commit between a close and the linger, and the drawer would unmount
   // and mount again in it.
   if (isOn !== wasOn) {
     setWasOn(isOn)
-    setIsLingering(!isOn && ms > 0)
+    setIsTweening(ms > 0)
   }
   useEffect(() => {
-    if (!isLingering) {
+    if (!isTweening) {
       return undefined
     }
-    const timer = setTimeout(() => setIsLingering(false), ms)
+    const timer = setTimeout(() => setIsTweening(false), ms)
     return () => clearTimeout(timer)
-  }, [isLingering, ms])
-  return isLingering && !isOn
+    // `isOn` too: a change made mid-tween starts the time over.
+  }, [isTweening, isOn, ms])
+  return isTweening
 }
 
 
