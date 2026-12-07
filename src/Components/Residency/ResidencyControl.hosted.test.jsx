@@ -5,6 +5,8 @@ import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import {DEFAULT_COLOR} from '../../model/flatMeshToBatchedModel'
 import {activeColorMode} from '../../viewer/display/colorMode'
+import Cookies from 'js-cookie'
+import {getRenderMode, setRenderMode} from '../../privacy/preferences'
 import ResidencyControl from './ResidencyControl'
 
 
@@ -112,5 +114,49 @@ describe('ResidencyControl, hosted by the new shell', () => {
     expect(onHostClose).not.toHaveBeenCalled()
     fireEvent.click(within(host).getByTestId('display-render'))
     expect(onHostClose).toHaveBeenCalledTimes(1)
+  })
+
+  // #2535: the look's Neutral / Flat moved here from the Profile menu,
+  // grouped with Render....
+  describe('the render look', () => {
+    beforeEach(() => {
+      Cookies.remove('preferences.renderMode')
+    })
+
+    it('is offered with the look on, as radios just before Render..., Neutral by default', () => {
+      mockIsLookOn = true
+      act(() => useStore.setState({model: colorOnlyModel()}))
+      renderHosted(host)
+      const group = within(host).getByRole('radiogroup', {name: 'Render'})
+      expect(within(group).getByRole('radio', {name: 'Neutral'})).toBeChecked()
+      expect(within(group).getByRole('radio', {name: 'Flat'})).not.toBeChecked()
+      // Grouped with Render...: the button follows the group directly.
+      expect(group.nextElementSibling).toBe(within(host).getByTestId('display-render'))
+    })
+
+    it('applies a choice to the viewer and keeps it in the same cookie', () => {
+      mockIsLookOn = true
+      const viewer = {applyLook: jest.fn()}
+      act(() => useStore.setState({model: colorOnlyModel(), viewer}))
+      renderHosted(host)
+      fireEvent.click(within(host).getByRole('radio', {name: 'Flat'}))
+      expect(viewer.applyLook).toHaveBeenCalledWith('flat')
+      expect(getRenderMode()).toBe('flat')
+      expect(within(host).getByRole('radio', {name: 'Flat'})).toBeChecked()
+    })
+
+    it('shows the stored choice', () => {
+      mockIsLookOn = true
+      setRenderMode('flat')
+      act(() => useStore.setState({model: colorOnlyModel()}))
+      renderHosted(host)
+      expect(within(host).getByRole('radio', {name: 'Flat'})).toBeChecked()
+    })
+
+    it('is not offered with the look off (disableLook)', () => {
+      act(() => useStore.setState({model: colorOnlyModel()}))
+      renderHosted(host)
+      expect(within(host).queryByRole('radiogroup', {name: 'Render'})).toBeNull()
+    })
   })
 })

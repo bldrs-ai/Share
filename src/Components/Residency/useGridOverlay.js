@@ -35,7 +35,9 @@ function whenIdle(fn) {
  * (gridMode.js#modelCanFetchGrid: a GLB cache hit, a mesh format).
  *
  * When: at once when `now` (the Display menu is open, so its switch doesn't
- * wait); otherwise, while `wanted` (the grid axis on, its default), once
+ * wait); otherwise, while `wanted` (always, from ResidencyControl: off by
+ * default since #2535, the read is still what says whether the model has a
+ * grid and so whether its switch is offered), once
  * `ready` (the model is in the scene and its link applied: CadView's
  * `isModelReady`) and the page is idle. So the read every IFC load now makes
  * is never on the load's path. It can't delay the model, and a slow or failed

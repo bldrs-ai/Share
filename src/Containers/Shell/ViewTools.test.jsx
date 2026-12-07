@@ -168,6 +168,15 @@ describe('ViewTools', () => {
     expect(screen.getByTestId('VisionMenu-Display')).not.toHaveAttribute('aria-disabled')
   })
 
+  // #2535: View cube first, then the Display menu's rows (Grid first there).
+  it('puts the View cube switch above the Display menu\'s rows', () => {
+    renderShell()
+    act(() => useStore.setState({viewCard: VIEW_CARD_DISPLAY}))
+    const viewCube = screen.getByTestId('ViewCard-ViewCube')
+    const body = screen.getByTestId('ViewCard-DisplayBody')
+    expect(viewCube.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('closes the card when the owner asks (Display\'s Render...)', () => {
     renderShell()
     act(() => useStore.setState({viewCard: VIEW_CARD_DISPLAY}))

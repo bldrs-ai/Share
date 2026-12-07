@@ -31,7 +31,7 @@ const SETTLE_POLL_MS = 100
 // shellLayout.js#sessionsDrawerMetrics, per form factor.
 const METRICS = {
   desktop: {
-    text: 13, title: 13, small: 12,
+    text: 15, title: 15, small: 12,
     actionRow: 28, groupRow: 26, sessionRow: 28, modelRow: 26,
     modelIcon: 14, countIcon: 12, caret: 16,
   },

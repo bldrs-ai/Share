@@ -177,6 +177,12 @@ export default function createShellSlice(set) {
     // VIEW_CARD_DISPLAY or null. A card above the bar on a desktop; on a
     // phone the panel of the same id follows it (Shell/ViewTools.jsx).
     viewCard: null,
+    // Where the open view card reaches into the window (Follow-up U,
+    // #2535): `{fromRight, fromBottom}` in px from the window's right and
+    // bottom edges to the card's left and top edges, measured
+    // (Shell/viewMenuEdge.js), or null while no card or Cut/Display sheet is
+    // open. The ViewCube keeps clear of it (ViewCube/viewCubePlacement.js).
+    viewMenuEdge: null,
     // The Sessions drawer (§2.5, Slice 6): open or closed, starting closed
     // on both form factors. Its search text and whether Recents is collapsed
     // live here too, not in the drawer, so closing it, or a resize that
@@ -304,6 +310,15 @@ export default function createShellSlice(set) {
 
     // VIEW_CARD_CUT, VIEW_CARD_DISPLAY or null: one card at a time.
     setViewCard: (card) => set(() => ({viewCard: card})),
+
+    // `{fromRight, fromBottom}` or null; an equal edge keeps the object, so a
+    // measure that found nothing new re-renders no reader.
+    setViewMenuEdge: (edge) => set((state) => {
+      const prev = state.viewMenuEdge
+      const isSame = (prev === null && edge === null) ||
+        (prev !== null && edge !== null && prev.fromRight === edge.fromRight && prev.fromBottom === edge.fromBottom)
+      return isSame ? {} : {viewMenuEdge: edge}
+    }),
 
     setIsSessionsDrawerOpen: (is) => set(() => ({isSessionsDrawerOpen: is})),
     setLandingStage: (stage) => set(() => ({landingStage: stage})),

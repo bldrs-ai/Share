@@ -313,7 +313,7 @@ export class ShareViewer {
     const scene = this.context.getScene()
     const camera = this.context.getCamera()
     // The whole §6e look — PBR materials + gradient studio IBL + tone-mapping
-    // + retuned lights + AO + the Neutral/Flat profile toggle — is one
+    // + retuned lights + AO + the Display menu's Neutral/Flat choice — is one
     // decision, `isLookOn()` (lookMode.js): on by default, off with
     // `?feature=disableLook` or the `disableLook` rollback.
     //   · look ON: leave `outputColorSpace` at the r184 default (SRGBColorSpace)
@@ -739,7 +739,8 @@ export class ShareViewer {
    * Apply a named render "look" (LOOKS key) live: tone-mapping operator, IBL
    * source + intensity, the three scene lights, and look-managed model
    * material roughness/metalness. Scene background is owned by the day/night
-   * theme, not the look, so it's untouched. Toggled from the profile menu and
+   * theme, not the look, so it's untouched. Chosen in the Display menu
+   * (Residency/LookChoice.jsx; the Profile menu until #2535) and
    * applied on viewer init with the persisted choice; falls back to
    * DEFAULT_LOOK for an unknown name. No-ops when the look is already current —
    * the boot constants (scene.js/flatMesh/env-intensity) all derive from

@@ -28,6 +28,11 @@ jest.mock('../../app/accountUsage', () => ({
   ...jest.requireActual('../../app/accountUsage'),
   setUsageReportsPreference: jest.fn(),
 }))
+let mockIsLookOn = false
+jest.mock('../../model/lookMode', () => ({
+  ...jest.requireActual('../../model/lookMode'),
+  isLookOn: () => mockIsLookOn,
+}))
 jest.mock('../../app/navigate', () => ({
   ...jest.requireActual('../../app/navigate'),
   reloadAfterCacheClear: jest.fn(),
@@ -245,6 +250,20 @@ describe('ProfileControl', () => {
     expect(dayTheme).toBeInTheDocument()
     expect(nightTheme).toBeInTheDocument()
     expect(systemTheme).toBeInTheDocument()
+  })
+
+
+  // #2535: the look's Neutral / Flat moved to the Display menu
+  // (Residency/LookChoice.jsx), in both shells.
+  it('has no render look items, even with the look on', async () => {
+    mockIsLookOn = true
+    mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
+    const {findByTestId, findByText, queryByText, queryByTestId} = render(<LoginMenu/>, {wrapper: RouteThemeCtx})
+    fireEvent.click(await findByTestId('control-button-profile'))
+    expect(await findByText('Night theme')).toBeInTheDocument()
+    expect(queryByText('Neutral render')).toBeNull()
+    expect(queryByText('Flat render')).toBeNull()
+    expect(queryByTestId('control-button-profile-menu-item-rendermode-neutral')).toBeNull()
   })
 
 

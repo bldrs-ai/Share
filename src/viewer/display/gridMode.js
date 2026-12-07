@@ -11,18 +11,22 @@ import {requestPaint} from '../three/renderDemand'
 /**
  * gridMode — the `grid` axis of the display-override stack: the model's
  * IfcGrid axes drawn as lines (view-140, Share#2421). Model scope, a boolean,
- * ON by default (the owner, on #2424's preview), so only the user's turning
- * it off is written: `#d:grid=0` (Residency/displayHash.js). A `grid=1` from
- * before the flip still reads, as on.
+ * OFF by default (the owner, on #2535; it was on from #2424's preview until
+ * then), so only the user's turning it on is written: `#d:grid=1`
+ * (Residency/displayHash.js). A `grid=0` from the on-by-default days still
+ * reads, as off, and a link with no term opens with the grid off.
  *
  * **Where the lines come from.** Conway's `GetGridAxes`, through the model's
  * engine (`engine.gridAxes()`, `capabilities.gridAxes`), read once per model
  * and kept. Never in the load's stream: grids are not meshes, and Conway
- * keeps them out of every mesh output. With the axis on by default every IFC
- * load reads them, so the read waits until the model is ready and the page
- * is idle (Residency/useGridOverlay.js#useGridAxes): it can never hold up the
- * model, and a failed read only costs the grid. The Display menu opening
- * reads at once, so its switch doesn't wait for idle time.
+ * keeps them out of every mesh output. Every IFC load still reads them, off
+ * or on, since the read is what says whether the model has a grid and so
+ * whether the Display menu offers its switch; it waits until the model is
+ * ready and the page is idle (Residency/useGridOverlay.js#useGridAxes), so
+ * it can never hold up the model, and a failed read only costs the grid.
+ * The Display menu opening reads at once, so its switch doesn't wait for
+ * idle time. The lines themselves are built only while the grid is on
+ * (useGridOverlay), so an off grid costs the read alone.
  *
  * **Where they go.** Their own `LineSegments` at the scene root, beside the
  * model, never under it. Under the model they would be in everything that
@@ -47,7 +51,7 @@ import {requestPaint} from '../three/renderDemand'
  * no axis (a gridless IFC, any STEP). The Display menu then shows no switch,
  * nothing is drawn, and the axis resolves to its default whatever the stack
  * says (DisplayController.js#resolvedAppearance), so it neither lights the
- * Display button nor writes a term: a `#d:grid=0` link on such a model is
+ * Display button nor writes a term: a `#d:grid=1` link on such a model is
  * dropped at the next write. For a gridless file that is known only once
  * the read has answered ({@link modelOffersGrid}).
  */
@@ -63,8 +67,8 @@ function noRaycast() {
 }
 
 
-/** The axis' default: grids shown, where the model has one. */
-export const GRID_DEFAULT = true
+/** The axis' default: grids hidden (the owner, #2535); the switch turns them on. */
+export const GRID_DEFAULT = false
 
 
 /**
@@ -76,7 +80,7 @@ export const GRID_COLOR = '#9e9e9e'
 
 /**
  * @param {*} grid an axis value
- * @return {boolean} whether it shows the grid: anything but an explicit off
+ * @return {boolean} whether it shows the grid: only an explicit on
  */
 export function gridOrDefault(grid) {
   return typeof grid === 'boolean' ? grid : GRID_DEFAULT

@@ -8,7 +8,7 @@ import {useHostRef, useViewHosts} from './viewHosts'
 /**
  * A card's body, on a desktop card or a phone sheet: the element its
  * content's owner draws into (viewHosts.jsx), plus, in Display, the
- * ViewCube switch.
+ * ViewCube switch, first (#2535), above the Display menu's rows.
  *
  * The ViewCube switch is here per open decision D7 (§7): the old shell's
  * toggle is ElementsControl's view-cube button, which the new shell doesn't
@@ -29,11 +29,12 @@ export default function ViewCardBody({card}) {
   if (card === VIEW_CARD_CUT) {
     return <Box ref={cutRef} data-testid='ViewCard-CutBody'/>
   }
+  // View cube first, then the Display menu's rows, whose first is Grid (the
+  // owner's order, #2535: View cube, then Grid, then the rest as they were).
   return (
     <>
-      <Box ref={displayRef} data-testid='ViewCard-DisplayBody'/>
       {canToggleViewCube && (
-        <Box sx={{px: 2, pb: 1}}>
+        <Box sx={{px: 2, pt: 1}}>
           <FormControlLabel
             control={
               <Switch
@@ -47,6 +48,7 @@ export default function ViewCardBody({card}) {
           />
         </Box>
       )}
+      <Box ref={displayRef} data-testid='ViewCard-DisplayBody'/>
       {(!isDisplayOffered && !canToggleViewCube) && (
         <Typography variant='body2' color='text.secondary' sx={{p: 2}}>
           Nothing to adjust here now.

@@ -1,11 +1,12 @@
-import React, {ReactElement, useRef} from 'react'
+import React, {ReactElement, useRef, useState} from 'react'
 import {Box, Paper} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
-import {SHEET_FULL, SHEET_HALF} from '../../store/ShellSlice'
+import {SHEET_FULL, SHEET_HALF, VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import PanelHeader from './PanelHeader'
 import {PANELS, isPanelOn} from './panels'
 import {SHEET_DRAG_THRESHOLD, SHEET_HALF_HEIGHT, SHELL_MOTION_MS} from './shellLayout'
+import {useViewMenuEdge} from './viewMenuEdge'
 
 
 /**
@@ -30,6 +31,11 @@ export default function PanelSheet() {
 }
 
 
+// The view menu's sheets: the ViewCube moves up above them (Follow-up U,
+// #2535; Components/ViewCube/viewCubePlacement.js).
+const VIEW_MENU_SHEETS = new Set([VIEW_CARD_CUT, VIEW_CARD_DISPLAY])
+
+
 /**
  * @property {string} id The registry id of the panel shown
  * @return {ReactElement|null}
@@ -41,6 +47,8 @@ function Sheet({id}) {
   const sheetHeight = useStore((state) => state.sheetHeight)
   const setSheetHeight = useStore((state) => state.setSheetHeight)
   const dragY = useRef(null)
+  const [sheetEl, setSheetEl] = useState(null)
+  useViewMenuEdge(VIEW_MENU_SHEETS.has(id) && isOn ? sheetEl : null)
   if (!isOn) {
     return null
   }
@@ -64,6 +72,7 @@ function Sheet({id}) {
   const radius = `${theme.shape.borderRadius}px`
   return (
     <Paper
+      ref={setSheetEl}
       component='section'
       role='region'
       aria-label={title}

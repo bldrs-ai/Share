@@ -9,8 +9,8 @@ import {captureRenderedFrame, clearOpfs, homepageSetup, setIsReturningUser} from
 /**
  * The Display menu's Grid switch (view-140, Share#2421): the model's IfcGrid
  * axes, read from the engine on demand (conway's `GetGridAxes`) and drawn as
- * lines beside the model (viewer/display/gridMode.js), on by default, and
- * carried in the link as `#d:grid=0` once the user turns it off.
+ * lines beside the model (viewer/display/gridMode.js), off by default since
+ * #2535, and carried in the link as `#d:grid=1` once the user turns it on.
  *
  * Asserted against the scene and the screen, per `residencySlider.spec.ts`:
  * the overlay's segments are read off the scene the renderer draws, and the
@@ -103,11 +103,11 @@ describeMobileAndDesktop('Display menu: grid', () => {
     await setupVirtualPathIntercept(page, MODEL, '')
   })
 
-  test('shows the model\'s grid on load, and turns it off and on again, on screen and in the link', async ({page}) => {
+  test('opens with the grid off, and turns it on and off again, on screen and in the link', async ({page}) => {
     await page.goto(MODEL)
     await waitForModelReady(page)
-    // On by default: drawn with the menu never opened, and nothing in the link.
-    await expect.poll(() => gridPointsInScene(page)).toBe(GRID_POINTS)
+    // Off by default (#2535): nothing drawn, nothing in the link.
+    expect(await gridPointsInScene(page)).toBeNull()
     expect(await displayToken(page)).toBeNull()
 
     const toggle = page.getByTestId('grid-toggle').locator('input')
@@ -115,20 +115,23 @@ describeMobileAndDesktop('Display menu: grid', () => {
     // the Display button tints the model as hovered (#2425; 0.135 of the
     // cells, with no grid involved), and it stays there for every capture
     // below.
-    await withDisplayMenu(page, () => expect(toggle).toBeChecked())
-    const withGrid = await captureRenderedFrame(page)
-
-    await withDisplayMenu(page, () => toggle.uncheck())
-    await expect.poll(() => gridPointsInScene(page)).toBeNull()
-    await expect.poll(() => displayToken(page)).toBe('d:grid=0')
-    // The lines are gone from the screen.
-    expect(changedCells(withGrid, await captureRenderedFrame(page))).toBeGreaterThan(0)
+    await withDisplayMenu(page, async () => {
+      await expect(toggle).toBeEnabled()
+      await expect(toggle).not.toBeChecked()
+    })
+    const withoutGrid = await captureRenderedFrame(page)
 
     await withDisplayMenu(page, () => toggle.check())
     await expect.poll(() => gridPointsInScene(page)).toBe(GRID_POINTS)
+    await expect.poll(() => displayToken(page)).toBe('d:grid=1')
+    // The lines are on the screen.
+    expect(changedCells(withoutGrid, await captureRenderedFrame(page))).toBeGreaterThan(0)
+
+    await withDisplayMenu(page, () => toggle.uncheck())
+    await expect.poll(() => gridPointsInScene(page)).toBeNull()
     await expect.poll(() => displayToken(page)).toBeNull()
-    // And back: the frame is the one with the grid, exactly.
-    expect(changedCells(withGrid, await captureRenderedFrame(page))).toBe(0)
+    // And back: the frame is the one without the grid, exactly.
+    expect(changedCells(withoutGrid, await captureRenderedFrame(page))).toBe(0)
   })
 
   test('a #d:grid=0 link opens with the grid off and the switch off', async ({page}) => {
@@ -144,7 +147,7 @@ describeMobileAndDesktop('Display menu: grid', () => {
 
   // Its own test, so it is a fresh parse: a second load in one context is a
   // GLB cache hit, which offers no grid (the test below).
-  test('a grid=1 link written before the default flipped still opens with the grid', async ({page}) => {
+  test('a grid=1 link opens with the grid', async ({page}) => {
     await page.goto(`${MODEL}#d:grid=1`)
     await waitForModelReady(page)
     await expect.poll(() => gridPointsInScene(page)).toBe(GRID_POINTS)
@@ -152,7 +155,7 @@ describeMobileAndDesktop('Display menu: grid', () => {
 
   // The decision for a GLB cache hit (gridMode.js header): the artifact
   // carries no grid and the engine is gone, so there is no switch and nothing
-  // is drawn, even with the grid on by default (#2426 is the follow-up).
+  // is drawn (#2426 is the follow-up).
   test('a GLB cache hit offers no grid switch', async ({page}) => {
     const glbLogs = captureGlbLogs(page)
     await page.goto(`${MODEL}?feature=glbVerbose`)

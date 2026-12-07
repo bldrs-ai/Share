@@ -1,6 +1,7 @@
 /**
  * §6e render "looks" — named, user-selectable full render configurations,
- * toggled from the profile menu (ProfileControl) and persisted like the
+ * chosen in the Display menu (Residency/LookChoice.jsx; the Profile menu
+ * until #2535) and persisted like the
  * day/night theme. Each entry is a complete set of values applied live by
  * `ShareViewer.applyLook`. Two ship today:
  *
