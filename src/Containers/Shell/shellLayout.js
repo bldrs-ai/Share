@@ -324,12 +324,19 @@ export const SESSIONS_SEARCH_PAD = 4
 
 /**
  * The floating chat's height on a desktop (§2.6 gives its width, 440px,
- * not its height). The tallest of the shell's other floating surfaces is
- * the 420px path dropdown; the chat takes PANEL_WIDTH_MAX's 560px so a
- * reply and the input fit together, and never more than the space between
- * the bars.
+ * not its height): the whole space between the bars, less a BAR_INSET
+ * above and below, so a reply's bubbles show whole (the owner, #2501;
+ * Follow-up H). It was a fixed 560px, which cut the upper bubbles off
+ * while the screen above was free. The frame is anchored to the bottom
+ * bar, so its top lands one inset under the top bar. There is no stored
+ * height: the chat resizes only in width.
+ *
+ * @param {{top: number, bottom: number}} bars barHeights' for a desktop
+ * @return {string} a CSS length, against the shell's scene
  */
-export const CHAT_FLOAT_HEIGHT = 560
+export function chatFloatHeight(bars) {
+  return `calc(100% - ${bars.top + bars.bottom + (2 * BAR_INSET)}px)`
+}
 
 
 /**

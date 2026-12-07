@@ -1,5 +1,5 @@
 import {v4 as uuid} from 'uuid'
-import {sessionSummary} from '../../Containers/Shell/chatState'
+import {sessionSummary, storedSessionLabel} from '../../Containers/Shell/chatState'
 import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
 import {currentModelPathOf} from '../Workspace/useRecordOpenedModel'
@@ -530,13 +530,16 @@ export function deleteAssistSession(sessionKey) {
  * The saved chats of a sign-in scope, newest first, for the Sessions
  * drawer: the index's rows (assistSessions.js). Reads only, so it can run
  * while the drawer renders; {@link adoptSavedAssistChats} writes the rows
- * of logs that have none.
+ * of logs that have none. A label stored before #2501 can hold a link's
+ * markup, so each is read as text here (chatState.js#storedSessionLabel)
+ * rather than rewritten in storage.
  *
  * @param {string} scope
  * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt}`
  */
 export function listSavedAssistChats(scope) {
   return listAssistSessions({scope, adopt: () => undefined})
+    .map((row) => ({...row, summary: storedSessionLabel(row.summary)}))
 }
 
 

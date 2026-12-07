@@ -164,6 +164,19 @@ export const SCRIPT = {
    * @return the reply that links it
    */
   mentionReply: (ref: string) => `The first one is [Together](ref:${ref}). Not this one: [Ghost](ref:${GHOST_REF}).`,
+  /**
+   * As mentionPrompt, but the reply opens with the chip, as the owner's
+   * did in #2501, whose label read as markup in the Sessions drawer. Holds
+   * mentionPrompt, so it runs the same query first.
+   */
+  mentionFirstPrompt: 'mention a proxy first',
+  /**
+   * @param ref the ref the query returned
+   * @return the reply, opening with the chip
+   */
+  mentionFirstReply: (ref: string) => `[Together](ref:${ref}) is an IFC building element proxy.`,
+  /** What the chip and a saved chat's label say about mentionFirstReply. */
+  mentionFirstSummary: 'Together is an IFC building element proxy.',
   /** Any other prompt gets this, as the old bot mock did. */
   fallback: 'Test received.',
   queryType: 'IfcBuildingElementProxy',
@@ -194,10 +207,11 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
   const last = messages[messages.length - 1]
   if (last?.role === 'tool') {
     const result = parseJson(last.content)
-    const isMention = messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(SCRIPT.mentionPrompt))
-    if (isMention && Array.isArray(result?.items)) {
+    const asked = (text: string) => messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(text))
+    if (asked(SCRIPT.mentionPrompt) && Array.isArray(result?.items)) {
       const [first] = result.items as Array<{ref: string}>
-      return {chunks: textReply(SCRIPT.mentionReply(first.ref), 6), delayMs: 0}
+      const reply = asked(SCRIPT.mentionFirstPrompt) ? SCRIPT.mentionFirstReply(first.ref) : SCRIPT.mentionReply(first.ref)
+      return {chunks: textReply(reply, 6), delayMs: 0}
     }
     if (Array.isArray(result?.items)) {
       const refs = (result.items as Array<{ref: string}>).map(({ref}) => ref)

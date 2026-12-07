@@ -11,6 +11,9 @@ export const ASSISTANT_NAME = 'bld'
 /** A bubble's widest, as a share of the message list, from the mocks. */
 const BUBBLE_MAX_WIDTH = '86%'
 
+// A bubble with its reply's feedback note open (FeedbackNote.jsx).
+const WITH_NOTE = '&:has([data-testid="Feedback-Note"])'
+
 
 /**
  * One message in the new shell's chat (design/new/interface-shell.md §2.6,
@@ -24,11 +27,18 @@ const BUBBLE_MAX_WIDTH = '86%'
  * The body keeps the test id BotChat gives each kind (`testId`), so a reply,
  * an error and a notice are found the same way in either shell.
  *
+ * A rated reply's thumbs (ReplyFeedback.jsx) come as `footer` and are drawn
+ * inside the bubble, in a row under the text, always shown (the owner,
+ * #2501; interface-shell.md "Follow-up H"). The note a thumb opens is the
+ * footer's too, so it opens in the bubble, which then takes its widest so
+ * the note's field and buttons have the room they had under it.
+ *
  * @property {object} message the chat's `{kind, text}`
  * @property {string} [testId] the body's test id
+ * @property {ReactElement} [footer] drawn in the bubble under the text
  * @return {ReactElement}
  */
-export default function HostedMessage({message, testId}) {
+export default function HostedMessage({message, testId, footer = null}) {
   const theme = useTheme()
   const isUser = message.kind === 'user'
   // The model's replies are Markdown; the user's own words, the panel's
@@ -54,6 +64,8 @@ export default function HostedMessage({message, testId}) {
           backgroundColor: isUser ? theme.palette.background.paper : theme.palette.secondary.workspacePaper,
           color: theme.palette.text.primary,
           overflowWrap: 'anywhere',
+          // The open feedback note (FeedbackNote.jsx) widens the bubble.
+          [WITH_NOTE]: {width: BUBBLE_MAX_WIDTH},
         }}
         data-testid='HostedMessage-Bubble'
       >
@@ -75,6 +87,13 @@ export default function HostedMessage({message, testId}) {
                 errors are the panel's own text and hold none. */}
             {isUser ? <MentionText text={message.text} modelRoute={message.modelRoute}/> : message.text}
           </Typography>
+        )}
+        {footer && (
+          // The small icon buttons' own padding would push their glyphs in
+          // from the text's edge; the negative margin lines them up with it.
+          <Box sx={{mt: 0.25, ml: -0.75, mb: -0.5}} data-testid='HostedMessage-Footer'>
+            {footer}
+          </Box>
         )}
       </Box>
     </Box>

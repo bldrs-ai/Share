@@ -8,9 +8,11 @@ import {
   chatEscapeStep,
   chatFrameView,
   chatFullSceneRight,
+  linksAsText,
   modelChoiceLabel,
   replySummary,
   sessionSummary,
+  storedSessionLabel,
 } from './chatState'
 
 
@@ -101,6 +103,64 @@ describe('chatState', () => {
       expect(label).toHaveLength(limit)
       expect(label.endsWith('…')).toBe(true)
       expect(label.startsWith('You: ')).toBe(true)
+    })
+  })
+
+  // #2501: a reply or a user message that opens with an element chip read
+  // as raw markup in the Sessions drawer and the chip.
+  describe('links read as their text (Follow-up H)', () => {
+    const REF = 'ref:g2O2Fr$t4X7Zf8NOew3FLOH'
+
+    it('reads an element ref link, any other link and an image as their text', () => {
+      expect(linksAsText(`[Together](${REF}) is a proxy`)).toBe('Together is a proxy')
+      expect(linksAsText('[Together](ref:e123) and [the docs](https://example.com/a_(b)) here'))
+        .toBe('Together and the docs here')
+      expect(linksAsText('![a plan](https://example.com/p.png) of it')).toBe('a plan of it')
+      expect(linksAsText('no links [here] or (there)')).toBe('no links [here] or (there)')
+    })
+
+    it('labels a reply that starts with an element chip by the chip\'s label', () => {
+      const messages = [{kind: 'assistant', text: `[Together](ref:e123) is an IFC **building element proxy**`}]
+      expect(replySummary(messages)).toBe('Together is an IFC building element proxy')
+      expect(sessionSummary(messages)).toBe('Together is an IFC building element proxy')
+    })
+
+    it('labels a user message with a mention by the mention\'s label', () => {
+      expect(sessionSummary([{kind: 'user', text: `What is [Wand-036](${REF}) made of?`}]))
+        .toBe('You: What is Wand-036 made of?')
+    })
+
+    it('reads a plain Markdown link as its text, in a reply and a user message', () => {
+      expect(replySummary([{kind: 'assistant', text: 'See [the IFC spec](https://example.com/ifc) for it'}]))
+        .toBe('See the IFC spec for it')
+      expect(sessionSummary([{kind: 'user', text: '[this page](https://example.com/x) says so'}]))
+        .toBe('You: this page says so')
+    })
+
+    it('cuts after taking the markup off, so a cut never lands inside a link', () => {
+      const limit = 12
+      const text = `[Together](${REF}) is an IFC building element proxy`
+      const reply = replySummary([{kind: 'assistant', text}], limit)
+      expect(reply).toBe('Together is…')
+      expect(reply).toHaveLength(limit)
+      const mine = sessionSummary([{kind: 'user', text}], limit)
+      expect(mine).toBe('You: Togeth…')
+      expect(mine).not.toContain('[')
+    })
+
+    it('leaves text with no link as before', () => {
+      expect(replySummary([{kind: 'assistant', text: '## **On top**, as usual'}])).toBe('On top, as usual')
+      expect(sessionSummary([{kind: 'user', text: '  two   words'}])).toBe('You: two words')
+    })
+
+    it('reads a label stored before the fix as text, a link the ellipsis cut included', () => {
+      expect(storedSessionLabel('[Together](ref:e…')).toBe('Together…')
+      expect(storedSessionLabel('[Toget…')).toBe('Toget…')
+      expect(storedSessionLabel(`You: what is [Wand-036](${REF}) made…`)).toBe('You: what is Wand-036 made…')
+      expect(storedSessionLabel('[Together](ref:e123) is an IFC buil…')).toBe('Together is an IFC buil…')
+      // A label written since is already text, and stays as it is.
+      expect(storedSessionLabel('Together is an IFC buil…')).toBe('Together is an IFC buil…')
+      expect(storedSessionLabel('You: two words')).toBe('You: two words')
     })
   })
 
