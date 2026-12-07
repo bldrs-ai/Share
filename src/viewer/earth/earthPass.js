@@ -2,13 +2,14 @@ import {Pass} from 'postprocessing'
 import {
   Color, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Uniform, WebGLRenderTarget,
 } from 'three'
-import {localNoonMs, monthBlendOf, subsolarDirection} from './cesiumGuestView'
+import {localNoonMs, monthBlendOf} from './cesiumGuestView'
 
 
-// The world origin's ECEF x and y: the translation column of a column-major
-// Matrix4's elements.
+// The world origin's ECEF x, y and z: the translation column of a
+// column-major Matrix4's elements.
 const ECEF_X = 12
 const ECEF_Y = 13
+const ECEF_Z = 14
 
 
 /**
@@ -119,20 +120,20 @@ export class EarthPass extends Pass {
    */
   render(renderer, inputBuffer) {
     const camera = this.cameraRef
-    // The sun at the site's local noon today (cesiumGuestView.js#localNoonMs),
-    // not the clock's: by night the Earth under the model is black. It changes
-    // once a day, so a still camera's view stays the same and the guest
-    // settles (every guest frame asks for a paint under render on demand).
     const worldToEcef = this.worldToEcef()
-    const siteLng = Math.atan2(worldToEcef.elements[ECEF_Y], worldToEcef.elements[ECEF_X])
-    const sunAt = localNoonMs(Date.now(), siteLng)
+    const e = worldToEcef.elements
+    const site = [e[ECEF_X], e[ECEF_Y], e[ECEF_Z]]
+    // The month's imagery for the site's local date (noon, so it changes once
+    // a day and a still camera's guest settles: every guest frame asks for a
+    // paint under render on demand).
+    const dayAt = localNoonMs(Date.now(), Math.atan2(site[1], site[0]))
     camera.updateMatrixWorld()
     // Cesium sizes its frame in its page's pixels and ignores devicePixelRatio
     // (CesiumGuestAPI.md, "Size"): the CSS size, as the example host sends.
     const canvas = renderer.domElement
     const size = [canvas.clientWidth || this.frameTarget.width, canvas.clientHeight || this.frameTarget.height]
     this.host.setCamera(camera, worldToEcef, {
-      size, sunDirection: subsolarDirection(sunAt), monthBlend: monthBlendOf(sunAt),
+      size, sunDirection: overheadSun(site), monthBlend: monthBlendOf(dayAt),
     })
     // The frame alone, on transparent black, then composed under the model.
     const clearAlpha = renderer.getClearAlpha()
@@ -154,4 +155,28 @@ export class EarthPass extends Pass {
     this.frameTarget.dispose()
     super.dispose()
   }
+}
+
+
+/**
+ * The sun straight overhead a site: the direction its light travels, ECEF
+ * (CesiumGuestAPI.md, `sunDirection`), down the site's vertical.
+ *
+ * The guest draws albedo × (0.05 + 0.95 × N·L) with no exposure of its own
+ * (CesiumGuestAPI.md, "Colour"): celestiary meters that back up, Share
+ * composes it as it comes and the tone map skips it. Under the real sun the
+ * ground reads at N·L of it, so a winter noon in Sarnen (the sun 20° up,
+ * N·L ≈ 0.34) gave Blue Marble's ~0.1 forest albedo as 0.035 linear: a dark
+ * olive Earth (#2529's preview). Overhead, the ground under the model is the
+ * imagery itself, as bright as the photograph, and falls off only toward a
+ * far horizon. The season still shows, in the month's imagery.
+ * Geocentric, not geodetic, vertical: a fifth of a degree apart at most, a
+ * change in N·L under 1e-5.
+ *
+ * @param {Array<number>} site ECEF, m
+ * @return {Array<number>} Unit ECEF; the Earth's axis for a site at the centre
+ */
+export function overheadSun(site) {
+  const length = Math.hypot(...site)
+  return length > 0 ? site.map((x) => -x / length) : [0, 0, -1]
 }

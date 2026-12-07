@@ -161,39 +161,9 @@ export function nearFarOf(p) {
 
 
 /**
- * The direction the Sun's light travels at a time, ECEF, from the subsolar
- * point: a low-precision solar position (about a degree), for a host with no
- * ephemeris of its own.
- *
- * @param {number} ms Unix time, ms
- * @return {Array<number>} Unit ECEF
- */
-export function subsolarDirection(ms) {
-  // The Astronomical Almanac's low-precision formulas (section C), whose
-  // coefficients are the point: named, they'd read worse.
-  /* eslint-disable no-magic-numbers */
-  // Days from J2000.0.
-  const n = (ms / 864e5) - 10957.5
-  const rad = Math.PI / 180
-  const meanLong = (280.460 + (0.9856474 * n)) * rad
-  const meanAnom = (357.528 + (0.9856003 * n)) * rad
-  const eclLong = meanLong + (((1.915 * Math.sin(meanAnom)) + (0.020 * Math.sin(2 * meanAnom))) * rad)
-  const obliquity = (23.439 - (0.0000004 * n)) * rad
-  const ra = Math.atan2(Math.cos(obliquity) * Math.sin(eclLong), Math.cos(eclLong))
-  const dec = Math.asin(Math.sin(obliquity) * Math.sin(eclLong))
-  // Greenwich mean sidereal time.
-  const gmst = (280.46061837 + (360.98564736629 * n)) * rad
-  /* eslint-enable no-magic-numbers */
-  const lng = ra - gmst
-  const toSun = [Math.cos(dec) * Math.cos(lng), Math.cos(dec) * Math.sin(lng), Math.sin(dec)]
-  return toSun.map((x) => -x)
-}
-
-
-/**
  * Mean solar noon at a longitude on the local day a time falls in: when the
  * sun is highest there, to within the equation of time (a quarter hour at
- * most, about 4 degrees of the sun's travel).
+ * most).
  *
  * The Earth under a model is lit at this time, not the clock's (EarthPass#render):
  * a building is looked at by day whatever the hour, so the real clock left a

@@ -111,14 +111,18 @@ Cesium's own defaults assume it owns the scene: its sky, sun, moon and
 inputs are turned off, its far plane is set from Share's, and its
 "wait for a still camera" tile optimisations are off.
 
-**The Earth is lit at the site's local noon today**, not by the clock
-(`cesiumGuestView.js#localNoonMs`, `EarthPass#render`). The guest lights
-its globe from the sun direction Share sends, so on the real clock a model
-opened in the evening sat on the night side, black but for the night lights
-(first seen on the v10 preview at 23:30 in Sarnen). Noon of the local date
-keeps the season's sun height. The view changes once a day, so a still
-camera's guest settles. Share's own look (PBR materials and their lights)
-lights only the model and plays no part in this.
+**The Earth is lit from straight overhead the site** (`earthPass.js#overheadSun`),
+not by the real sun. The guest lights its globe from the sun direction Share
+sends and draws albedo × (0.05 + 0.95 × N·L) with no exposure of its own
+(celestiary's CesiumGuestAPI.md, "Colour"); celestiary meters that back up,
+Share composes it as it comes. On the real clock a model opened in the
+evening sat on the night side, black (first seen on the v10 preview at
+23:30 in Sarnen); at the local noon that replaced it, a December sun 20° up
+left Blue Marble's forests at 0.035 linear, a dark olive. Overhead, the
+ground under the model is the imagery at the photograph's brightness, and
+the season shows in the month's imagery (`monthBlend`, of the site's local
+date, so a still camera's guest settles). Share's own look (PBR materials
+and their lights) lights only the model and plays no part in this.
 
 ## 6. Loading, tiles and cost
 

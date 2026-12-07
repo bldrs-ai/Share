@@ -2,7 +2,7 @@
 import {Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {
   WGS84_RADII, cesiumFov, ecefViewMatrix, heightOverEllipsoid, monthBlendOf, nearFarOf, projectionFor,
-  localNoonMs, subsolarDirection, viewOf,
+  localNoonMs, viewOf,
 } from './cesiumGuestView'
 
 
@@ -83,18 +83,6 @@ describe('cesiumGuestView', () => {
     expect([q[10], q[11], q[14]]).toEqual([p[10], p[11], p[14]])
   })
 
-  it('points the sunlight away from the subsolar point', () => {
-    // The June solstice: the Sun over the Tropic of Cancer, so the light
-    // travels south; at 12:00 UTC it's near the prime meridian.
-    const june = subsolarDirection(Date.UTC(2026, 5, 21, 12))
-    expect(Math.hypot(...june)).toBeCloseTo(1, 12)
-    expect(Math.asin(-june[2]) * 180 / Math.PI).toBeCloseTo(23.44, 0)
-    expect(Math.atan2(-june[1], -june[0]) * 180 / Math.PI).toBeCloseTo(0, -1)
-    // The March equinox: over the equator.
-    const march = subsolarDirection(Date.UTC(2026, 2, 20, 15))
-    expect(Math.abs(march[2])).toBeLessThan(0.01)
-  })
-
   it('blends the two months a date falls between', () => {
     const mid = monthBlendOf(Date.UTC(2026, 2, 16, 12))
     expect(mid.a).toBe(3)
@@ -108,15 +96,11 @@ describe('cesiumGuestView', () => {
     // Sarnen, where index.ifc is placed: about 8.25 degrees east.
     const SARNEN = 8.25 * (Math.PI / 180)
 
-    it('lights a site by day at night: noon of the same local day, the sun overhead its meridian', () => {
-      // 23:27 local in Sarnen, when the Earth under the model went black.
-      const night = Date.UTC(2026, 11, 7, 22, 27)
-      const noon = localNoonMs(night, SARNEN)
-      expect(new Date(noon).toISOString().slice(0, 10)).toBe('2026-12-07')
-      // The subsolar point is within the equation of time of the site's meridian.
-      const toSun = subsolarDirection(noon).map((x) => -x)
-      const sunLng = Math.atan2(toSun[1], toSun[0])
-      expect(Math.abs(sunLng - SARNEN)).toBeLessThan(5 * (Math.PI / 180))
+    it('gives noon of the same local day late at night', () => {
+      // 23:27 local in Sarnen.
+      const noon = localNoonMs(Date.UTC(2026, 11, 7, 22, 27), SARNEN)
+      // 12:00 local, 8.25 degrees east: 11:27 UTC.
+      expect(new Date(noon).toISOString()).toBe('2026-12-07T11:27:00.000Z')
     })
 
     it('keeps the local date across UTC midnight, east and west', () => {
