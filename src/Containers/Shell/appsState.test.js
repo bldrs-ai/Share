@@ -8,7 +8,7 @@ import {
   appsOverlayWidth,
   appsSlotWidth,
 } from './appsState'
-import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET} from './shellLayout'
+import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET, RESIZE_STEP} from './shellLayout'
 
 
 describe('appsState', () => {
@@ -50,5 +50,13 @@ describe('appsState', () => {
     for (const mode of [APPS_CLOSED, APPS_PINNED, APPS_COLLAPSED, APPS_SHEET]) {
       expect(appsOverlayWidth(mode)).toBe(0)
     }
+  })
+
+  it('follows the drawer\'s resized width, pinned or floating (Follow-up I)', () => {
+    const resized = APPS_DRAWER_WIDTH + RESIZE_STEP
+    expect(appsSlotWidth(APPS_PINNED, resized)).toBe(resized)
+    expect(appsOverlayWidth(APPS_FLOATING, resized)).toBe(resized + BAR_INSET)
+    // The app bar keeps its own width.
+    expect(appsSlotWidth(APPS_COLLAPSED, resized)).toBe(APP_BAR_WIDTH)
   })
 })

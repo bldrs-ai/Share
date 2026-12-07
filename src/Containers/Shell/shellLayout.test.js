@@ -1,0 +1,59 @@
+import {
+  PANEL_COLUMN_APPS,
+  PANEL_COLUMN_RIGHT,
+  PANEL_COLUMN_SESSIONS,
+  PANEL_WIDTH_DEFAULT,
+  PANEL_WIDTH_MAX,
+} from '../../store/ShellSlice'
+import {
+  APPS_DRAWER_WIDTH,
+  APPS_DRAWER_WIDTH_MAX,
+  APPS_DRAWER_WIDTH_MIN,
+  SESSIONS_DRAWER_WIDTH,
+  SESSIONS_DRAWER_WIDTH_MAX,
+  SESSIONS_DRAWER_WIDTH_MIN,
+  RESIZE_STEP,
+  appsDrawerWidthOf,
+  sessionsDrawerWidthOf,
+} from './shellLayout'
+
+
+/**
+ * @param {object} widths ShellSlice `panelWidths` entries
+ * @return {object} the part of the store the width selectors read
+ */
+function stateWith(widths) {
+  return {panelWidths: {[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT, ...widths}}
+}
+
+
+describe('shellLayout drawer widths (Follow-up I, #2506)', () => {
+  it('keeps each default inside its own limits', () => {
+    expect(SESSIONS_DRAWER_WIDTH_MIN).toBeLessThan(SESSIONS_DRAWER_WIDTH)
+    expect(SESSIONS_DRAWER_WIDTH).toBeLessThan(SESSIONS_DRAWER_WIDTH_MAX)
+    expect(APPS_DRAWER_WIDTH_MIN).toBeLessThan(APPS_DRAWER_WIDTH)
+    expect(APPS_DRAWER_WIDTH).toBeLessThan(APPS_DRAWER_WIDTH_MAX)
+    // The Apps drawer's ceiling is the panels' (an app's frame is a page).
+    expect(APPS_DRAWER_WIDTH_MAX).toBe(PANEL_WIDTH_MAX)
+  })
+
+  it('reads the default until the drawer is resized', () => {
+    expect(sessionsDrawerWidthOf(stateWith({}))).toBe(SESSIONS_DRAWER_WIDTH)
+    expect(appsDrawerWidthOf(stateWith({}))).toBe(APPS_DRAWER_WIDTH)
+  })
+
+  it('reads each drawer\'s own stored width', () => {
+    const sessions = SESSIONS_DRAWER_WIDTH + RESIZE_STEP
+    const apps = APPS_DRAWER_WIDTH - RESIZE_STEP
+    const state = stateWith({[PANEL_COLUMN_SESSIONS]: sessions, [PANEL_COLUMN_APPS]: apps})
+    expect(sessionsDrawerWidthOf(state)).toBe(sessions)
+    expect(appsDrawerWidthOf(state)).toBe(apps)
+  })
+
+  it('clamps a stored width to the drawer\'s limits', () => {
+    expect(sessionsDrawerWidthOf(stateWith({[PANEL_COLUMN_SESSIONS]: 10}))).toBe(SESSIONS_DRAWER_WIDTH_MIN)
+    expect(sessionsDrawerWidthOf(stateWith({[PANEL_COLUMN_SESSIONS]: 9000}))).toBe(SESSIONS_DRAWER_WIDTH_MAX)
+    expect(appsDrawerWidthOf(stateWith({[PANEL_COLUMN_APPS]: 10}))).toBe(APPS_DRAWER_WIDTH_MIN)
+    expect(appsDrawerWidthOf(stateWith({[PANEL_COLUMN_APPS]: 9000}))).toBe(APPS_DRAWER_WIDTH_MAX)
+  })
+})

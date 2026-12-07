@@ -1,3 +1,6 @@
+import {PANEL_COLUMN_APPS, PANEL_COLUMN_SESSIONS, clampWidth} from '../../store/ShellSlice'
+
+
 /**
  * The new shell's bar geometry (design/new/interface-shell.md §2.1, §2.3,
  * sizes from the owner's mocks). Numbers rather than theme values because
@@ -302,15 +305,51 @@ export const PATH_TREE_CARET_WIDTH_PHONE = 36
 export const PATH_RESULTS_MAX = 200
 
 
-/** The Sessions drawer's width on a desktop (§2.5; the mocks' 264px). A phone's is the screen */
+/**
+ * The Sessions drawer's width on a desktop before the user resizes it (§2.5;
+ * the mocks' 264px). A phone's is the screen.
+ */
 export const SESSIONS_DRAWER_WIDTH = 264
+
+
+/**
+ * The narrowest a desktop Sessions drawer drags to (Follow-up I, #2506):
+ * a session row still shows about a dozen characters of its label beside
+ * its model count and its 26px More button, and the header its title
+ * beside the collapse button. The mocks give no value.
+ */
+export const SESSIONS_DRAWER_WIDTH_MIN = 200
+
+
+/**
+ * The widest a desktop Sessions drawer drags to (Follow-up I): wide enough
+ * for a long summary or file name whole, while a 1280px window keeps most of
+ * its width for the scene. Past this the drawer is a page, not a column.
+ */
+export const SESSIONS_DRAWER_WIDTH_MAX = 480
+
+
+/**
+ * @param {object} state Store state
+ * @return {number} the desktop Sessions drawer's width in px: the one the
+ *   user dragged it to (ShellSlice `panelWidths`), clamped, else the default
+ */
+export function sessionsDrawerWidthOf(state) {
+  return clampWidth(
+    state.panelWidths[PANEL_COLUMN_SESSIONS] ?? SESSIONS_DRAWER_WIDTH,
+    SESSIONS_DRAWER_WIDTH_MIN, SESSIONS_DRAWER_WIDTH_MAX)
+}
 
 
 /** A desktop Sessions drawer row (a group's header, a model), from the mocks; a phone's is TOUCH_TARGET */
 export const SESSIONS_ROW_HEIGHT = 28
 
 
-/** How far a group's model rows are indented under its header, from the mocks */
+/**
+ * How far a session's own rows (its models, Add model) are indented under
+ * it, from the mocks. Group headers and session rows themselves start at
+ * New's and Search's edge (Follow-up I, #2506).
+ */
 export const SESSIONS_ROW_INDENT = 20
 
 
@@ -447,8 +486,39 @@ export const BLD_SETTINGS_WIDTH = PATH_DROPDOWN_WIDTH
 export const BLD_KEY_CAP_SIZE = 18
 
 
-/** The Apps drawer's width on a desktop, floating or pinned (§2.7; the mocks' 280px) */
+/**
+ * The Apps drawer's width on a desktop, floating or pinned, before the user
+ * resizes it (§2.7; the mocks' 280px)
+ */
 export const APPS_DRAWER_WIDTH = 280
+
+
+/**
+ * The narrowest a desktop Apps drawer drags to (Follow-up I, #2506): an open
+ * app's header (Back, its icon, its name, Stop) keeps its name readable, and
+ * an app's frame keeps a usable width. The mocks give no value.
+ */
+export const APPS_DRAWER_WIDTH_MIN = 240
+
+
+/**
+ * The widest a desktop Apps drawer drags to (Follow-up I): the panels'
+ * ceiling (ShellSlice PANEL_WIDTH_MAX), since an app's frame is a page and
+ * gains from the width as a panel's body does.
+ */
+export const APPS_DRAWER_WIDTH_MAX = 560
+
+
+/**
+ * @param {object} state Store state
+ * @return {number} the desktop Apps drawer's width in px, floating or
+ *   pinned: the one the user dragged it to, clamped, else the default
+ */
+export function appsDrawerWidthOf(state) {
+  return clampWidth(
+    state.panelWidths[PANEL_COLUMN_APPS] ?? APPS_DRAWER_WIDTH,
+    APPS_DRAWER_WIDTH_MIN, APPS_DRAWER_WIDTH_MAX)
+}
 
 
 /** The pinned Apps drawer collapsed to its app bar on the right edge (§2.7; the mocks' 46px) */
@@ -465,6 +535,15 @@ export const APPS_ROW_HEIGHT = SESSIONS_ROW_HEIGHT
  * in either shell
  */
 export const APP_ICON_SIZE = 27
+
+
+/**
+ * An open app's icon in its header (Follow-up I, #2506): the top bar's
+ * glyph size, smaller than a row's APP_ICON_SIZE so the header keeps a
+ * panel header's 30px height (a panel header's own 16px glyphs would lose
+ * the app mark's detail).
+ */
+export const APP_ICON_SIZE_HEADER = ICON_SIZE_TOP_DESKTOP
 
 
 /**

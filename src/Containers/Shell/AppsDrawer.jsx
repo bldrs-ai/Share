@@ -10,22 +10,26 @@ import {
   StopCircleOutlined as StopIcon,
   ViewSidebar as CollapseIcon,
 } from '@mui/icons-material'
-import AppsPanel from '../../Components/Apps/AppsPanel'
 import AppsRegistry from '../../Components/Apps/AppsRegistry.json'
 import {TITLE_APPS} from '../../Components/Apps/component'
 import {matchesAppQuery} from '../../Components/Apps/appsQuery'
 import useAppsRail from '../../Components/Apps/useAppsRail'
 import {useIsMobile} from '../../Components/Hooks'
+import {PANEL_COLUMN_APPS} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import AppsButton, {APPS_BUTTON_ID, APPS_DRAWER_ID, APP_BAR_BUTTON_ID} from './AppsButton'
 import {MORE_BUTTON_ID} from './MoreMenu'
 import ShellIconButton from './ShellIconButton'
+import {ResizeHandle} from './PanelHost'
 import {useAppFrameSlotRef} from './appFrameHost'
 import {APPS_COLLAPSED, APPS_FLOATING, APPS_PINNED, appsMode} from './appsState'
 import {
   APPS_DRAWER_WIDTH,
+  APPS_DRAWER_WIDTH_MAX,
+  APPS_DRAWER_WIDTH_MIN,
   APPS_ROW_HEIGHT,
   APP_ICON_SIZE,
+  APP_ICON_SIZE_HEADER,
   BAR_INSET,
   PANEL_BUTTON_DESKTOP,
   PANEL_HEADER_GAP,
@@ -33,6 +37,7 @@ import {
   PANEL_HEADER_PAD_END,
   TOP_BAR_HEIGHT_DESKTOP,
   TOUCH_TARGET,
+  appsDrawerWidthOf,
   barHeights,
 } from './shellLayout'
 
@@ -40,14 +45,18 @@ import {
 /**
  * The new shell's Apps drawer on a desktop (design/new/interface-shell.md
  * §2.7, Slice 8), drawn in ShellRoot's Apps slot, the row's last column:
- * - floating: 280px, hanging from the top bar's Apps button between the
- *   bars, raised over the canvas's right edge (the slot takes no width);
- * - pinned: a full-height 280px column on the right edge (the slot takes
- *   its width, so main, its bars and its panels end left of it);
+ * - floating: 280px until resized, hanging from the top bar's Apps button
+ *   between the bars, raised over the canvas's right edge (the slot takes
+ *   no width);
+ * - pinned: a full-height column on the right edge, as wide (the slot
+ *   takes its width, so main, its bars and its panels end left of it);
  * - collapsed: pinned and closed, the 46px app bar (AppBar), which holds the
  *   Apps button and the docked apps.
  * Floating and pinned are this one element with other styles, so pinning
- * and unpinning don't remount what's in it. A phone shows the same body as a
+ * and unpinning don't remount what's in it. Both resize from their left
+ * edge and share one width (Follow-up I, #2506; shellLayout.js
+ * #appsDrawerWidthOf), which ShellRoot's slot and the overlays clear of it
+ * follow (appsState.js). A phone shows the same body as a
  * sheet (panels.jsx); this draws nothing there (ShellRoot doesn't mount the
  * slot on a phone).
  *
@@ -87,6 +96,7 @@ function DrawerPaper({isPinned}) {
   const theme = useTheme()
   const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
   const setIsAppsPinned = useStore((state) => state.setIsAppsPinned)
+  const width = useStore(appsDrawerWidthOf)
   const [paper, setPaper] = useState(null)
 
   useEffect(() => {
@@ -131,7 +141,7 @@ function DrawerPaper({isPinned}) {
       sx={{
         position: 'absolute',
         boxSizing: 'border-box',
-        width: APPS_DRAWER_WIDTH,
+        width,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -169,6 +179,7 @@ function DrawerPaper({isPinned}) {
           backgroundColor: isPinned ? theme.palette.secondary.workspacePaper : theme.palette.secondary.selected,
           ...(isPinned ? {borderBottom: `1px solid ${theme.palette.secondary.workspaceEdge}`} : {}),
         }}
+        data-testid='ShellAppsDrawer-Header'
       >
         <Typography
           variant='body1'
@@ -197,6 +208,19 @@ function DrawerPaper({isPinned}) {
         </ShellIconButton>
       </Box>
       <AppsDrawerBody/>
+      <ResizeHandle
+        title={TITLE_APPS}
+        column={PANEL_COLUMN_APPS}
+        edge='left'
+        defaultWidth={APPS_DRAWER_WIDTH}
+        minWidth={APPS_DRAWER_WIDTH_MIN}
+        maxWidth={APPS_DRAWER_WIDTH_MAX}
+        hasOwnLimits
+        // Over an open app's frame, which AppFrames lays over the body from
+        // outside this drawer and paints after it: the handle must stay
+        // grabbable along the full height.
+        sx={{zIndex: 1}}
+      />
     </Paper>
   )
 }
@@ -253,7 +277,9 @@ export function AppsDrawerBody() {
 
 /**
  * The apps: a search, the running apps (each with Stop), the available
- * apps (AppsListing through AppsPanel, filtered by the same search).
+ * apps (filtered by the same search), each a row in the shell's type and
+ * spacing (Follow-up I, #2506) rather than the old shell's image card
+ * (Components/Apps/AppEntry.jsx, which the old shell keeps).
  *
  * Focus moves in as it shows (§3.4): to the search on a desktop; on a phone
  * to the list itself, since a focused field would bring up the keyboard over
@@ -279,7 +305,7 @@ function AppsList() {
   }, [])
 
   const running = runningApps.filter((app) => matchesAppQuery(app, query))
-  const hasAvailable = AppsRegistry.some((app) => matchesAppQuery(app, query))
+  const available = AppsRegistry.filter((app) => matchesAppQuery(app, query))
   const rowHeight = isMobile ? TOUCH_TARGET : APPS_ROW_HEIGHT
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   return (
@@ -342,8 +368,8 @@ function AppsList() {
           </>
         )}
         <SectionLabel>Available</SectionLabel>
-        {hasAvailable ?
-          <AppsPanel isHosted query={query}/> :
+        {available.length > 0 ?
+          available.map((app) => <AvailableApp key={app.appName} app={app} rowHeight={rowHeight} buttonSize={buttonSize}/>) :
           <Typography variant='body2' color='text.secondary' sx={{px: 1}}>No apps match the search</Typography>}
       </Box>
     </>
@@ -364,6 +390,7 @@ function AppsList() {
  */
 function AppView({app}) {
   const isMobile = useIsMobile()
+  const theme = useTheme()
   const setSelectedApp = useStore((state) => state.setSelectedApp)
   const closeRunningApp = useStore((state) => state.closeRunningApp)
   const slotRef = useAppFrameSlotRef()
@@ -375,25 +402,46 @@ function AppView({app}) {
   }, [])
 
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
+  // A panel header's measures (PanelHeader.jsx): its height, its gap, its
+  // end padding, which a button at the start takes too; the title in the
+  // header's medium weight, a size down, as the drawer's own title is the
+  // header above it. Set off from the app by the edge hairline.
   return (
     <>
       <Stack
         direction='row'
         alignItems='center'
-        sx={{flexShrink: 0, minHeight: isMobile ? TOUCH_TARGET : APPS_ROW_HEIGHT, px: 0.5, gap: 1}}
+        sx={{
+          flexShrink: 0,
+          minHeight: isMobile ? TOUCH_TARGET : PANEL_HEADER_HEIGHT_DESKTOP,
+          px: PANEL_HEADER_PAD_END,
+          gap: `${PANEL_HEADER_GAP}px`,
+          borderBottom: `1px solid ${theme.palette.secondary.workspaceEdge}`,
+        }}
+        data-testid='AppsDrawer-AppHeader'
       >
         <ShellIconButton ref={backRef} label='Back to apps' onClick={() => setSelectedApp(null)} size={buttonSize}>
           <ArrowBackIcon fontSize='small'/>
         </ShellIconButton>
-        <AppIcon app={app}/>
-        <Typography variant='body2' noWrap sx={{flex: '1 1 auto', minWidth: 0}}>{app.appName}</Typography>
+        <AppIcon app={app} size={APP_ICON_SIZE_HEADER}/>
+        <Typography
+          variant='body2'
+          component='h3'
+          noWrap
+          sx={{flex: '1 1 auto', minWidth: 0, pl: 0.5, fontWeight: 'fontWeightMedium'}}
+        >
+          {app.appName}
+        </Typography>
         <ShellIconButton label={`Stop ${app.appName}`} onClick={() => closeRunningApp(app.appName)} size={buttonSize}>
           <StopIcon fontSize='small'/>
         </ShellIconButton>
       </Stack>
       <Box
         ref={slotRef}
-        sx={{flex: '1 1 auto', minHeight: 0}}
+        // A panel body's inset (NOTES_BODY_PAD's end), so the app's frame
+        // sits in the drawer as a card's content does rather than against
+        // its edges. The frame follows the slot's box (AppFrames.jsx).
+        sx={{flex: '1 1 auto', minHeight: 0, m: 1}}
         data-testid='AppsDrawer-AppSlot'
         data-app={app.appName}
       />
@@ -498,9 +546,78 @@ function SectionLabel({children}) {
 
 
 /**
+ * An available app (Follow-up I, #2506): the row opens it (selecting it
+ * starts it, AppsSlice#setSelectedApp), as the running rows do; its pin,
+ * beside the row's button, docks it on the app bar across reloads (#1993),
+ * as the old shell's card's pin does, with the same names and test id.
+ *
+ * The registry has no display name, so the row's name is the entry's
+ * `appName` (what its running row, its header and Stop say) and its second
+ * line the `description`, the text the old card shows.
+ *
  * @property {object} app A registry entry
+ * @property {number} rowHeight A row's least height
+ * @property {number} buttonSize An icon button's size
  * @return {ReactElement}
  */
-function AppIcon({app}) {
-  return <img src={app.icon} alt='' width={APP_ICON_SIZE} height={APP_ICON_SIZE}/>
+function AvailableApp({app, rowHeight, buttonSize}) {
+  const theme = useTheme()
+  const setSelectedApp = useStore((state) => state.setSelectedApp)
+  const isPinned = useStore((state) => state.pinnedAppNames.includes(app.appName))
+  const togglePinnedApp = useStore((state) => state.togglePinnedApp)
+  return (
+    <Stack
+      direction='row'
+      alignItems='center'
+      sx={{minHeight: rowHeight, gap: 0.5}}
+      data-testid={`AppsDrawer-Available-${app.appName}`}
+    >
+      {/* Named by its text (its name and description), not "Open …",
+          which is the running row's name for the same app. */}
+      <ButtonBase
+        onClick={() => setSelectedApp(app)}
+        sx={{
+          'flex': '1 1 auto',
+          'minWidth': 0,
+          'minHeight': rowHeight,
+          'justifyContent': 'flex-start',
+          'gap': 1,
+          'px': 1,
+          'py': 0.5,
+          'borderRadius': `${theme.shape.borderRadius}px`,
+          '&:hover': {backgroundColor: theme.palette.action.hover},
+          '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
+        }}
+      >
+        <AppIcon app={app}/>
+        <Box sx={{minWidth: 0, textAlign: 'left'}}>
+          <Typography variant='body2' noWrap>{app.appName}</Typography>
+          {app.description && (
+            <Typography variant='caption' color='text.secondary' noWrap component='div'>
+              {app.description}
+            </Typography>
+          )}
+        </Box>
+      </ButtonBase>
+      <ShellIconButton
+        label={isPinned ? `Unpin ${app.appName}` : `Pin ${app.appName} to the Apps bar`}
+        isPressed={isPinned}
+        onClick={() => togglePinnedApp(app.appName)}
+        size={buttonSize}
+        data-testid={`app-pin-${app.appName}`}
+      >
+        {isPinned ? <PinnedIcon fontSize='small'/> : <PinIcon fontSize='small'/>}
+      </ShellIconButton>
+    </Stack>
+  )
+}
+
+
+/**
+ * @property {object} app A registry entry
+ * @property {number} [size] Its side, in px
+ * @return {ReactElement}
+ */
+function AppIcon({app, size = APP_ICON_SIZE}) {
+  return <img src={app.icon} alt='' width={size} height={size}/>
 }
