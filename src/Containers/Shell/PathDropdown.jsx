@@ -1,4 +1,4 @@
-import React, {ReactElement, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import React, {ReactElement, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {Box, ButtonBase, MenuItem, MenuList, Tab, Tabs, Typography} from '@mui/material'
@@ -12,7 +12,8 @@ import {
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
 import {findTreePath, treeNodeKey} from '../../Components/NavTree/treeRoot'
-import SearchBar, {QUERY_PARAM} from '../../Components/Search/SearchBar'
+import SearchBar from '../../Components/Search/SearchBar'
+import {readSearchTerms} from '../../routes/pageQuery'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
@@ -30,6 +31,7 @@ import {
   pathTreeRoot,
   searchHits,
   setPathMode,
+  treeFilter,
 } from './pathDropdownState'
 import {
   BAR_INSET,
@@ -60,13 +62,18 @@ import {
  * - A header: one white field (the mocks' search row, Follow-up C) holding
  *   the Tree / Results switch (tree first, the owner's order), the search
  *   input (today's SearchBar: its query is the URL's `?q=`, and its Enter
- *   selects the whole model's matches) and one X, which clears the text
+ *   selects the scope's matches: in the element's, with the element as
+ *   the query's scope, `&in=`, #2519) and one X, which clears the text
  *   while there is any and otherwise closes (Follow-up M).
  * - Results: the search's hits (pathDropdownState.js#searchHits) in the
- *   scope: the whole model's, or those under the element.
- * - Tree: Structure / Type tabs, an "Up to parent" row, then NavTreePanel,
- *   hosted (no title bar; arrow keys). Structure is rooted at the scope's
- *   root (pathDropdownState.js#pathTreeRoot), and steps up from there.
+ *   scope: the whole model's, or those under the element; what Enter in
+ *   the same scope selects (#searchSelectionIds).
+ * - Tree: Structure / Type tabs, an "Up to parent" row below the model's
+ *   root, then NavTreePanel, hosted (no title bar; arrow keys). Structure
+ *   is rooted at the scope's root (pathDropdownState.js#pathTreeRoot), and
+ *   steps up from there; typing filters it (#treeFilter, Follow-up Q).
+ * - Both modes open on the tree (Follow-up Q, #2522), and the field is live
+ *   in both: what is typed is searched as it is typed.
  * - Accepting a row (a click, or Enter) selects it as the old shell's tree
  *   does and closes the dropdown, as the mocks do; a shift-click adds to
  *   the selection and leaves it open.
@@ -160,27 +167,63 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   useEffect(() => {
     setUserRoot(null)
   }, [chosenScope])
+  useLinkSearchScope(chosenScope, rootElement)
   const searchBarRef = useRef(null)
   // Where focus goes, in one place for a fresh open, a switch of scope and
-  // a switch of mode (Follow-up M review): a desktop's results put it in
-  // the field; otherwise, if it is outside the dropdown (on the crumb just
-  // used, after a switch of scope), on the dropdown itself, so Escape,
-  // which the dropdown handles, closes it. A phone never focuses the field
-  // by itself: its keyboard would cover the tree (§2.2). Focus already
-  // inside (the switch button just pressed) stays where it is.
-  useEffect(() => {
-    if (!isMobile && !isTree && searchBarRef.current) {
+  // a switch of mode (Follow-up M review): on a desktop, the field, in
+  // either mode, since it is live in both (Follow-up Q, #2522): a desktop
+  // opens on the tree now, and typing must filter it without a click
+  // first, as the mocks focus their field on every open and switch.
+  // Otherwise, if focus is outside the dropdown (on the crumb just used,
+  // after a switch of scope), on the dropdown itself, so Escape, which the
+  // dropdown handles, closes it. A phone never focuses the field by
+  // itself: its keyboard would cover the tree (§2.2). Focus already inside
+  // (the switch button just pressed) stays where it is.
+  const focusInside = useCallback((isMoved = false) => {
+    if (!isMobile && searchBarRef.current) {
       searchBarRef.current.focus()
       return
     }
     const paper = document.getElementById(PATH_DROPDOWN_ID)
-    if (paper && !paper.contains(document.activeElement)) {
+    if (paper && (isMoved || !paper.contains(document.activeElement))) {
       paper.focus({preventScroll: true})
     }
-  }, [chosenScope, isTree, isMobile])
+  }, [isMobile])
+  useEffect(() => {
+    focusInside()
+  }, [chosenScope, isTree, focusInside])
   const [searchText, setSearchText] = useState('')
   const isElementScope = scopeKind === PATH_SCOPE_ELEMENT
   const setRootKey = useCallback((key) => setUserRoot({key, tree: rootElement}), [rootElement])
+  // Live results (Follow-up Q, #2522): what is typed is searched as it is
+  // typed, in the list and in the tree, without Enter. Deferred, so a
+  // keystroke draws the field first and the search follows when React has
+  // time; nothing typed leaves the page (SearchBar writes the URL's `?q=`
+  // on Enter only, and analytics see only that, as before).
+  const liveQuery = useDeferredValue(searchText.trim())
+  // Where the search looks, the one place the list, the filtered tree and
+  // a search's Enter all take it from (#2519): the root the user moved the
+  // tree to, else in the tree its root (the scope's, or a link's
+  // selection), else in the list the element's scope or the whole model.
+  const hasUserRoot = userRoot !== null && userRoot.tree === rootElement
+  const searchScopeKey = hasUserRoot ? userRoot.key : (isTree ? rootKey : (isElementScope ? scopeKey : null))
+  const searchIndex = useStore((state) => state.searchIndex)
+  const elementTypesMap = useStore((state) => state.elementTypesMap)
+  const isModelReady = useStore((state) => state.isModelReady)
+  // CadView builds the index in place at the end of a load, so the model's
+  // tree and readiness are what say it changed.
+  const hits = useMemo(
+    () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [searchIndex, liveQuery, rootElement, elementTypesMap, isModelReady, searchScopeKey])
+  const filter = useMemo(() => {
+    if (!isTree || liveQuery === '') {
+      return null
+    }
+    const path = findTreePath(rootElement, searchScopeKey)
+    const treeRoot = path ? path[path.length - 1] : rootElement
+    return treeFilter({hits, treeRoot, elementTypesMap})
+  }, [isTree, liveQuery, hits, rootElement, searchScopeKey, elementTypesMap])
   const [navigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
 
   const showMode = (next) => {
@@ -230,15 +273,12 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
             <Box
               role='group'
               aria-label='Show as'
-              sx={{
-                flex: '0 0 auto',
-                display: 'flex',
-                overflow: 'hidden',
-                borderRadius: `${theme.shape.borderRadius}px`,
-                // A phone's switch is two plain 44px targets; a desktop's
-                // halves share one outline (the mocks' segmented control).
-                boxShadow: isMobile ? 'none' : `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
-              }}
+              // No outline of its own (the owner, Follow-up Q, #2522): the
+              // mocks' segmented outline sat a few pixels inside the field's
+              // and the two crossed. The chosen button's fill says which is
+              // shown; each button keeps its own focus ring.
+              sx={{flex: '0 0 auto', display: 'flex', gap: isMobile ? 0 : '2px'}}
+              data-testid='PathDropdown-ShowAs'
             >
               <ShellIconButton
                 label='Model tree'
@@ -246,7 +286,6 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
                 isActive={isTree}
                 onClick={() => showMode(PATH_MODE_TREE)}
                 size={buttonSize}
-                sx={{borderRadius: isMobile ? undefined : 0}}
                 data-testid='PathDropdown-ShowTree'
               >
                 <TreeIcon className='icon-share' sx={iconSx}/>
@@ -257,7 +296,6 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
                 isActive={!isTree}
                 onClick={() => showMode(PATH_MODE_LIST)}
                 size={buttonSize}
-                sx={{borderRadius: isMobile ? undefined : 0}}
                 data-testid='PathDropdown-ShowList'
               >
                 <ListIcon className='icon-share' sx={iconSx}/>
@@ -287,7 +325,8 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
               <SearchBar
                 ref={searchBarRef}
                 fullWidth
-                placeholder={isElementScope ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
+                placeholder={searchScopeKey !== null ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
+                scopeKey={searchScopeKey}
                 isClearable={false}
                 onTextChange={setSearchText}
               />
@@ -304,6 +343,10 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
       </Box>
       {isTree ? (
         <TreeBody
+          query={liveQuery}
+          filter={filter}
+          isScoped={searchScopeKey !== null}
+          onRootReached={() => focusInside(true)}
           rootKey={rootKey}
           setRootKey={setRootKey}
           navigationMode={navigationMode}
@@ -312,7 +355,12 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
           selectWithShiftClickEvents={acceptSelection}
         />
       ) : (
-        <ResultsBody scopeKey={isElementScope ? scopeKey : null} selectWithShiftClickEvents={acceptSelection}/>
+        <ResultsBody
+          query={liveQuery}
+          hits={hits}
+          isScoped={searchScopeKey !== null}
+          selectWithShiftClickEvents={acceptSelection}
+        />
       )}
     </>
   )
@@ -320,12 +368,46 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
 
 
 /**
- * Tree mode: Structure / Type tabs (NavTreePanel's own toggle, moved to the
- * top), "Up to parent" in Structure, and the hosted tree.
+ * A link's search scope (`?q=…&in=<key>`, #2519) opens the dropdown as the
+ * element crumb's choice would: on that element, so its list shows the
+ * hits the link's search selected (CadView#applySearchQuery) rather than
+ * the whole model's. Only while no crumb has chosen (a `#s:` or `#n:`
+ * link, or a shortcut; a crumb's choice wins) and once the tree holds the
+ * key. A key the tree doesn't hold (a link made on another version of the
+ * model) selects nothing and leaves the dropdown on the model's scope.
  *
+ * @param {object|null} chosenScope Store `pathScope`
+ * @param {object|null} rootElement Store `rootElement`
+ */
+function useLinkSearchScope(chosenScope, rootElement) {
+  const [searchParams] = useSearchParams()
+  const {scopeKey} = readSearchTerms(searchParams)
+  useEffect(() => {
+    if (chosenScope !== null || scopeKey === null || !findTreePath(rootElement, scopeKey)) {
+      return
+    }
+    useStore.getState().setPathScope({kind: PATH_SCOPE_ELEMENT, key: scopeKey, tree: rootElement})
+  }, [chosenScope, scopeKey, rootElement])
+}
+
+
+/**
+ * Tree mode: Structure / Type tabs (NavTreePanel's own toggle, moved to the
+ * top), "Up to parent" in Structure while the tree is rooted below the
+ * model's root, and the hosted tree, filtered to what is typed (Follow-up
+ * Q, #2522; pathDropdownState.js#treeFilter).
+ *
+ * @property {string} query What is typed, trimmed ('' for nothing)
+ * @property {object|null} filter The tree as the query leaves it
+ * @property {boolean} isScoped Whether the search is under an element
+ * @property {Function} onRootReached Called when "Up to parent" reaches
+ *   the model's root and goes away, to put focus back in the dropdown
  * @return {ReactElement}
  */
-function TreeBody({rootKey, setRootKey, navigationMode, setNavigationMode, pathPrefix, selectWithShiftClickEvents}) {
+function TreeBody({
+  query, filter, isScoped, onRootReached,
+  rootKey, setRootKey, navigationMode, setNavigationMode, pathPrefix, selectWithShiftClickEvents,
+}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
   // The indexed model while geometry still streams (open-205 #2029), as
@@ -394,11 +476,15 @@ function TreeBody({rootKey, setRootKey, navigationMode, setNavigationMode, pathP
           />
         ))}
       </Tabs>
-      {(hasTree && isStructure) && (
-        <UpToParent path={path} model={model} setRootKey={setRootKey}/>
+      {/* At the model's root there is no parent, and no row (the owner,
+          #2522): the model crumb already opens the whole model. */}
+      {(hasTree && isStructure && path !== null && path.length > 1) && (
+        <UpToParent path={path} model={model} setRootKey={setRootKey} onRootReached={onRootReached}/>
       )}
       <Box sx={{flex: '1 1 auto', minHeight: 0, display: 'flex', px: 0.5, pb: 0.5}}>
-        {hasTree ? (
+        {(hasTree && query !== '' && (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))) ? (
+          <ResultsNote text={noMatchesText(query, isScoped)}/>
+        ) : hasTree ? (
           <NavTreePanel
             model={model}
             pathPrefix={pathPrefix + (modelPath.gitpath ? modelPath.getRepoPath() : modelPath.filepath)}
@@ -410,6 +496,7 @@ function TreeBody({rootKey, setRootKey, navigationMode, setNavigationMode, pathP
             rowMinHeight={isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT}
             rowLayout={rowLayout}
             navigationMode={navigationMode}
+            filter={filter}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>
@@ -427,9 +514,11 @@ const WEIGHT_MEDIUM = 500
 
 
 // SearchBar's placeholder in the field, by scope (the mocks' words). In
-// the element's scope the results list keeps the hits under the element;
-// a search's Enter still selects the whole model's matches in the scene
-// (CadView#applySearchQuery; #1658 owns scoped search).
+// the element's scope the results list keeps the hits under the element,
+// and a search's Enter selects those same hits in the scene, the element
+// written as the query's scope (`&in=`; CadView#applySearchQuery, #2519).
+// #1658 (search-320) owns the rest of scoped search: a scope chosen in the
+// tree or by the assistant, several scopes, results grouped by them.
 export const PLACEHOLDER_MODEL = 'Search in this model'
 export const PLACEHOLDER_ELEMENT = 'Search in this element'
 
@@ -463,34 +552,40 @@ function FieldX({hasText, onClear, onClose, size, iconSx}) {
 
 
 /**
- * "Up to parent" (§2.2): roots the tree one level up. At the model's root
- * there is no parent, and it is in the Disabled stage (`aria-disabled`, so
- * focus stays on it after the last step up and Escape still reaches the
- * dropdown).
+ * "Up to parent" (§2.2): roots the tree one level up. Drawn only while the
+ * tree is rooted below the model's root (Follow-up Q, #2522): its host
+ * leaves it out there, rather than showing it disabled, and the step that
+ * reaches the root calls `onRootReached`, since the row it was focused on
+ * goes away with it.
  *
- * @property {Array<object>|null} path From the model's root to the tree's root
+ * @property {Array<object>} path From the model's root to the tree's root,
+ *   at least two nodes
  * @property {object} model For the parent's name
  * @property {Function} setRootKey Moves the tree's root
+ * @property {Function} [onRootReached] Called after a step to the root
  * @return {ReactElement}
  */
-export function UpToParent({path, model, setRootKey}) {
+export function UpToParent({path, model, setRootKey, onRootReached}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
   const parent = (path && path.length > 1) ? path[path.length - 2] : null
-  const parentName = parent ? reifyName({properties: model}, parent) : null
-  const label = parent ? `Up to parent: ${parentName}` : 'Up to parent. The tree is at the model\'s root'
+  if (!parent) {
+    return null
+  }
+  const parentName = reifyName({properties: model}, parent)
+  const label = `Up to parent: ${parentName}`
   const onClick = () => {
-    if (!parent) {
-      return
-    }
     // The model's own root is the default root (null), not a key.
-    setRootKey(path.length === 2 ? null : treeNodeKey(parent))
+    const isToRoot = path.length === 2
+    setRootKey(isToRoot ? null : treeNodeKey(parent))
+    if (isToRoot && onRootReached) {
+      onRootReached()
+    }
   }
   return (
     <ButtonBase
       aria-label={label}
       title={label}
-      aria-disabled={!parent}
       onClick={onClick}
       sx={{
         'flex': '0 0 auto',
@@ -502,9 +597,7 @@ export function UpToParent({path, model, setRootKey}) {
         'gap': 1,
         'justifyContent': 'flex-start',
         'borderRadius': `${theme.shape.borderRadius}px`,
-        'opacity': parent ? 1 : theme.palette.action.disabledOpacity,
-        'cursor': parent ? 'pointer' : 'default',
-        '&:hover': {backgroundColor: parent ? theme.palette.action.hover : 'transparent'},
+        '&:hover': {backgroundColor: theme.palette.action.hover},
         '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
       }}
       data-testid='PathDropdown-Up'
@@ -524,33 +617,30 @@ export function UpToParent({path, model, setRootKey}) {
         <UpIcon sx={{fontSize: isMobile ? theme.typography.h3.fontSize : theme.typography.body1.fontSize}}/>
       </Box>
       <Typography variant='body2' noWrap sx={{flex: '1 1 auto', minWidth: 0, textAlign: 'left'}}>
-        {parent ? parentName : 'Up to parent'}
+        {parentName}
       </Typography>
-      {parent && <Typography variant='caption' color='text.secondary'>Parent</Typography>}
+      <Typography variant='caption' color='text.secondary'>Parent</Typography>
     </ButtonBase>
   )
 }
 
 
 /**
- * Results mode: the search's hits, from the URL's `q` (what SearchBar
- * wrote), in the scope, as a listbox. Up and Down move (MenuList), Enter
- * or a click accepts.
+ * Results mode: the search's hits for what is typed (live, Follow-up Q,
+ * #2522; computed by the host, PathDropdownBody, from the rule a search's
+ * Enter selects by), in the scope, as a listbox. Up and Down move
+ * (MenuList), Enter or a click on a row accepts it; Enter in the field
+ * selects every hit.
  *
- * @property {string|null} scopeKey The element scope's node, or null for
- *   the whole model (pathDropdownState.js#pathScopeOf)
+ * @property {string} query What is typed, trimmed ('' for nothing)
+ * @property {Array<object>} hits pathDropdownState.js#searchHits'
+ * @property {boolean} isScoped Whether the search is under an element
  * @property {Function} selectWithShiftClickEvents Selects a hit and closes
  * @return {ReactElement}
  */
-function ResultsBody({scopeKey, selectWithShiftClickEvents}) {
+function ResultsBody({query, hits, isScoped, selectWithShiftClickEvents}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
-  const [searchParams] = useSearchParams()
-  const query = searchParams.get(QUERY_PARAM)
-  const searchIndex = useStore((state) => state.searchIndex)
-  const rootElement = useStore((state) => state.rootElement)
-  const elementTypesMap = useStore((state) => state.elementTypesMap)
-  const isModelReady = useStore((state) => state.isModelReady)
   const model = useStore(selectReadModel)
   const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const selectedElements = useStore((state) => state.selectedElements)
@@ -559,26 +649,17 @@ function ResultsBody({scopeKey, selectWithShiftClickEvents}) {
   const isHitSelected = useMemo(
     () => hitSelection({selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId}),
     [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId])
-  // CadView builds the index in place at the end of a load, so the model's
-  // tree and readiness are what say it changed.
-  const hits = useMemo(
-    () => searchHits({searchIndex, query, rootElement, elementTypesMap, scopeKey}),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchIndex, query, rootElement, elementTypesMap, isModelReady, scopeKey])
 
-  if (!query || query.trim() === '') {
-    return <ResultsNote text='Search by name, type or ID, then press Enter.'/>
+  if (query === '') {
+    return <ResultsNote text={RESULTS_HINT}/>
   }
   if (hits.length === 0) {
-    return (
-      <ResultsNote
-        text={scopeKey === null ? `No matches for “${query.trim()}”.` : `No matches for “${query.trim()}” in this element.`}
-      />
-    )
+    return <ResultsNote text={noMatchesText(query, isScoped)}/>
   }
   const shown = hits.slice(0, PATH_RESULTS_MAX)
   return (
     <Box sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto', p: 0.5}}>
+      <ResultsNote text={matchCountText(hits.length)}/>
       <MenuList
         role='listbox'
         aria-label='Search results'
@@ -620,6 +701,30 @@ function ResultsBody({scopeKey, selectWithShiftClickEvents}) {
       )}
     </Box>
   )
+}
+
+
+// The list's words (Follow-up Q, #2522): results are live, so nothing asks
+// for Enter before there is something to take.
+export const RESULTS_HINT = 'Type a name, type or ID.'
+
+
+/**
+ * @param {string} query What is typed, trimmed
+ * @param {boolean} isScoped Whether the search is under an element
+ * @return {string}
+ */
+export function noMatchesText(query, isScoped) {
+  return isScoped ? `No matches for “${query}” in this element.` : `No matches for “${query}”.`
+}
+
+
+/**
+ * @param {number} count Hits, more than none
+ * @return {string} How many, and what Enter in the field does with them
+ */
+export function matchCountText(count) {
+  return count === 1 ? '1 match. Enter selects it.' : `${count} matches. Enter selects them all.`
 }
 
 

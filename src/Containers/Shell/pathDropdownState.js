@@ -26,8 +26,11 @@ import {occurrencePathKey} from '../../utils/occurrencePaths'
  * Which crumb it hangs from is its scope (Follow-up M, #2515): the model
  * crumb opens it on the whole model, the element crumb on the selected
  * element (its sub-tree, and the search's hits inside it). The scope is
- * ShellSlice's `pathScope`, per page and not in links: a `#s:` or `#n:`
- * link, which carries no scope, opens on the model's (pathScopeOf).
+ * ShellSlice's `pathScope`, per page: a `#s:` or `#n:` link carries none and
+ * opens on the model's (pathScopeOf), unless the search it carries has one
+ * (`&in=`, #2519; routes/pageQuery.ts), which the dropdown takes as the
+ * element crumb's choice (PathDropdown.jsx#useLinkSearchScope), so its list
+ * shows what the link's search selected.
  */
 
 
@@ -75,21 +78,22 @@ export function pathDropdownMode(state) {
 
 
 /**
- * Which mode the path opens in (§2.2): a phone opens the tree, since a
- * focused field's keyboard would cover it; a desktop opens the search
- * field. Either falls back to the other where its own feature is off.
+ * Which mode the path opens in (§2.2): the structure tree, on a desktop as
+ * on a phone (the owner, Follow-up Q, #2522; a desktop opened on the
+ * results list until then). The field above it is live in either mode, so
+ * typing filters the tree without a switch. Falls back to the list where
+ * the tree's feature is off. `isMobile` is kept for callers and for a
+ * form factor that may open differently again; it changes nothing today.
  *
  * @param {object} state Store state
  * @param {boolean} isMobile
  * @return {string|null} the mode, or null if neither feature is enabled
  */
 export function openingPathMode(state, isMobile) {
-  const preferred = isMobile ? PATH_MODE_TREE : PATH_MODE_LIST
-  const other = isMobile ? PATH_MODE_LIST : PATH_MODE_TREE
-  if (isModeEnabled(state, preferred)) {
-    return preferred
+  if (isModeEnabled(state, PATH_MODE_TREE)) {
+    return PATH_MODE_TREE
   }
-  return isModeEnabled(state, other) ? other : null
+  return isModeEnabled(state, PATH_MODE_LIST) ? PATH_MODE_LIST : null
 }
 
 
@@ -126,8 +130,9 @@ export function setPathMode(state, mode) {
  *
  * - A crumb's choice (togglePathScope): the model crumb starts at the
  *   model's root. The element crumb keeps the element it was opened on: a
- *   search's Enter selects its matches (CadView#applySearchQuery), so
- *   following the selection would move the scope to the first match.
+ *   search's Enter selects its matches under it (CadView#applySearchQuery,
+ *   searchSelectionIds), so following the selection would move the scope
+ *   to the last match. A link's search scope is taken as this choice.
  * - No choice: a `#s:` or `#n:` link, which carries no scope, or a choice
  *   made in another tree (an in-app switch to another model) or left set
  *   while closed. It is the model's scope, whole-model results as a shared
@@ -181,9 +186,10 @@ export function togglePathScope(state, kind, isMobile) {
 
 
 /**
- * The search's results, for the list (§2.2, "whole-model results"): the
- * same `searchIndex.search` CadView#applySearchQuery selects from, so the
- * list holds exactly what a search selects, with the type prettified (§2.2).
+ * The search's results, for the list (§2.2): the same `searchIndex.search`
+ * CadView#applySearchQuery selects from, through searchSelectionIds, so the
+ * list holds exactly what a search's Enter in the same scope selects, with
+ * the type prettified (§2.2).
  *
  * One hit per tree node, not per id. The index knows ids only, but a STEP
  * tree repeats a reused part's NAUO ids under each occurrence of the
@@ -269,6 +275,96 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap, sc
     }
   }
   return hits
+}
+
+
+/**
+ * What a search's Enter selects (CadView#applySearchQuery, #2519): the ids
+ * of the hits the list shows for the same query and scope (searchHits), so
+ * the selection and the list come from one rule and cannot drift.
+ *
+ * - The model's scope (`scopeKey` null, the default, and every search but
+ *   the new shell's element scope: the old shell's SearchBar, a `?q=` link
+ *   without `&in=`) is the index's own result, unchanged: the same ids as
+ *   the list's hits, in the index's order, ids the tree doesn't hold
+ *   included.
+ * - An element's scope is the ids of the hits under the element, itself
+ *   included, in the list's order, each once (a STEP id repeated under
+ *   several occurrences of the scope is one id). A key the tree doesn't
+ *   hold selects nothing, as its list shows nothing: a link's scope from
+ *   another version of the model is not widened to the whole model.
+ *
+ * @param {object} args
+ * @param {object} args.searchIndex Store `searchIndex`
+ * @param {string} args.query The query, trimmed and not empty
+ * @param {object|null} args.rootElement The spatial tree
+ * @param {string|null} [args.scopeKey] The element scope's key, or null for
+ *   the whole model
+ * @return {Array<number>} the ids to select
+ */
+export function searchSelectionIds({searchIndex, query, rootElement, scopeKey = null}) {
+  if (scopeKey === null) {
+    return searchIndex.search(query)
+  }
+  const hits = searchHits({searchIndex, query, rootElement, elementTypesMap: [], scopeKey})
+  return [...new Set(hits.map((hit) => hit.id))]
+}
+
+
+/**
+ * The tree as typing filters it (Follow-up Q, #2522; the mocks: "Typing
+ * filters it to matches and their ancestors"): the search's hits under the
+ * tree's root and the nodes on the way down to them, opened, for the
+ * Structure tab, and the types holding a hit with only those hits, for the
+ * Type tab. Made from the hits searchHits gives for the same query and root,
+ * so the filtered tree, the list and a search's Enter in it show and select
+ * the same elements.
+ *
+ * A filtered node is a copy with only its kept children (the tree is
+ * shared: the store's, CadView's index's); everything else on it is the
+ * node's own, so a row's name, selection and click are the unfiltered
+ * row's.
+ *
+ * @param {object} args
+ * @param {Array<object>} args.hits From searchHits, for the tree's root
+ * @param {object|null} args.treeRoot The node the tree is rooted at
+ * @param {Array} args.elementTypesMap Store `elementTypesMap`
+ * @return {object|null} `{root, types, expandedIds}`: the Structure tree
+ *   (null with no hit under the root), the Type tab's types, and the
+ *   node ids (NavTreePanel's: expressIDs and type names, as strings) to
+ *   show opened; null without hits
+ */
+export function treeFilter({hits, treeRoot, elementTypesMap}) {
+  if (hits.length === 0 || !treeRoot) {
+    return null
+  }
+  const hitNodes = new Set(hits.map((hit) => hit.node).filter(Boolean))
+  const expandedIds = new Set()
+  const prune = (node) => {
+    const children = Array.isArray(node.children) ?
+      node.children.filter((child) => child && child.expressID !== undefined).map(prune).filter(Boolean) :
+      []
+    if (!hitNodes.has(node) && children.length === 0) {
+      return null
+    }
+    if (children.length > 0) {
+      expandedIds.add(String(node.expressID))
+    }
+    return {...node, children}
+  }
+  const root = prune(treeRoot)
+  // The Type tab lists what the hits are, without the spatial containers
+  // a search can match too; a hit outside the tree's root is not a hit here.
+  const hitIds = new Set([...hitNodes].map((node) => node.expressID))
+  const types = []
+  for (const type of (elementTypesMap ?? [])) {
+    const elements = type.elements.filter((elt) => hitIds.has(elt.expressID))
+    if (elements.length > 0) {
+      types.push({...type, elements})
+      expandedIds.add(type.name)
+    }
+  }
+  return {root, types, expandedIds: [...expandedIds]}
 }
 
 

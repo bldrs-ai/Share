@@ -1,7 +1,9 @@
 import React from 'react'
-import {render, screen} from '@testing-library/react'
+import {MemoryRouter, useLocation} from 'react-router'
+import {fireEvent, render, screen} from '@testing-library/react'
 // import ShareMock from '../../ShareMock'
 import {RouteThemeCtx} from '../../Share.fixture'
+import {ThemeCtx} from '../../theme/Theme.fixture'
 import SearchBar, {
   containsIfcPath,
   stripIfcPathFromLocation,
@@ -64,5 +66,79 @@ describe( 'SearchBar', () => {
   it('SeachBar', () => {
     render(<SearchBar onClickMenuCb={() => {}} isOpen={true} placeholder='Search'/>, {wrapper: RouteThemeCtx})
     expect(screen.getByPlaceholderText('Search')).toBeInTheDocument()
+  })
+
+  // #2519: Enter in the new shell's element scope writes the element as the
+  // query's scope; every other search writes none and drops a stale one.
+  describe('a search\'s scope', () => {
+    /**
+     * @param {string} entry The URL the bar starts on
+     * @param {object} props SearchBar's
+     * @return {object} `{at}`: the router's location after each change
+     */
+    function renderAt(entry, props = {}) {
+      const seen = {at: null}
+      /** @return {null} */
+      function Probe() {
+        seen.at = useLocation()
+        return null
+      }
+      render(
+        <MemoryRouter initialEntries={[entry]}>
+          <ThemeCtx>
+            <SearchBar placeholder='Search' {...props}/>
+            <Probe/>
+          </ThemeCtx>
+        </MemoryRouter>)
+      return seen
+    }
+
+    /** @param {string} text Typed, then Enter */
+    function submit(text) {
+      const input = screen.getByPlaceholderText('Search')
+      fireEvent.change(input, {target: {value: text}})
+      fireEvent.submit(input.closest('form'))
+    }
+
+    // Break-it: drop `sp.set(SEARCH_SCOPE_PARAM, …)` and the link selects
+    // the whole model's matches.
+    it('writes the scope and drops the element path, an IFC one', () => {
+      // No other query term or hash here: the bar's mount effect rewrites
+      // them from the window's location, which a MemoryRouter doesn't move
+      // (the path specs check a real one keeps them).
+      const seen = renderAt('/share/v/p/index.ifc/89/112/139/154', {scopeKey: '154'})
+      submit('together')
+      expect(seen.at.pathname).toBe('/share/v/p/index.ifc')
+      const sp = new URLSearchParams(seen.at.search)
+      expect([sp.get('q'), sp.get('in')]).toEqual(['together', '154'])
+    })
+
+    // Break-it: strip only an IFC path (containsIfcPath), and a STEP link's
+    // element path is selected after the search on a cold load, over it.
+    it('drops a STEP element path too', () => {
+      const seen = renderAt('/share/v/p/as1.stp/1/10/20', {scopeKey: 'o:10/20'})
+      submit('nut')
+      expect(seen.at.pathname).toBe('/share/v/p/as1.stp')
+      expect(new URLSearchParams(seen.at.search).get('in')).toBe('o:10/20')
+    })
+
+    // Break-it: drop either `sp.delete(SEARCH_SCOPE_PARAM)`.
+    it.each([
+      ['on an element path', '/share/v/p/index.ifc/89/112?q=wall&in=154', '/share/v/p/index.ifc'],
+      ['on the model', '/share/v/p/index.ifc?q=wall&in=154', '/share/v/p/index.ifc'],
+    ])('without a scope, searches the whole model and drops a scope left from before, %s', (_, entry, pathname) => {
+      const seen = renderAt(entry)
+      submit('together')
+      expect(seen.at.pathname).toBe(pathname)
+      const sp = new URLSearchParams(seen.at.search)
+      expect([sp.get('q'), sp.has('in')]).toEqual(['together', false])
+    })
+
+    it('leaves the URL as it was for an empty field in a scope', () => {
+      const seen = renderAt('/share/v/p/as1.stp/1/10/20', {scopeKey: 'o:10/20'})
+      submit('')
+      expect(seen.at.pathname).toBe('/share/v/p/as1.stp/1/10/20')
+      expect(new URLSearchParams(seen.at.search).has('in')).toBe(false)
+    })
   })
 })
