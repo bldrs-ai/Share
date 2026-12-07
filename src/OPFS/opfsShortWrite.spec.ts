@@ -253,7 +253,7 @@ describeMobileAndDesktop('An empty hosted OPFS entry is evicted and re-fetched',
     await waitForModelReady(page)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(await loadReportLines(page)).toContain(
-      'Source: OPFS entry was truncated — evicted, re-fetching from network')
+      'Source: cached copy was truncated — evicted, re-fetching from network')
     // Gone, not left for the next load.
     expect((await listOpfs(page)).filter((f) => baseName(f) === seeded.name && f.size === 0)).toEqual([])
 

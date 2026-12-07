@@ -143,7 +143,10 @@ export function storeKindOf(line) {
   if (line === null) {
     return null
   }
-  if (line.includes('OPFS sync access handle')) {
+  // `Engine source I/O: sync access handle, …`; 'OPFS sync access handle'
+  // in records made before #2508 dropped the word. Not a bare includes: a
+  // Blob store line can say why it isn't one ('no sync access handles here').
+  if (/I\/O: (OPFS )?sync access handle,/.test(line)) {
     return 'syncHandle'
   }
   return line.includes('whole file held') ? 'blobHeld' : 'blob'
