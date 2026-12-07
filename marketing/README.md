@@ -73,11 +73,15 @@ Back-dated posts are fine: date a post by when its work shipped. The index
 sorts by `date`. Major updates are pinned above the rest, and
 [SOCIAL.md](SOCIAL.md) says when each post goes out on social.
 
-The News pages (`/blog`, `/blog/<slug>`) use `src/components/news/NewsShell.tsx`,
-drawn to match the new app shell's landing page (`?feature=shell2`,
-`design/new/interface-shell.md` §2.9), with colours from
-`theme.palette.shell` (`src/lib/theme.ts`, mirrored from the SPA's
-`src/theme/Palette.js`). The rest of the site keeps `PageShell` for now.
+Every page is drawn to match the new app shell's landing page
+(`?feature=shell2`, `design/new/interface-shell.md` §2.9): the sheet-grid
+ground (`SiteGround`), the nav (`SiteNav`) and the footer (`SiteFooter`) in
+`src/components/`. News uses `news/NewsShell.tsx`; privacy, terms and help use
+`PageShell`; about, pricing and services compose the three parts themselves.
+Colours come from `theme.palette.shell` (`src/lib/theme.ts`, mirrored from the
+SPA's `src/theme/Palette.js`). A server component can't pass an `sx` callback,
+so it names a shell colour by palette path (`'shell.accent'`,
+`'shell.edge'`); a client component may read `theme.palette.shell` directly.
 
 MDX has no GFM plugin here: write lists, not Markdown tables, and keep a
 bare `<` or `{` out of the text.

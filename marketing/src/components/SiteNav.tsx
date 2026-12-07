@@ -3,157 +3,145 @@ import {useState} from 'react'
 import Link from 'next/link'
 import {usePathname} from 'next/navigation'
 import {
-  AppBar,
   Box,
   Button,
   Drawer,
   IconButton,
+  Link as MuiLink,
   List,
   ListItem,
   ListItemButton,
   ListItemText,
   Stack,
-  Toolbar,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
-import RocketIcon from '@mui/icons-material/Rocket'
 import ColorModeToggle from './ColorModeToggle'
 import LogoB from './LogoB'
-import {NAV_ITEMS, SITE_NAME, VIEWER_PATH} from '@/lib/site'
+import {NAV_ITEMS, VIEWER_PATH} from '@/lib/site'
+
+
+const TOP_BAR_HEIGHT = 56
 
 
 /**
- * Top nav with mobile drawer. Lives client-side so the active-route highlight
- * (driven by usePathname) doesn't need to be threaded through props from
- * every page.
+ * The site's top bar, drawn to match the shell2 landing page's
+ * (Landing.jsx#LandingTopBar): the mark with its colour taken out and
+ * "BLDRS" letterspaced, plain text links, the colour-mode toggle and the
+ * accent-filled primary action. Sticky, on the page ground, with an edge
+ * hairline under it. A phone keeps the mark, the toggle and the action,
+ * and puts the links in a drawer.
+ *
+ * Client: the active-route highlight reads usePathname, and the sx
+ * callbacks read theme.palette.shell.
  */
 export default function SiteNav() {
   const pathname = usePathname()
-  const theme = useTheme()
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const [drawerOpen, setDrawerOpen] = useState(false)
-
-  const isActive = (path: string) =>
-    pathname === path || (path !== '/' && pathname.startsWith(path))
+  const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
 
   return (
-    <AppBar
+    <Stack
       component="nav"
-      position="sticky"
-      elevation={0}
+      direction="row"
+      alignItems="center"
+      justifyContent="space-between"
       sx={{
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
+        height: TOP_BAR_HEIGHT,
+        px: {xs: 2, sm: 3},
         borderBottom: 1,
-        borderColor: 'divider',
+        borderColor: (theme) => theme.palette.shell.edge,
+        backgroundColor: (theme) => theme.palette.shell.ground,
       }}
     >
-      <Toolbar sx={{justifyContent: 'space-between', gap: 2}}>
-        <Stack
-          component={Link}
-          href="/about"
-          direction="row"
-          alignItems="center"
-          spacing={1}
-          sx={{color: 'inherit', textDecoration: 'none'}}
-        >
-          <LogoB sx={{width: 36, height: 36}}/>
-          <Typography
-            variant="h6"
+      <Stack
+        component={Link}
+        href="/about"
+        direction="row"
+        alignItems="center"
+        gap={1.25}
+        sx={{color: 'inherit', textDecoration: 'none'}}
+        aria-label="Bldrs home"
+      >
+        {/* The mark with its colour taken out, as on the landing page. */}
+        <Box sx={{display: 'flex', filter: 'grayscale(1)'}}>
+          <LogoB sx={{width: 26, height: 26}}/>
+        </Box>
+        <Typography sx={{fontSize: 14, letterSpacing: '0.24em', textTransform: 'uppercase', color: 'text.secondary'}}>
+          Bldrs
+        </Typography>
+      </Stack>
+
+      <Stack direction="row" alignItems="center" gap={{xs: 0.5, md: 2.5}}>
+        {NAV_ITEMS.map((item) => (
+          <MuiLink
+            key={item.path}
+            component={Link}
+            href={item.path}
+            underline="hover"
+            aria-current={isActive(item.path) ? 'page' : undefined}
             sx={{
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              display: {xs: 'none', sm: 'block'},
+              display: {xs: 'none', md: 'inline'},
+              fontSize: 14,
+              color: isActive(item.path) ? (theme) => theme.palette.shell.accent : 'text.primary',
+              fontWeight: isActive(item.path) ? 600 : 400,
             }}
           >
-            {SITE_NAME.toLowerCase()}
-          </Typography>
-        </Stack>
+            {item.label}
+          </MuiLink>
+        ))}
+        <ColorModeToggle/>
+        <Button
+          component="a"
+          href={VIEWER_PATH}
+          variant="contained"
+          size="small"
+          disableElevation
+          sx={{
+            'ml': {xs: 0.5, md: 0},
+            'backgroundColor': (theme) => theme.palette.shell.accent,
+            'color': (theme) => theme.palette.shell.accentContrast,
+            '&:hover': {backgroundColor: (theme) => theme.palette.shell.accent, opacity: 0.9},
+          }}
+        >
+          Open Share
+        </Button>
+        <IconButton
+          color="inherit"
+          aria-label="Open navigation menu"
+          onClick={() => setDrawerOpen(true)}
+          sx={{display: {xs: 'inline-flex', md: 'none'}}}
+        >
+          <MenuIcon/>
+        </IconButton>
+      </Stack>
 
-        {isMobile ? (
-          <Stack direction="row" spacing={0.5} alignItems="center">
-            <ColorModeToggle/>
-            <IconButton
-              edge="end"
-              color="inherit"
-              aria-label="Open navigation menu"
-              onClick={() => setDrawerOpen(true)}
-            >
-              <MenuIcon/>
-            </IconButton>
-            <Drawer
-              anchor="right"
-              open={drawerOpen}
-              onClose={() => setDrawerOpen(false)}
-            >
-              <Box sx={{width: 240, pt: 2}} role="presentation">
-                <List>
-                  {NAV_ITEMS.map((item) => (
-                    <ListItem key={item.path} disablePadding>
-                      <ListItemButton
-                        component={Link}
-                        href={item.path}
-                        onClick={() => setDrawerOpen(false)}
-                        selected={isActive(item.path)}
-                      >
-                        <ListItemText
-                          primary={item.label}
-                          primaryTypographyProps={isActive(item.path) ? {color: 'primary.main', fontWeight: 700} : undefined}
-                        />
-                      </ListItemButton>
-                    </ListItem>
-                  ))}
-                  <ListItem disablePadding sx={{mt: 2}}>
-                    <ListItemButton
-                      component="a"
-                      href={VIEWER_PATH}
-                      onClick={() => setDrawerOpen(false)}
-                    >
-                      <ListItemText
-                        primary="Launch App"
-                        primaryTypographyProps={{color: 'primary.main', fontWeight: 700}}
-                      />
-                    </ListItemButton>
-                  </ListItem>
-                </List>
-              </Box>
-            </Drawer>
-          </Stack>
-        ) : (
-          <Stack direction="row" spacing={1} alignItems="center">
+      <Drawer
+        anchor="right"
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        PaperProps={{sx: {backgroundColor: (theme) => theme.palette.shell.ground, backgroundImage: 'none'}}}
+      >
+        <Box sx={{width: 240, pt: 2}} role="presentation">
+          <List>
             {NAV_ITEMS.map((item) => (
-              <Button
-                key={item.path}
-                component={Link}
-                href={item.path}
-                sx={{
-                  color: isActive(item.path) ? 'primary.main' : 'inherit',
-                  fontWeight: isActive(item.path) ? 700 : 400,
-                  fontSize: '0.95rem',
-                  '&:hover': {color: 'primary.main'},
-                }}
-              >
-                {item.label}
-              </Button>
+              <ListItem key={item.path} disablePadding>
+                <ListItemButton
+                  component={Link}
+                  href={item.path}
+                  onClick={() => setDrawerOpen(false)}
+                  selected={isActive(item.path)}
+                >
+                  <ListItemText primary={item.label}/>
+                </ListItemButton>
+              </ListItem>
             ))}
-            <ColorModeToggle/>
-            <Button
-              component="a"
-              href={VIEWER_PATH}
-              variant="contained"
-              color="primary"
-              startIcon={<RocketIcon/>}
-              sx={{
-                ml: 1,
-                fontWeight: 700,
-              }}
-            >
-              Launch App
-            </Button>
-          </Stack>
-        )}
-      </Toolbar>
-    </AppBar>
+          </List>
+        </Box>
+      </Drawer>
+    </Stack>
   )
 }

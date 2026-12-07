@@ -11,21 +11,13 @@ import {createTheme, type Theme, type ThemeOptions} from '@mui/material/styles'
 const ROBOTO_FONT_FAMILY = '"Roboto", "Helvetica", "Arial", sans-serif'
 
 
-// Marketing brand accents — preserved in night mode. Day mode uses the SPA's
-// muted tokens (grey/dark-blue) instead, per the design choice to "mirror
-// the SPA's day palette" for visual continuity with the viewer.
-export const LIME = '#00FF00'
-export const LIME_HOVER = '#A0FF00'
-export const CYAN = '#00F0FF'
-export const CYAN_HOVER = '#00D4E0'
-
-// SPA day tokens — values pulled from src/theme/Palette.js + src/theme/Colors.js
-// so the marketing day mode reads the same as the viewer's day mode.
-const SPA_DAY_PRIMARY = '#4444ff'      // colors.blue.darkest — SPA's accent.main
-const SPA_DAY_PRIMARY_HOVER = '#2222cc' // accent.dark
+// The whole site wears the new app shell's palette (the shell2 landing
+// page, design/new/interface-shell.md §2.9 and §3.3), in both modes: the
+// shell's accent is MUI's primary, its ground the page background and its
+// paper the card fill. Pages reach the shell tokens through palette paths
+// ('shell.accent', 'shell.edge', ...) so server components can use them.
+// The old lime/cyan brand accents are retired with this change.
 const SPA_DAY_TEXT = '#101010'         // colors.grey.darkest
-const SPA_DAY_BG = '#ffffff'
-const SPA_DAY_PAPER = '#fafafa'
 
 
 // The new app shell's tokens (`?feature=shell2`, design/new/interface-shell.md
@@ -85,64 +77,67 @@ export const MONO_FONT_FAMILY = '"Roboto Mono", ui-monospace, SFMono-Regular, Me
 
 const sharedTypography: ThemeOptions['typography'] = {
   fontFamily: ROBOTO_FONT_FAMILY,
-  h1: {fontSize: 'clamp(2.2rem, 5vw, 3.5rem)', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15},
-  h2: {fontSize: 'clamp(2rem, 4vw, 3.2rem)', fontWeight: 800, letterSpacing: '-0.02em', lineHeight: 1.15},
+  h1: {fontSize: 'clamp(2.2rem, 5vw, 3.5rem)', fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.15},
+  h2: {fontSize: 'clamp(2rem, 4vw, 3.2rem)', fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.15},
   h3: {fontSize: 'clamp(1.5rem, 3vw, 2rem)', fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1.2},
   h4: {fontSize: '1.4rem', fontWeight: 700, lineHeight: 1.3},
   h5: {fontSize: '1.2rem', fontWeight: 700},
   h6: {fontSize: '1.05rem', fontWeight: 600},
   body1: {fontSize: '1.05rem', lineHeight: 1.7},
   body2: {fontSize: '0.95rem', lineHeight: 1.65},
-  overline: {letterSpacing: 2, fontWeight: 700},
+  // The landing page's mono overline ("Fastest browser-based CAD").
+  overline: {fontFamily: MONO_FONT_FAMILY, fontSize: 12, letterSpacing: '0.14em', fontWeight: 400, lineHeight: 1.6},
 }
 
 
-export const nightTheme: Theme = createTheme({
-  palette: {
-    mode: 'dark',
-    primary: {main: LIME, contrastText: '#000000'},
-    secondary: {main: CYAN, contrastText: '#000000'},
-    background: {default: '#0A0A0A', paper: '#121212'},
-    shell: SHELL_NIGHT,
-  },
-  typography: sharedTypography,
-  shape: {borderRadius: 10},
-  components: {
-    MuiButton: {
-      styleOverrides: {root: {textTransform: 'none', fontWeight: 600}},
+/**
+ * One builder for both modes, so day and night differ only in the shell's
+ * tokens: MUI's primary is the shell accent, the background is the shell
+ * ground and paper (cards, drawers, menus) is the shell paper.
+ *
+ * @param mode MUI palette mode
+ * @param shell The shell tokens for that mode
+ * @return The MUI theme
+ */
+function buildTheme(mode: 'light' | 'dark', shell: ShellTokens): Theme {
+  return createTheme({
+    palette: {
+      mode,
+      primary: {main: shell.accent, contrastText: shell.accentContrast},
+      secondary: {main: shell.highlight, contrastText: '#000000'},
+      background: {default: shell.ground, paper: shell.paper},
+      divider: shell.edge,
+      ...(mode === 'light' ? {text: {primary: SPA_DAY_TEXT}} : {}),
+      shell,
     },
-    MuiLink: {
-      defaultProps: {underline: 'hover'},
-      styleOverrides: {root: {color: LIME}},
+    typography: sharedTypography,
+    shape: {borderRadius: 10},
+    components: {
+      // Flat, like the shell's capsules and cards: surfaces are set off by
+      // the edge hairline, never a shadow.
+      MuiButton: {
+        defaultProps: {disableElevation: true},
+        styleOverrides: {root: {textTransform: 'none', fontWeight: 600}},
+      },
+      MuiCard: {
+        defaultProps: {elevation: 0},
+      },
+      MuiLink: {
+        defaultProps: {underline: 'hover'},
+        styleOverrides: {root: {color: shell.accent}},
+      },
+      // A dark-mode Paper gets MUI's elevation overlay as a background
+      // image, which would tint the shell paper. The shell draws its
+      // surfaces flat, set off by the edge hairline instead.
+      MuiPaper: {
+        styleOverrides: {root: {backgroundImage: 'none'}},
+      },
     },
-    MuiAppBar: {
-      styleOverrides: {root: {backgroundColor: '#000000', color: '#ffffff'}},
-    },
-  },
-})
+  })
+}
 
 
-export const dayTheme: Theme = createTheme({
-  palette: {
-    mode: 'light',
-    primary: {main: SPA_DAY_PRIMARY, dark: SPA_DAY_PRIMARY_HOVER, contrastText: '#ffffff'},
-    secondary: {main: CYAN, contrastText: SPA_DAY_TEXT},
-    background: {default: SPA_DAY_BG, paper: SPA_DAY_PAPER},
-    text: {primary: SPA_DAY_TEXT},
-    shell: SHELL_DAY,
-  },
-  typography: sharedTypography,
-  shape: {borderRadius: 10},
-  components: {
-    MuiButton: {
-      styleOverrides: {root: {textTransform: 'none', fontWeight: 600}},
-    },
-    MuiLink: {
-      defaultProps: {underline: 'hover'},
-      styleOverrides: {root: {color: SPA_DAY_PRIMARY}},
-    },
-    MuiAppBar: {
-      styleOverrides: {root: {backgroundColor: SPA_DAY_BG, color: SPA_DAY_TEXT}},
-    },
-  },
-})
+export const nightTheme: Theme = buildTheme('dark', SHELL_NIGHT)
+
+
+export const dayTheme: Theme = buildTheme('light', SHELL_DAY)
