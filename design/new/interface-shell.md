@@ -127,6 +127,29 @@ As built (Slice 8): a running app keeps running until its Stop, whatever happens
 One mode hides both bars (D1, decided 2026-12-06): **Present mode**, a ticked toggle after a divider in the Vision menu on both form factors, and in a phone's More menu. Entering closes every dropdown hanging from a bar; panels, the Sessions drawer, the chat, the Cut/Display card and Apps stay as they are. A desktop peeks a bar with the pointer at its edge; a phone peeks one with a handle at its edge. Escape brings both bars back, as the last step of the Escape ladder before the canvas's own (§3.4), and so does unticking Present mode in the Vision or More menu of a peeked bar. Entering says once, through the app's snackbar, how to leave. Per page, not in links (§3.5). §3.2 gives the timings; Slice 9, "As built", the details.
 
 
+### 2.9 Landing page
+
+Opening the bare root (`/`) under `?feature=shell2` shows a landing page over the canvas. The design is the owner's (2026-12-07), from a private canvas that is a layout spec and not source to copy.
+
+**When it shows.** Only at the bare root: `BaseRoutes` sets `landingStage` to `shown` (`ShellSlice`) where it forwards the root to the home model. A link to a model, the home model included, never shows it, so every existing link and spec opens the workspace as before. Without the flag the root is unchanged.
+
+**What is under it.** The home model (`index.ifc`) loads as on any visit. The page is a fixed layer over the shell: a veil in the page background that lets about a quarter of the canvas through, a faint 48px sheet grid, and the content. `ShellRoot` keeps main laid out but hidden (`opacity` and `visibility`) while the page shows, so the bars take no pointer or focus and the page can read where the bld chip is.
+
+**Content.** A top bar (the mark in grey with "BLDRS", News with a count badge, Log in and Sign up, which open ProfileControl's login dialog), the hero (the mono line, the colour mark, "BLDRS.AI", the subtitle), the prompt box, four sample cards from the Samples roster, and the socials centred at the bottom. The News count is a placeholder constant until the blog can say what is new to a visitor.
+
+**The prompt box.** The "+" opens the Open dialog on its local tab; GitHub and Drive open it on theirs (Drive only where `googleDrive` is on). A file dropped anywhere on the page opens through `handleFileDrop` with the dropzone's quota wiring. Enter sends the text to the assistant about the home model: the chat opens and the turn goes through `submitTurn`, as the chat's own composer sends it. Until the user focuses the box it types and erases four example questions once, then rests on the placeholder (`landingTypedDemo.js`); the caret shows only on an example, not on the placeholder. Describing a new model is named as coming (`create-320`).
+
+**The camera sweep** (`landingSweep.js`). Once the model is ready the camera starts pulled back with the model lifted behind the hero, then moves in over 5s to a close framing partly behind the prompt box, turning slowly throughout. Two rules:
+
+- It is not the user's camera. Every move is made inside `RenderDemand#runFollowMove`, the load follow's seam, so motion residency and the motion AO drop do not take it for a gesture (a sweep that never rests would otherwise leave the model cut down for as long as the page shows), and no `controlstart` fires, so the live `#c:` link stays dormant.
+- Stopping eases the camera back to the model's own framing with no focal offset, so a prompt sent from the page opens the workspace on a normal view.
+
+**Leaving.** The route leaving the home model dismisses the page, whoever navigated (a sample card, a drop, the Open dialog); so does a sent prompt. `landingStage` goes to `leaving` for 900ms: the content fades and lifts (250ms), the veil fades, the prompt box moves to the bld chip's rect (520ms, a transform), main fades in (300ms after 350ms), and on a desktop the Sessions drawer opens at 600ms, sliding in from the edge, to show the first session. A phone's drawer is the whole screen, so it stays closed there. Then the stage is `off` and the page unmounts for the rest of the page's life.
+
+**Other rules.** About does not open over the page on a first visit: the page is the welcome, the first-visit cookie stays unset, and About greets the next visit that opens on a model. `prefers-reduced-motion` gives no sweep, no typed demo and an immediate leave. Modals (Open, login, a refused drop's quota dialog, load alerts) paint over the page, which stays for another try.
+
+**Not built.** Optimised demo models behind the page (the owner deferred them, 2026-12-07), prompt-to-create, and a real News count.
+
 ## 3. Behaviours
 
 ### 3.1 Control stages

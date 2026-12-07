@@ -2,9 +2,11 @@ import React, {ReactElement, useState} from 'react'
 import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
+import {LANDING_LEAVING, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import AppsDrawer from './AppsDrawer'
 import BottomBar2 from './BottomBar2'
+import Landing from './Landing'
 import ChatPanel from './ChatPanel'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
@@ -72,6 +74,10 @@ import {barHeights} from './shellLayout'
  * its phone handles paint over the rest, adds the Escape step, the
  * desktop's edge peek over main and the phone's handles.
  *
+ * The landing page (§2.9, Landing.jsx) is drawn over all of it when the
+ * page was opened at the bare root: main is laid out but hidden under it,
+ * and shows again as the page leaves.
+ *
  * @property {string} pathPrefix App path prefix
  * @property {string} branch For version
  * @property {Function} selectWithShiftClickEvents For multi-select by the tree
@@ -86,6 +92,8 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const appsLayout = useStore((state) => appsMode(state, isMobile))
   // State, not a ref: the edge peek listens once main exists.
   const [mainEl, setMainEl] = useState(null)
+  const landingStage = useStore((state) => state.landingStage)
+  const isLandingShown = landingStage === LANDING_SHOWN
   return (
     <ViewHostsProvider>
       <ChatHostProvider>
@@ -96,12 +104,38 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
             sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
             data-testid='ShellRoot'
           >
-            <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
+            <Box
+              sx={{
+                flex: '0 0 auto',
+                // The drawer comes in from the edge only as the landing
+                // page leaves (§2.9); any other open is at once, as before.
+                ...(landingStage === LANDING_LEAVING ? {
+                  'animation': 'landingDrawerIn 280ms cubic-bezier(0.4, 0, 0.2, 1)',
+                  '@keyframes landingDrawerIn': {from: {transform: 'translateX(-100%)'}},
+                  '@media (prefers-reduced-motion: reduce)': {animation: 'none'},
+                } : {}),
+              }}
+              data-testid='ShellRoot-SessionsSlot'
+            >
               <SessionsDrawer/>
             </Box>
             <Box
               ref={setMainEl}
-              sx={{position: 'relative', flex: '1 1 auto', minWidth: 0, pointerEvents: 'none'}}
+              sx={{
+                'position': 'relative',
+                'flex': '1 1 auto',
+                'minWidth': 0,
+                'pointerEvents': 'none',
+                // Under the landing page (§2.9) the chrome is laid out but
+                // not shown, so the page can read where the bld chip is and
+                // move its prompt box there. `visibility` also takes the
+                // bars out of the tab order and away from the pointer
+                // (Capsule turns pointer-events back on for itself).
+                'opacity': isLandingShown ? 0 : 1,
+                'visibility': isLandingShown ? 'hidden' : 'visible',
+                'transition': 'opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) 350ms',
+                '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
+              }}
               data-testid='ShellRoot-Main'
             >
               <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
@@ -130,6 +164,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
               </Box>
             )}
             <ShellMounts/>
+            <Landing/>
           </Stack>
         </AppFrameHostProvider>
       </ChatHostProvider>
