@@ -24,11 +24,15 @@ import {
   LoadReporter,
   STALL_TIMEOUT_MS,
   NO_GEOMETRY_ALERT,
+  SOURCE_KIND_GITHUB,
+  SOURCE_KIND_OTHER,
+  SOURCE_KIND_UPLOAD,
   classifyLoadOutcome,
   isModelInfoProgress,
   isStructuredProgress,
   loadFailureInfoOf,
   noGeometryAlert,
+  sourceLine,
 } from './loadProgress'
 import {consoleTeeHolder} from './consoleTee'
 
@@ -258,20 +262,21 @@ describe('loadProgress', () => {
       consoleErrorSpy.mockRestore()
     })
 
-    it('reportSourceInfo appends a byte-source line', () => {
+    it('line appends a line of its own', () => {
       beginReport({fileInfo: 'model.ply'})
-      report.line('Source: OPFS cache (uploaded file)')
-      expect(reportLines()).toContain('Source: OPFS cache (uploaded file)')
+      report.line('Renderer: WEBGL_multi_draw unsupported')
+      expect(reportLines()).toContain('Renderer: WEBGL_multi_draw unsupported')
     })
 
     // Before slice R: with no active reporter. A load that has none now
     // holds none (Loader.js#load's `report?.`), so what is left to pin is
     // that a line after the load's end is a no-op, as it was then.
-    it('reportSourceInfo is a no-op without an active load', () => {
+    it('line and source are no-ops after the load has ended', () => {
       beginReport({fileInfo: 'model.ply'})
       report.end()
       const linesAtEnd = reportLines()
-      expect(() => report.line('Source: OPFS cache (uploaded file)')).not.toThrow()
+      expect(() => report.line('Renderer: WEBGL_multi_draw unsupported')).not.toThrow()
+      expect(() => report.source({kind: SOURCE_KIND_UPLOAD})).not.toThrow()
       expect(reportLines()).toEqual(linesAtEnd)
     })
 
@@ -707,20 +712,61 @@ describe('loadProgress', () => {
         expect(report.completedStats().artifactSize).toBe(GLB_BYTES)
       })
 
-      it('shows both sizes on the model line', () => {
+      it('names only the model, its format and its size on the model line', () => {
         beginReport({fileInfo: 'Momentum.ifc'})
         report.modelInfo({fileName: 'Momentum.ifc', schema: 'IFC', byteLength: SOURCE_BYTES, artifactByteLength: GLB_BYTES})
-        expect(reportLines()).toContain('Model: Momentum.ifc — IFC, 5.6 MB (cached GLB 1.3 MB)')
+        expect(reportLines()).toContain('Model: Momentum.ifc — IFC, 5.6 MB')
         report.end()
       })
 
       it('reports no source size, not the GLB\'s, for an artifact that predates the stamp', () => {
         beginReport({fileInfo: 'Momentum.ifc'})
         report.modelInfo({fileName: 'Momentum.ifc', schema: 'IFC', artifactByteLength: GLB_BYTES})
-        expect(reportLines()).toContain('Model: Momentum.ifc — IFC (source size not recorded; cached GLB 1.3 MB)')
+        expect(reportLines()).toContain('Model: Momentum.ifc — IFC (source size not recorded)')
+        expect(reportLines()).toContain('Source: cached GLB 1.3 MB')
         report.end()
         expect(report.completedStats().fileSize).toBeUndefined()
         expect(report.completedStats().artifactSize).toBe(GLB_BYTES)
+      })
+
+      // #2508: the cached GLB is named on the Source line, which the loader
+      // wrote before the hit was known: the same line is rewritten, never a
+      // second Source line beside it.
+      it.each([
+        [SOURCE_KIND_GITHUB, true, 'Source: cache HIT (GitHub content unchanged)',
+          'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
+        [SOURCE_KIND_GITHUB, false, 'Source: network download (GitHub), cached in this browser',
+          'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
+        [SOURCE_KIND_UPLOAD, false, 'Source: this browser\'s storage (uploaded file)',
+          'Source: cached GLB 1.3 MB (uploaded file)'],
+      ])('rewrites the %s Source line (cache hit %s) with the cached GLB', (kind, isCacheHit, before, after) => {
+        beginReport({fileInfo: 'Momentum.ifc'})
+        report.source({kind, isCacheHit})
+        expect(reportLines()).toContain(before)
+        report.progress('Hashing model...')
+        report.modelInfo({fileName: 'Momentum.ifc', schema: 'IFC', byteLength: SOURCE_BYTES, artifactByteLength: GLB_BYTES})
+        const sources = reportLines().filter((line) => line.startsWith('Source:'))
+        expect(sources).toEqual([after])
+        report.end()
+        // Sentry's copy follows the shown line: it names no file.
+        const sentryLines = report.captureContext().contexts.load.report.split('\n')
+        expect(sentryLines.filter((line) => line.startsWith('Source:'))).toEqual([after])
+      })
+
+      it('adds a Source line on a hit for a kind that wrote none', () => {
+        beginReport({fileInfo: 'index.ifc'})
+        report.modelInfo({fileName: 'index.ifc', schema: 'IFC', byteLength: SOURCE_BYTES, artifactByteLength: GLB_BYTES})
+        expect(reportLines().filter((line) => line.startsWith('Source:'))).toEqual(['Source: cached GLB 1.3 MB'])
+        report.end()
+      })
+
+      it('leaves the Source line alone on a load that parsed the source', () => {
+        beginReport({fileInfo: 'a.ifc'})
+        report.source({kind: SOURCE_KIND_GITHUB, isCacheHit: true})
+        report.modelInfo({fileName: 'a.ifc', schema: 'IFC', byteLength: SOURCE_BYTES})
+        expect(reportLines().filter((line) => line.startsWith('Source:')))
+          .toEqual(['Source: cache HIT (GitHub content unchanged)'])
+        report.end()
       })
 
       it('has no artifact size on a load that parsed the source', () => {
@@ -2209,5 +2255,33 @@ describe('loadProgress', () => {
         warnSpy.mockRestore()
       }
     })
+  })
+})
+
+
+describe('sourceLine', () => {
+  const GLB_BYTES = 1_394_746
+  it.each([
+    // [origin, expected]
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true}, 'Source: cache HIT (GitHub content unchanged)'],
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: false}, 'Source: network download (GitHub), cached in this browser'],
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true, cachedGlbBytes: GLB_BYTES},
+      'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
+    [{kind: SOURCE_KIND_UPLOAD}, 'Source: this browser\'s storage (uploaded file)'],
+    [{kind: SOURCE_KIND_UPLOAD, cachedGlbBytes: GLB_BYTES}, 'Source: cached GLB 1.3 MB (uploaded file)'],
+    [{kind: SOURCE_KIND_OTHER, cachedGlbBytes: GLB_BYTES}, 'Source: cached GLB 1.3 MB'],
+    [{kind: SOURCE_KIND_OTHER}, null],
+  ])('%j reads %j', (origin, expected) => {
+    expect(sourceLine(origin)).toBe(expected)
+  })
+
+  it('never names the browser storage API', () => {
+    for (const kind of [SOURCE_KIND_GITHUB, SOURCE_KIND_UPLOAD, SOURCE_KIND_OTHER]) {
+      for (const isCacheHit of [true, false]) {
+        for (const cachedGlbBytes of [undefined, GLB_BYTES]) {
+          expect(sourceLine({kind, isCacheHit, cachedGlbBytes}) ?? '').not.toMatch(/opfs/i)
+        }
+      }
+    }
   })
 })

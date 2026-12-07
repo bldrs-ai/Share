@@ -292,7 +292,7 @@ const MAX_OPFS_ENTRIES_SCANNED = 10000
  * @param {object} root FileSystemDirectoryHandle to search under
  * @param {number} [maxEntries]
  * @return {Promise<object|null>} the FileSystemFileHandle, or null
- * @throws {Error} past `maxEntries` (`OPFS scan limit (N entries)`)
+ * @throws {Error} past `maxEntries` (`storage scan limit (N entries)`)
  */
 export async function findOpfsEntry(file, root, maxEntries = MAX_OPFS_ENTRIES_SCANNED) {
   return (await locateOpfsEntry(file, root, maxEntries))?.handle ?? null
@@ -309,7 +309,7 @@ export async function findOpfsEntry(file, root, maxEntries = MAX_OPFS_ENTRIES_SC
  * @param {number} [maxEntries]
  * @return {Promise<{handle: object, path: string}|null>} the entry and its
  *   `/`-joined path from `root`, or null
- * @throws {Error} past `maxEntries` (`OPFS scan limit (N entries)`)
+ * @throws {Error} past `maxEntries` (`storage scan limit (N entries)`)
  */
 export async function locateOpfsEntry(file, root, maxEntries = MAX_OPFS_ENTRIES_SCANNED) {
   if (!root || typeof file?.name !== 'string' || file.name === '') {
@@ -322,8 +322,8 @@ export async function locateOpfsEntry(file, root, maxEntries = MAX_OPFS_ENTRIES_
     for await (const [name, handle] of dir.entries()) {
       if (++visited > maxEntries) {
         // Its own reason on the load report (via openSourceStore's catch),
-        // not "not an OPFS file", which would read like a fetched Blob.
-        throw new Error(`OPFS scan limit (${maxEntries} entries)`)
+        // not "not a file in this browser's storage", which would read like a fetched Blob.
+        throw new Error(`storage scan limit (${maxEntries} entries)`)
       }
       if (handle.kind === 'directory') {
         // The index sidecars are not models, and a walk into them would
@@ -431,11 +431,11 @@ export async function openSourceStore(source, {
     return fallback('no sync access handles here')
   }
   if (lookupError !== null) {
-    return fallback(`OPFS lookup failed: ${describe(lookupError)}`)
+    return fallback(`storage lookup failed: ${describe(lookupError)}`)
   }
   const entry = located?.handle
   if (!entry) {
-    return fallback('not an OPFS file')
+    return fallback('not a file in this browser\'s storage')
   }
   let access
   try {
