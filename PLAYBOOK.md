@@ -197,15 +197,24 @@ warning) and you can fall back to `--workers=1`.
 **CI:** Share is public, so `ubuntu-24.04` is 4 vCPU / 16 GB and free.
 Each shard still runs `--workers=2` (the density that stayed green on
 the old 8 GB larger runner; packing 4 SwiftShader Chromiums onto 4
-cores contends). The suite runs as six shards so twelve Chromiums run
-across six free machines, which levels each shard at about 8 min (four
-shards left the slowest at about 11, and up to 14.7 on a stale plan). We
+cores contends). The suite runs as seven shards so fourteen Chromiums run
+across seven free machines. Six levelled each shard at about 8 min when
+they were introduced (four had left the slowest at about 11, and up to
+14.7 on a stale plan), but the suite kept growing: across seven main runs
+on 2026-12-06 and 12-07 the six shards' jobs averaged 12.1 min (10.5 to
+15.1), 13 of the 42 took 13 min or more, and one was cancelled at the
+15-minute limit with its tests passing. The plan was already balanced
+(every shard planned at 21.9 test-minutes on fresh timings), so the fix
+was a seventh shard, not a refresh: 18.8 planned test-minutes each, about
+a minute and a half less wall time per shard. When the shards approach
+the limit again on a balanced plan, add another the same way (the matrix,
+the job name and `--of` in `test-flows.yml`). We
 once believed the org capped CI at 4 concurrent runners; that is not
 what was observed: on 2026-11-18 around 22:35 UTC, 10 Actions jobs ran
 at once without queuing (two PRs' four shards plus `build` each). GitHub's
 documented limit for standard runners on a plan is higher than 4, but we
 have not confirmed which plan the org is on. Concurrency is still shared
-across PRs: a full PR run is now 6 shards + `playwright-build` + `build` +
+across PRs: a full PR run is now 7 shards + `playwright-build` + `build` +
 the aggregator, so the draft gate still matters. One `playwright-build` job
 produces `docs/` as `bun run test-flows-build` left it; shards set
 `PLAYWRIGHT_SERVE_ONLY=true`, install `@playwright/test@1.56.1` plus
@@ -236,7 +245,7 @@ Now every shard does the same three things (`test-flows.yml`,
 `tools/playwrightShards.mjs`):
 
 1. **Plan.** List the whole suite (`playwright test --list --reporter=json`)
-   and pack it into 6 bins greedily, longest test first, each into the
+   and pack it into 7 bins greedily, longest test first, each into the
    lightest bin so far (ties break on test name, so every shard computes the
    same partition from the same inputs). Costs come from
    `tools/playwrightTimings.json`, seconds per test keyed by exactly the
@@ -256,8 +265,8 @@ Now every shard does the same three things (`test-flows.yml`,
    with `›`, edge whitespace or a newline.)
 
 **Keeping the timings fresh.** A stale file costs balance, never
-correctness. Refresh it when the shards drift apart again (compare the six
-`playwright-shard N/6` job durations on a recent main run), and after adding
+correctness. Refresh it when the shards drift apart again (compare the seven
+`playwright-shard N/7` job durations on a recent main run), and after adding
 a spec whose tests are slow:
 
 ```sh
@@ -280,7 +289,7 @@ Reading a plan locally (no browsers needed) shows what the shards would do:
 
 ```sh
 CI=true npx playwright test --config=tools/playwright.config.js --list --reporter=json > /tmp/all-tests.json
-node tools/playwrightShards.mjs plan --list /tmp/all-tests.json --shard 1 --of 6 --out /tmp/shard-1.txt
+node tools/playwrightShards.mjs plan --list /tmp/all-tests.json --shard 1 --of 7 --out /tmp/shard-1.txt
 CI=true bun run test-flows --test-list=/tmp/shard-1.txt   # run that shard's tests
 ```
 
