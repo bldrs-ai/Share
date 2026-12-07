@@ -147,83 +147,147 @@ export async function handleFileDrop(event, navigate, appPrefix, isOpfsAvailable
       return
     }
 
-    /**
-     * @param {string} fileName The OPFS storage id the upload was written
-     *   under (`<blob-uuid>.<ext>`) — the `/v/local-only/` segment the Loader
-     *   resolves, distinct from the user's `uploadedFile.name`.
-     */
-    async function onWritten(fileName) {
-      const key = localOnlyPath(appPrefix, fileName)
-      if (quotaOptions) {
-        const result = await quotaOptions.record(key)
-        if (result && result.allowed === false) {
-          // Written before the quota could answer, so delete it, as
-          // onHeldInMemory below forgets its copy: left in OPFS, the refused
-          // file still opened from its /v/local-only/ URL (bldrs-ai/ops#39).
-          // Not awaited: the refusal is already decided, and a failed delete
-          // must not swallow the dialog that explains it.
-          deleteUploadFromOPFS(fileName).catch((err) =>
-            debug(WARN).warn('handleFileDrop: could not delete the refused upload', fileName, err))
-          quotaOptions.onExceeded()
-          return
-        }
-      }
-      disablePageReloadApprovalCheck()
-      debug().log('handleFileDrop: navigate to:', fileName)
-      navigateToModel(key, navigate)
-      addRecentFileEntry({
-        id: fileName,
-        source: 'local',
-        name: uploadedFile.name,
-        // Epoch ms, matching RecentFileEntry and RecentFilesList's
-        // `Date.now() - utcMs` arithmetic — an ISO string here rendered
-        // as "NaNm ago" in the Last-modified column (#1682).
-        lastModifiedUtc: uploadedFile.lastModified || null,
-        sharePath: key,
-      })
-      setPendingModelNameUpdate(fileName)
-      if (onSuccess) {
-        onSuccess(fileName)
+    await openUploadedModel(uploadedFile, type, {navigate, appPrefix, hasOpfs, onSuccess, quotaOptions})
+  }
+}
+
+
+/**
+ * Open a model file the user has handed over, once its type is known: store
+ * it in OPFS (or, without OPFS or when the write fails, hold it in memory),
+ * let the quota record it, navigate to it and add it to local recents. The
+ * half of an upload that comes after the file is in hand and typed, shared
+ * by a drop ({@link handleFileDrop}) and by text the assistant wrote
+ * ({@link openTypedUpload}, `tools/createTools.js`), so both open the same
+ * way.
+ *
+ * Returns before the OPFS write lands, as the drop always has: `onSuccess`
+ * and `quotaOptions.onExceeded` are the outcomes. Only the in-memory branch
+ * is awaited.
+ *
+ * @param {File} uploadedFile
+ * @param {string} type a Filetype extension, e.g. 'ifc' or 'step'
+ * @param {object} options
+ * @param {Function} options.navigate react-router navigate
+ * @param {string} options.appPrefix
+ * @param {boolean} options.hasOpfs resolved, never the store's null
+ * @param {Function} [options.onSuccess] called with the storage id once navigated
+ * @param {{record: Function, onExceeded: Function}} [options.quotaOptions] as for handleFileDrop
+ */
+export async function openUploadedModel(uploadedFile, type, {navigate, appPrefix, hasOpfs, onSuccess, quotaOptions}) {
+  /**
+   * @param {string} fileName The OPFS storage id the upload was written
+   *   under (`<blob-uuid>.<ext>`) — the `/v/local-only/` segment the Loader
+   *   resolves, distinct from the user's `uploadedFile.name`.
+   */
+  async function onWritten(fileName) {
+    const key = localOnlyPath(appPrefix, fileName)
+    if (quotaOptions) {
+      const result = await quotaOptions.record(key)
+      if (result && result.allowed === false) {
+        // Written before the quota could answer, so delete it, as
+        // onHeldInMemory below forgets its copy: left in OPFS, the refused
+        // file still opened from its /v/local-only/ URL (bldrs-ai/ops#39).
+        // Not awaited: the refusal is already decided, and a failed delete
+        // must not swallow the dialog that explains it.
+        deleteUploadFromOPFS(fileName).catch((err) =>
+          debug(WARN).warn('handleFileDrop: could not delete the refused upload', fileName, err))
+        quotaOptions.onExceeded()
+        return
       }
     }
-
-    /**
-     * The no-OPFS path: hold the file in this page's memory and navigate
-     * in-app, since a page load would drop it (`loader/inMemoryUploads.js`).
-     * No local recent: nothing is stored to reopen it from.
-     *
-     * @param {string} storageId `<uuid>.<ext>`, the in-memory id
-     */
-    async function onHeldInMemory(storageId) {
-      const key = localOnlyPath(appPrefix, storageId)
-      if (quotaOptions) {
-        const result = await quotaOptions.record(key)
-        if (result && result.allowed === false) {
-          // Registered before the quota could answer (the key names the id),
-          // so drop it: nothing else would (codex review on #1957).
-          forgetInMemoryUpload(storageId)
-          quotaOptions.onExceeded()
-          return
-        }
-      }
-      debug().log('handleFileDrop: navigate in-app to in-memory upload:', storageId)
-      navigateToInMemoryModel(key, navigate)
-      if (onSuccess) {
-        onSuccess(storageId)
-      }
-    }
-
-    if (hasOpfs) {
-      // OPFS is where an upload is kept, not a requirement for viewing it: a
-      // store that fails (e.g. a write that comes up short in a private
-      // window past ~1 GB, #2042) opens the file from memory instead, just
-      // as Loader falls back to a direct fetch when its OPFS cache fails.
-      saveDnDFileToOpfs(uploadedFile, type, onWritten,
-        () => onHeldInMemory(registerInMemoryUpload(uploadedFile, type)))
-    } else {
-      await onHeldInMemory(registerInMemoryUpload(uploadedFile, type))
+    disablePageReloadApprovalCheck()
+    debug().log('handleFileDrop: navigate to:', fileName)
+    navigateToModel(key, navigate)
+    addRecentFileEntry({
+      id: fileName,
+      source: 'local',
+      name: uploadedFile.name,
+      // Epoch ms, matching RecentFileEntry and RecentFilesList's
+      // `Date.now() - utcMs` arithmetic — an ISO string here rendered
+      // as "NaNm ago" in the Last-modified column (#1682).
+      lastModifiedUtc: uploadedFile.lastModified || null,
+      sharePath: key,
+    })
+    setPendingModelNameUpdate(fileName)
+    if (onSuccess) {
+      onSuccess(fileName)
     }
   }
+
+  /**
+   * The no-OPFS path: hold the file in this page's memory and navigate
+   * in-app, since a page load would drop it (`loader/inMemoryUploads.js`).
+   * No local recent: nothing is stored to reopen it from.
+   *
+   * @param {string} storageId `<uuid>.<ext>`, the in-memory id
+   */
+  async function onHeldInMemory(storageId) {
+    const key = localOnlyPath(appPrefix, storageId)
+    if (quotaOptions) {
+      const result = await quotaOptions.record(key)
+      if (result && result.allowed === false) {
+        // Registered before the quota could answer (the key names the id),
+        // so drop it: nothing else would (codex review on #1957).
+        forgetInMemoryUpload(storageId)
+        quotaOptions.onExceeded()
+        return
+      }
+    }
+    debug().log('handleFileDrop: navigate in-app to in-memory upload:', storageId)
+    navigateToInMemoryModel(key, navigate)
+    if (onSuccess) {
+      onSuccess(storageId)
+    }
+  }
+
+  if (hasOpfs) {
+    // OPFS is where an upload is kept, not a requirement for viewing it: a
+    // store that fails (e.g. a write that comes up short in a private
+    // window past ~1 GB, #2042) opens the file from memory instead, just
+    // as Loader falls back to a direct fetch when its OPFS cache fails.
+    saveDnDFileToOpfs(uploadedFile, type, onWritten,
+      () => onHeldInMemory(registerInMemoryUpload(uploadedFile, type)))
+  } else {
+    await onHeldInMemory(registerInMemoryUpload(uploadedFile, type))
+  }
+}
+
+
+/**
+ * {@link openUploadedModel} as a promise, for a caller outside React that
+ * needs the outcome rather than callbacks: the assistant's `create.fromText`
+ * (`tools/createTools.js`, through `app/uploadOpener.js`). Settles when the
+ * upload has been navigated to, or the quota refused it.
+ *
+ * @param {File} file
+ * @param {string} type a Filetype extension
+ * @param {object} options
+ * @param {Function} options.navigate react-router navigate
+ * @param {string} options.appPrefix
+ * @param {boolean|null} options.isOpfsAvailable the store's: null while its
+ *   startup probe runs, when this asks itself, as a drop does
+ * @param {{record: Function, onExceeded: Function}} [options.quotaOptions]
+ * @return {Promise<{storageId: string}|{refused: true}>}
+ */
+export async function openTypedUpload(file, type, {navigate, appPrefix, isOpfsAvailable, quotaOptions}) {
+  const hasOpfs = isOpfsAvailable === null ? await checkOPFSAvailability() : isOpfsAvailable
+  return new Promise((resolve, reject) => {
+    const settledQuota = quotaOptions ? {
+      record: quotaOptions.record,
+      onExceeded: () => {
+        quotaOptions.onExceeded()
+        resolve({refused: true})
+      },
+    } : undefined
+    openUploadedModel(file, type, {
+      navigate,
+      appPrefix,
+      hasOpfs,
+      quotaOptions: settledQuota,
+      onSuccess: (storageId) => resolve({storageId}),
+    }).catch(reject)
+  })
 }
 
 

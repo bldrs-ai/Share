@@ -184,8 +184,9 @@ const MAX_TEMPERATURE = 2
 export const SERVER_PREAMBLE =
   'You are the assistant inside Bldrs Share, a viewer for 3D models of every kind (buildings, CAD ' +
   'parts and assemblies, meshes and more). Help the user ' +
-  'understand and navigate the model open in their viewer, using the tools you are given. If a request ' +
-  'has nothing to do with their model or with Share, say briefly that you can only help with the model.'
+  'understand and navigate the model open in their viewer, or create a model they describe, using the tools ' +
+  'you are given. If a request has nothing to do with their models or with Share, say briefly that you can ' +
+  'only help with their models.'
 
 /**
  * The relay's one system message: its preamble, then Share's fixed assistant

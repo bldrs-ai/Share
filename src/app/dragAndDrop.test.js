@@ -1,4 +1,4 @@
-import {DROP_REFUSED, handleFileDrop, handleDragOverOrEnter, handleDragLeave} from './dragAndDrop'
+import {DROP_REFUSED, handleFileDrop, handleDragOverOrEnter, handleDragLeave, openTypedUpload} from './dragAndDrop'
 import {guessTypeFromFile} from '../Filetype'
 import {checkOPFSAvailability, deleteUploadFromOPFS, saveDnDFileToOpfs} from '../OPFS/utils'
 import {addRecentFileEntry, setPendingModelNameUpdate} from '../connections/persistence'
@@ -539,6 +539,49 @@ describe('dragAndDrop utility', () => {
       }).not.toThrow()
 
       expect(mockEvent.preventDefault).toHaveBeenCalled()
+    })
+  })
+
+  // The promise the assistant's create.fromText waits on (app/uploadOpener.js):
+  // the drop's own open, settled by its outcome.
+  describe('openTypedUpload', () => {
+    const file = new File(['ISO-10303-21;'], 'bracket.step', {lastModified: 1})
+
+    it('stores, navigates, adds a recent and resolves with the storage id', async () => {
+      saveDnDFileToOpfs.mockImplementation((f, type, onWritten) => {
+        onWritten('blob-uuid.step')
+      })
+      const record = jest.fn(() => Promise.resolve({allowed: true}))
+      const outcome = await openTypedUpload(file, 'step', {navigate: mockNavigate, appPrefix: '/prefix',
+        isOpfsAvailable: true, quotaOptions: {record, onExceeded: jest.fn()}})
+      expect(outcome).toEqual({storageId: 'blob-uuid.step'})
+      expect(saveDnDFileToOpfs).toHaveBeenCalledWith(file, 'step', expect.any(Function), expect.any(Function))
+      expect(record).toHaveBeenCalledWith('/prefix/v/local-only/blob-uuid.step')
+      expect(mockNavigate).toHaveBeenCalledWith('/prefix/v/local-only/blob-uuid.step')
+      expect(addRecentFileEntry).toHaveBeenCalledWith(expect.objectContaining({
+        id: 'blob-uuid.step', source: 'local', name: 'bracket.step'}))
+    })
+
+    it('resolves refused, and raises the quota dialog, when the quota refuses it', async () => {
+      saveDnDFileToOpfs.mockImplementation((f, type, onWritten) => {
+        onWritten('blob-uuid.step')
+      })
+      deleteUploadFromOPFS.mockResolvedValue(undefined)
+      const onExceeded = jest.fn()
+      const outcome = await openTypedUpload(file, 'step', {navigate: mockNavigate, appPrefix: '/prefix',
+        isOpfsAvailable: true, quotaOptions: {record: () => Promise.resolve({allowed: false}), onExceeded}})
+      expect(outcome).toEqual({refused: true})
+      expect(onExceeded).toHaveBeenCalled()
+      expect(mockNavigate).not.toHaveBeenCalled()
+    })
+
+    it('holds the file in memory without OPFS, asking when the probe has not answered', async () => {
+      checkOPFSAvailability.mockResolvedValue(false)
+      const outcome = await openTypedUpload(file, 'step', {navigate: mockNavigate, appPrefix: '/prefix',
+        isOpfsAvailable: null})
+      expect(checkOPFSAvailability).toHaveBeenCalled()
+      expect(saveDnDFileToOpfs).not.toHaveBeenCalled()
+      expect(getInMemoryUpload(outcome.storageId)).toBe(file)
     })
   })
 

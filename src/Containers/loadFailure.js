@@ -1,5 +1,6 @@
 import {captureException} from '@sentry/react'
 import {reportModelOpenFailure} from '../app/modelOpenCount'
+import {isGeneratedModelPath} from '../app/uploadOpener'
 import {NeedsReconnectError} from '../connections/errors'
 import {EngineOpenFailureError, engineFailureCaptureContext, engineSourceTags} from '../engine/engineOpenFailure'
 import {loadFailureParams, omitUndefined} from '../loader/loadAnalytics'
@@ -211,10 +212,15 @@ export function reportLoadFailure(e, {
   // info-level message above, plus AlertDialog's analytics event. And
   // for a GitHub link that isn't there or isn't visible to this user
   // (SHARE-1XP, notFoundError.js): AlertDialog counts it in GA.
+  // And for a model the assistant wrote (`create.fromText`): a parse
+  // failure there is the agent's own malformed text, returned to it as the
+  // tool's error so it can fix and retry, not a defect in Share. The alert
+  // still shows, as it does for a dropped file.
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
       !(e instanceof GitHubRateLimitError) &&
-      !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
+      !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound &&
+      !isGeneratedModelPath(modelPath)) {
     report?.attachFailureContext()
     // A load that stalled before it failed says so on this event only
     // (loadProgress.js#LoadReporter#stallCaptureTags), never on the scope.

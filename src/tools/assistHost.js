@@ -4,6 +4,7 @@ import {assertDefined} from '../utils/assert'
 import {AI_TIERS, aiCreditLimits} from '../quota/aiCredits'
 import {shareAssistInstructions} from './assistInstructions'
 import {ASSIST_MODEL} from './assistModels'
+import {createCreateToolProvider} from './createTools'
 import {createShareToolProvider} from './shareTools'
 import {createViewContextSource} from './viewContext'
 import {createModelToolProvider, createViewToolProvider} from './viewTools'
@@ -19,7 +20,7 @@ import {createModelToolProvider, createViewToolProvider} from './viewTools'
  */
 export function createShareAssistRegistry() {
   return createRegistry(
-    [createModelToolProvider(), createViewToolProvider(), createShareToolProvider()],
+    [createModelToolProvider(), createViewToolProvider(), createShareToolProvider(), createCreateToolProvider()],
     {contextSources: [createViewContextSource()]})
 }
 

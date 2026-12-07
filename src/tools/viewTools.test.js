@@ -64,6 +64,7 @@ describe('tools (model, view and share providers)', () => {
       ['view.showAll', 'runWithUndo'],
       ['view.focus', 'runWithUndo'],
       ['share.permalink', 'run'],
+      ['create.fromText', 'runWithUndo'],
     ])
   })
 

@@ -34,6 +34,12 @@ export type ToolErrorCode =
    * or its change was reversed as it landed.
    */
   | 'rolled_back'
+  /**
+   * The input was opened as a model and the host's loader could not load it
+   * (text the model wrote that doesn't parse); `details` carries what the
+   * loader reported, for the model to correct and call again.
+   */
+  | 'load_failed'
 
 
 /** An error a tool call reports. Thrown by the registry and by tools. */

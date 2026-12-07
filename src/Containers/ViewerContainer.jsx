@@ -1,4 +1,4 @@
-import React, {ReactElement, useState} from 'react'
+import React, {ReactElement, useEffect, useRef, useState} from 'react'
 import {useNavigate} from 'react-router-dom'
 import {Box} from '@mui/material'
 import {useIsMobile} from '../Components/Hooks'
@@ -7,7 +7,8 @@ import useStore from '../store/useStore'
 import useQuota from '../hooks/useQuota'
 import QuotaLimitDialog from '../Components/Open/QuotaLimitDialog'
 import AnonLimitDialog, {AnonLastFreeNotice} from '../Components/Open/AnonLimitDialog'
-import {handleFileDrop, handleDragOverOrEnter, handleDragLeave} from '../app/dragAndDrop'
+import {handleFileDrop, handleDragOverOrEnter, handleDragLeave, openTypedUpload} from '../app/dragAndDrop'
+import {registerUploadOpener} from '../app/uploadOpener'
 
 
 /** @return {ReactElement} */
@@ -41,6 +42,21 @@ export default function ViewerContainer() {
       onExceeded: () => setIsDropQuotaDialogVisible(true),
     })
   }
+
+  // The assistant's `create.fromText` opens what it wrote through here, as a
+  // drop on this container would be (app/uploadOpener.js). Registered once;
+  // the ref hands it this render's navigate, quota and OPFS state.
+  const uploadDeps = useRef(null)
+  uploadDeps.current = {navigate, appPrefix, isOpfsAvailable, record, setIsDropQuotaDialogVisible}
+  useEffect(() => registerUploadOpener((file, type) => {
+    const deps = uploadDeps.current
+    return openTypedUpload(file, type, {
+      navigate: deps.navigate,
+      appPrefix: deps.appPrefix,
+      isOpfsAvailable: deps.isOpfsAvailable,
+      quotaOptions: {record: deps.record, onExceeded: () => deps.setIsDropQuotaDialogVisible(true)},
+    })
+  }), [])
 
 
   return (

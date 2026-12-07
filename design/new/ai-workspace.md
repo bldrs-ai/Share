@@ -1219,7 +1219,7 @@ session.abort(); session.undo(stepId)
 | `notes.*`, `share.*` | Share | notes.add, share.permalink, versions.commit / versions.pr |
 | `collab.*` | Collab | post, requestReview |
 | `knowledge.*` | Assist, server-side | docs.search, web.lookup, productSheet, codes.search |
-| `create.*` | Create | design, job.status, job.review |
+| `create.*` | Create; `fromText` is Share's | design, job.status, job.review; `create.fromText` (Share, below) |
 | `bizdev.contact` | Share | one tool |
 
 **`model.*` versus `view.*`.** The prefix names the provider that answers,
@@ -1232,6 +1232,42 @@ elements by ref. Today Share answers them from the view (NavTree,
 (§2.1) they are re-pointed at it with the same names and result shapes, and
 they are available headless (CLI, MCP), where no view exists. `view.*` stays
 the canvas. #1946 ships the two reads under `model.*`.
+
+**`create.fromText` (Share, 2026-12-07).** The text-in path to a new
+model, with no Create service: the agent writes the whole of an IFC or STEP
+file (ISO-10303-21) and the tool opens it **as if the user had dropped that
+file** (`tools/createTools.js`). The text becomes a `File` and goes through
+the drop's own open (`app/dragAndDrop.js#openUploadedModel`): OPFS or memory,
+the quota's `record` (a local file, unmetered), navigation, local recents. So
+nothing changes in the loader or conway. The registry is built outside React,
+so ViewerContainer registers the opener the tool calls (`app/uploadOpener.js`).
+
+- **Checked before opening.** The text must start with `ISO-10303-21;`, end
+  with `END-ISO-10303-21;` (a reply cut off by its output cap fails here), and
+  carry a FILE_SCHEMA that agrees with `format`, read the way Filetype's
+  sniffer reads it. These come back as `invalid_input` with the fix, and the
+  user sees no dialog.
+- **Waits for the load.** It returns once the store's `loadResult` is this
+  load's and `isModelReady` is set, with the load report's last lines. A
+  failed parse is `load_failed`, carrying the report, so the agent can fix the
+  text and call again (the instructions cap that at three tries). Past
+  `LOAD_WAIT_MS` it returns `status: 'loading'`.
+- **`viewState`, not `mutatesDocument`.** It replaces what the user sees, not
+  a document: the previous model is one Back away and stays in recents and in
+  a workspace. Share's assistant passes no approval policy yet, so a
+  `confirm` tool would always be denied. It has no undo, because going back is
+  navigation.
+- **Reported conditions.** A failed load shows the same alert as a dropped
+  file. It is **not** sent to Sentry (`loadFailure.js` skips a storage id the
+  tool marked this page): it is the agent's own text, not a defect. It is
+  counted in `model_open_count` as a `local` failure; a `generated` source
+  there needs the function's enum and the dashboard (follow-up).
+- **Limits.** The hosted relay caps a reply's output (`MAX_OUTPUT_TOKENS`
+  by tier), and that caps the file's size: simple parts and a few elements,
+  not detailed assemblies. The text stays in the conversation, so each retry
+  adds to the next request's body (`boundStepMessages` trims old steps).
+  With `disableSpaModelNav` the open is a page load, which ends the turn
+  before the result comes back.
 
 **Worked example (use case A2.1).** "Show me the supplier X prefab":
 `model.query{IfcWindow, level 2}` → `view.select` → `view.explode` →

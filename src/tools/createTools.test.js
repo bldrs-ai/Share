@@ -1,0 +1,219 @@
+/* eslint-disable no-magic-numbers */
+import {createRegistry} from '../assist'
+import {isGeneratedModelPath, registerUploadOpener} from '../app/uploadOpener'
+import useStore from '../store/useStore'
+import {LOAD_WAIT_MS, checkPart21, createCreateToolProvider, fileStem} from './createTools'
+
+
+/**
+ * @param {string} schema FILE_SCHEMA's value
+ * @param {string} [data] the DATA section's records
+ * @return {string} a whole Part-21 file
+ */
+function part21(schema, data = '#1=CARTESIAN_POINT(\'\',(0.,0.,0.));') {
+  return [
+    'ISO-10303-21;',
+    'HEADER;',
+    'FILE_DESCRIPTION((\'a test\'),\'2;1\');',
+    'FILE_NAME(\'t\',\'2026-12-07T00:00:00\',(\'\'),(\'\'),\'\',\'\',\'\');',
+    `FILE_SCHEMA(('${schema}'));`,
+    'ENDSEC;',
+    'DATA;',
+    data,
+    'ENDSEC;',
+    'END-ISO-10303-21;',
+  ].join('\n')
+}
+
+const STEP = part21('AUTOMOTIVE_DESIGN')
+const IFC = part21('IFC4', '#1=IFCPROJECT(\'0YvctVUKr0kugbFTf53O9L\',$,\'P\',$,$,$,$,$,$);')
+
+
+/**
+ * jsdom's File has no `text()`.
+ *
+ * @param {File} file
+ * @return {Promise<string>}
+ */
+function readText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(file)
+  })
+}
+
+
+/**
+ * @param {Promise} promise
+ * @return {Promise<object>} what it rejected with
+ */
+async function rejection(promise) {
+  try {
+    await promise
+  } catch (e) {
+    return e
+  }
+  throw new Error('expected a rejection')
+}
+
+
+describe('tools/createTools', () => {
+  let registry
+  let unregister
+  let opened
+
+  /**
+   * A stand-in for ViewerContainer's opener: records the file, then plays
+   * the route and the load the way the store sees them — the route is set,
+   * the reporter clears the result as it begins, then sets its own.
+   *
+   * @param {Function} settle (storageId) => the store writes the load makes
+   * @return {Function} the opener
+   */
+  function opener(settle) {
+    return async (file, type) => {
+      const storageId = `uuid-${opened.length}.${type}`
+      opened.push({file, type, text: await readText(file)})
+      useStore.setState({modelPath: {kind: 'file', isUploadedFile: true, filepath: `/${storageId}`}})
+      setTimeout(() => {
+        useStore.setState({loadResult: null, isModelReady: false})
+        settle(storageId)
+      }, 0)
+      return {storageId}
+    }
+  }
+
+  beforeEach(() => {
+    opened = []
+    registry = createRegistry([createCreateToolProvider()])
+    useStore.setState({
+      modelPath: {kind: 'file', isUploadedFile: false, filepath: '/index.ifc'},
+      loadResult: {status: 'success', summaryLine: 'Loaded index.ifc'},
+      loadReportLines: ['old report'],
+      isModelReady: true,
+    })
+  })
+
+  afterEach(() => {
+    unregister?.()
+    unregister = null
+    registry.dispose()
+    jest.useRealTimers()
+  })
+
+
+  it('opens the text as a typed upload and returns the load report once the model is ready', async () => {
+    unregister = registerUploadOpener(opener(() => {
+      useStore.setState({loadResult: {status: 'success', summaryLine: 'Loaded bracket.step'},
+        loadReportLines: ['Parse 0.1s', 'Total 0.2s | 3 products']})
+      // Success alone isn't enough: the tool waits for the tree.
+      setTimeout(() => useStore.setState({isModelReady: true}), 0)
+    }))
+    const result = await registry.call('create.fromText', {format: 'step', text: STEP, name: 'bracket'})
+    // Returned only once the tree was ready, so the model.* tools see it.
+    expect(useStore.getState().isModelReady).toBe(true)
+    expect(opened).toHaveLength(1)
+    expect(opened[0].type).toBe('step')
+    expect(opened[0].file.name).toBe('bracket.step')
+    expect(opened[0].text).toBe(STEP)
+    expect(result.content).toEqual({
+      file: 'bracket.step', format: 'step', schema: 'AUTOMOTIVE_DESIGN', bytes: STEP.length,
+      status: 'loaded', report: ['Parse 0.1s', 'Total 0.2s | 3 products'],
+    })
+    expect(result.echo).toBe('Created bracket.step')
+    // Marked, so a failure of this model stays out of Sentry (loadFailure.js).
+    expect(isGeneratedModelPath(useStore.getState().modelPath)).toBe(true)
+  })
+
+  it('returns load_failed with the loader\'s report when the text does not load', async () => {
+    unregister = registerUploadOpener(opener(() => {
+      useStore.setState({loadResult: {status: 'error', summaryLine: 'Failed: unexpected token at #7'},
+        loadReportLines: ['Parse failed: unexpected token at #7']})
+    }))
+    const error = await rejection(registry.call('create.fromText', {format: 'ifc', text: IFC}))
+    expect(error.code).toBe('load_failed')
+    expect(error.message).toMatch(/Failed: unexpected token at #7/)
+    expect(error.details).toEqual(expect.objectContaining({
+      file: 'generated.ifc', format: 'ifc', schema: 'IFC4', report: ['Parse failed: unexpected token at #7'],
+    }))
+  })
+
+  it('says the model is still loading when the load outlasts the wait', async () => {
+    jest.useFakeTimers()
+    // Navigated, and no load has reported yet.
+    unregister = registerUploadOpener(() => Promise.resolve({storageId: 'slow.step'}))
+    const call = registry.call('create.fromText', {format: 'step', text: STEP})
+    // Up to the wait's timer being set (jest 29.3 has no advanceTimersByTimeAsync).
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve()
+    }
+    jest.advanceTimersByTime(LOAD_WAIT_MS - 1)
+    await Promise.resolve()
+    let settled = false
+    call.then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    jest.advanceTimersByTime(1)
+    const result = await call
+    expect(result.content.status).toBe('loading')
+  })
+
+  it('reports a quota refusal as rejected, without waiting for a load', async () => {
+    unregister = registerUploadOpener(() => Promise.resolve({refused: true}))
+    const error = await rejection(registry.call('create.fromText', {format: 'step', text: STEP}))
+    expect(error.code).toBe('rejected')
+  })
+
+  it('is not_ready with no viewer mounted', async () => {
+    const error = await rejection(registry.call('create.fromText', {format: 'step', text: STEP}))
+    expect(error.code).toBe('not_ready')
+  })
+
+  it('checks the text before opening anything', async () => {
+    unregister = registerUploadOpener(opener(() => {}))
+    const error = await rejection(registry.call('create.fromText', {format: 'step', text: IFC}))
+    expect(error.code).toBe('invalid_input')
+    expect(error.details).toEqual({schema: 'IFC4', expectedFormat: 'ifc'})
+    expect(opened).toHaveLength(0)
+  })
+
+  it('is a view-state tool that runs without approval', () => {
+    expect(registry.list().map(({name, policy}) => [name, policy])).toEqual([['create.fromText', 'runWithUndo']])
+  })
+
+
+  describe('checkPart21', () => {
+    it('returns the schema of a whole file whose format matches', () => {
+      expect(checkPart21(STEP, 'step')).toBe('AUTOMOTIVE_DESIGN')
+      expect(checkPart21(`\uFEFF\n  ${IFC}\n`, 'ifc')).toBe('IFC4')
+    })
+
+    it.each([
+      ['no ISO-10303-21 opening', 'HEADER;ENDSEC;END-ISO-10303-21;', /start with "ISO-10303-21;"/],
+      ['a reply cut off before the end', STEP.slice(0, -20), /cut off/],
+      ['no FILE_SCHEMA', STEP.replace(/FILE_SCHEMA.*\n/, ''), /needs FILE_SCHEMA/],
+      ['a schema of the other format', part21('IFC2X3'), /'IFC2X3', which is IFC/],
+    ])('refuses %s', (_, text, message) => {
+      expect(() => checkPart21(text, 'step')).toThrow(message)
+    })
+  })
+
+
+  describe('fileStem', () => {
+    it.each([
+      [undefined, 'generated'],
+      ['bracket', 'bracket'],
+      ['bracket.step', 'bracket'],
+      ['../../etc/passwd', 'passwd'],
+      ['Wall <script>', 'Wall script'],
+      ['...', 'generated'],
+      ['x'.repeat(100), 'x'.repeat(64)],
+    ])('%s → %s', (name, stem) => {
+      expect(fileStem(name)).toBe(stem)
+    })
+  })
+})
