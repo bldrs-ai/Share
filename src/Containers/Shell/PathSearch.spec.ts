@@ -23,9 +23,12 @@ import {homepageSetup, openLinkCold, returningUserVisitsHomepageWaitForModel} fr
 
 const SHELL2 = '?feature=shell2'
 const HOME_MODEL = '/share/v/p/index.ifc'
-const TOGETHER_PATH = `${HOME_MODEL}/89/112/139/154/396`
+const TOGETHER_ID = 396
+const TOGETHER_PATH = `${HOME_MODEL}/89/112/139/154/${TOGETHER_ID}`
 // The home model's seven 'Together' proxies, all on its one storey.
 const TOGETHER_COUNT = 7
+// The start of 'Together' (#2532): nothing else in the home model starts so.
+const PARTIAL_QUERY = 'tog'
 // Momentum has three storeys, each holding building element proxies: 9 on
 // the lower one (175, 'Untergeschoss'), 63 in the model. A type query
 // matches them on every storey, so the lower storey's scope tells them apart.
@@ -193,7 +196,7 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
 
       // The list, live, from the model crumb...
       await dropdown.getByTestId('PathDropdown-ShowList').click()
-      await expect(dropdown.getByTestId('PathDropdown-Note')).toHaveText('Type a name, type or ID.')
+      await expect(dropdown.getByTestId('PathDropdown-Note')).toHaveText('Type the start of a name or type, or an ID.')
       await field.fill('together')
       await expect.poll(async () => (await resultIds(dropdown)).length).toBe(TOGETHER_COUNT)
       await expect(dropdown.getByTestId('PathDropdown-Note').first()).toHaveText('7 matches. Enter selects them all.')
@@ -206,7 +209,7 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
       await dropdown.getByTestId('PathDropdown-Close').click()
       await expect(field).toHaveValue('')
       await expect(dropdown.getByTestId('PathDropdown-Result')).toHaveCount(0)
-      await expect(dropdown.getByTestId('PathDropdown-Note')).toHaveText('Type a name, type or ID.')
+      await expect(dropdown.getByTestId('PathDropdown-Note')).toHaveText('Type the start of a name or type, or an ID.')
     })
 
 
@@ -261,6 +264,85 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
     // The row's focus didn't go with it: Escape still closes.
     await page.keyboard.press('Escape')
     await expect(dropdown).toHaveCount(0)
+  })
+
+
+  // Follow-up S (#2532): the start of a word is enough, in the list, the
+  // tree, Enter and the link alike; a scope still holds it in.
+  test('a partial word lists, filters, selects and links by its prefix; in a scope it stays inside', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await openLinkCold(page, `${HOME_MODEL}${SHELL2}`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    const dropdown = page.getByTestId('PathDropdown')
+    await page.getByTestId('TopBar2-PathButton-model').click()
+    await expect(dropdown.getByTestId('NavTreePanel')).toBeVisible()
+    const field = dropdown.getByRole('combobox')
+
+    // With nothing selected the tree opens collapsed to its root; the
+    // filter opens it down to the matches.
+    await expect.poll(() => treeRows(page)).toEqual(['Bldrs'])
+    await field.fill(PARTIAL_QUERY)
+    // Opened down to the Togethers (how many rows are drawn is the
+    // virtualized list's, smaller on a phone; the list below counts them).
+    await expect.poll(async () => (await treeRows(page)).includes('Together')).toBe(true)
+    expect((await treeRows(page))[0]).toBe('Bldrs')
+    expect(new URL(page.url()).searchParams.get('q')).toBeNull()
+
+    // The list, the same hits, before Enter.
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
+    await expect.poll(async () => (await resultIds(dropdown)).length).toBe(TOGETHER_COUNT)
+    await expect(dropdown.getByTestId('PathDropdown-Note').first())
+      .toHaveText(`${TOGETHER_COUNT} matches. Enter selects them all.`)
+    const listed = await resultIds(dropdown)
+
+    // Enter selects exactly them, and its link, opened cold, the same.
+    await field.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`q=${PARTIAL_QUERY}`))
+    await expect.poll(async () => (await selection(page)).anchors).toEqual(listed)
+    await expect.poll(async () => (await selection(page)).sceneSelected).toEqual(listed)
+    const link = page.url()
+    await openLinkCold(page, link)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual(listed)
+    await expect.poll(async () => (await selection(page)).sceneSelected).toEqual(listed)
+
+    // In one Together's scope, the same start finds that one only.
+    await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    await page.getByTestId('TopBar2-PathButton-element').click()
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
+    await dropdown.getByRole('combobox').fill(PARTIAL_QUERY)
+    await expect.poll(() => resultIds(dropdown)).toEqual([`${TOGETHER_ID}`])
+    await dropdown.getByRole('combobox').press('Enter')
+    await expect.poll(() => new URL(page.url()).searchParams.get('in')).toBe(`${TOGETHER_ID}`)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([`${TOGETHER_ID}`])
+    await openLinkCold(page, page.url())
+    await waitForModelReady(page)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([`${TOGETHER_ID}`])
+  })
+
+
+  // Follow-up S (#2532): the old shell is untouched until the owner flips
+  // it: the same `?q=` link without `shell2` still matches whole words.
+  test('without the new shell a `?q=` link still matches whole words only', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, '')
+    await openLinkCold(page, `${HOME_MODEL}?q=${PARTIAL_QUERY}`)
+    await waitForModelReady(page)
+    await expect(page.getByTestId('RootLandscape-RootStack')).toBeVisible()
+    await expect(page.getByTestId('ShellRoot')).toHaveCount(0)
+    // The whole word selects them, so an empty selection below is the
+    // match's, not a link that never applied.
+    await openLinkCold(page, `${HOME_MODEL}?q=together`)
+    await waitForModelReady(page)
+    await expect.poll(async () => (await selection(page)).anchors.length).toBe(TOGETHER_COUNT)
+    await openLinkCold(page, `${HOME_MODEL}?q=${PARTIAL_QUERY}`)
+    await waitForModelReady(page)
+    await expect(page.getByTestId('RootLandscape-RootStack')).toBeVisible()
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([])
+    expect((await selection(page)).sceneSelected).toEqual([])
   })
 
 

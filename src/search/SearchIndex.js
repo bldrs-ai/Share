@@ -12,6 +12,10 @@ export default class SearchIndex {
     this.eltsByGlobalId = {}
     this.eltsByExpressId = {}
     this.eltsByText = {}
+    // Prefix lookup's sorted keys per table (prefixTable), built on the
+    // first prefix search and dropped by any write (indexElementByString,
+    // clearIndex), so a list from an earlier model can never answer.
+    this.prefixTables = null
   }
 
 
@@ -100,6 +104,7 @@ export default class SearchIndex {
    * @param {object} elt
    */
   indexElementByString(index, key, elt) {
+    this.prefixTables = null
     this.findCreateIndexSet(index, key).add(elt)
     this.findCreateIndexSet(index, key.toLowerCase()).add(elt)
   }
@@ -121,6 +126,7 @@ export default class SearchIndex {
 
   /** Clear all entries in the search index. */
   clearIndex() {
+    this.prefixTables = null
     deleteProperties(this.eltsByType)
     deleteProperties(this.eltsByName)
     deleteProperties(this.eltsByGlobalId)
@@ -130,12 +136,87 @@ export default class SearchIndex {
 
 
   /**
+   * The sorted, lower-cased keys of one table, for a prefix lookup, and for
+   * each the table's own keys that lower-case to it (a table holds a key as
+   * written and lower-cased, indexElementByString). Built once per table
+   * after the index last changed.
+   *
+   * @param {object} index One of the `eltsBy*` tables
+   * @return {{keys: Array<string>, originals: Map<string, Array<string>>}}
+   */
+  prefixTable(index) {
+    if (this.prefixTables === null) {
+      this.prefixTables = new Map()
+    }
+    let table = this.prefixTables.get(index)
+    if (table === undefined) {
+      const originals = new Map()
+      for (const key of Object.keys(index)) {
+        const lower = key.toLowerCase()
+        const same = originals.get(lower)
+        if (same === undefined) {
+          originals.set(lower, [key])
+        } else {
+          same.push(key)
+        }
+      }
+      // Code-unit order, which is what startsWith and the binary search
+      // below compare by (localeCompare's order is not).
+      const keys = [...originals.keys()].sort((a, b) => (a < b ? -1 : (a > b ? 1 : 0)))
+      table = {keys, originals}
+      this.prefixTables.set(index, table)
+    }
+    return table
+  }
+
+
+  /**
+   * Every element under a key of the table that starts with the prefix,
+   * without regard to case, in key order.
+   *
+   * @param {object} index One of the `eltsBy*` tables
+   * @param {string} lowerPrefix Lower-cased, not empty
+   * @param {Function} addAll Takes one key's element set
+   */
+  addByPrefix(index, lowerPrefix, addAll) {
+    const {keys, originals} = this.prefixTable(index)
+    // The first key not below the prefix; the matches run from there.
+    let lo = 0
+    let hi = keys.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (keys[mid] < lowerPrefix) {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    for (let i = lo; i < keys.length && keys[i].startsWith(lowerPrefix); i++) {
+      for (const key of originals.get(keys[i])) {
+        addAll(index[key])
+      }
+    }
+  }
+
+
+  /**
    * Search the index with the given query and return the express IDs of matching IFC elements
    *
+   * With `prefix` (the new shell's path search, #2532), a query also
+   * matches every key that starts with it, without regard to case: a name,
+   * each word of it, the reified name and its words, the type with and
+   * without `IFC`, a GlobalId, a description word. The element id stays
+   * exact: a number's prefix ("1" for 1, 12, 1234...) is noise. The exact
+   * matches come first, as without the option, then the prefix matches in
+   * key order, each element once. Off by default, so every other caller
+   * (the old shell's search, the widget API, ref resolution) is unchanged.
+   *
    * @param {string} query The search query.
+   * @param {object} [options]
+   * @param {boolean} [options.prefix] Match keys that start with the query too
    * @return {string} resultIDs
    */
-  search(query) {
+  search(query, {prefix = false} = {}) {
     // Need to ensure only expressID strings
     const toExpressIds = (results) => {
       results = results.filter((elt) => elt !== null &&
@@ -174,6 +255,13 @@ export default class SearchIndex {
     addAll(this.eltsByExpressId[token])
 
     addAll(this.eltsByText[token])
+
+    if (prefix && lowerToken !== '') {
+      this.addByPrefix(this.eltsByName, lowerToken, addAll)
+      this.addByPrefix(this.eltsByType, lowerToken, addAll)
+      this.addByPrefix(this.eltsByGlobalId, lowerToken, addAll)
+      this.addByPrefix(this.eltsByText, lowerToken, addAll)
+    }
 
     const resultIDs = toExpressIds(Array.from(resultSet))
     debug().log('result IDs: ', resultIDs)

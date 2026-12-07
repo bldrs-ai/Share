@@ -26,6 +26,7 @@ import {
   PATH_SCOPE_ELEMENT,
   hitLabel,
   hitSelection,
+  isPrefixSearch,
   pathDropdownMode,
   pathScopeOf,
   pathTreeRoot,
@@ -212,10 +213,13 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   const isModelReady = useStore((state) => state.isModelReady)
   // CadView builds the index in place at the end of a load, so the model's
   // tree and readiness are what say it changed.
+  // Prefix match (#2532): this dropdown is the new shell's, and Enter's
+  // selection (CadView#applySearchQuery) asks the same isPrefixSearch.
+  const isPrefix = isPrefixSearch()
   const hits = useMemo(
-    () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey}),
+    () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey, isPrefix}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchIndex, liveQuery, rootElement, elementTypesMap, isModelReady, searchScopeKey])
+    [searchIndex, liveQuery, rootElement, elementTypesMap, isModelReady, searchScopeKey, isPrefix])
   const filter = useMemo(() => {
     if (!isTree || liveQuery === '') {
       return null
@@ -517,8 +521,10 @@ const WEIGHT_MEDIUM = 500
 // the element's scope the results list keeps the hits under the element,
 // and a search's Enter selects those same hits in the scene, the element
 // written as the query's scope (`&in=`; CadView#applySearchQuery, #2519).
-// #1658 (search-320) owns the rest of scoped search: a scope chosen in the
-// tree or by the assistant, several scopes, results grouped by them.
+// Matching is by prefix (#2532, isPrefixSearch): a name, a word of it or a
+// type matches from its first letters, an id only whole. #1658 (search-320)
+// owns the rest of scoped search: a scope chosen in the tree or by the
+// assistant, several scopes, results grouped by them.
 export const PLACEHOLDER_MODEL = 'Search in this model'
 export const PLACEHOLDER_ELEMENT = 'Search in this element'
 
@@ -705,8 +711,9 @@ function ResultsBody({query, hits, isScoped, selectWithShiftClickEvents}) {
 
 
 // The list's words (Follow-up Q, #2522): results are live, so nothing asks
-// for Enter before there is something to take.
-export const RESULTS_HINT = 'Type a name, type or ID.'
+// for Enter before there is something to take. Names and types match from
+// their start (#2532); an id only whole.
+export const RESULTS_HINT = 'Type the start of a name or type, or an ID.'
 
 
 /**

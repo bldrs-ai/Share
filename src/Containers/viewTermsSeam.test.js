@@ -117,6 +117,36 @@ describe('CadView: a search\'s scope is read with its query', () => {
 
 
 /**
+ * How a search matches (#2532: by prefix in the new shell, exact in the
+ * old) is a named input of the same rule, decided by one predicate,
+ * Shell/pathDropdownState.js#isPrefixSearch, that the path dropdown's list
+ * and filtered tree ask too. Asked anywhere else, or not passed, a cold
+ * link, a load, a return and the list could match one query differently.
+ * The ids themselves (list = Enter = link, with and without a scope) are
+ * pathDropdownState.test.js's "prefix match".
+ */
+describe('CadView: a search matches as the path dropdown lists', () => {
+  const DROPDOWN = fs.readFileSync(path.join(__dirname, 'Shell', 'PathDropdown.jsx'), 'utf8')
+
+  // Break-it: drop `isPrefix` from applySearchQuery's searchSelectionIds call.
+  it('applySearchQuery passes isPrefixSearch\'s answer to the one rule', () => {
+    const body = bodyOf('applySearchQuery')
+    expect(body).toMatch(/searchSelectionIds\(\{[^}]*\bisPrefix: isPrefixSearch\(/)
+  })
+
+  it('is asked nowhere else in CadView', () => {
+    expect(SOURCE.match(/\bisPrefixSearch\(/g)).toHaveLength(1)
+  })
+
+  // Break-it: make the list's searchHits call exact again.
+  it('the path dropdown\'s list asks the same predicate', () => {
+    expect(DROPDOWN).toMatch(/const isPrefix = isPrefixSearch\(\)/)
+    expect(DROPDOWN).toMatch(/searchHits\(\{[^}]*\bisPrefix\b[^}]*\}\)/)
+  })
+})
+
+
+/**
  * The other half of the step (store/modelSwitch.js, "Effects across a model
  * switch"; codex on #2445, rounds 4 and 5): CadView's effects that react to
  * the URL act only on a change within the model, so on a switch the step
