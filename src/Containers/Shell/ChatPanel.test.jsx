@@ -6,7 +6,15 @@ import {noteAssistUsage, resetAssistUsage} from '../../Components/Bot/assistUsag
 import {ASSIST_MODEL_CHOICE_KEY, resetAssistModelChoice} from '../../Components/Bot/assistModelChoice'
 import {useIsMobile} from '../../Components/Hooks'
 import ShareMock from '../../ShareMock'
-import {CHAT_VEIL_OPACITY_DEFAULT, CHAT_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
+import {
+  CHAT_VEIL_OPACITY_DEFAULT,
+  CHAT_WIDTH_DEFAULT,
+  CHAT_WIDTH_MIN,
+  PANEL_COLUMN_CHAT,
+  PANEL_COLUMN_RIGHT,
+  PANEL_WIDTH_DEFAULT,
+  chatWidthOf,
+} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import BldChip from './BldChip'
 import ChatPanel, {BLD_CHIP_BUTTON_ID, openChat} from './ChatPanel'
@@ -14,8 +22,8 @@ import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import {ChatMounts} from './ShellMounts'
 import {ChatHostProvider} from './chatHost'
-import {PANEL_NOTES} from './panels'
-import {CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
+import {PANEL_NOTES, PANEL_PROPERTIES} from './panels'
+import {CHAT_SLIDER_MIN_CHAT_WIDTH, CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
 
 
 // Signed out unless a test says otherwise; settled, so BotChat attaches its
@@ -119,6 +127,8 @@ function fakeScrollingList() {
 const SCROLL_HEIGHT = 2000
 // Where the user leaves the list: neither its top nor its end.
 const PART_WAY = 300
+// A floating panel's margin on both sides (PanelHost: theme spacing 1 each).
+const FLOATING_PANEL_MARGINS = 16
 // Opacities past the veil's range.
 const ABOVE_ONE = 1.5
 const BELOW_ZERO = -0.5
@@ -701,7 +711,7 @@ describe('ChatPanel', () => {
       act(() => openChat({focus: false}))
       await screen.findByRole('textbox', {name: 'Message the assistant'})
       fireEvent.click(within(screen.getByTestId('ChatPanel')).getByRole('button', {name: 'Full scene'}))
-      const slider = screen.getByRole('slider', {name: 'Veil opacity'})
+      const slider = screen.getByRole('slider', {name: 'Opacity'})
       expect(veilOpacity()).toBeCloseTo(CHAT_VEIL_OPACITY_DEFAULT)
       // The slider's thumb is a native range input: a key or a drag reaches
       // it as a change.
@@ -716,6 +726,173 @@ describe('ChatPanel', () => {
       expect(veilOpacity()).toBe(1)
       act(() => useStore.getState().setChatVeilOpacity(BELOW_ZERO))
       expect(veilOpacity()).toBe(0)
+    })
+  })
+
+
+  // Follow-up D (#2493): frameless floating, framed when pinned, the
+  // opacity control in the floating frame.
+  describe('the frame', () => {
+    /** @return {HTMLElement} */
+    const panel = () => screen.getByTestId('ChatPanel')
+    /** @return {boolean} whether the header (and with it the glass) is drawn */
+    const isHeaderShown = () => getComputedStyle(screen.getByTestId('ChatPanel-HeaderGroup')).opacity === '1'
+    /** @return {boolean} */
+    const isGlassShown = () => getComputedStyle(screen.getByTestId('ChatPanel-Glass')).opacity === '1'
+    /** @return {HTMLElement} the header's opacity switch */
+    const opacitySwitch = () => within(panel()).getByRole('switch', {name: 'Opacity on'})
+
+    /** Open the chat with a reply in it, its input not focused. */
+    async function openWithAReply() {
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      act(() => assistChat.update((chat) => ({...chat, messages: [{id: 'a1', kind: 'assistant', text: 'On top.'}]})))
+    }
+
+    it('floating, has no panel behind it, and draws its glass and header only on hover or focus', async () => {
+      await openWithAReply()
+      expect(panel()).toHaveAttribute('data-framed', 'false')
+      expect(getComputedStyle(panel()).backgroundColor).toBe('transparent')
+      expect(screen.queryByTestId('ChatPanel-Backing')).not.toBeInTheDocument()
+      expect(isHeaderShown()).toBe(false)
+      expect(isGlassShown()).toBe(false)
+      // The empty space is the model's; the bubbles and composer take the pointer.
+      expect(getComputedStyle(panel()).pointerEvents).toBe('none')
+      expect(getComputedStyle(screen.getByTestId('HostedMessage-Bubble')).pointerEvents).toBe('auto')
+      expect(getComputedStyle(screen.getByTestId('BotChat-Composer')).pointerEvents).toBe('auto')
+      // The list itself takes none back (jsdom doesn't compute inheritance,
+      // so this reads the list's own rule; the browser spec checks a click).
+      expect(getComputedStyle(screen.getByTestId('BotChat-Messages')).pointerEvents).not.toBe('auto')
+
+      fireEvent.pointerEnter(panel())
+      expect(isHeaderShown()).toBe(true)
+      expect(isGlassShown()).toBe(true)
+      fireEvent.pointerLeave(panel())
+      expect(isHeaderShown()).toBe(false)
+
+      // Focus inside, in BotChat's input (a DOM child, not a React one) or
+      // on a header button reached by Tab.
+      const input = screen.getByRole('textbox', {name: 'Message the assistant'})
+      act(() => input.focus())
+      expect(isHeaderShown()).toBe(true)
+      act(() => within(panel()).getByRole('button', {name: 'Pin bld'}).focus())
+      expect(isHeaderShown()).toBe(true)
+      act(() => document.activeElement.blur())
+      expect(isHeaderShown()).toBe(false)
+    })
+
+    it('keeps the header while the settings view is open, whose menus portal out of it', async () => {
+      await openWithAReply()
+      fireEvent.click(screen.getByTestId('ChatPanel-Settings'))
+      act(() => document.activeElement.blur())
+      fireEvent.pointerLeave(panel())
+      expect(isHeaderShown()).toBe(true)
+    })
+
+    it('keeps the header for a resize drag', async () => {
+      await openWithAReply()
+      fireEvent.pointerDown(screen.getByTestId('ResizeHandle-bld'), {button: 0})
+      fireEvent.pointerLeave(panel())
+      expect(isHeaderShown()).toBe(true)
+      fireEvent.pointerUp(window)
+      expect(isHeaderShown()).toBe(false)
+    })
+
+    it('keeps the header minimized, and on a screen that can\'t hover', async () => {
+      await openWithAReply()
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Minimize bld'}))
+      expect(isHeaderShown()).toBe(true)
+      cleanup()
+      useStore.setState(initial, true)
+      const original = window.matchMedia
+      window.matchMedia = (query) => ({
+        matches: query === '(hover: none)', media: query, onchange: null,
+        addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })
+      try {
+        await openWithAReply()
+        expect(isHeaderShown()).toBe(true)
+      } finally {
+        window.matchMedia = original
+      }
+    })
+
+    it('pinned, is a framed panel: opaque, its header always drawn, no glass and no opacity control', async () => {
+      await openWithAReply()
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Pin bld'}))
+      expect(panel()).toHaveAttribute('data-framed', 'true')
+      expect(getComputedStyle(panel()).backgroundColor).not.toBe('transparent')
+      expect(getComputedStyle(panel()).pointerEvents).toBe('auto')
+      expect(isHeaderShown()).toBe(true)
+      expect(screen.queryByTestId('ChatPanel-Glass')).not.toBeInTheDocument()
+      expect(within(panel()).queryByRole('slider')).not.toBeInTheDocument()
+      expect(within(panel()).queryByRole('switch')).not.toBeInTheDocument()
+      const names = within(screen.getByTestId('ChatPanel-Header')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+      expect(names).toEqual(['New chat', 'Chat settings', 'Minimize bld', 'Unpin bld', 'Close bld'])
+    })
+
+    it('puts a backing behind a windowed chat by its switch, off by default, at the slider\'s opacity', async () => {
+      await openWithAReply()
+      expect(opacitySwitch()).toHaveAttribute('aria-checked', 'false')
+      expect(screen.queryByTestId('ChatPanel-Backing')).not.toBeInTheDocument()
+      fireEvent.click(opacitySwitch())
+      expect(opacitySwitch()).toHaveAttribute('aria-checked', 'true')
+      const backing = () => screen.getByTestId('ChatPanel-Backing')
+      expect(Number(getComputedStyle(backing()).opacity)).toBeCloseTo(CHAT_VEIL_OPACITY_DEFAULT)
+      fireEvent.change(screen.getByRole('slider', {name: 'Opacity'}), {target: {value: CHAT_VEIL_SLIDER_STEP}})
+      expect(Number(getComputedStyle(backing()).opacity)).toBeCloseTo(CHAT_VEIL_SLIDER_STEP)
+      // Drawn whether or not the header is.
+      expect(isHeaderShown()).toBe(false)
+      expect(backing()).toBeInTheDocument()
+      fireEvent.click(opacitySwitch())
+      expect(screen.queryByTestId('ChatPanel-Backing')).not.toBeInTheDocument()
+    })
+
+    it('keeps a switch per floating state: the windowed backing off, the full-scene veil on', async () => {
+      await openWithAReply()
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Full scene'}))
+      expect(opacitySwitch()).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByTestId('ChatPanel-Veil')).toBeInTheDocument()
+      fireEvent.click(opacitySwitch())
+      expect(screen.queryByTestId('ChatPanel-Veil')).not.toBeInTheDocument()
+      // With the veil off, the empty space is the model's here too.
+      expect(getComputedStyle(panel()).pointerEvents).toBe('none')
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Leave full scene'}))
+      expect(opacitySwitch()).toHaveAttribute('aria-checked', 'false')
+      expect(screen.queryByTestId('ChatPanel-Backing')).not.toBeInTheDocument()
+    })
+
+    it('drops the slider below its width and keeps the switch, down to the chat\'s floor', async () => {
+      await openWithAReply()
+      const slider = () => within(panel()).queryByRole('slider', {name: 'Opacity'})
+      expect(slider()).toBeInTheDocument()
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, CHAT_SLIDER_MIN_CHAT_WIDTH))
+      expect(slider()).toBeInTheDocument()
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, CHAT_SLIDER_MIN_CHAT_WIDTH - 1))
+      expect(slider()).not.toBeInTheDocument()
+      expect(opacitySwitch()).toBeInTheDocument()
+      // No narrower than the floor, whatever is asked.
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, 0))
+      expect(panel()).toHaveStyle({width: `${CHAT_WIDTH_MIN}px`})
+      expect(screen.getByTestId('ResizeHandle-bld')).toHaveAttribute('aria-valuemin', `${CHAT_WIDTH_MIN}`)
+      // Full scene is never that narrow: the slider is back.
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Full scene'}))
+      expect(slider()).toBeInTheDocument()
+    })
+
+    it('in full scene, ends left of the right-hand panels: a floating one with its margins, a pinned one flush', async () => {
+      await openWithAReply()
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Full scene'}))
+      const column = () => screen.getByTestId('ChatPanel-Column')
+      expect(column()).toHaveStyle({marginRight: '0px'})
+      act(() => useStore.getState().openPanel(PANEL_PROPERTIES))
+      expect(column()).toHaveStyle({marginRight: `${PANEL_WIDTH_DEFAULT + FLOATING_PANEL_MARGINS}px`})
+      act(() => useStore.getState().pinPanel(PANEL_PROPERTIES))
+      expect(column()).toHaveStyle({marginRight: `${PANEL_WIDTH_DEFAULT}px`})
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_RIGHT, PANEL_WIDTH_DEFAULT + RESIZE_STEP))
+      expect(column()).toHaveStyle({marginRight: `${PANEL_WIDTH_DEFAULT + RESIZE_STEP}px`})
     })
   })
 })

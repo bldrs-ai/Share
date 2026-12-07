@@ -13,9 +13,12 @@ import {useChatHostRef} from './chatHost'
  *
  * @property {boolean} [isHidden] Minimized: hidden, not unmounted, so the
  *   chat stays where it is
+ * @property {boolean} [hasTokens] Draws the session tokens above the
+ *   messages, as the phone sheet does; the desktop frame draws them with
+ *   its header instead (ChatPanel.jsx, Follow-up D)
  * @return {ReactElement}
  */
-export default function ChatPanelBody({isHidden = false}) {
+export default function ChatPanelBody({isHidden = false, hasTokens = true}) {
   const hostRef = useChatHostRef()
   return (
     <Box
@@ -29,7 +32,7 @@ export default function ChatPanelBody({isHidden = false}) {
       }}
       data-testid='ChatPanel-Body'
     >
-      <ChatTokens/>
+      {hasTokens && <ChatTokens/>}
       <Box ref={hostRef} sx={{flex: '1 1 auto', minHeight: 0}} data-testid='ChatPanel-Host'/>
     </Box>
   )
@@ -43,7 +46,7 @@ export default function ChatPanelBody({isHidden = false}) {
  *
  * @return {ReactElement|null}
  */
-function ChatTokens() {
+export function ChatTokens() {
   const usage = useSyncExternalStore(assistUsage.subscribe, assistUsage.get)
   const conversationId = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().conversationId)
   const tokens = chatTokens(usage, conversationId)

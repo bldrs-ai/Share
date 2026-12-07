@@ -1,5 +1,16 @@
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
-import {ESCAPE_CLOSE, ESCAPE_LEAVE_FULL_SCENE, chatEscapeStep, modelChoiceLabel, replySummary} from './chatState'
+import {
+  CHAT_BACKING_FRAME,
+  CHAT_BACKING_NONE,
+  CHAT_BACKING_VEIL,
+  ESCAPE_CLOSE,
+  ESCAPE_LEAVE_FULL_SCENE,
+  chatEscapeStep,
+  chatFrameView,
+  chatFullSceneRight,
+  modelChoiceLabel,
+  replySummary,
+} from './chatState'
 
 
 describe('chatState', () => {
@@ -60,6 +71,76 @@ describe('chatState', () => {
       expect(chatEscapeStep({isFullScene: false, isMobile: false})).toBe(ESCAPE_CLOSE)
       // A phone draws no full scene, so it closes.
       expect(chatEscapeStep({isFullScene: true, isMobile: true})).toBe(ESCAPE_CLOSE)
+    })
+  })
+
+
+  describe('chatFrameView (Follow-up D)', () => {
+    const windowed = {isPinned: false, isMinimized: false, isFullScene: false, isBackingOn: false, isVeilOn: true}
+
+    it('draws a windowed chat frameless, its glass and header only while hovered, focused, dragged or in settings', () => {
+      expect(chatFrameView(windowed)).toEqual({
+        isFramed: false, isHeaderShown: false, isGlassShown: false, hasOpacityControl: true, backing: CHAT_BACKING_NONE,
+      })
+      for (const cause of ['isHovered', 'hasFocus', 'isDragging', 'isSettingsOpen']) {
+        const view = chatFrameView({...windowed, [cause]: true})
+        expect(view.isHeaderShown, cause).toBe(true)
+        expect(view.isGlassShown, cause).toBe(true)
+      }
+    })
+
+    it('keeps the header drawn minimized and where nothing can hover', () => {
+      expect(chatFrameView({...windowed, isMinimized: true}).isHeaderShown).toBe(true)
+      expect(chatFrameView({...windowed, canHover: false}).isHeaderShown).toBe(true)
+    })
+
+    it('puts the backing behind a windowed chat by its own switch, off by default', () => {
+      expect(chatFrameView({...windowed, isBackingOn: true}).backing).toBe(CHAT_BACKING_FRAME)
+      // The veil's switch is full scene's, not this one.
+      expect(chatFrameView({...windowed, isVeilOn: true}).backing).toBe(CHAT_BACKING_NONE)
+    })
+
+    it('draws a pinned chat as a framed panel: header always, no glass, no opacity control', () => {
+      expect(chatFrameView({...windowed, isPinned: true, isBackingOn: true})).toEqual({
+        isFramed: true, isHeaderShown: true, isGlassShown: false, hasOpacityControl: false, backing: CHAT_BACKING_NONE,
+      })
+    })
+
+    it('in full scene keeps the header, and veils by the veil\'s switch', () => {
+      const full = {...windowed, isFullScene: true}
+      expect(chatFrameView(full)).toEqual({
+        isFramed: false, isHeaderShown: true, isGlassShown: false, hasOpacityControl: true, backing: CHAT_BACKING_VEIL,
+      })
+      expect(chatFrameView({...full, isVeilOn: false, isBackingOn: true}).backing).toBe(CHAT_BACKING_NONE)
+      // Full scene wins over pinned, as the frame's placement does.
+      expect(chatFrameView({...full, isPinned: true}).isFramed).toBe(false)
+    })
+  })
+
+
+  describe('chatFullSceneRight (Follow-up D)', () => {
+    const width = 300
+    const margin = 8
+    const apps = 284
+    const floatingStack = width + (2 * margin)
+    const base = {shown: [], pinned: [], panelWidth: width, panelMargin: margin, appsWidth: 0}
+
+    it('is nothing with nothing open on the right', () => {
+      expect(chatFullSceneRight(base)).toBe(0)
+    })
+
+    it('makes room for a floating panel and its margins, or a pinned column flush', () => {
+      expect(chatFullSceneRight({...base, shown: ['notes']})).toBe(floatingStack)
+      expect(chatFullSceneRight({...base, shown: ['notes'], pinned: ['notes']})).toBe(width)
+      // A floating panel beside a pinned one hangs off the column with its margins.
+      expect(chatFullSceneRight({...base, shown: ['notes', 'properties'], pinned: ['notes']})).toBe(floatingStack)
+    })
+
+    it('adds a floating Apps drawer, and takes the card\'s reach when it is further', () => {
+      expect(chatFullSceneRight({...base, appsWidth: apps})).toBe(apps)
+      expect(chatFullSceneRight({...base, shown: ['notes'], appsWidth: apps})).toBe(apps + floatingStack)
+      expect(chatFullSceneRight({...base, shown: ['notes'], cardReserve: floatingStack + 1})).toBe(floatingStack + 1)
+      expect(chatFullSceneRight({...base, shown: ['notes'], cardReserve: floatingStack - 1})).toBe(floatingStack)
     })
   })
 })
