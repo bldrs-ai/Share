@@ -9,6 +9,7 @@ import {
   HideSourceOutlined as HideIcon,
 } from '@mui/icons-material'
 import useStore from '../../store/useStore'
+import {CAPSULE_CONTROL_CLASS} from './Capsule'
 import {TOOL_CUT, TOOL_HIDE, TOOL_ISOLATE, TOOL_WALK, turnToolOff, useOnTools} from './viewToolsState'
 import {TOOL_CHIPS_GAP} from './shellLayout'
 
@@ -36,6 +37,10 @@ const CHIPS = {
  * A desktop only: a phone has no room, and the eye's badge counts them
  * instead (VisionMenu.jsx). Draws nothing while no tool is on.
  *
+ * The chips are capsule controls (Capsule.jsx, Follow-up J, #2507): their
+ * wash is inset from the hairline as the eye's is, so the first chip starts
+ * at the capsule's edge with no padding of its own before it.
+ *
  * @property {number} height The capsule's inner height
  * @return {ReactElement|null}
  */
@@ -47,7 +52,7 @@ export default function ToolChips({height}) {
     return null
   }
   return (
-    <Box sx={{display: 'flex', alignItems: 'center', gap: TOOL_CHIPS_GAP, pl: TOOL_CHIPS_GAP}} role='group' aria-label='Tools that are on'>
+    <Box sx={{display: 'flex', alignItems: 'center', gap: TOOL_CHIPS_GAP}} role='group' aria-label='Tools that are on'>
       {tools.map((tool) => {
         const {text, label, Icon} = CHIPS[tool]
         return (
@@ -56,6 +61,7 @@ export default function ToolChips({height}) {
             aria-label={label}
             title={label}
             onClick={() => turnToolOff(tool)}
+            className={CAPSULE_CONTROL_CLASS}
             sx={{
               'height': height,
               'boxSizing': 'border-box',

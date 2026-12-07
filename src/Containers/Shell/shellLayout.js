@@ -22,6 +22,19 @@ export const BAR_HEIGHT_PHONE = 52
 export const BAR_INSET = 4
 
 
+/** A capsule's hairline: its width, in px (Capsule.jsx) */
+export const CAPSULE_BORDER = 1
+
+
+/**
+ * How far a capsule control's wash (its Active, open or hover fill) is kept
+ * from the capsule's hairline, the same on all four sides (Follow-up J,
+ * #2507; Capsule.jsx#capsuleControlSx). The owner asked for an even inset
+ * and gave no value; half a BAR_INSET.
+ */
+export const CAPSULE_WASH_INSET = 2
+
+
 /**
  * @param {boolean} isMobile
  * @return {{top: number, bottom: number}} the two bars' heights
@@ -150,7 +163,11 @@ export const NOTE_THREAD_RULE = '2px'
 export const NOTE_COMPOSER_PAD = '3px'
 
 
-/** The gap between the bottom bar's tool chips, and before the first, from the mocks */
+/**
+ * The gap between the bottom bar's tool chips, from the mocks. Not before
+ * the first since Follow-up J: a chip's wash is inset from the capsule's
+ * hairline already (CAPSULE_WASH_INSET).
+ */
 export const TOOL_CHIPS_GAP = '2px'
 
 
@@ -173,8 +190,28 @@ export const PATH_DIVIDER_HEIGHT = '20px'
 /**
  * The widest a crumb other than the last may grow in the path capsule; the
  * last takes what is left and ellipsizes first (the Mobile board's rule).
+ * On a phone, a share of the path capsule, which stretches to the actions
+ * and so has a width of its own.
  */
 export const PATH_CRUMB_MAX_WIDTH = '40%'
+
+
+/**
+ * The same on a desktop: a share of the path's group (TopBar2-PathGroup, a
+ * size container), not of the capsule (Follow-up J, #2507). The desktop
+ * capsule is as wide as its content, so a percentage of it was circular:
+ * the capsule took the crumb's whole width, then the crumb was cut to 40%
+ * of that, and the difference was left empty at the capsule's right end.
+ */
+export const PATH_CRUMB_MAX_WIDTH_DESKTOP = '40cqw'
+
+
+/**
+ * The path capsule's padding at either end, between its hairline and what
+ * it draws first and last (a desktop's source chip, the magnifier), from
+ * the mocks' `padding: 0 8px`
+ */
+export const PATH_CAPSULE_PAD = 8
 
 
 /**
