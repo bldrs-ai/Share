@@ -5,6 +5,8 @@ import createShellSlice, {
   PANEL_WIDTH_DEFAULT,
   PANEL_WIDTH_MAX,
   PANEL_WIDTH_MIN,
+  CHAT_WIDTH_MIN,
+  PANEL_COLUMN_CHAT,
   SHEET_FULL,
   SHEET_HALF,
   clampPanelWidth,
@@ -144,6 +146,19 @@ describe('store/ShellSlice', () => {
 
 
   // Slice 9 (#2469): one Present mode, not a flag per bar (D1).
+  describe('the chat\'s width (Follow-up D review)', () => {
+    it('keeps the chat to its own floor, and the right-hand column to the panels\'', () => {
+      const store = makeStore()
+      store.getState().setPanelWidth(PANEL_COLUMN_CHAT, PANEL_WIDTH_MIN)
+      expect(store.getState().panelWidths[PANEL_COLUMN_CHAT]).toBe(CHAT_WIDTH_MIN)
+      store.getState().setPanelWidth(PANEL_COLUMN_CHAT, CHAT_WIDTH_MIN + 1)
+      expect(store.getState().panelWidths[PANEL_COLUMN_CHAT]).toBe(CHAT_WIDTH_MIN + 1)
+      store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, PANEL_WIDTH_MIN)
+      expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(PANEL_WIDTH_MIN)
+    })
+  })
+
+
   describe('the chat\'s opacity switches (Follow-up D)', () => {
     it('starts with the windowed backing off and the full-scene veil on, each switched on its own', () => {
       const store = makeStore()

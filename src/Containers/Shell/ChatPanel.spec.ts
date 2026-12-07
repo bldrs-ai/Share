@@ -1,4 +1,4 @@
-import {Page, expect, test} from '@playwright/test'
+import {Locator, Page, expect, test} from '@playwright/test'
 import {SCRIPT} from '../../assist/openrouterSse.fixture'
 import type {MockAiRelay} from '../../__mocks__/api-handlers-openrouter'
 import {DESKTOP_VIEWPORT, MOBILE_VIEWPORT, describeMobileAndDesktop} from '../../tests/e2e/formFactor'
@@ -52,6 +52,24 @@ const VEIL_CLICK_HEIGHT_SHARE = 0.5
 const FULL_SCENE_INSET_SLACK = 40
 // A wheel step over a bubble, in px.
 const WHEEL_STEP = 200
+// The chat's narrowest (ShellSlice.js CHAT_WIDTH_MIN), the width from which
+// its header draws the opacity slider (shellLayout.js
+// CHAT_SLIDER_MIN_CHAT_WIDTH) and a keyboard resize step (RESIZE_STEP),
+// mirrored, as the other Shell specs do.
+const CHAT_WIDTH_MIN = 304
+const CHAT_SLIDER_MIN_CHAT_WIDTH = 352
+const RESIZE_STEP = 16
+// Enough Left presses on the resize handle to reach the floor from 440px.
+const PRESSES_TO_FLOOR = 20
+// Where on the scrollbar to press, from the list's top, and how far to drag.
+const THUMB_OFFSET = 20
+const THUMB_DRAG = 120
+// A desktop window just wide enough to stay a desktop (utils/constants.js
+// MOBILE_WIDTH is 500), so that an open Notes panel leaves the full-scene
+// chat less than its 320px floor.
+const NARROW_DESKTOP = {width: 600, height: 800}
+// Subpixel slack for "inside the frame".
+const BOX_SLACK = 0.5
 
 
 // The relay's figures for the used-up state (micro-USD, as on the wire; the
@@ -171,6 +189,36 @@ async function isFrameAtGapBesideBubble(page: Page): Promise<boolean> {
     }
     return Boolean(hit.closest('[data-testid="ChatPanel"]'))
   }, point)
+}
+
+
+/**
+ * Fail unless every button and switch in the chat's header is inside `box`
+ * across its width.
+ *
+ * @param page
+ * @param frame the frame (or the full-scene column)
+ * @param name what the check is of, for its messages
+ */
+async function expectHeaderInside(page: Page, frame: Locator, name: string) {
+  const box = await frame.boundingBox()
+  if (!box) {
+    throw new Error(`${name}: no frame`)
+  }
+  const header = page.getByTestId('ChatPanel-Header')
+  const controls = header.locator('button, [role="switch"], [role="slider"]')
+  const count = await controls.count()
+  expect(count, `${name}: some controls`).toBeGreaterThan(0)
+  for (let i = 0; i < count; i++) {
+    const control = controls.nth(i)
+    const label = (await control.getAttribute('aria-label')) ?? `control ${i}`
+    const at = await control.boundingBox()
+    expect(at, `${name}: ${label} drawn`).toBeTruthy()
+    if (at) {
+      expect(at.x, `${name}: ${label} starts inside`).toBeGreaterThanOrEqual(box.x - BOX_SLACK)
+      expect(at.x + at.width, `${name}: ${label} ends inside`).toBeLessThanOrEqual(box.x + box.width + BOX_SLACK)
+    }
+  }
 }
 
 
@@ -499,6 +547,108 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       if (column && main) {
         expect(Math.abs(column.x - main.x)).toBeLessThanOrEqual(1)
       }
+    })
+
+
+    // Playwright's headless Chromium hides scrollbars (--hide-scrollbars),
+    // so this test launches one that keeps them, as a desktop browser's
+    // classic scrollbars are, with the project's own launch options.
+    test('the message list\'s scrollbar takes a press and a drag, and the space between bubbles stays the model\'s',
+      async ({browser: projectBrowser, launchOptions, baseURL}) => {
+        const browser = await projectBrowser.browserType().launch({...launchOptions, ignoreDefaultArgs: ['--hide-scrollbars']})
+        try {
+          const context = await browser.newContext({baseURL, viewport: DESKTOP_VIEWPORT, deviceScaleFactor: 1})
+          const page = await context.newPage()
+          await homepageSetup(page)
+          await setIsReturningUser(context)
+          await visitHomepageWaitForModel(page, SHELL2)
+          await expectShell2(page)
+          await page.locator('body').press('/')
+          const panel = chatFrame(page, false)
+          for (let i = 0; i < TALL_REPLIES; i++) {
+            await send(page, false, SCRIPT.markdownPrompt)
+            await expect(page.getByTestId('BotChat-Reply')).toHaveCount(i + 1)
+            await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+          }
+          const messages = page.getByTestId('BotChat-Messages')
+          const gutter = await messages.evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth)
+          expect(gutter, 'a scrollbar with a width to press').toBeGreaterThan(0)
+          await messages.evaluate((el) => {
+            el.scrollTop = 0
+          })
+          const list = await messages.boundingBox()
+          expect(list).toBeTruthy()
+          if (!list) {
+            return
+          }
+          // Press the thumb at the list's top and drag it down.
+          const x = list.x + list.width - (gutter / 2)
+          const y = list.y + THUMB_OFFSET
+          await page.mouse.move(x, y)
+          await expect(panel).toHaveAttribute('data-scrollbar-reach', 'true')
+          await page.mouse.down()
+          await page.mouse.move(x, y + THUMB_DRAG, {steps: 5})
+          await page.mouse.up()
+          await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+
+          // Off the scrollbar, the list gives the pointer back.
+          await leaveTheChat(page)
+          await expect(panel).toHaveAttribute('data-scrollbar-reach', 'false')
+          expect(await isFrameAtGapBesideBubble(page), 'the gap beside a bubble reaches the model').toBe(false)
+        } finally {
+          await browser.close()
+        }
+      })
+
+
+    test('the floating header keeps its controls inside the frame at the chat\'s narrowest; the slider gives way first', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.locator('body').press('/')
+      const panel = chatFrame(page, false)
+      const handle = page.getByTestId('ResizeHandle-bld')
+      for (let i = 0; i < PRESSES_TO_FLOOR; i++) {
+        await handle.press('ArrowLeft')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_WIDTH_MIN}`)
+      // Focus is in the frame, so its header is drawn.
+      const switch_ = page.getByRole('switch', {name: 'Opacity on'})
+      const slider = page.getByRole('slider', {name: 'Opacity'})
+      await expect(switch_).toBeVisible()
+      await expect(slider).toHaveCount(0)
+      await expectHeaderInside(page, panel, 'windowed at the floor')
+
+      // One step below the slider's width it is still dropped; at it, drawn.
+      const stepsToSlider = (CHAT_SLIDER_MIN_CHAT_WIDTH - CHAT_WIDTH_MIN) / RESIZE_STEP
+      for (let i = 0; i < stepsToSlider - 1; i++) {
+        await handle.press('ArrowRight')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_SLIDER_MIN_CHAT_WIDTH - RESIZE_STEP}`)
+      await expect(slider).toHaveCount(0)
+      await expectHeaderInside(page, panel, 'windowed below the slider')
+      await handle.press('ArrowRight')
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_SLIDER_MIN_CHAT_WIDTH}`)
+      await expect(slider).toBeVisible()
+      await expect(switch_).toBeVisible()
+      await expectHeaderInside(page, panel, 'windowed at the slider')
+
+      // Pinned at the floor.
+      for (let i = 0; i < stepsToSlider; i++) {
+        await handle.press('ArrowLeft')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_WIDTH_MIN}`)
+      await panel.getByRole('button', {name: 'Pin bld'}).click()
+      await expect(panel).toHaveAttribute('data-framed', 'true')
+      await expectHeaderInside(page, panel, 'pinned at the floor')
+      await panel.getByRole('button', {name: 'Unpin bld'}).click()
+
+      // Full scene at its floor: a narrow desktop with Notes open.
+      await page.setViewportSize(NARROW_DESKTOP)
+      await panel.getByRole('button', {name: 'Full scene'}).click()
+      await page.getByTestId('TopBar2-Notes').click()
+      await expect(page.getByRole('region', {name: 'Notes'})).toBeVisible()
+      await expect(slider).toBeVisible()
+      await expectHeaderInside(page, page.getByTestId('ChatPanel-Column'), 'full scene at its floor')
     })
 
 

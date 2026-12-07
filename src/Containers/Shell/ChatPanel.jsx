@@ -15,7 +15,7 @@ import BotChat from '../../Components/Bot/BotChat'
 import {assistChat} from '../../Components/Bot/assistState'
 import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {useIsMobile} from '../../Components/Hooks'
-import {PANEL_COLUMN_CHAT, PANEL_COLUMN_RIGHT, CHAT_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
+import {PANEL_COLUMN_CHAT, PANEL_COLUMN_RIGHT, CHAT_WIDTH_DEFAULT, CHAT_WIDTH_MIN, chatWidthOf} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {ResizeHandle} from './PanelHost'
 import ShellIconButton from './ShellIconButton'
@@ -39,6 +39,7 @@ import {
   CHAT_FULL_SCENE_MIN_WIDTH,
   CHAT_GLASS_ALPHA,
   CHAT_GLASS_BLUR,
+  CHAT_SLIDER_MIN_CHAT_WIDTH,
   CHAT_SWITCH_DOT,
   CHAT_SWITCH_RING,
   CHAT_SWITCH_STROKE,
@@ -343,6 +344,8 @@ function DesktopChat() {
     appsWidth: appsOverlayWidth(appsMode(state, false)),
   }))
   const cardReserve = useViewCardReserve(paper, isFullScene, stackRight)
+  // Framed (chatFrameView) is pinned and not in full scene.
+  const isOverScrollbar = useScrollbarReach(paper, isFullScene || !isPinned)
   const view = chatFrameView({
     isPinned, isMinimized, isFullScene, isBackingOn, isVeilOn,
     isHovered, hasFocus, isDragging, isSettingsOpen, canHover,
@@ -417,6 +420,9 @@ function DesktopChat() {
           // Frameless: only what is drawn takes the pointer (above).
           'pointerEvents': 'none',
           [`& ${CHAT_SURFACES_SELECTOR}`]: {pointerEvents: 'auto'},
+          // The list's own scrollbar, while the pointer is over its gutter
+          // (useScrollbarReach): the rest of the list stays the model's.
+          [`&[data-scrollbar-reach="true"] ${SCROLLER_SELECTOR}`]: {pointerEvents: 'auto'},
           // The composer and the settings view lift off the model, as the
           // mocks' composer does; the bubbles keep their fill and hairline.
           '& [data-testid="BotChat-Composer"]': {boxShadow: surfaceShadow},
@@ -434,6 +440,7 @@ function DesktopChat() {
       data-minimized={isMinimized}
       data-full-scene={isFullScene}
       data-framed={view.isFramed}
+      data-scrollbar-reach={isOverScrollbar}
     >
       {view.backing === CHAT_BACKING_VEIL && (
         <Box
@@ -514,6 +521,7 @@ function DesktopChat() {
             isMinimized={isMinimized}
             isFullScene={isFullScene}
             hasOpacityControl={view.hasOpacityControl}
+            hasSlider={isFullScene || width >= CHAT_SLIDER_MIN_CHAT_WIDTH}
           />
           {/* The session tokens ride with the header: with no panel behind
               the messages, the frame is where a line of small text reads. */}
@@ -522,7 +530,13 @@ function DesktopChat() {
         <ChatPanelBody isHidden={isMinimized} hasTokens={false}/>
       </Box>
       {(!isFullScene && !isMinimized) && (
-        <ResizeHandle title={CHAT_TITLE} column={PANEL_COLUMN_CHAT} edge='right' defaultWidth={CHAT_WIDTH_DEFAULT}/>
+        <ResizeHandle
+          title={CHAT_TITLE}
+          column={PANEL_COLUMN_CHAT}
+          edge='right'
+          defaultWidth={CHAT_WIDTH_DEFAULT}
+          minWidth={CHAT_WIDTH_MIN}
+        />
       )}
     </Paper>
   )
@@ -586,6 +600,63 @@ function useFrameAttention(el) {
 
 
 /**
+ * Whether the pointer is over the message list's scrollbar, in a frameless
+ * chat (Follow-up D review, #2493). The list takes no pointer there, so
+ * that the space between and beside the bubbles is the model's, which
+ * would send a press on its scrollbar to the model too. So the frame hands
+ * the list the pointer while the pointer is over its gutter, the strip
+ * between its content box (`clientWidth`) and its border box, and keeps
+ * it for a drag begun there (a button held), so the native scrollbar is
+ * pressed and dragged as anywhere else.
+ *
+ * The list takes no pointer events while it doesn't have the pointer, so
+ * this listens on `window` (capture, passive) and tests the gutter's box,
+ * only while the chat is frameless. Where scrollbars overlay the content
+ * and take no width (macOS by default, touch screens, a headless browser)
+ * there is no gutter: nothing changes there, and the list scrolls by the
+ * wheel, a trackpad or touch over a bubble, as before.
+ *
+ * @param {HTMLElement|null} el the frame
+ * @param {boolean} isOn the chat is frameless
+ * @return {boolean}
+ */
+function useScrollbarReach(el, isOn) {
+  const [isOver, setIsOver] = useState(false)
+  useEffect(() => {
+    if (!el || !isOn) {
+      setIsOver(false)
+      return undefined
+    }
+    let over = false
+    const onMove = (event) => {
+      if (over && event.buttons !== 0) {
+        return
+      }
+      const list = el.querySelector(SCROLLER_SELECTOR)
+      const gutter = list ? list.offsetWidth - list.clientWidth - list.clientLeft : 0
+      let next = false
+      if (list && gutter > 0) {
+        const box = list.getBoundingClientRect()
+        next = event.clientX >= box.right - gutter && event.clientX <= box.right &&
+          event.clientY >= box.top && event.clientY <= box.bottom
+      }
+      if (next !== over) {
+        over = next
+        setIsOver(next)
+      }
+    }
+    window.addEventListener('pointermove', onMove, {capture: true, passive: true})
+    window.addEventListener('pointerup', onMove, {capture: true, passive: true})
+    return () => {
+      window.removeEventListener('pointermove', onMove, {capture: true})
+      window.removeEventListener('pointerup', onMove, {capture: true})
+    }
+  }, [el, isOn])
+  return isOver
+}
+
+
+/**
  * In full scene, how far from the scene's right edge the Cut/Display card
  * reaches, plus a gap, so the chat ends left of it (chatState.js
  * #chatFullSceneRight). The card is as wide as its content and keeps no
@@ -643,9 +714,13 @@ function useViewCardReserve(frame, isFullScene, stackRight) {
  * @property {boolean} isMinimized Collapsed to this header
  * @property {boolean} isFullScene Over the scene
  * @property {boolean} hasOpacityControl The slider and switch are drawn
+ * @property {boolean} hasSlider The chat is wide enough for the slider
+ *   (CHAT_SLIDER_MIN_CHAT_WIDTH); below it only the switch is drawn, and
+ *   only then may the title truncate, so every button stays inside the
+ *   frame down to CHAT_WIDTH_MIN
  * @return {ReactElement}
  */
-function ChatHeader({isPinned, isMinimized, isFullScene, hasOpacityControl}) {
+function ChatHeader({isPinned, isMinimized, isFullScene, hasOpacityControl, hasSlider}) {
   const theme = useTheme()
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
   const setIsChatPinned = useStore((state) => state.setIsChatPinned)
@@ -685,11 +760,11 @@ function ChatHeader({isPinned, isMinimized, isFullScene, hasOpacityControl}) {
         variant='body1'
         component='h2'
         noWrap
-        sx={{flex: '1 0 auto', fontWeight: 'fontWeightMedium'}}
+        sx={{flex: `0 ${(hasOpacityControl && hasSlider) ? 0 : 1} auto`, minWidth: 0, mr: 'auto', fontWeight: 'fontWeightMedium'}}
       >
         {CHAT_TITLE}
       </Typography>
-      {hasOpacityControl && <OpacityControl isFullScene={isFullScene}/>}
+      {hasOpacityControl && <OpacityControl isFullScene={isFullScene} hasSlider={hasSlider}/>}
       <ChatHeaderActions size={size}/>
       {!isPinnedHeader && (
         <ShellIconButton
@@ -755,9 +830,10 @@ function MinimizeButton({isMinimized, onClick, size}) {
  * its switch is off, as the mocks draw it.
  *
  * @property {boolean} isFullScene The veil's switch, else the backing's
+ * @property {boolean} hasSlider Draw the slider; a narrow chat keeps the switch only
  * @return {ReactElement}
  */
-function OpacityControl({isFullScene}) {
+function OpacityControl({isFullScene, hasSlider}) {
   const theme = useTheme()
   const opacity = useStore((state) => state.chatVeilOpacity)
   const setOpacity = useStore((state) => state.setChatVeilOpacity)
@@ -772,32 +848,34 @@ function OpacityControl({isFullScene}) {
   }
   return (
     <>
-      <Box
-        sx={{
-          flex: `0 1 ${CHAT_VEIL_SLIDER_WIDTH}px`,
-          minWidth: CHAT_VEIL_SLIDER_MIN_WIDTH,
-          display: 'flex',
-          alignItems: 'center',
-          px: 1,
-          boxSizing: 'border-box',
-        }}
-        title={`${isFullScene ? 'Opacity' : 'Backing opacity'} ${percent}`}
-      >
-        <Slider
-          size='small'
-          min={0}
-          max={1}
-          step={CHAT_VEIL_SLIDER_STEP}
-          value={opacity}
-          onChange={(event, value) => setOpacity(value)}
-          aria-label='Opacity'
-          getAriaValueText={() => percent}
-          valueLabelDisplay='auto'
-          valueLabelFormat={(value) => `${Math.round(value * PERCENT)}%`}
-          sx={{opacity: isOn ? 1 : theme.palette.action.disabledOpacity}}
-          data-testid='ChatPanel-VeilOpacity'
-        />
-      </Box>
+      {hasSlider && (
+        <Box
+          sx={{
+            flex: `0 1 ${CHAT_VEIL_SLIDER_WIDTH}px`,
+            minWidth: CHAT_VEIL_SLIDER_MIN_WIDTH,
+            display: 'flex',
+            alignItems: 'center',
+            px: 1,
+            boxSizing: 'border-box',
+          }}
+          title={`${isFullScene ? 'Opacity' : 'Backing opacity'} ${percent}`}
+        >
+          <Slider
+            size='small'
+            min={0}
+            max={1}
+            step={CHAT_VEIL_SLIDER_STEP}
+            value={opacity}
+            onChange={(event, value) => setOpacity(value)}
+            aria-label='Opacity'
+            getAriaValueText={() => percent}
+            valueLabelDisplay='auto'
+            valueLabelFormat={(value) => `${Math.round(value * PERCENT)}%`}
+            sx={{opacity: isOn ? 1 : theme.palette.action.disabledOpacity}}
+            data-testid='ChatPanel-VeilOpacity'
+          />
+        </Box>
+      )}
       <Box
         component='button'
         type='button'

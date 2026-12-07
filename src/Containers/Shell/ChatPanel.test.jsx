@@ -6,7 +6,15 @@ import {noteAssistUsage, resetAssistUsage} from '../../Components/Bot/assistUsag
 import {ASSIST_MODEL_CHOICE_KEY, resetAssistModelChoice} from '../../Components/Bot/assistModelChoice'
 import {useIsMobile} from '../../Components/Hooks'
 import ShareMock from '../../ShareMock'
-import {CHAT_VEIL_OPACITY_DEFAULT, CHAT_WIDTH_DEFAULT, PANEL_COLUMN_RIGHT, PANEL_WIDTH_DEFAULT, chatWidthOf} from '../../store/ShellSlice'
+import {
+  CHAT_VEIL_OPACITY_DEFAULT,
+  CHAT_WIDTH_DEFAULT,
+  CHAT_WIDTH_MIN,
+  PANEL_COLUMN_CHAT,
+  PANEL_COLUMN_RIGHT,
+  PANEL_WIDTH_DEFAULT,
+  chatWidthOf,
+} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import BldChip from './BldChip'
 import ChatPanel, {BLD_CHIP_BUTTON_ID, openChat} from './ChatPanel'
@@ -15,7 +23,7 @@ import PanelSheet from './PanelSheet'
 import {ChatMounts} from './ShellMounts'
 import {ChatHostProvider} from './chatHost'
 import {PANEL_NOTES, PANEL_PROPERTIES} from './panels'
-import {CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
+import {CHAT_SLIDER_MIN_CHAT_WIDTH, CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
 
 
 // Signed out unless a test says otherwise; settled, so BotChat attaches its
@@ -854,6 +862,24 @@ describe('ChatPanel', () => {
       fireEvent.click(within(panel()).getByRole('button', {name: 'Leave full scene'}))
       expect(opacitySwitch()).toHaveAttribute('aria-checked', 'false')
       expect(screen.queryByTestId('ChatPanel-Backing')).not.toBeInTheDocument()
+    })
+
+    it('drops the slider below its width and keeps the switch, down to the chat\'s floor', async () => {
+      await openWithAReply()
+      const slider = () => within(panel()).queryByRole('slider', {name: 'Opacity'})
+      expect(slider()).toBeInTheDocument()
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, CHAT_SLIDER_MIN_CHAT_WIDTH))
+      expect(slider()).toBeInTheDocument()
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, CHAT_SLIDER_MIN_CHAT_WIDTH - 1))
+      expect(slider()).not.toBeInTheDocument()
+      expect(opacitySwitch()).toBeInTheDocument()
+      // No narrower than the floor, whatever is asked.
+      act(() => useStore.getState().setPanelWidth(PANEL_COLUMN_CHAT, 0))
+      expect(panel()).toHaveStyle({width: `${CHAT_WIDTH_MIN}px`})
+      expect(screen.getByTestId('ResizeHandle-bld')).toHaveAttribute('aria-valuemin', `${CHAT_WIDTH_MIN}`)
+      // Full scene is never that narrow: the slider is back.
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Full scene'}))
+      expect(slider()).toBeInTheDocument()
     })
 
     it('in full scene, ends left of the right-hand panels: a floating one with its margins, a pinned one flush', async () => {

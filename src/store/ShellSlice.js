@@ -50,6 +50,16 @@ export const CHAT_WIDTH_DEFAULT = 440
 
 
 /**
+ * The chat's narrowest on a desktop (Follow-up D review, #2493): the
+ * floating header's controls, with the opacity slider dropped and its
+ * switch kept, fit at this width with the title whole (Shell/shellLayout.js
+ * CHAT_SLIDER_MIN_CHAT_WIDTH has the sum). The rest of the panels' 180px
+ * would push the trailing buttons out of the frame.
+ */
+export const CHAT_WIDTH_MIN = 304
+
+
+/**
  * The chat's opacity slider (§2.6): how opaque the full-scene veil, and
  * the windowed chat's backing once switched on (Follow-up D, #2493), start,
  * from 0 (the model shows through untouched) to 1 (hidden). The spec gives
@@ -79,7 +89,7 @@ export const VIEW_CARD_DISPLAY = 'display'
  * @return {number} the desktop chat's width in px
  */
 export function chatWidthOf(state) {
-  return state.panelWidths[PANEL_COLUMN_CHAT] ?? CHAT_WIDTH_DEFAULT
+  return Math.max(CHAT_WIDTH_MIN, state.panelWidths[PANEL_COLUMN_CHAT] ?? CHAT_WIDTH_DEFAULT)
 }
 
 
@@ -201,8 +211,12 @@ export default function createShellSlice(set) {
 
     // `id` is a `panelWidths` key (PANEL_COLUMN_RIGHT for the right-hand
     // stack); `px` is clamped to [PANEL_WIDTH_MIN, PANEL_WIDTH_MAX].
+    // The chat's own column has its own floor, CHAT_WIDTH_MIN.
     setPanelWidth: (id, px) => set((state) => ({
-      panelWidths: {...state.panelWidths, [id]: clampPanelWidth(px)},
+      panelWidths: {
+        ...state.panelWidths,
+        [id]: id === PANEL_COLUMN_CHAT ? Math.max(CHAT_WIDTH_MIN, clampPanelWidth(px)) : clampPanelWidth(px),
+      },
     })),
 
     // Minimize a pinned panel to its header, or restore it. Only a pinned
