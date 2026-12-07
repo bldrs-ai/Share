@@ -418,19 +418,11 @@ function TreeBody({
   const isStructure = navigationMode === NAV_MODE_SPATIAL
   const path = useMemo(() => findTreePath(rootElement, rootKey), [rootElement, rootKey])
 
-  // Open the root, so a rooted tree shows its children (stepping up shows
-  // where the element sat among its siblings). Only adds to the shared
-  // expansion; nothing the user opened is closed.
-  useEffect(() => {
-    if (!path) {
-      return
-    }
-    const rootId = String(path[path.length - 1].expressID)
-    const {expandedElements, setExpandedElements} = useStore.getState()
-    if (!expandedElements.includes(rootId)) {
-      setExpandedElements([...expandedElements, rootId])
-    }
-  }, [path])
+  // The tree opens expanded (Follow-up T, #2533; NavTreePanel's `isPaged`),
+  // so a rooted tree shows its children and stepping up shows where the
+  // element sat among its siblings, with nothing written to the expansion:
+  // a root the user collapsed stays collapsed. (Until Follow-up T this
+  // effect added the root to `expandedElements` on every open.)
 
   const hasTree = Boolean(model && rootElement)
   // The hosted tree's rows (NavTreePanel's `rowLayout`, NavTreeNode's
@@ -497,6 +489,9 @@ function TreeBody({
             rowLayout={rowLayout}
             navigationMode={navigationMode}
             filter={filter}
+            // The owner (Follow-up T, #2533): an outline you scroll through,
+            // expanded, paged on scroll and dropped at both ends far away.
+            isPaged
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>

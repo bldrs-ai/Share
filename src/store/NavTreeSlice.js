@@ -24,6 +24,16 @@ export default function createNavTreeSlice(set, get) {
 
     setExpandedTypes: (types) => set(() => ({expandedTypes: types})),
 
+    // The new shell's tree (Follow-up T, #2533; NavTreePanel's hosted
+    // `isPaged`) opens expanded: a node is open unless the user collapsed
+    // it, and one in both lists (a selection's ancestor CadView opened after
+    // the collapse) is open. Its caret writes both lists, so the old shell's
+    // `expandedElements` / `expandedTypes` keep meaning "opened", and the
+    // old tree, which reads only those, is unchanged.
+    setCollapsedElements: (elts) => set(() => ({collapsedElements: elts})),
+
+    setCollapsedTypes: (types) => set(() => ({collapsedTypes: types})),
+
     isNavTreeVisible: isVisibleInitially(),
     setIsNavTreeVisible: (isVisible) => set(() => ({isNavTreeVisible: isVisible})),
     toggleIsNavTreeVisible: () =>
