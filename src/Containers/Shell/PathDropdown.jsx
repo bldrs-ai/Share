@@ -1,4 +1,4 @@
-import React, {ReactElement, useCallback, useEffect, useMemo, useState} from 'react'
+import React, {ReactElement, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {Box, ButtonBase, MenuItem, MenuList, Tab, Tabs, Typography} from '@mui/material'
@@ -11,7 +11,7 @@ import {
 } from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
-import {findTreePath, selectionRootKey, treeNodeKey} from '../../Components/NavTree/treeRoot'
+import {findTreePath, treeNodeKey} from '../../Components/NavTree/treeRoot'
 import SearchBar, {QUERY_PARAM} from '../../Components/Search/SearchBar'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
@@ -21,9 +21,11 @@ import {
   PATH_DROPDOWN_ID,
   PATH_MODE_LIST,
   PATH_MODE_TREE,
+  PATH_SCOPE_ELEMENT,
   hitLabel,
   hitSelection,
   pathDropdownMode,
+  pathScopeOf,
   pathTreeRoot,
   searchHits,
   setPathMode,
@@ -50,19 +52,25 @@ import {
  * The path dropdown (design/new/interface-shell.md §2.2, Slice 5): search
  * and the model's tree, hanging from the path in the top bar.
  *
+ * It opens on the scope of the crumb that opened it (Follow-up M, #2515;
+ * pathDropdownState.js#pathScopeOf): the whole model, or the selected
+ * element.
+ *
  * - A header: one white field (the mocks' search row, Follow-up C) holding
- *   the Results / Tree switch, the search input (today's SearchBar, its
- *   behaviour unchanged: whole-model results through `?q=`) and Close.
- * - Results: the search's hits (pathDropdownState.js#searchHits), the
- *   same elements a search selects.
+ *   the Tree / Results switch (tree first, the owner's order), the search
+ *   input (today's SearchBar: its query is the URL's `?q=`, and its Enter
+ *   selects the whole model's matches) and one X, which clears the text
+ *   while there is any and otherwise closes (Follow-up M).
+ * - Results: the search's hits (pathDropdownState.js#searchHits) in the
+ *   scope: the whole model's, or those under the element.
  * - Tree: Structure / Type tabs, an "Up to parent" row, then NavTreePanel,
- *   hosted (no title bar; arrow keys). Structure is rooted at the selected
- *   element (pathDropdownState.js#pathTreeRoot), and steps up from there.
+ *   hosted (no title bar; arrow keys). Structure is rooted at the scope's
+ *   root (pathDropdownState.js#pathTreeRoot), and steps up from there.
  * - Accepting a row (a click, or Enter) selects it as the old shell's tree
  *   does and closes the dropdown, as the mocks do; a shift-click adds to
  *   the selection and leaves it open.
- * - Closing by Close, Escape or accepting a row gives focus back to the
- *   path button. A pointer down outside leaves focus where it landed: the
+ * - Closing by the X, Escape or accepting a row gives focus back to the
+ *   crumb it hangs from. A pointer down outside leaves focus where it landed: the
  *   user has moved on to whatever they pressed.
  *
  * Whether it is open, and on which, is the store's (pathDropdownState.js),
@@ -71,7 +79,7 @@ import {
  * button is drawn, so crossing the phone breakpoint keeps its content (the
  * typed text, the tree's root) rather than remounting it.
  *
- * @property {HTMLElement|null} anchorEl The path button it hangs from
+ * @property {HTMLElement|null} anchorEl The crumb it hangs from
  * @property {string} pathPrefix App path prefix, for NavTreePanel
  * @property {Function} selectWithShiftClickEvents CadView's tree selection
  * @return {ReactElement}
@@ -139,9 +147,20 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   // switch to the tree starts following again; the body isn't remounted
   // across the phone breakpoint, so a chosen root survives that.
   const [userRoot, setUserRoot] = useState(null)
-  const selectionKey = useStore(selectionRootKey)
+  // Strings, not pathScopeOf's object, which is new on every read.
+  const scopeKind = useStore((state) => pathScopeOf(state).kind)
+  const scopeKey = useStore((state) => pathScopeOf(state).key)
   const rootElement = useStore((state) => state.rootElement)
-  const rootKey = pathTreeRoot({userRoot, rootElement, selectionKey})
+  const rootKey = pathTreeRoot({userRoot, rootElement, scopeKey})
+  // A crumb's choice starts the tree at its scope's root, not the
+  // selection moving under a link's scope.
+  const chosenScope = useStore((state) => state.pathScope)
+  useEffect(() => {
+    setUserRoot(null)
+  }, [chosenScope])
+  const searchBarRef = useRef(null)
+  const [searchText, setSearchText] = useState('')
+  const isElementScope = scopeKind === PATH_SCOPE_ELEMENT
   const setRootKey = useCallback((key) => setUserRoot({key, tree: rootElement}), [rootElement])
   const [navigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
 
@@ -203,17 +222,6 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
               }}
             >
               <ShellIconButton
-                label='Search results'
-                isPressed={!isTree}
-                isActive={!isTree}
-                onClick={() => showMode(PATH_MODE_LIST)}
-                size={buttonSize}
-                sx={{borderRadius: isMobile ? undefined : 0}}
-                data-testid='PathDropdown-ShowList'
-              >
-                <ListIcon className='icon-share' sx={iconSx}/>
-              </ShellIconButton>
-              <ShellIconButton
                 label='Model tree'
                 isPressed={isTree}
                 isActive={isTree}
@@ -224,33 +232,57 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
               >
                 <TreeIcon className='icon-share' sx={iconSx}/>
               </ShellIconButton>
+              <ShellIconButton
+                label='Search results'
+                isPressed={!isTree}
+                isActive={!isTree}
+                onClick={() => showMode(PATH_MODE_LIST)}
+                size={buttonSize}
+                sx={{borderRadius: isMobile ? undefined : 0}}
+                data-testid='PathDropdown-ShowList'
+              >
+                <ListIcon className='icon-share' sx={iconSx}/>
+              </ShellIconButton>
             </Box>
           )}
           <Box
             sx={{
               'flex': '1 1 auto',
               'minWidth': 0,
-              // SearchBar is hosted unchanged; only its outline and padding
-              // give way to the field around it.
-              // The clear button moves to the input's right edge, and the
-              // room MUI keeps for it shrinks to the button, so the
-              // placeholder fits in the 320px dropdown.
-              '& .MuiOutlinedInput-notchedOutline': {border: 0},
+              // SearchBar is hosted with its own clear button off (the field
+              // row's one X does both, below); only its outline and padding
+              // give way to the field around it. The outline is off in every
+              // state, focused too (Follow-up M): MUI's focused outline is a
+              // more specific rule than the plain one, and drew a 2px ring
+              // that didn't follow the field's shape. The caret shows focus;
+              // the field's buttons keep their focus rings.
+              '& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline': {border: 0},
+              '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {border: 0},
               '& .MuiAutocomplete-root': {p: 0},
-              '& .MuiAutocomplete-root .MuiOutlinedInput-root': {py: 0, pl: 0, pr: SEARCH_CLEAR_ROOM},
+              '& .MuiAutocomplete-root .MuiOutlinedInput-root': {py: 0, pl: 0, pr: 0},
               '& .MuiAutocomplete-root .MuiOutlinedInput-root .MuiAutocomplete-input': {py: 0, pl: 0.5},
-              '& .MuiAutocomplete-endAdornment': {right: 0},
             }}
           >
             {isSearchEnabled && (
               // A phone never focuses the field by itself: its keyboard would
               // cover the tree (§2.2). A desktop focuses it on the results.
-              <SearchBar fullWidth placeholder={SEARCH_PLACEHOLDER} takeFocus={!isMobile && !isTree}/>
+              <SearchBar
+                ref={searchBarRef}
+                fullWidth
+                placeholder={isElementScope ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
+                takeFocus={!isMobile && !isTree}
+                isClearable={false}
+                onTextChange={setSearchText}
+              />
             )}
           </Box>
-          <ShellIconButton label='Close' onClick={onClose} size={buttonSize} data-testid='PathDropdown-Close'>
-            <CloseIcon className='icon-share' sx={iconSx}/>
-          </ShellIconButton>
+          <FieldX
+            hasText={searchText !== ''}
+            onClear={() => searchBarRef.current?.clear()}
+            onClose={onClose}
+            size={buttonSize}
+            iconSx={iconSx}
+          />
         </Box>
       </Box>
       {isTree ? (
@@ -263,7 +295,7 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
           selectWithShiftClickEvents={acceptSelection}
         />
       ) : (
-        <ResultsBody selectWithShiftClickEvents={acceptSelection}/>
+        <ResultsBody scopeKey={isElementScope ? scopeKey : null} selectWithShiftClickEvents={acceptSelection}/>
       )}
     </>
   )
@@ -377,15 +409,40 @@ function TreeBody({rootKey, setRootKey, navigationMode, setNavigationMode, pathP
 const WEIGHT_MEDIUM = 500
 
 
-// The room the search input keeps on its right for Autocomplete's clear
-// button, in theme spacing: the small button's 28px, at the input's edge.
-const SEARCH_CLEAR_ROOM = 3.5
+// SearchBar's placeholder in the field, by scope (the mocks' words). In
+// the element's scope the results list keeps the hits under the element;
+// a search's Enter still selects the whole model's matches in the scene
+// (CadView#applySearchQuery; #1658 owns scoped search).
+export const PLACEHOLDER_MODEL = 'Search in this model'
+export const PLACEHOLDER_ELEMENT = 'Search in this element'
 
 
-// SearchBar's placeholder in the field. The search is the whole model's,
-// whatever the tree is rooted at, so it never says "in this element" as the
-// mocks' element crumb does (#1658 owns scoped search).
-const SEARCH_PLACEHOLDER = 'Search in this model'
+/**
+ * The field row's one X (Follow-up M, #2515): with text in the field it
+ * clears the text (what SearchBar's own clear button did, which is off
+ * here) and keeps focus in the field; with none it closes the dropdown, as
+ * its Close did. Its name says which. Escape still closes either way
+ * (BarDropdown).
+ *
+ * @property {boolean} hasText Whether the field holds text
+ * @property {Function} onClear Clears the field
+ * @property {Function} onClose Closes the dropdown
+ * @property {number} size The button's size
+ * @property {object} iconSx The icon's sx
+ * @return {ReactElement}
+ */
+function FieldX({hasText, onClear, onClose, size, iconSx}) {
+  return (
+    <ShellIconButton
+      label={hasText ? 'Clear search' : 'Close'}
+      onClick={hasText ? onClear : onClose}
+      size={size}
+      data-testid='PathDropdown-Close'
+    >
+      <CloseIcon className='icon-share' sx={iconSx}/>
+    </ShellIconButton>
+  )
+}
 
 
 /**
@@ -460,13 +517,15 @@ export function UpToParent({path, model, setRootKey}) {
 
 /**
  * Results mode: the search's hits, from the URL's `q` (what SearchBar
- * wrote), as a listbox. Up and Down move (MenuList), Enter or a click
- * accepts.
+ * wrote), in the scope, as a listbox. Up and Down move (MenuList), Enter
+ * or a click accepts.
  *
+ * @property {string|null} scopeKey The element scope's node, or null for
+ *   the whole model (pathDropdownState.js#pathScopeOf)
  * @property {Function} selectWithShiftClickEvents Selects a hit and closes
  * @return {ReactElement}
  */
-function ResultsBody({selectWithShiftClickEvents}) {
+function ResultsBody({scopeKey, selectWithShiftClickEvents}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
   const [searchParams] = useSearchParams()
@@ -486,15 +545,19 @@ function ResultsBody({selectWithShiftClickEvents}) {
   // CadView builds the index in place at the end of a load, so the model's
   // tree and readiness are what say it changed.
   const hits = useMemo(
-    () => searchHits({searchIndex, query, rootElement, elementTypesMap}),
+    () => searchHits({searchIndex, query, rootElement, elementTypesMap, scopeKey}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchIndex, query, rootElement, elementTypesMap, isModelReady])
+    [searchIndex, query, rootElement, elementTypesMap, isModelReady, scopeKey])
 
   if (!query || query.trim() === '') {
     return <ResultsNote text='Search by name, type or ID, then press Enter.'/>
   }
   if (hits.length === 0) {
-    return <ResultsNote text={`No matches for “${query.trim()}”.`}/>
+    return (
+      <ResultsNote
+        text={scopeKey === null ? `No matches for “${query.trim()}”.` : `No matches for “${query.trim()}” in this element.`}
+      />
+    )
   }
   const shown = hits.slice(0, PATH_RESULTS_MAX)
   return (

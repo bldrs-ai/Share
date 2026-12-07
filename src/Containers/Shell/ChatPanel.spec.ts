@@ -357,12 +357,15 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       await expectShell2(page)
 
       // The path dropdown's search field takes a slash as text.
-      await page.getByTestId('TopBar2-PathButton').click()
+      await page.getByTestId('TopBar2-PathButton-model').click()
       const search = page.getByTestId('PathDropdown').getByRole('combobox')
       await expect(search).toBeFocused()
       await search.press('/')
       await expect(search).toHaveValue('/')
       await expect(chatFrame(page, false)).toHaveCount(0)
+      // The field's one X clears the text first, then closes (Follow-up M).
+      await page.getByTestId('PathDropdown-Close').click()
+      await expect(search).toHaveValue('')
       await page.getByTestId('PathDropdown-Close').click()
       await expect(page.getByTestId('PathDropdown')).toHaveCount(0)
 

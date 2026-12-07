@@ -168,6 +168,11 @@ export default function createShellSlice(set) {
     // both bars shown.
     isPresentMode: false,
     peekBars: {top: false, bottom: false},
+    // The path dropdown's scope (Follow-up M, #2515): which crumb opened
+    // it, `{kind, key, tree}` (Shell/pathDropdownState.js#togglePathScope),
+    // or null for the default, the most specific crumb (#pathScopeOf).
+    // Whether the dropdown is open stays in the search and tree flags.
+    pathScope: null,
 
     // Open a panel at the end of the order (an open one stays put). A
     // phone shows one sheet at a time, so with `isPhone` the panel replaces
@@ -252,6 +257,7 @@ export default function createShellSlice(set) {
     requestChatFocus: () => set((state) => ({chatFocusRequest: state.chatFocusRequest + 1})),
 
     setIsAppsPinned: (is) => set(() => ({isAppsPinned: is})),
+    setPathScope: (scope) => set(() => ({pathScope: scope})),
     setAppsQuery: (query) => set(() => ({appsQuery: query})),
 
     // Entering or leaving drops any peek, so Present mode always starts

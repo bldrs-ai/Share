@@ -1,5 +1,5 @@
 import {reifyName} from '@bldrs-ai/ifclib'
-import {treeNodeKey} from '../../Components/NavTree/treeRoot'
+import {findTreePath, selectionRootKey, treeNodeKey} from '../../Components/NavTree/treeRoot'
 import {prettyType} from '../../utils/ifc'
 import {occurrencePathKey} from '../../utils/occurrencePaths'
 
@@ -22,6 +22,12 @@ import {occurrencePathKey} from '../../utils/occurrencePaths'
  *
  * The flags' hash writers are in ShellMounts (SearchSync, NavTreeSync), not
  * in the dropdown, which is drawn only while open.
+ *
+ * Which crumb it hangs from is its scope (Follow-up M, #2515): the model
+ * crumb opens it on the whole model, the element crumb on the selected
+ * element (its sub-tree, and the search's hits inside it). The scope is
+ * ShellSlice's `pathScope`, per page and not in links: a `#s:` or `#n:`
+ * link, which carries no scope, opens on the model's (pathScopeOf).
  */
 
 
@@ -35,6 +41,14 @@ export const PATH_MODE_LIST = 'list'
 
 /** The model tree */
 export const PATH_MODE_TREE = 'tree'
+
+
+/** The model crumb's scope: the whole model */
+export const PATH_SCOPE_MODEL = 'model'
+
+
+/** The element crumb's scope: the selected element and what it holds */
+export const PATH_SCOPE_ELEMENT = 'element'
 
 
 /**
@@ -90,6 +104,66 @@ export function isModeEnabled(state, mode) {
 export function setPathMode(state, mode) {
   state.setIsNavTreeVisible(mode === PATH_MODE_TREE)
   state.setIsSearchBarVisible(mode === PATH_MODE_LIST)
+  if (mode === null && state.setPathScope) {
+    state.setPathScope(null)
+  }
+}
+
+
+/**
+ * The dropdown's scope: `{kind, key}`. `kind` is the crumb it hangs from;
+ * `key` is the tree node (a treeRoot.js key) the tree starts at, null for
+ * the model's root, and in the element's scope also the node the search's
+ * hits are kept under (searchHits).
+ *
+ * - A crumb's choice (togglePathScope): the model crumb starts at the
+ *   model's root. The element crumb keeps the element it was opened on: a
+ *   search's Enter selects its matches (CadView#applySearchQuery), so
+ *   following the selection would move the scope to the first match.
+ * - No choice: a `#s:` or `#n:` link, which carries no scope, or a choice
+ *   made in another tree (an in-app switch to another model) or left set
+ *   while closed. It is the model's scope, whole-model results as a shared
+ *   search has always had, with the tree starting at the selection and
+ *   following it, as a cold `/<element>#n:` link needs: its selection
+ *   lands after the dropdown opens.
+ *
+ * @param {object} state Store state
+ * @return {object} `{kind, key}`
+ */
+export function pathScopeOf(state) {
+  const scope = state.pathScope
+  if (scope && pathDropdownMode(state) !== null) {
+    if (scope.kind === PATH_SCOPE_MODEL) {
+      return {kind: PATH_SCOPE_MODEL, key: null}
+    }
+    if (scope.tree === state.rootElement && scope.key !== null) {
+      return {kind: PATH_SCOPE_ELEMENT, key: scope.key}
+    }
+  }
+  return {kind: PATH_SCOPE_MODEL, key: selectionRootKey(state)}
+}
+
+
+/**
+ * A crumb was used (§2.1, Follow-up M): open the dropdown on that crumb's
+ * scope, switch to it if the other crumb's is open (keeping the mode, so a
+ * tree stays a tree), or close it if it is already that crumb's.
+ *
+ * @param {object} state Store state, for its setters
+ * @param {string} kind PATH_SCOPE_MODEL or PATH_SCOPE_ELEMENT
+ * @param {boolean} isMobile For the opening mode (openingPathMode)
+ */
+export function togglePathScope(state, kind, isMobile) {
+  const mode = pathDropdownMode(state)
+  if (mode !== null && pathScopeOf(state).kind === kind) {
+    setPathMode(state, null)
+    return
+  }
+  const key = kind === PATH_SCOPE_ELEMENT ? selectionRootKey(state) : null
+  state.setPathScope({kind, key, tree: state.rootElement})
+  if (mode === null) {
+    setPathMode(state, openingPathMode(state, isMobile))
+  }
 }
 
 
@@ -111,10 +185,14 @@ export function setPathMode(state, mode) {
  * @param {string|null} args.query The URL's `q`, as SearchBar wrote it
  * @param {object|null} args.rootElement The spatial tree
  * @param {Array} args.elementTypesMap Store `elementTypesMap`
+ * @param {string|null} [args.scopeKey] The element scope's node (a
+ *   treeRoot.js key; pathScopeOf): only hits under it, itself included,
+ *   are kept, and an id the tree doesn't hold is dropped. Null (the model's
+ *   scope) keeps every hit.
  * @return {Array<object>} `{key, id, node, type}` per hit, in the index's
  *   order and, for an id with several nodes, the tree's; `key` is unique
  */
-export function searchHits({searchIndex, query, rootElement, elementTypesMap}) {
+export function searchHits({searchIndex, query, rootElement, elementTypesMap, scopeKey = null}) {
   const trimmed = typeof query === 'string' ? query.trim() : ''
   if (trimmed === '' || !searchIndex) {
     return []
@@ -140,7 +218,13 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap}) {
       }
     }
   }
-  if (rootElement) {
+  if (scopeKey !== null) {
+    const scopePath = findTreePath(rootElement, scopeKey)
+    if (!scopePath) {
+      return []
+    }
+    visit(scopePath[scopePath.length - 1])
+  } else if (rootElement) {
     visit(rootElement)
   }
   const types = new Map()
@@ -159,6 +243,9 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap}) {
     }
     const found = nodes.get(id)
     if (!found) {
+      if (scopeKey !== null) {
+        continue
+      }
       hits.push({key: `#${id}`, id, node: null, type: typeOf(null)})
       continue
     }
@@ -212,8 +299,9 @@ export function hitSelection(state) {
 
 
 /**
- * The tree's root (a treeRoot.js key; null is the model's root). It follows
- * the selection until the user moves it ("Up to parent", or a shift-click
+ * The tree's root (a treeRoot.js key; null is the model's root). It is the
+ * scope's (pathScopeOf: the model's root or the element for a crumb's
+ * choice, the selection, followed, for a link's) until the user moves it ("Up to parent", or a shift-click
  * that keeps the dropdown open on that root), so a cold `/<element>#n:`
  * link, which opens the tree before the selection is made, ends rooted at
  * the element as an in-app open does. The user's root holds only for the
@@ -225,12 +313,12 @@ export function hitSelection(state) {
  *   `rootElement`) it was chosen in; null while the root follows the
  *   selection
  * @param {object|null} args.rootElement The current tree
- * @param {string|null} args.selectionKey treeRoot.js#selectionRootKey
+ * @param {string|null} args.scopeKey pathScopeOf's key
  * @return {string|null}
  */
-export function pathTreeRoot({userRoot, rootElement, selectionKey}) {
+export function pathTreeRoot({userRoot, rootElement, scopeKey}) {
   if (userRoot && userRoot.tree === rootElement) {
     return userRoot.key
   }
-  return selectionKey
+  return scopeKey
 }

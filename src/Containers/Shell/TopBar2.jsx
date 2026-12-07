@@ -43,6 +43,8 @@ import {isSessionsToggleShown, isTopBarAppsButtonShown, useFocusOnReturn} from '
  *   enabled (`isAppsEnabled`, its kill switch).
  *   Properties is a capsule of its own after the path, as in the mocks, and
  *   so is Notes, before the Profile and Share capsule (Follow-up J).
+ *   Properties, on both form factors, is there only while an element is
+ *   selected (Follow-up M, #2515).
  * - Phone: `[Sessions][Path, then Properties][Share][Profile][More]`, with
  *   Notes and Apps in More. The Mobile board drops Profile, but its menu holds what
  *   has no other home yet (Count my visits, which must stay there,
@@ -77,7 +79,9 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const isMobile = useIsMobile()
   const theme = useTheme()
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
-  const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
+  // Properties only while an element is selected (Follow-up M, #2515):
+  // there is nothing to show before, and its capsule isn't drawn empty.
+  const isPropertiesShown = useStore((state) => state.isPropertiesEnabled && state.selectedElement !== null)
   const isLoginEnabled = useStore((state) => state.isLoginEnabled)
   const isShareEnabled = useStore((state) => state.isShareEnabled)
   const isSessionsShown = useStore((state) => isSessionsToggleShown(state, isMobile))
@@ -90,7 +94,8 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const height = barHeights(isMobile).top
   const capsuleHeight = height - (2 * BAR_INSET)
   // State, not a ref: a cold `#s:` or `#n:` link opens the dropdown on the
-  // first render that has the button to hang from.
+  // first render that has a crumb to hang from (PathCapsule gives it the
+  // open scope's crumb).
   const [pathAnchor, setPathAnchor] = useState(null)
   const hide = barHideProps(BAR_TOP, useIsBarHidden(BAR_TOP), theme)
   return (
@@ -122,7 +127,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
           </Capsule>
         )}
         {isMobile ?
-          <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
+          <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesShown} crumbsRef={setPathAnchor}/> :
           <Box
             sx={{
               display: 'flex',
@@ -139,7 +144,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
             data-testid='TopBar2-PathGroup'
           >
             <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
-            {isPropertiesEnabled && (
+            {isPropertiesShown && (
               <Capsule height={capsuleHeight} data-testid='TopBar2-PropertiesCapsule'>
                 <PropertiesButton size={capsuleHeight}/>
               </Capsule>

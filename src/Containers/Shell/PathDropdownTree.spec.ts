@@ -8,7 +8,7 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
  * §8 "Follow-up C"): under `?feature=shell2` the path dropdown's search
  * row and tree are drawn as the mocks draw them.
  *
- * - The switch, the search input and Close sit in one field, in one row.
+ * - The switch, the search input and its X sit in one field, in one row.
  * - Tree rows are one line: a caret column (empty on a leaf, so names line
  *   up), the name, then the element's kind; each depth is indented by the
  *   mocks' step. The selected row has the selection's wash, a hovered one
@@ -69,19 +69,20 @@ describeMobileAndDesktop('Path dropdown tree, as the mocks (?feature=shell2)', (
   test('the field holds the switch, search and Close; rows are indented one-line rows with kinds', async ({page}) => {
     await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
     await expectShell2(page)
-    await page.getByTestId('TopBar2-PathButton').click()
+    await page.getByTestId('TopBar2-PathButton-element').click()
     const dropdown = page.getByTestId('PathDropdown')
     await expect(dropdown).toBeVisible()
     if (!ff.isMobile) {
       await dropdown.getByTestId('PathDropdown-ShowTree').click()
     }
 
-    // One field, one row: switch, input, Close, inside it, left to right.
+    // One field, one row: switch (tree first, Follow-up M), input, the X,
+    // inside it, left to right.
     const field = await boxOf(dropdown.getByTestId('PathDropdown-Field'))
     expect(field.height).toBeCloseTo(FIELD_HEIGHT[size], 0)
     const parts = [
-      await boxOf(dropdown.getByTestId('PathDropdown-ShowList')),
       await boxOf(dropdown.getByTestId('PathDropdown-ShowTree')),
+      await boxOf(dropdown.getByTestId('PathDropdown-ShowList')),
       await boxOf(dropdown.getByRole('combobox')),
       await boxOf(dropdown.getByTestId('PathDropdown-Close')),
     ]
@@ -92,7 +93,8 @@ describeMobileAndDesktop('Path dropdown tree, as the mocks (?feature=shell2)', (
     for (let i = 1; i < parts.length; i++) {
       expect(parts[i].x).toBeGreaterThanOrEqual(parts[i - 1].x + parts[i - 1].width - BOX_TOLERANCE)
     }
-    await expect(dropdown.getByRole('combobox')).toHaveAttribute('placeholder', 'Search in this model')
+    // Opened from the element's crumb (Follow-up M).
+    await expect(dropdown.getByRole('combobox')).toHaveAttribute('placeholder', 'Search in this element')
 
     // Step up to the storey: it and its elements, one depth apart.
     await dropdown.getByTestId('PathDropdown-Up').click()

@@ -3,6 +3,7 @@ import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
+import {CAPSULE_CONTROL_CLASS} from './Capsule'
 import TopBar2 from './TopBar2'
 import {SESSIONS_TOGGLE_ID} from './SessionsToggle'
 import {BAR_INSET, TOP_BAR_HEIGHT_DESKTOP, TOUCH_TARGET} from './shellLayout'
@@ -130,7 +131,7 @@ describe('TopBar2', () => {
     it('leaves focus where it is as it comes back, when the drawer did not take it', () => {
       useStore.setState({isSessionsDrawerOpen: true})
       renderBar()
-      const path = screen.getByTestId('TopBar2-PathButton')
+      const path = screen.getByTestId('TopBar2-PathButton-model')
       act(() => path.focus())
       act(() => useStore.setState({isSessionsDrawerOpen: false}))
       expect(screen.getByRole('button', {name: 'Sessions'})).not.toHaveFocus()
@@ -194,7 +195,42 @@ describe('TopBar2', () => {
       expect(screen.queryByTestId('TopBar2-Crumb-element')).toBeNull()
       act(() => useStore.setState({selectedElement: TOGETHER}))
       expect(screen.getByTestId('TopBar2-Crumb-element')).toHaveTextContent('Together')
-      expect(screen.getByTestId('TopBar2-Crumb-element')).toHaveAttribute('aria-current', 'location')
+      expect(screen.getByTestId('TopBar2-PathButton-element')).toHaveAttribute('aria-current', 'location')
+    })
+
+    // Follow-up M (#2515): the mocks' `model / element`, each crumb a
+    // control of its own, the element's magnifier always shown.
+    it('draws two crumbs as two controls with a slash between, the last one\'s magnifier shown', () => {
+      useStore.setState({model: {name: 'Bldrs'}, isSearchEnabled: true, isNavTreeEnabled: true})
+      renderBar(`${HOME_ROUTE}/89/112/139/154/396`)
+      const model = screen.getByTestId('TopBar2-PathButton-model')
+      expect(model).toHaveAccessibleName('Search in Bldrs')
+      expect(screen.queryByTestId('TopBar2-CrumbSeparator')).toBeNull()
+      // Alone, the model's crumb is the last and shows its magnifier.
+      expect(getComputedStyle(screen.getByTestId('TopBar2-CrumbSearch-model')).opacity).toBe('1')
+      act(() => useStore.setState({selectedElement: TOGETHER}))
+      const element = screen.getByTestId('TopBar2-PathButton-element')
+      expect(element).toHaveAccessibleName('Search in Together')
+      expect(element.tagName).toBe('BUTTON')
+      expect(model.contains(element)).toBe(false)
+      expect(screen.getByTestId('TopBar2-CrumbSeparator')).toHaveTextContent('/')
+      expect(model.nextElementSibling).toBe(screen.getByTestId('TopBar2-CrumbSeparator'))
+      expect(getComputedStyle(screen.getByTestId('TopBar2-CrumbSearch-model')).opacity).toBe('0')
+      expect(getComputedStyle(screen.getByTestId('TopBar2-CrumbSearch-element')).opacity).toBe('1')
+      expect(model).toHaveClass(CAPSULE_CONTROL_CLASS)
+      expect(element).toHaveClass(CAPSULE_CONTROL_CLASS)
+    })
+
+    it('keeps a phone\'s chevron and draws no magnifiers', () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({model: {name: 'Bldrs'}, isSearchEnabled: true, isNavTreeEnabled: true, selectedElement: TOGETHER})
+      renderBar(`${HOME_ROUTE}/89/112/139/154/396`)
+      expect(screen.getByTestId('TopBar2-PathButton-model')).toBeInTheDocument()
+      expect(screen.getByTestId('TopBar2-PathButton-element')).toBeInTheDocument()
+      expect(screen.queryByTestId('TopBar2-CrumbSeparator')).toBeNull()
+      expect(within(screen.getByTestId('TopBar2-Path')).getByTestId('ChevronRightIcon')).toBeInTheDocument()
+      expect(screen.queryByTestId('TopBar2-CrumbSearch-model')).toBeNull()
+      expect(screen.queryByTestId('TopBar2-CrumbSearch-element')).toBeNull()
     })
 
     it('opens Versions from a GitHub model\'s source chip', () => {
@@ -251,14 +287,30 @@ describe('TopBar2', () => {
 
 
   describe('Properties', () => {
-    it('is disabled until an element is selected', () => {
+    // Follow-up M (#2515): shown only while an element is selected, and
+    // its capsule with it.
+    it.each([false, true])('is there only while an element is selected (phone %s)', (isMobile) => {
+      mockIsMobile.mockReturnValue(isMobile)
       renderBar()
-      const button = screen.getByTestId('TopBar2-Properties')
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-      fireEvent.click(button)
-      expect(useStore.getState().isPropertiesVisible).toBe(false)
+      expect(screen.queryByTestId('TopBar2-Properties')).toBeNull()
+      expect(screen.queryByTestId('TopBar2-PropertiesCapsule')).toBeNull()
       act(() => useStore.setState({selectedElement: TOGETHER}))
-      expect(button).toHaveAttribute('aria-disabled', 'false')
+      expect(screen.getByRole('button', {name: 'Properties'})).not.toHaveAttribute('aria-disabled')
+      expect(screen.queryAllByTestId('TopBar2-PropertiesCapsule')).toHaveLength(isMobile ? 0 : 1)
+      act(() => useStore.setState({selectedElement: null}))
+      expect(screen.queryByTestId('TopBar2-Properties')).toBeNull()
+      expect(screen.queryByTestId('TopBar2-PropertiesCapsule')).toBeNull()
+    })
+
+    it('leaves Properties open as the selection clears, and draws its dropdown again with the next one', () => {
+      useStore.setState({selectedElement: TOGETHER, isPropertiesVisible: true})
+      renderBar()
+      expect(screen.getByRole('dialog', {name: 'Properties'})).toBeInTheDocument()
+      act(() => useStore.setState({selectedElement: null}))
+      expect(screen.queryByRole('dialog', {name: 'Properties'})).toBeNull()
+      expect(useStore.getState().isPropertiesVisible).toBe(true)
+      act(() => useStore.setState({selectedElement: TOGETHER}))
+      expect(screen.getByRole('dialog', {name: 'Properties'})).toBeInTheDocument()
     })
 
     it('opens a 320px dropdown under its button, and Pin moves it into the host', () => {
