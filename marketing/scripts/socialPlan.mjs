@@ -16,7 +16,8 @@
  *   newest one. A minor dated after `start` joins the queue no earlier than
  *   its own date.
  *
- * Posts the site lists but that predate the drip (the two pre-2026 posts,
+ * Drafts (`draft: true`, not launched yet) are left out, as the site leaves
+ * them out. Posts the site lists but that predate the drip (the two pre-2026 posts,
  * with no `social.hook`) are left out: they have nothing to say on social.
  */
 
@@ -64,7 +65,7 @@ export function weekday(iso) {
  * @return {Array<{date: string, action: 'pin'|'post'|'unpin', slug: string}>} Sorted by date
  */
 export function planSocial(posts, {start, pinDays = PIN_DAYS, dripDays = DRIP_DAYS}) {
-  const social = posts.filter((p) => p.social?.hook).sort((a, b) => (a.date < b.date ? -1 : 1))
+  const social = posts.filter((p) => p.social?.hook && !p.draft).sort((a, b) => (a.date < b.date ? -1 : 1))
   const isMajor = (p) => p.update === 'major'
   const pastMajors = social.filter((p) => isMajor(p) && p.date <= start)
   const leadPin = pastMajors[pastMajors.length - 1]

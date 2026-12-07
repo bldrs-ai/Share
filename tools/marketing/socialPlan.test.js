@@ -42,9 +42,13 @@ describe('marketing/socialPlan', () => {
     ])
   })
 
-  it('holds a future minor until its own date, and leaves out posts with no hook', () => {
+  it('holds a future minor until its own date, and leaves out drafts and posts with no hook', () => {
     const plan = planSocial(
-      [post('2026-04-01', 'minor', 'future'), {slug: 'old', date: '2025-01-01'}],
+      [
+        post('2026-04-01', 'minor', 'future'),
+        {slug: 'old', date: '2025-01-01'},
+        {...post('2026-02-01', 'major', 'unlaunched'), draft: true},
+      ],
       {start: '2026-03-02'})
     expect(plan).toEqual([{date: weekday('2026-04-01'), action: 'post', slug: 'future'}])
   })

@@ -13,7 +13,7 @@ social:
 ## Major or minor
 
 **Major** is a release a user would notice without being told: a new way of
-working (the assistant, export, the new interface) or a step change in speed
+working (export, the assistant and the new interface once they launch) or a step change in speed
 across the product. There's about one a month at most. **Minor** is
 everything else: a format, a control, a fix worth telling, a measured win on
 one path. When unsure, it's minor. The pin is worth more when it's rare.
@@ -37,11 +37,15 @@ events. The rules (`scripts/socialPlan.mjs`, tested by
   Monday). The first drip post waits one slot after an opening pin, so the
   pin has a few days to itself. An older major in the drip goes out
   unpinned.
-- A post with no `social.hook` is left out (the two pre-2026 posts).
+- A post with no `social.hook` is left out (the two pre-2026 posts), and so
+  is a draft (`draft: true`): a post about a feature that hasn't launched
+  stays off the site and the calendar until the line is deleted.
 
-The December 2026 catch-up: the roundup (`2026-12-07-whats-new-since-february-2025`)
-is the pinned major, and the fifteen back-dated posts under it drip out
-through January, each linking to its own page. Posting itself is manual for
+The December 2026 catch-up: the newest published major
+(`2026-11-17-render-on-demand-engine-workers-and-a-new-look`) is pinned on
+the start day, and the other back-dated posts drip out under it, each
+linking to its own page. The assistant post is a draft until the assistant
+launches; the new interface gets its own major post when it launches. Posting itself is manual for
 now: the calendar says what to post, when, with which hook, hashtags and URL.
 
 ## Writing a hook

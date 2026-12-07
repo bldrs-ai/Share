@@ -61,6 +61,7 @@ needed to serve the result.
    update: "major" | "minor"           # optional, defaults to minor; see SOCIAL.md
    social:
      hook: "One line for social"        # optional; posts without one stay off the calendar
+   draft: true                          # optional: written but unlisted until the feature launches
    ---
    ```
 3. Write the body in MDX. Headings, lists, code blocks, links all map to the

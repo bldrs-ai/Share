@@ -34,6 +34,12 @@ export interface BlogFrontmatter {
   ogImage?: string
   update?: UpdateWeight
   social?: SocialFrontmatter
+  /**
+   * Written but not published: a post about a feature that hasn't launched.
+   * A draft gets no route, no index card, no sitemap or RSS entry and no
+   * slot on the social calendar; delete the line to publish it.
+   */
+  draft?: boolean
 }
 
 export interface BlogPost extends BlogFrontmatter {
@@ -59,7 +65,9 @@ export async function listBlogPosts(): Promise<BlogPost[]> {
       return {...fm, slug, body: content}
     }),
   )
-  return posts.sort((a, b) => (a.date < b.date ? 1 : -1))
+  // Every reader of posts (index, routes, sitemap, RSS) comes through here,
+  // so dropping drafts here unpublishes them everywhere at once.
+  return posts.filter((p) => !p.draft).sort((a, b) => (a.date < b.date ? 1 : -1))
 }
 
 /**
