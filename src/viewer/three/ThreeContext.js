@@ -238,6 +238,18 @@ export default class ThreeContext {
 
 
   /**
+   * Hand the renderer the composer every frame is drawn through
+   * (CustomPostProcessor's), so its buffers are resized with the canvas
+   * (IfcRenderer#adjustRendererSize, #2521). Null lets it go.
+   *
+   * @param {object|null} composer a postprocessing EffectComposer
+   */
+  setFrameComposer(composer) {
+    this._legacy?.renderer?.setComposer?.(composer)
+  }
+
+
+  /**
    * Run `fn` once per animation frame in the viewer's own loop, as one of its
    * components: under `?feature=renderOnDemand` before the frame's paint
    * (IfcContext#updateAllComponents), otherwise in registration order, after

@@ -67,6 +67,9 @@ export class IfcContext {
       this.getRenderer().setAnimationLoop(newAnimationLoop)
     }
     this.resize = () => {
+      if (this.isThisBeingDisposed) {
+        return
+      }
       this.updateAspect()
     }
     if (!options.container) {
@@ -192,6 +195,7 @@ export class IfcContext {
     this.renderer.container = container
     container.appendChild(this.renderer.renderer.domElement)
     container.appendChild(this.renderer.renderer2D.domElement)
+    this.observeContainer(container)
     this.updateAspect()
   }
   getDimensions() {
@@ -272,11 +276,66 @@ export class IfcContext {
     })
     renderer.update(delta)
   }
+  /**
+   * Resize the viewer whenever its canvas's size in device pixels can have
+   * changed (IfcRenderer#adjustRendererSize has why each matters, #2521):
+   * - the window's `resize`, as the vendored viewer did;
+   * - the container's own size, through a ResizeObserver: a layout change
+   *   moves or resizes it without the window resizing (a pinned drawer, a
+   *   container the canvas moves into, a phone's toolbar changing `vh`);
+   * - the window's devicePixelRatio, through a media query re-armed for
+   *   each new ratio (as renderDemandHooks.js#attachSessionNets does):
+   *   moving to another display changes it with no resize event.
+   * Every path ends in the same `resize`, which does nothing when neither
+   * the size nor the ratio changed, so their overlap is free.
+   */
   setupWindowRescale() {
     window.addEventListener('resize', this.resize)
+    this.observeContainer(this.options.container)
+    this.watchPixelRatio()
   }
   unsetWindowRescale() {
     window.removeEventListener('resize', this.resize)
+    this.containerObserver?.disconnect()
+    this.containerObserver = null
+    this.pixelRatioQuery?.removeEventListener?.('change', this.onPixelRatioChange)
+    this.pixelRatioQuery = null
+  }
+  /**
+   * Follow `container`'s size (setupWindowRescale), and only its: the
+   * canvas moves to a new container on a remount (moveTo).
+   *
+   * @param {HTMLElement} container
+   */
+  observeContainer(container) {
+    // jsdom has no ResizeObserver; the window's resize still runs there.
+    if (typeof ResizeObserver === 'undefined' || !container) {
+      return
+    }
+    if (!this.containerObserver) {
+      this.containerObserver = new ResizeObserver(() => this.resize())
+    }
+    this.containerObserver.disconnect()
+    this.containerObserver.observe(container)
+  }
+  /**
+   * `matchMedia('(resolution: Ndppx)')` fires once, when the ratio stops
+   * being N, so each change re-arms it for the new ratio.
+   */
+  watchPixelRatio() {
+    this.pixelRatioQuery?.removeEventListener?.('change', this.onPixelRatioChange)
+    this.pixelRatioQuery = null
+    if (typeof window.matchMedia !== 'function') {
+      return
+    }
+    if (!this.onPixelRatioChange) {
+      this.onPixelRatioChange = () => {
+        this.resize()
+        this.watchPixelRatio()
+      }
+    }
+    this.pixelRatioQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) ?? null
+    this.pixelRatioQuery?.addEventListener?.('change', this.onPixelRatioChange)
   }
   newItems() {
     return {
