@@ -317,4 +317,32 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expect(frame.getByTestId('HostedMessage')).toHaveCount(2)
     await expect(frame.getByTestId('HostedMessage').first()).toContainText(SCRIPT.markdownPrompt)
   })
+
+  test('a saved chat on the home model opens it from another model, with no "Open … to see this chat"', async ({page}) => {
+    // The owner's report: from another model, a chat started on the home
+    // model said "Open index.ifc to see this chat" instead of opening it.
+    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    const chipSummary = await askAndClose(page, ff.isMobile, SCRIPT.markdownPrompt, /Project/)
+
+    await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
+    await page.goto(`${BOX_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await rememberShownModel(page, 'box')
+
+    await openDrawer(page)
+    const row = sessionRow(page.getByTestId('SessionsDrawer'), chipSummary ?? MARKDOWN_SUMMARY)
+    await expect(row).toHaveCount(1)
+    await row.click()
+
+    await expect(page).toHaveURL(new RegExp(`${HOME_PATH}(\\?|$)`))
+    await waitForModelOtherThan(page, 'box')
+    await expect(page.getByText(/to see this chat/)).toHaveCount(0)
+    const frame = chatFrame(page, ff.isMobile)
+    await expect(frame).toBeVisible()
+    await expect(frame.getByTestId('HostedMessage')).toHaveCount(2)
+    await expect(frame.getByTestId('HostedMessage').first()).toContainText(SCRIPT.markdownPrompt)
+  })
 })

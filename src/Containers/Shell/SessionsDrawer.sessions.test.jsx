@@ -11,9 +11,11 @@ import {assistSessionKey, newAssistSessionId} from '../../Components/Bot/assistS
 import {
   activeAssistSession,
   noteAssistSession,
+  readAssistSessionRow,
   resetAssistSessionMemory,
 } from '../../Components/Bot/assistSessions'
 import {assistChat, resetAssistChat} from '../../Components/Bot/assistState'
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import SessionsDrawer from './SessionsDrawer'
@@ -53,6 +55,7 @@ const ROUTE = '/share/v/gh/org/repo/main/box.ifc'
 const BOX_ID = 'https://example.com/box.ifc'
 const WALL_ID = 'https://example.com/wall.ifc'
 const WALL_PATH = '/share/v/gh/org/repo/main/wall.ifc'
+const HOME_PATH = '/share/v/p/index.ifc'
 const MAPLE = {id: 'p1', name: 'Maple Street', models: [{id: 'm1', label: 'box.ifc', path: ROUTE}]}
 const SCOPE = 'anonymous'
 const DESKTOP_WIDTH = 1280
@@ -415,6 +418,22 @@ describe('SessionsDrawer: saved chats', () => {
     expect(navigateToModel).not.toHaveBeenCalled()
     expect(useStore.getState().snackMessage).toEqual({text: 'Open wall.ifc to see this chat', autoDismiss: true})
     expect(useStore.getState().isBotVisible).toBe(false)
+  })
+
+  it('opens a session\'s model with no recorded route from the workspace entry that opens it, and keeps that route', async () => {
+    // A chat adopted from before sessions recorded a route (the owner's
+    // "Open index.ifc to see this chat"): its model is in Recents.
+    const home = modelKeyOfPath(HOME_PATH)
+    const key = seed(home, 'An old chat', 2000, null, true)
+    useStore.setState({ungroupedModels: [{id: 'r1', label: 'index.ifc', path: HOME_PATH}]})
+    renderDrawer()
+    // One row: the session, its model's own row folded into it.
+    await waitFor(() => expect(rowsIn('Recents')).toEqual([['An old chat', '1 model']]))
+    fireEvent.click(sessionNamed('An old chat'))
+    expect(navigateToModel).toHaveBeenCalledWith(HOME_PATH, expect.any(Function))
+    expect(useStore.getState().snackMessage).toBeNull()
+    expect(activeAssistSession({scope: SCOPE, modelRoute: home})).toBe(key)
+    expect(readAssistSessionRow(key).models).toEqual([{modelRoute: home, path: HOME_PATH}])
   })
 
   it('attaches the model on screen\'s session when it opens, so it is the open session with Add model, chat opened or not', async () => {

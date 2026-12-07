@@ -28,7 +28,7 @@ import {
   switchAssistSession,
 } from '../../Components/Bot/assistForward'
 import {assistScope} from '../../Components/Bot/assistSessionKey'
-import {assistSessionList} from '../../Components/Bot/assistSessions'
+import {assistSessionList, noteAssistSessionModelPath} from '../../Components/Bot/assistSessions'
 import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
 import {RECENTS_NEWEST_FIRST, groupSessionsByProject} from '../../Components/Workspace/groupByProject'
@@ -38,6 +38,7 @@ import useWorkspaceDrawerActions from '../../Components/Workspace/useWorkspaceDr
 import workspaceModelLabel from '../../Components/Workspace/workspaceModelLabel'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
@@ -175,8 +176,17 @@ function OpenSessionsDrawer() {
     const entry = model.path ? workspaceEntries.find((m) => m.path === model.path) : undefined
     return entry ? workspaceModelLabel(entry) : sessionModelName(model)
   }
+  // A session's model with no recorded path (a chat adopted from before
+  // sessions recorded one, never shown since) is matched to the workspace's
+  // entries by its identity, the key a route's model is opened under
+  // (routes/modelKeyOfPath.ts), so it opens, is placed and hides its model
+  // row like any other; the path is stored on the session when it is opened.
+  const sessions = saved.sessions.map((session) => (session.models.every((m) => m.path) ? session : {
+    ...session,
+    models: session.models.map((m) => (m.path ? m : {...m, path: workspacePathOf(workspaceEntries, m.modelRoute)})),
+  }))
   const groups = groupSessionsByProject({
-    sessions: saved.sessions,
+    sessions,
     projects: workspaceProjects,
     ungrouped: ungroupedModels,
     expandedProjectIds,
@@ -254,9 +264,11 @@ function OpenSessionsDrawer() {
     if (result === 'otherModel') {
       const target = assistSessionReopenModel(session)
       if (!target?.path) {
+        // In no project and not in Recents either: nothing to open it from.
         setSnackMessage({text: `Open ${modelNameOf(target ?? session)} to see this chat`, autoDismiss: true})
         return
       }
+      noteAssistSessionModelPath(session.key, target.modelRoute, target.path)
       actions.openModel(target.path)
     }
     hostedSettingsView.set(false)
@@ -273,6 +285,7 @@ function OpenSessionsDrawer() {
       setSnackMessage({text: `Open ${modelNameOf(model)} to see it here`, autoDismiss: true})
       return
     }
+    noteAssistSessionModelPath(saved.currentKey, model.modelRoute, model.path)
     actions.openModel(model.path)
     closeOnPhone()
   }
@@ -879,6 +892,25 @@ function useSavedChats(isAssistOn, currentModelPath) {
     })
   }
   return {sessions, currentKey, modelRoute, scope, isUndoPending}
+}
+
+
+/**
+ * @param {Array<object>} entries the workspace's model entries, projects' and Recents'
+ * @param {string} modelRoute a session's model's identity (routes/modelIdentity.ts)
+ * @return {?string} the path of the entry that opens that model, or null
+ */
+function workspacePathOf(entries, modelRoute) {
+  for (const entry of entries) {
+    try {
+      if (modelKeyOfPath(entry.path) === modelRoute) {
+        return entry.path
+      }
+    } catch {
+      // Not a model route (an entry from an older shape): no match.
+    }
+  }
+  return null
 }
 
 

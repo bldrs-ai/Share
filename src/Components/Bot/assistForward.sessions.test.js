@@ -1,5 +1,6 @@
 import {openAssistLog} from './assistLog'
 import {assistSessionKey, newAssistSessionId} from './assistSessionKey'
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 
 
 /**
@@ -213,6 +214,24 @@ describe('Bot/assistForward: saved chats', () => {
     await tab.forward.submitTurn('hello')
     await flush()
     expect(tab.forward.listSavedAssistChats(SCOPE)[0].path).toBe('/share/v/p/a.ifc')
+    window.history.pushState({}, '', '/')
+  })
+
+  it('records the hosted home model\'s route with an element selected, so its chat reopens it from another model', async () => {
+    // The owner's report: a chat on the home model showed "Open index.ifc
+    // to see this chat" from another model. Its key is the view's own.
+    const home = modelKeyOfPath('/share/v/p/index.ifc/12/34')
+    expect(home).toBe(modelKeyOfPath('/share/v/p/index.ifc'))
+    window.history.pushState({}, '', '/share/v/p/index.ifc/12/34')
+    const tab = page()
+    await goTo(tab, home)
+    await tab.forward.submitTurn('about home')
+    await flush()
+    window.history.pushState({}, '', '/share/v/p/b.ifc')
+    await goTo(tab, B)
+    const row = tab.forward.listSavedAssistChats(SCOPE).find((r) => r.summary === 're: about home')
+    expect(tab.forward.switchAssistSession(row.key)).toBe('otherModel')
+    expect(tab.forward.assistSessionReopenModel(row)).toEqual({modelRoute: home, path: '/share/v/p/index.ifc'})
     window.history.pushState({}, '', '/')
   })
 

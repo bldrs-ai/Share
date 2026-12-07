@@ -366,6 +366,35 @@ export function noteAssistSession(sessionKey, fields, {storage = defaultStorage(
 
 
 /**
+ * Record where one of a session's models is opened from, found after the
+ * fact (the Sessions drawer matches a model with no recorded path to the
+ * workspace's entries: interface-shell.md "Follow-up F"). Changes nothing
+ * else on the row, its times included; a model it doesn't hold, or one
+ * that already has a path, is left alone.
+ *
+ * @param {string} sessionKey
+ * @param {string} modelRoute one of its models
+ * @param {string} path that model's route, as WorkspaceSlice keeps it
+ * @param {object} [deps]
+ * @param {?Storage} [deps.storage]
+ */
+export function noteAssistSessionModelPath(sessionKey, modelRoute, path, {storage = defaultStorage()} = {}) {
+  const before = readAssistSessionRow(sessionKey, {storage})
+  if (!before || typeof path !== 'string' || path === '') {
+    return
+  }
+  const models = assistSessionModels(before)
+  const at = models.findIndex((m) => m.modelRoute === modelRoute)
+  if (at < 0 || models[at].path) {
+    return
+  }
+  const next = models.map((m, i) => (i === at ? {...m, path} : m))
+  writeJson(storage, assistSessionRowKey(sessionKey), {...before, models: next, path: next[0].path})
+  changed()
+}
+
+
+/**
  * Forget a saved chat's row, and its model's pointer if it names it. The
  * log itself is the caller's to clear (assistForward.js, which may hold it open).
  *
