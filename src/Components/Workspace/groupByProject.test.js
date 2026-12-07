@@ -143,6 +143,24 @@ describe('groupSessionsByProject', () => {
     expect(groups.isEmpty).toBe(false)
   })
 
+  it('lists the session of the model on screen, never stored, in its model\'s row\'s place (#2520)', () => {
+    // middle.glb opened with no chat: its empty session is the open one.
+    const unsaved = {key: 's8', summary: null, isUnsaved: true, models: [{modelRoute: 'r-mid', path: '/v/middle.glb'}]}
+    const groups = groupSessionsByProject({...sessionBase, sessions: [toRecents, unsaved]})
+    // Where middle.glb's model row was (between last.ifc and first.ifc),
+    // after the saved chats, not first: opening it changed nothing.
+    expect(describeRows(groups.recents.rows)).toEqual(['s3', 'model:u3', 's8', 'model:u1'])
+    // In a project too: wall.ifc's.
+    const onWall = {key: 's7', summary: null, isUnsaved: true, models: [{modelRoute: 'r-wall', path: '/v/wall.ifc'}]}
+    const maple2 = groupSessionsByProject({...sessionBase, sessions: [onBox, onWall]}).projects[0]
+    expect(describeRows(maple2.rows)).toEqual(['s1', 's7'])
+    // A model in no group yet: first in its group.
+    const fresh = {key: 's6', summary: null, isUnsaved: true, models: [{modelRoute: 'r-new', path: '/v/new.ifc'}]}
+    const withFresh = groupSessionsByProject({...sessionBase, sessions: [toRecents, fresh]})
+    expect(describeRows(withFresh.recents.rows)[0]).toBe('s6')
+  })
+
+
   it('a stored project that no longer exists counts as none', () => {
     const orphan = {...moved, projectId: 'gone'}
     const groups = groupSessionsByProject({...sessionBase, sessions: [orphan]})

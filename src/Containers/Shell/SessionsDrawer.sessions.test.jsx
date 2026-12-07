@@ -213,9 +213,11 @@ describe('SessionsDrawer: saved chats', () => {
     seed(BOX_ID, 'Two doors', 2000, ROUTE)
     renderDrawer()
     // The model on screen's first chat, empty, is the open session: the
-    // drawer attaches it, chat opened or not, and lists it named after its model.
+    // drawer attaches it, chat opened or not, and lists it named after its
+    // model, in its model's row's place after the saved chats: it has never
+    // changed, so opening it doesn't move it to the top (#2520).
     await waitFor(() => expect(rowsIn('Maple Street'))
-      .toEqual([['box.ifc', '1 model'], ['Two doors', '1 model'], ['Roof is steel', '1 model']]))
+      .toEqual([['Two doors', '1 model'], ['Roof is steel', '1 model'], ['box.ifc', '1 model']]))
     expect(rowsIn('Recents')).toEqual([['You: how thick?', '1 model']])
     // No "Sessions" group any more: projects and Recents group sessions.
     expect(screen.queryByRole('group', {name: 'Sessions'})).toBeNull()
@@ -273,7 +275,7 @@ describe('SessionsDrawer: saved chats', () => {
     await waitFor(() => expect(rowsIn('Recents')).toHaveLength(1))
     await chooseFromMenu('Plaster finish', 'Delete session')
     await waitFor(() => expect(rowsIn('Recents')).toEqual([]))
-    expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model'], ['Roof is steel', '1 model']])
+    expect(rowsIn('Maple Street')).toEqual([['Roof is steel', '1 model'], ['box.ifc', '1 model']])
     expect(localStorage.getItem(key)).toBeNull()
   })
 
@@ -282,8 +284,9 @@ describe('SessionsDrawer: saved chats', () => {
     renderDrawer()
     await waitFor(() => expect(rowsIn('Recents')).toHaveLength(1))
     await chooseFromMenu('Plaster finish', 'Move to Maple Street')
-    // After box.ifc's open session, listed first.
-    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model'], ['Plaster finish', '1 model']]))
+    // Before box.ifc's open session, which has never changed and sits in
+    // its model's row's place (#2520).
+    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['Plaster finish', '1 model'], ['box.ifc', '1 model']]))
     expect(rowsIn('Recents')).toEqual([])
     await chooseFromMenu('Plaster finish', 'Move to Recents')
     await waitFor(() => expect(rowsIn('Recents')).toEqual([['Plaster finish', '1 model']]))

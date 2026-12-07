@@ -16,8 +16,11 @@ import {
   forgetAssistSession,
   listAssistSessions,
   noteAssistSession,
+  noteAssistSessionModelPath,
   readAssistSessionRow,
   resetAssistSessionMemory,
+  sessionChangedAt,
+  sessionOrderTime,
   setActiveAssistSession,
   sweepAssistSessions,
 } from './assistSessions'
@@ -84,7 +87,7 @@ describe('Bot/assistSessions', () => {
     const rows = listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})
     expect(rows.map((row) => row.summary)).toEqual(['second', 'You: third', 'first'])
     expect(rows[2]).toEqual({
-      key: one, modelRoute: A, path: '/share/v/p/a.ifc', summary: 'first', updatedAt: NOW,
+      key: one, modelRoute: A, path: '/share/v/p/a.ifc', summary: 'first', updatedAt: NOW, changedAt: NOW,
       // Its first model, from its key and the path written with it.
       models: [{modelRoute: A, path: '/share/v/p/a.ifc'}], lastModelRoute: A,
     })
@@ -103,6 +106,89 @@ describe('Bot/assistSessions', () => {
     expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW}).map((row) => row.summary))
       .toEqual([null])
   })
+
+  describe('the order: when a session changed (Follow-up O, #2520)', () => {
+    const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+    const LOOK = LATER + 60000
+    // A stored session, last changed at NOW, then written again at LOOK.
+    const seeded = () => {
+      noteAssistSession(key, {...fields(NOW, 'first', '/share/v/p/a.ifc'), modelRoute: A}, {now: () => NOW})
+    }
+    const changedAt = () => readAssistSessionRow(key).changedAt
+    const again = (extra = {}) => noteAssistSession(key, {...fields(NOW, 'first'), ...extra}, {now: () => LOOK})
+
+    it('a new session is listed by its log\'s time: New at the top, an adopted chat keeps its age', () => {
+      noteAssistSession(key, fields(NOW, null), {now: () => LOOK})
+      expect(changedAt()).toBe(NOW)
+    })
+
+    it('a message sent or a reply received (a log write) is a change', () => {
+      seeded()
+      noteAssistSession(key, fields(LATER, 'first'), {now: () => LOOK})
+      expect(changedAt()).toBe(LOOK)
+    })
+
+    it('a new label is a change', () => {
+      seeded()
+      again({summary: 'renamed'})
+      expect(changedAt()).toBe(LOOK)
+    })
+
+    it('a model joining (Add model) is a change', () => {
+      seeded()
+      again({modelRoute: B, path: '/share/v/p/b.ifc'})
+      expect(changedAt()).toBe(LOOK)
+      expect(readAssistSessionRow(key).models.map((m) => m.modelRoute)).toEqual([A, B])
+    })
+
+    it('a model leaving is a change', () => {
+      const before = {key, updatedAt: NOW, summary: 's', models: [{modelRoute: A, path: null}, {modelRoute: B, path: null}]}
+      const next = {...before, models: [{modelRoute: A, path: null}]}
+      expect(sessionChangedAt(before, next, LOOK)).toBe(LOOK)
+    })
+
+    it('a move to a project, and back to Recents, is a change', () => {
+      seeded()
+      again({projectId: 'p1'})
+      expect(changedAt()).toBe(LOOK)
+      noteAssistSession(key, {...fields(NOW, 'first'), projectId: null}, {now: () => LOOK + 1})
+      expect(changedAt()).toBe(LOOK + 1)
+    })
+
+    it('opening it, showing another of its models, or a restore is not', () => {
+      seeded()
+      // Set up: B joined it at NOW (a change, at NOW), so it holds two models.
+      noteAssistSession(key, {...fields(NOW, 'first', '/share/v/p/b.ifc'), modelRoute: B}, {now: () => NOW})
+      expect(changedAt()).toBe(NOW)
+      // Shown again on its first model: only lastModelRoute moves.
+      again({modelRoute: A, path: '/share/v/p/a.ifc'})
+      expect(readAssistSessionRow(key).lastModelRoute).toBe(A)
+      expect(changedAt()).toBe(NOW)
+      // A restore notes the row as it was.
+      again()
+      expect(changedAt()).toBe(NOW)
+    })
+
+    it('a model\'s path found later is not', () => {
+      noteAssistSession(key, {...fields(NOW, 'first'), modelRoute: A}, {now: () => NOW})
+      noteAssistSession(key, {...fields(NOW, 'first'), modelRoute: B}, {now: () => NOW})
+      noteAssistSessionModelPath(key, B, '/share/v/p/b.ifc')
+      expect(readAssistSessionRow(key).models[1].path).toBe('/share/v/p/b.ifc')
+      expect(changedAt()).toBe(NOW)
+    })
+
+    it('lists by it, newest change first; a row from before has none and reads as its updatedAt', () => {
+      const other = assistSessionKey({modelRoute: B, scope: 'anonymous'})
+      noteAssistSession(key, fields(NOW, 'older log, changed later'), {now: () => NOW})
+      noteAssistSession(other, fields(LATER, 'newer log'), {now: () => LATER})
+      noteAssistSession(key, {...fields(NOW, 'older log, changed later'), projectId: 'p1'}, {now: () => LOOK})
+      expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW}).map((row) => row.summary))
+        .toEqual(['older log, changed later', 'newer log'])
+      expect(sessionOrderTime({updatedAt: NOW})).toBe(NOW)
+      expect(sessionOrderTime({updatedAt: NOW, changedAt: LATER})).toBe(LATER)
+    })
+  })
+
 
   it('keeps sign-in scopes apart', () => {
     const user = assistScope({isAuthenticated: true, userSub: 'github|1'})

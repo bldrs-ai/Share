@@ -141,7 +141,9 @@ export function groupByProject({
  * A workspace model (a project's or Recents') that no listed session holds
  * is listed as a row of kind 'model' in the group the workspace keeps it
  * in, after that group's sessions. Sessions come in the order given (the
- * index's newest first).
+ * index's newest change first), but for one never stored (`isUnsaved`:
+ * the empty session of the model on screen), which takes its model's
+ * row's place (Follow-up O, #2520).
  *
  * A search (`query`, trimmed, case-insensitive) keeps the rows whose label
  * or one of whose models' names contains it, and every row of a project
@@ -204,18 +206,29 @@ export function groupSessionsByProject({
   // Keyed by project id, '' for Recents.
   const byPlace = new Map([['', []], ...projects.map((project) => [project.id, []])])
   const heldPaths = new Set()
+  const sessionRow = (session) => ({
+    kind: 'session',
+    session,
+    label: sessionLabelOf(session),
+    models: session.models,
+  })
+  // A session never stored (`isUnsaved`: the empty one of the model on
+  // screen) has no change to be listed by (assistSessions.js
+  // sessionChangedAt), so it takes its model's row's place: opening a model
+  // doesn't move it (#2520). With no such row, it goes first in its group.
+  const unsavedByPath = new Map()
   for (const session of sessions) {
     for (const model of session.models) {
       if (model.path) {
         heldPaths.add(model.path)
       }
     }
-    byPlace.get(placeOf(session) ?? '').push({
-      kind: 'session',
-      session,
-      label: sessionLabelOf(session),
-      models: session.models,
-    })
+    const first = session.models[0]
+    if (session.isUnsaved && first?.path) {
+      unsavedByPath.set(first.path, session)
+      continue
+    }
+    byPlace.get(placeOf(session) ?? '').push(sessionRow(session))
   }
   const modelRow = (model, projectId) => ({
     kind: 'model',
@@ -224,18 +237,26 @@ export function groupSessionsByProject({
     label: workspaceLabelOf(model),
     models: [{modelRoute: null, path: model.path}],
   })
+  const placeModel = (model, projectId) => {
+    const unsaved = unsavedByPath.get(model.path)
+    if (unsaved && (placeOf(unsaved) ?? '') === (projectId ?? '')) {
+      unsavedByPath.delete(model.path)
+      byPlace.get(projectId ?? '').push(sessionRow(unsaved))
+    } else if (!heldPaths.has(model.path)) {
+      byPlace.get(projectId ?? '').push(modelRow(model, projectId))
+    }
+  }
   for (const project of projects) {
     for (const model of project.models) {
-      if (!heldPaths.has(model.path)) {
-        byPlace.get(project.id).push(modelRow(model, project.id))
-      }
+      placeModel(model, project.id)
     }
   }
   const recentModels = recentsOrder === RECENTS_NEWEST_FIRST ? [...ungrouped].reverse() : ungrouped
   for (const model of recentModels) {
-    if (!heldPaths.has(model.path)) {
-      byPlace.get('').push(modelRow(model, null))
-    }
+    placeModel(model, null)
+  }
+  for (const session of unsavedByPath.values()) {
+    byPlace.get(placeOf(session) ?? '').unshift(sessionRow(session))
   }
 
   const rowMatches = (row) => matches(row.label) || (row.kind === 'session' &&
