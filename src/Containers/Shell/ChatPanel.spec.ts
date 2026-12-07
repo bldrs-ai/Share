@@ -118,7 +118,9 @@ function chatFrame(page: Page, isMobile: boolean) {
 
 /**
  * @param page
- * @return the chat's message input
+ * @return the chat's message input: a contenteditable that holds element
+ *   mentions (Bot/MentionInput.jsx, Follow-up G), so its text is asserted
+ *   with toHaveText, not toHaveValue
  */
 function chatInput(page: Page) {
   return page.getByRole('textbox', {name: 'Message the assistant'})
@@ -255,7 +257,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       await page.locator('body').press('/')
       await expect(chatFrame(page, false)).toBeVisible()
       await expect(chatInput(page)).toBeFocused()
-      await expect(chatInput(page)).toHaveValue('')
+      await expect(chatInput(page)).toHaveText('')
       // No Send button on a desktop while the input is empty: Enter sends.
       await expect(page.getByTestId('BotChat-SendButton')).toHaveCount(0)
     }
@@ -320,7 +322,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
     await chip.click()
     await expect(chatFrame(page, ff.isMobile)).toBeVisible()
 
-    await expect(chatInput(page)).toHaveValue(DRAFT)
+    await expect(chatInput(page)).toHaveText(DRAFT)
     // At its end, not its top. The end marker, not the last reply: a
     // phone's half sheet leaves the list a few lines tall, under the reply.
     await expect(page.getByTestId('BotChat-MessagesEnd')).toBeInViewport()
@@ -368,7 +370,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       await page.locator('body').press('/')
       await expect(chatInput(page)).toBeFocused()
       await chatInput(page).pressSequentially('a/b')
-      await expect(chatInput(page)).toHaveValue('a/b')
+      await expect(chatInput(page)).toHaveText('a/b')
 
       // Full scene: a veil over the model, with its opacity slider.
       const panel = chatFrame(page, false)
@@ -443,8 +445,8 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
         const before = await replyLength()
         await step()
         // By CSS, not role: minimized, the input is hidden but still there.
-        const input = page.locator('input[aria-label="Message the assistant"]')
-        await expect(input, `the draft after ${name}`).toHaveValue(DRAFT)
+        const input = page.locator('[aria-label="Message the assistant"]')
+        await expect(input, `the draft after ${name}`).toHaveText(DRAFT)
         await expect(input, `the input element after ${name}`).toHaveAttribute('data-e2e-mark', 'kept')
         if (name === 'minimize') {
           // Hidden: nothing to scroll or see until it is restored.

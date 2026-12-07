@@ -59,6 +59,16 @@ describe('tools/assistInstructions', () => {
     expect(text).toMatch(/a ref appears only inside a link, never as bare text/)
   })
 
+  // #2498: the new shell's composer writes a dragged selection chip as the
+  // same `ref:` link. The model must read it as the element meant and pass
+  // its ref on, not refuse it for not coming from a tool.
+  it('has the model take the user\'s own ref: links as the elements they mean', () => {
+    const text = shareAssistInstructions()
+    expect(text).toMatch(/The user may name an element the same way/)
+    expect(text).toMatch(/Pass it to the tools exactly as written/)
+    expect(text).toMatch(/Link only refs from tool results or the user's message/)
+  })
+
   // Owner testing on the #2268 preview: with linking phrased as one rule beside
   // "don't show refs unless they ask", the model linked only when asked. Linking
   // is the default, and nothing may read as an opt-in.

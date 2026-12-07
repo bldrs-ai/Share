@@ -42,7 +42,8 @@ jest.mock('../../tools/assistRuntime', () => ({loadAssistRuntime: () => mockLoad
 const DESKTOP_WIDTH = 1280
 const PHONE_WIDTH = 390
 const DRAFT = 'a draft, not sent'
-const INPUT = 'input[aria-label="Message the assistant"]'
+// Hosted, the input is a contenteditable (Bot/MentionInput.jsx), not an <input>.
+const INPUT = '[aria-label="Message the assistant"]'
 
 
 /**

@@ -1,6 +1,7 @@
 import React, {ReactElement} from 'react'
 import {Box, Typography, useTheme} from '@mui/material'
 import AssistantMarkdown from './AssistantMarkdown'
+import MentionText from './MentionText'
 
 
 /** The assistant's name in the new shell: its chat's title and a reply's author line. */
@@ -31,7 +32,7 @@ export default function HostedMessage({message, testId}) {
   const theme = useTheme()
   const isUser = message.kind === 'user'
   // The model's replies are Markdown; the user's own words, the panel's
-  // notices and its errors are plain text.
+  // notices and its errors are plain text, the user's with element mentions.
   const isMarkdown = message.kind === 'assistant'
   return (
     <Box
@@ -70,7 +71,9 @@ export default function HostedMessage({message, testId}) {
           </Box>
         ) : (
           <Typography variant='body2' component='div' sx={{whiteSpace: 'pre-wrap'}} data-testid={testId}>
-            {message.text}
+            {/* The user's element mentions as chips (#2498); notices and
+                errors are the panel's own text and hold none. */}
+            {isUser ? <MentionText text={message.text} modelRoute={message.modelRoute}/> : message.text}
           </Typography>
         )}
       </Box>

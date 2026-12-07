@@ -487,3 +487,27 @@ export const PRESENT_HANDLE_WIDTH = 40
 
 /** The Present mode handle's grip: its height, as the sheet's */
 export const PRESENT_HANDLE_HEIGHT = 4
+
+
+/**
+ * The selection chip's label (#2498, Follow-up G): an element's name is cut
+ * with an ellipsis past this on a desktop, the full name in the tooltip.
+ * The mocks give no width; about two thirds of the bld chip's summary.
+ */
+export const SELECTION_CHIP_LABEL_MAX_DESKTOP = 160
+
+
+/** The same on a phone, so the chip, the bld chip and the eye share the bar */
+export const SELECTION_CHIP_LABEL_MAX_PHONE = 120
+
+
+/**
+ * The selection chip's wash (Follow-up G): the scene's selection colour
+ * (`palette.primary.sceneHighlight`) at this alpha, the alpha the theme's
+ * `secondary.selected` wash (`#00F0FF40`) gives the same cyan.
+ */
+export const SELECTION_WASH_ALPHA = 0.25
+
+
+/** The wash while the chip's card is open or the pointer is over it */
+export const SELECTION_WASH_ALPHA_ACTIVE = 0.4

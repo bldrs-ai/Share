@@ -19,6 +19,20 @@ export const RefChipModelContext = createContext(undefined)
 
 
 /**
+ * The chip's look beyond MUI's small outlined Chip. Shared with the new
+ * shell's composer (MentionInput.jsx), whose inline mention chips are clones
+ * of a Chip drawn with it, so a mention looks the same before and after send.
+ */
+export const REF_CHIP_SX = {
+  'maxWidth': '100%',
+  'verticalAlign': 'middle',
+  'textDecoration': 'none',
+  '& .MuiChip-label': {display: 'inline', overflow: 'hidden', textOverflow: 'ellipsis'},
+  '&.MuiChip-clickable:hover': {backgroundColor: (theme) => theme.palette.action.selected},
+}
+
+
+/**
  * An element the assistant named, as a chip (#1673): a click selects and
  * frames it in place; it is a real link to the element's permalink, so a
  * middle- or modified click opens it in a tab, and "Copy link address" gives
@@ -73,13 +87,7 @@ export default function RefChip({refText, children}) {
       {...(link.ok ? {component: 'a', href: link.permalink, onClick, clickable: true} : {component: 'span'})}
       data-testid={link.ok ? 'BotChat-RefChip' : 'BotChat-RefChip-Disabled'}
       data-ref={refText}
-      sx={{
-        'maxWidth': '100%',
-        'verticalAlign': 'middle',
-        'textDecoration': 'none',
-        '& .MuiChip-label': {display: 'inline', overflow: 'hidden', textOverflow: 'ellipsis'},
-        '&.MuiChip-clickable:hover': {backgroundColor: (theme) => theme.palette.action.selected},
-      }}
+      sx={REF_CHIP_SX}
     />
   )
   // A disabled control swallows hover; the span carries the tooltip.

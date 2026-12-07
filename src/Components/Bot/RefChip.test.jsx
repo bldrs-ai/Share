@@ -5,6 +5,7 @@ import {ThemeCtx} from '../../theme/Theme.fixture'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import {loadFixture, makeStoreFunnel} from '../../tools/tools.fixture'
 import modelIdentity from '../../routes/modelIdentity'
+import MentionText from './MentionText'
 import RefChip, {RefChipModelContext} from './RefChip'
 
 
@@ -55,6 +56,18 @@ describe('Components/Bot/RefChip', () => {
       <RefChipModelContext.Provider value={here}>
         <RefChip refText='e102'>Window 1</RefChip>
       </RefChipModelContext.Provider>, {wrapper: ThemeCtx})
+    expect(screen.getByTestId('BotChat-RefChip')).toHaveAttribute('href', expect.stringContaining('#sel:e102'))
+  })
+  // The user's own mentions (#2498) follow the same rule as a reply's chips.
+  it('draws a user\'s mention of another model\'s element disabled, and of this one enabled', () => {
+    useStore.setState({isModelReady: true})
+    const here = modelIdentity(useStore.getState().modelPath)
+    const {unmount} = render(<MentionText text='see [Window 1](ref:e102)' modelRoute='https://bldrs.ai/another.ifc'/>,
+      {wrapper: ThemeCtx})
+    expect(screen.getByTestId('BotChat-RefChip-Disabled')).toBeInTheDocument()
+    expect(screen.queryByTestId('BotChat-RefChip')).toBeNull()
+    unmount()
+    render(<MentionText text='see [Window 1](ref:e102)' modelRoute={here}/>, {wrapper: ThemeCtx})
     expect(screen.getByTestId('BotChat-RefChip')).toHaveAttribute('href', expect.stringContaining('#sel:e102'))
   })
 })

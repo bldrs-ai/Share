@@ -2,21 +2,30 @@ import React, {ReactElement, useState} from 'react'
 import {Box, ButtonBase, MenuList, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
+  AlternateEmail as MentionIcon,
   Close as ClearIcon,
   FilterCenterFocus as IsolateIcon,
   FormatListBulleted as PropertiesIcon,
   HideSourceOutlined as HideIcon,
   HighlightAlt as SelectionIcon,
 } from '@mui/icons-material'
+import {MENTION_MIME, requestMention} from '../../Components/Bot/chatMentions'
+import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {clearSelection, elementToolsState, hideSelected, toggleIsolation} from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import Capsule from './Capsule'
 import ToolMenuItem from './ToolMenuItem'
+import {openChat} from './ChatPanel'
 import {elementCrumb} from './pathCrumbs'
+import {selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
 import {HINT_LEAVE_ISOLATION, HINT_MODEL_NOT_READY} from './VisionMenu'
-import {SELECTION_MENU_WIDTH} from './shellLayout'
+import {
+  SELECTION_CHIP_LABEL_MAX_DESKTOP,
+  SELECTION_CHIP_LABEL_MAX_PHONE,
+  SELECTION_MENU_WIDTH,
+} from './shellLayout'
 
 
 /**
@@ -24,13 +33,21 @@ import {SELECTION_MENU_WIDTH} from './shellLayout'
  * is selected, in a capsule of its own left of the tools, with a menu of
  * what can be done with it. Shown only while something is selected.
  *
- * - Desktop: "Selected" and the count, as the mocks' set chip; menu
- *   Isolate, Hide, Clear.
- * - Phone: the count; menu Properties (opens the Properties sheet, slice 3),
- *   Isolate, Hide, Clear.
- * - The menu's first line names the element when one is selected, by the
- *   top bar's element crumb (pathCrumbs.js#elementCrumb), as the Mobile
- *   board's does.
+ * - One element: its name, the same one the menu's first line shows (the
+ *   top bar's element crumb, pathCrumbs.js#elementCrumb, as the Mobile
+ *   board's menu does), cut with an ellipsis, the whole name in the
+ *   tooltip (Follow-up G, #2498). Several: "Selected N" on a desktop, the
+ *   count on a phone (selectionChipState.js#selectionChipLabel).
+ * - Tinted with the scene's selection cyan (selectionChipState.js
+ *   #selectionWash), so chip and element read as one thing.
+ * - Desktop menu: Isolate, Hide, Mention in chat, Clear. Phone: Properties
+ *   (opens the Properties sheet, slice 3) first.
+ * - On a desktop the chip of one element can be dragged into the chat's
+ *   composer, as a copy: it stays here and the selection doesn't change; the
+ *   composer inserts an element mention where it is dropped
+ *   (Bot/MentionInput.jsx). "Mention in chat" does the same without a drag,
+ *   for the keyboard and a phone: it opens the chat and inserts the mention
+ *   at the composer's caret (chatMentions.js#requestMention).
  *
  * Isolate and Hide are ElementsControl's (elementsActions.js), under its
  * conditions: Isolate while the model is ready or to leave isolation,
@@ -63,8 +80,36 @@ export default function SelectionChip({height, deselectItems}) {
   }
   const count = selectedElements.length
   const close = () => setIsOpen(false)
-  const name = count === 1 ? elementCrumb(model, selectedElement)?.label : null
-  const label = `The selection: ${count} ${count === 1 ? 'element' : 'elements'}`
+  const name = count === 1 ? (elementCrumb(model, selectedElement)?.label ?? null) : null
+  const {text, isName, label} = selectionChipLabel({count, name, isMobile})
+  // The mention is worked out when it's used (a drag's start, the menu
+  // row), from the store as it is then.
+  const mentionNow = () => (name ? selectionMention(useStore.getState(), name) : null)
+  const canMention = count === 1 && Boolean(name)
+  const onDragStart = (event) => {
+    const mention = mentionNow()
+    if (!mention) {
+      event.preventDefault()
+      return
+    }
+    // Only the mention's own type: a drop on any other field does nothing.
+    event.dataTransfer.setData(MENTION_MIME, JSON.stringify(mention))
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+  const mentionInChat = () => {
+    const mention = mentionNow()
+    close()
+    if (!mention) {
+      return
+    }
+    // The composer is drawn only in the chat's message view.
+    hostedSettingsView.set(false)
+    requestMention(mention)
+    // Focused once the chat is drawn (ChatPanel's focus request waits for a
+    // phone's sheet to be on screen, which a focus at mount can't), with the
+    // caret after the mention, where MentionInput left it.
+    openChat({focus: true})
+  }
 
   // A selection made on a load's preview comes before the model the
   // isolator acts on (elementsActions.js#elementToolsState).
@@ -84,6 +129,8 @@ export default function SelectionChip({height, deselectItems}) {
         aria-haspopup='menu'
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
+        draggable={!isMobile && canMention}
+        onDragStart={onDragStart}
         sx={{
           // The capsule's height, not 100% of its content box (2px less
           // for the hairline): the 44px target on a phone, as TopBar2's
@@ -97,10 +144,11 @@ export default function SelectionChip({height, deselectItems}) {
           'alignItems': 'center',
           'whiteSpace': 'nowrap',
           'borderRadius': `${theme.shape.borderRadius}px`,
-          'backgroundColor': isOpen ? theme.palette.secondary.selected : 'transparent',
+          'backgroundColor': selectionWash(theme, isOpen),
+          'color': theme.palette.text.primary,
           ...theme.typography.caption,
           '&:hover': {
-            backgroundColor: isOpen ? theme.palette.secondary.selected : theme.palette.action.hover,
+            backgroundColor: selectionWash(theme, true),
           },
           '&.Mui-focusVisible': {
             outline: `2px solid ${theme.palette.accent.main}`,
@@ -110,8 +158,21 @@ export default function SelectionChip({height, deselectItems}) {
         data-testid='SelectionChip-Button'
       >
         <SelectionIcon sx={{fontSize: theme.typography.body1.fontSize, color: theme.palette.text.secondary}}/>
-        {!isMobile && <span>Selected</span>}
-        <Box component='span' sx={{fontVariantNumeric: 'tabular-nums'}}>{count}</Box>
+        <Box
+          component='span'
+          sx={{
+            ...(isName ?
+              {
+                maxWidth: isMobile ? SELECTION_CHIP_LABEL_MAX_PHONE : SELECTION_CHIP_LABEL_MAX_DESKTOP,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              } :
+              {fontVariantNumeric: 'tabular-nums'}),
+          }}
+          data-testid='SelectionChip-Label'
+        >
+          {text}
+        </Box>
       </ButtonBase>
       <BarDropdown
         anchorEl={anchorEl}
@@ -161,6 +222,14 @@ export default function SelectionChip({height, deselectItems}) {
             onClick={() => hideSelected(viewer)}
             data-testid='SelectionMenu-Hide'
           />
+          {canMention && (
+            <ToolMenuItem
+              label='Mention in chat'
+              icon={<MentionIcon sx={iconSx}/>}
+              onClick={mentionInChat}
+              data-testid='SelectionMenu-Mention'
+            />
+          )}
           <ToolMenuItem
             label='Clear'
             icon={<ClearIcon sx={iconSx}/>}

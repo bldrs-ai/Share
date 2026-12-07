@@ -35,6 +35,7 @@ import AssistantMarkdown from './AssistantMarkdown'
 import ChatMessage from './ChatMessage'
 import CreditsMeter from './CreditsMeter'
 import HostedMessage from './HostedMessage'
+import MentionInput from './MentionInput'
 import ReplyFeedback, {FEEDBACK_CLASS} from './ReplyFeedback'
 import TaskChip from './TaskChip'
 import {modelChoiceOf, ratableReplyIds} from './assistFeedback'
@@ -519,13 +520,14 @@ export default function BotChat({isHosted = false}) {
         }}
         data-testid='BotChat-Composer'
       >
-        <InputBase
-          fullWidth
+        {/* Text that can hold element mentions (#2498, "Follow-up G"):
+            the old shell's composer below keeps its InputBase. */}
+        <MentionInput
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={setInput}
           onKeyDown={inputKeyDown}
           placeholder={HOSTED_PLACEHOLDER}
-          inputProps={{'aria-label': 'Message the assistant'}}
+          ariaLabel='Message the assistant'
           sx={{
             ...(isMobile ? theme.typography.body1 : theme.typography.body2),
             color: theme.palette.text.primary,
