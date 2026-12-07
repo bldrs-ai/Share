@@ -21,8 +21,23 @@ jest.mock('../../FeatureFlags', () => ({
  * @return {object} a viewer stand-in with the antialiasing surface the menu reads
  */
 function fakeViewer({unavailable = null} = {}) {
+  let reason = unavailable
+  const listeners = new Set()
   return {
-    antialiasing: {multisampleUnavailable: () => unavailable},
+    antialiasing: {
+      multisampleUnavailable: () => reason,
+      onUnavailableChange: (fn) => {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
+      // As ViewerAntialiasing#multisampleFailed_: the first multisampled
+      // paint's framebuffer check failed.
+      fail: () => {
+        reason = 'incomplete'
+        listeners.forEach((fn) => fn(reason))
+      },
+      listenerCount: () => listeners.size,
+    },
     setAntialiasing: jest.fn(),
     context: {},
   }
@@ -80,6 +95,28 @@ describe('ResidencyControl Antialiasing section (#2525)', () => {
     expect(within(menu).getByTestId('antialiasing-multisample-unavailable')).toBeInTheDocument()
     expect(within(within(menu).getByRole('group', {name: 'Edge smoothing'}))
       .getByRole('button', {name: 'Always'})).toBeEnabled()
+  })
+
+  it('disables Multisampling at once when it fails while the menu is open', () => {
+    Cookies.set('preferences.antialiasing', 'm=always;p=rest')
+    const viewer = fakeViewer()
+    const menu = openMenu(viewer)
+    const multisample = within(menu).getByRole('group', {name: 'Multisampling'})
+    expect(within(multisample).getByRole('button', {name: 'Always'})).toHaveAttribute('aria-pressed', 'true')
+    expect(within(menu).queryByTestId('antialiasing-multisample-unavailable')).toBeNull()
+    // No interaction: only the viewer's own failure.
+    act(() => viewer.antialiasing.fail())
+    expect(within(multisample).getByRole('button', {name: 'Always'})).toBeDisabled()
+    expect(within(multisample).getByRole('button', {name: 'Off'})).toHaveAttribute('aria-pressed', 'true')
+    expect(within(menu).getByTestId('antialiasing-multisample-unavailable')).toBeInTheDocument()
+  })
+
+  it('stops following the viewer once the menu unmounts', () => {
+    const viewer = fakeViewer()
+    openMenu(viewer)
+    expect(viewer.antialiasing.listenerCount()).toBe(1)
+    act(() => useStore.setState({viewer: null}))
+    expect(viewer.antialiasing.listenerCount()).toBe(0)
   })
 
   it('disables both under the kill switch, naming it', () => {

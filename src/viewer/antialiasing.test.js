@@ -169,4 +169,21 @@ describe('ViewerAntialiasing (#2525)', () => {
     // The setting itself is kept: another device may still multisample.
     expect(s.aa.getSetting().multisample).toBe('always')
   })
+
+  it('tells its listeners when multisampling becomes unavailable, after falling back', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'always', post: 'off'})
+    const seen = []
+    const kept = jest.fn((reason) => seen.push([reason, s.pp.msActive]))
+    const removed = jest.fn()
+    s.aa.onUnavailableChange(() => {
+      throw new Error('a broken listener')
+    })
+    s.aa.onUnavailableChange(kept)
+    s.aa.onUnavailableChange(removed)()
+    s.pp.renderPass.onFailed(new Error('incomplete'))
+    // Told once, with the fallback already applied, past a listener that threw.
+    expect(seen).toEqual([[MultisampleUnavailable.INCOMPLETE, false]])
+    expect(removed).not.toHaveBeenCalled()
+  })
 })

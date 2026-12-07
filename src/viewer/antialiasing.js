@@ -69,6 +69,9 @@ export class ViewerAntialiasing {
     this.isMultisampleOn = false
     this.isEdgeOn = false
     this.isDisposed = false
+    // The Display menu follows `unavailable` through onUnavailableChange: a
+    // framebuffer failure lands during a paint, with the menu maybe open.
+    this.unavailableListeners = new Set()
     // How many times what runs changed (each a repaint), for tests and the
     // PR's measurements of a motion cycle.
     this.switches = 0
@@ -81,6 +84,19 @@ export class ViewerAntialiasing {
    */
   multisampleUnavailable() {
     return this.unavailable
+  }
+
+
+  /**
+   * Follow `multisampleUnavailable()`: it changes once, when the first
+   * multisampled paint fails its framebuffer check (multisampleFailed_).
+   *
+   * @param {Function} listener `(reason) => void`
+   * @return {Function} removes the listener
+   */
+  onUnavailableChange(listener) {
+    this.unavailableListeners.add(listener)
+    return () => this.unavailableListeners.delete(listener)
   }
 
 
@@ -126,6 +142,7 @@ export class ViewerAntialiasing {
   /** Stop switching; the post processor is disposed with the viewer. */
   dispose() {
     this.isDisposed = true
+    this.unavailableListeners.clear()
   }
 
 
@@ -187,6 +204,13 @@ export class ViewerAntialiasing {
       // Reporting is best-effort.
     }
     this.apply_()
+    for (const listener of [...this.unavailableListeners]) {
+      try {
+        listener(this.unavailable)
+      } catch {
+        // A listener's failure must not stop the fallback or the others.
+      }
+    }
   }
 
 

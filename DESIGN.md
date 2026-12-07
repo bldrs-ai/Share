@@ -158,8 +158,9 @@ multisampling off by default):
   and the feedback screenshot. A device under 2 samples gets the row
   disabled with its reason; a target whose framebuffer the driver won't
   complete (checked once, as the hover cache is) is given up for the
-  viewer, the row disabled, and one Sentry warning sent
-  (`antialiasing_failure: multisample-incomplete`).
+  viewer, the row disabled (at once if the Display menu is open: it
+  follows `ViewerAntialiasing#onUnavailableChange`), and one Sentry
+  warning sent (`antialiasing_failure: multisample-incomplete`).
 - *Edge smoothing* (`CustomPostProcessor#setEdgeSmoothingActive`): SMAA
   (postprocessing's, its lookup tables are data URLs in the package, so no
   fetch) in an `EffectPass` kept last, after tone mapping and the outlines

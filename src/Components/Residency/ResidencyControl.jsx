@@ -341,6 +341,16 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
   const [antialiasing, setAntialiasingState] = useState(() => getAntialiasing())
   const viewerAntialiasing = viewer?.antialiasing ?? null
   const showAntialiasing = Boolean(model && viewerAntialiasing)
+  // Multisampling can become unavailable while the menu is open (the first
+  // multisampled paint failing its framebuffer check), so follow it rather
+  // than read it at render (ViewerAntialiasing#onUnavailableChange).
+  const [multisampleUnavailable, setMultisampleUnavailable] =
+    useState(() => viewerAntialiasing?.multisampleUnavailable?.() ?? null)
+  useEffect(() => {
+    setMultisampleUnavailable(viewerAntialiasing?.multisampleUnavailable?.() ?? null)
+    return viewerAntialiasing?.onUnavailableChange?.(
+      (reason) => setMultisampleUnavailable(reason ?? null))
+  }, [viewerAntialiasing])
   const onAntialiasing = (patch) => {
     const next = setAntialiasing({...antialiasing, ...patch})
     viewer?.setAntialiasing?.(next)
@@ -631,7 +641,7 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
             setting={antialiasing}
             onChange={onAntialiasing}
             offReason={antialiasingOffReason()}
-            multisampleUnavailable={viewerAntialiasing.multisampleUnavailable?.() ?? null}
+            multisampleUnavailable={multisampleUnavailable}
             isMobile={isMobile}
           />
         </>}
