@@ -1,6 +1,7 @@
 import React, {ReactElement, forwardRef} from 'react'
 import {IconButton} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
+import {CAPSULE_CONTROL_CLASS} from './Capsule'
 import {shellIconSize} from './shellLayout'
 
 
@@ -23,6 +24,11 @@ import {shellIconSize} from './shellLayout'
  * buttons. While `isActive` the ink is left as it was, so an open panel's
  * button keeps its current colour.
  *
+ * Inside a Capsule it is a capsule control (Capsule.jsx#capsuleControlSx,
+ * Follow-up J, #2507): its wash sits evenly inside the capsule's hairline,
+ * and the theme's 5px button margin is dropped there. Elsewhere (a panel or
+ * the chat's header) it is drawn as before.
+ *
  * @property {string} label The accessible name and tooltip
  * @property {Function} onClick Called on click, Enter or Space
  * @property {number} size Its width and height in px; 44 on a phone
@@ -40,6 +46,7 @@ const ShellIconButton = forwardRef(function ShellIconButton({
   isPressed,
   iconSize,
   children,
+  className,
   sx = {},
   ...props
 }, ref) {
@@ -53,6 +60,7 @@ const ShellIconButton = forwardRef(function ShellIconButton({
       aria-pressed={isPressed}
       onClick={onClick}
       disableFocusRipple
+      className={className ? `${CAPSULE_CONTROL_CLASS} ${className}` : CAPSULE_CONTROL_CLASS}
       sx={{
         'width': size,
         'height': size,

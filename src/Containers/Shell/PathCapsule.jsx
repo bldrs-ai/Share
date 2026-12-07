@@ -8,13 +8,16 @@ import LoadReportCard from '../../Components/LoadReport/LoadReportCard'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
-import Capsule from './Capsule'
+import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
 import PropertiesButton from './PropertiesButton'
 import ShellChip from './ShellChip'
 import {
+  CAPSULE_WASH_INSET,
   LOAD_REPORT_VIEWPORT_MARGIN,
   LOAD_REPORT_WIDTH,
+  PATH_CAPSULE_PAD,
   PATH_CRUMB_MAX_WIDTH,
+  PATH_CRUMB_MAX_WIDTH_DESKTOP,
   PATH_DIVIDER_HEIGHT,
   PATH_DIVIDER_WIDTH,
 } from './shellLayout'
@@ -50,6 +53,14 @@ const WEIGHT_MEDIUM = 500
  * naming is the workspace TopBar's (pathCrumbs.js), without the project
  * crumb: §2.1 lists source, format, model and element.
  *
+ * The capsule ends at its content (Follow-up J, #2507): PATH_CAPSULE_PAD
+ * between the hairline and what it draws first and last, the same at both
+ * ends. The crumbs' button is a capsule control (Capsule.jsx), so where it
+ * is first or last its own padding and wash inset make up that pad, and
+ * the capsule adds none on that side. On a desktop a crumb's cap is a share
+ * of the path's group, not of the capsule (shellLayout.js
+ * #PATH_CRUMB_MAX_WIDTH_DESKTOP), so no room is kept after the crumbs.
+ *
  * @property {number} height The capsule's height
  * @property {boolean} [isPropertiesShown] Whether to put Properties after
  *   the crumbs (phone)
@@ -64,6 +75,7 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
   // The indexed model while geometry still streams (open-205 #2029), as
   // the workspace TopBar reads it.
   const model = useStore(selectReadModel)
+  const routeResult = useStore((state) => state.modelPath)
   const selectedElement = useStore((state) => state.selectedElement)
   const {crumbs} = pathCrumbs({pathname: location.pathname, model, selectedElement})
   const isOpenable = useStore((state) => openingPathMode(state, isMobile) !== null)
@@ -93,7 +105,7 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
             // and ellipsizes first (the Mobile board's rule).
             flex: isLast ? '0 1 auto' : '0 0 auto',
             minWidth: isLast ? 0 : undefined,
-            maxWidth: isLast ? undefined : PATH_CRUMB_MAX_WIDTH,
+            maxWidth: isLast ? undefined : (isMobile ? PATH_CRUMB_MAX_WIDTH : PATH_CRUMB_MAX_WIDTH_DESKTOP),
             fontWeight: isLast ? WEIGHT_MEDIUM : WEIGHT_REGULAR,
             cursor: isOpenable ? 'pointer' : 'default',
           }}
@@ -104,6 +116,11 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
       </React.Fragment>
     )
   })
+  // What the capsule draws first: a desktop's chips (SourceChip and
+  // FormatChip draw nothing without a source or a format), else the crumbs.
+  const hasChip = !isMobile && (sourceOf(routeResult) !== null || formatOf(routeResult, model) !== null)
+  const isButtonFirst = isOpenable && !hasChip
+  const isButtonLast = isOpenable && !isPropertiesShown
   return (
     <Capsule
       height={height}
@@ -113,8 +130,8 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
         minWidth: 0,
         flex: isMobile ? '1 1 auto' : '0 1 auto',
         gap: 0.75,
-        pl: 1,
-        pr: isPropertiesShown ? 0 : 1,
+        pl: isButtonFirst ? 0 : `${PATH_CAPSULE_PAD}px`,
+        pr: (isPropertiesShown || isButtonLast) ? 0 : `${PATH_CAPSULE_PAD}px`,
         overflow: 'hidden',
       }}
       data-testid='TopBar2-Path'
@@ -129,6 +146,7 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
           aria-expanded={isOpen}
           aria-controls={isOpen ? PATH_DROPDOWN_ID : undefined}
           onClick={onCrumbsClick}
+          className={CAPSULE_CONTROL_CLASS}
           sx={{
             'minWidth': 0,
             'flex': isMobile ? '1 1 auto' : '0 1 auto',
@@ -137,7 +155,8 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
             // not 100%: the 44px touch target on a phone.
             'height': height,
             'gap': 0.75,
-            'px': 0.5,
+            // With the control's wash inset, the capsule's end pad.
+            'px': `${PATH_CAPSULE_PAD - CAPSULE_WASH_INSET}px`,
             'borderRadius': `${theme.shape.borderRadius}px`,
             'backgroundColor': isOpen ? theme.palette.secondary.selected : 'transparent',
             '&:hover': {backgroundColor: isOpen ? theme.palette.secondary.selected : theme.palette.action.hover},

@@ -102,7 +102,9 @@ describe('AppsDrawer', () => {
 
 
   describe('the Apps button', () => {
-    it('is last in the top bar\'s right capsule and opens the floating drawer, saying so', () => {
+    // Follow-up J (#2507): the top bar's button is not drawn while the
+    // drawer is open; the drawer's Close closes it, and the button is back.
+    it('is last in the top bar\'s right capsule and opens the floating drawer, gone while it is open', () => {
       renderShell()
       const button = topBarApps()
       const actions = screen.getByTestId('TopBar2-Actions')
@@ -112,13 +114,14 @@ describe('AppsDrawer', () => {
       expect(screen.queryByRole('region', {name: 'Apps'})).toBeNull()
       fireEvent.click(button)
       const drawer = screen.getByRole('region', {name: 'Apps'})
-      expect(button).toHaveAttribute('aria-expanded', 'true')
-      expect(button).toHaveAttribute('aria-controls', drawer.id)
       expect(drawer).toHaveAttribute('data-pinned', 'false')
-      // A second click closes it.
-      fireEvent.click(button)
+      expect(within(screen.getByTestId('TopBar2')).queryByRole('button', {name: 'Apps'})).toBeNull()
+      expect(document.getElementById(APPS_BUTTON_ID)).toBeNull()
+      // The drawer's Close closes it, and the button is back with focus.
+      fireEvent.click(screen.getByRole('button', {name: 'Close Apps'}))
       expect(screen.queryByRole('region', {name: 'Apps'})).toBeNull()
       expect(useStore.getState().isAppsVisible).toBe(false)
+      expect(document.activeElement).toBe(topBarApps())
     })
 
     it('moves focus into the drawer as it opens: the search on a desktop', () => {
@@ -132,7 +135,7 @@ describe('AppsDrawer', () => {
     it('is gone, with the drawer and the bar, while Apps is disabled, even with a link\'s `#apps:`', () => {
       useStore.setState({isAppsEnabled: false, isAppsVisible: true, isAppsPinned: true, runningApps: [APP], selectedApp: APP})
       renderShell()
-      expect(within(screen.getByTestId('TopBar2-Actions')).queryByRole('button', {name: 'Apps'})).toBeNull()
+      expect(within(screen.getByTestId('TopBar2')).queryByRole('button', {name: 'Apps'})).toBeNull()
       expect(screen.queryByRole('region', {name: 'Apps'})).toBeNull()
       expect(screen.queryByTestId('AppBar')).toBeNull()
       // The frames and the hash are ShellMounts' gate (ShellMounts.test.jsx).
@@ -175,7 +178,7 @@ describe('AppsDrawer', () => {
       const bar = screen.getByTestId('AppBar')
       expect(getComputedStyle(slot).width).toBe(`${APP_BAR_WIDTH}px`)
       // The bar holds the Apps button now, and the top bar doesn't.
-      expect(within(screen.getByTestId('TopBar2-Actions')).queryByRole('button', {name: 'Apps'})).toBeNull()
+      expect(within(screen.getByTestId('TopBar2')).queryByRole('button', {name: 'Apps'})).toBeNull()
       const barApps = within(bar).getByRole('button', {name: 'Apps'})
       expect(barApps.id).toBe(APP_BAR_BUTTON_ID)
       expect(document.activeElement).toBe(barApps)
@@ -334,7 +337,7 @@ describe('AppsDrawer', () => {
       renderShell()
       fireEvent.click(topBarApps())
       fireEvent.change(screen.getByRole('textbox', {name: 'Search apps'}), {target: {value: 'logger'}})
-      fireEvent.click(topBarApps())
+      fireEvent.click(screen.getByRole('button', {name: 'Close Apps'}))
       fireEvent.click(topBarApps())
       expect(screen.getByRole('textbox', {name: 'Search apps'})).toHaveValue('logger')
     })
@@ -421,7 +424,7 @@ describe('AppsDrawer', () => {
         expect({step, removedFrame, addedIframes}).toEqual({step, removedFrame: [], addedIframes: []})
       }
       const steps = [
-        ['close', () => fireEvent.click(topBarApps()), false],
+        ['close', () => fireEvent.click(screen.getByRole('button', {name: 'Close Apps'})), false],
         ['reopen', () => fireEvent.click(topBarApps()), true],
         ['pin', () => fireEvent.click(screen.getByRole('button', {name: 'Pin Apps'})), true],
         ['collapse', () => fireEvent.click(screen.getByRole('button', {name: 'Collapse Apps'})), false],
