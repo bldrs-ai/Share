@@ -198,7 +198,12 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     if (ff.isMobile) {
       expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_TARGET)
     } else {
-      await expect(chip).toContainText('Selected')
+      // One element picked: the chip reads its name, the same name its
+      // tooltip carries (Follow-up G, #2498), not the old "Selected 1".
+      await expect(chip).not.toContainText('Selected')
+      const title = await chip.getAttribute('title')
+      expect(title).toMatch(/^The selection: .+/)
+      await expect(chip).toHaveText((title ?? '').replace('The selection: ', ''))
     }
 
     await chip.click()

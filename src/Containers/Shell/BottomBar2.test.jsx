@@ -106,28 +106,52 @@ describe('BottomBar2', () => {
       expect(screen.queryByTestId('SelectionChip')).toBeNull()
     })
 
-    it('shows the count on a desktop, with "Selected"', () => {
+    it('shows the count of several on a desktop, with "Selected"', () => {
       renderBar()
       act(() => useStore.setState({selectedElements: ['1', '2', '3']}))
       const chip = screen.getByRole('button', {name: 'The selection: 3 elements'})
-      expect(chip).toHaveTextContent('Selected3')
+      expect(chip).toHaveTextContent(/^Selected 3$/)
     })
 
-    it('shows only the count on a phone', () => {
+    it('shows only the count of several on a phone', () => {
       mockIsMobile.mockReturnValue(true)
       renderBar()
-      selectOne()
-      const chip = screen.getByRole('button', {name: 'The selection: 1 element'})
-      expect(chip).toHaveTextContent(/^1$/)
+      act(() => useStore.setState({selectedElements: ['1', '2', '3']}))
+      const chip = screen.getByRole('button', {name: 'The selection: 3 elements'})
+      expect(chip).toHaveTextContent(/^3$/)
     })
 
-    it('names the element and offers Isolate, Hide and Clear on a desktop', () => {
+    // Follow-up G (#2498): one element's chip is named after it, on both
+    // form factors, as its card's first line is.
+    it.each([[false], [true]])('names one element after it (phone: %s), as its card does', (isPhone) => {
+      mockIsMobile.mockReturnValue(isPhone)
+      renderBar()
+      selectOne()
+      const chip = screen.getByRole('button', {name: 'The selection: Together'})
+      expect(chip).toHaveTextContent(/^Together$/)
+      expect(chip).toHaveAttribute('title', 'The selection: Together')
+      fireEvent.click(chip)
+      expect(within(screen.getByTestId('SelectionMenu')).getByText('Together')).toBeInTheDocument()
+    })
+
+    it('names an unnamed element by its type and id, the card\'s fallback', () => {
+      renderBar()
+      act(() => useStore.setState({
+        selectedElements: ['7'], selectedElement: {expressID: 7, type: 'IFCWALL'}, isModelReady: true,
+      }))
+      const chip = screen.getByTestId('SelectionChip-Label')
+      expect(chip.textContent).toMatch(/: 7$/)
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(within(screen.getByTestId('SelectionMenu')).getByText(chip.textContent)).toBeInTheDocument()
+    })
+
+    it('names the element and offers Isolate, Hide, Mention in chat and Clear on a desktop', () => {
       renderBar()
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       expect(within(screen.getByTestId('SelectionMenu')).getByText('Together')).toBeInTheDocument()
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Mention in chat', 'Clear'])
     })
 
     it('isolates the selection through the isolator and notes the change', () => {
@@ -173,7 +197,7 @@ describe('BottomBar2', () => {
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Properties', 'Isolate', 'Hide', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual(['Properties', 'Isolate', 'Hide', 'Mention in chat', 'Clear'])
       fireEvent.click(screen.getByTestId('SelectionMenu-Properties'))
       expect(useStore.getState().isPropertiesVisible).toBe(true)
       expect(screen.queryByTestId('SelectionMenu')).toBeNull()

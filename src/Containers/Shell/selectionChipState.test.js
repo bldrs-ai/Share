@@ -1,0 +1,136 @@
+import {createTheme, decomposeColor, getContrastRatio, hexToRgb} from '@mui/material/styles'
+import useStore from '../../store/useStore'
+import {day, night} from '../../theme/Palette'
+import {loadFixture} from '../../tools/tools.fixture'
+import {selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
+import {SELECTION_WASH_ALPHA} from './shellLayout'
+
+
+jest.mock('../../viewer/ShareViewer', () => ({}))
+jest.mock('postprocessing', () => ({BlendFunction: {SCREEN: 1}}))
+
+
+// WCAG AA for the chip's caption-sized text.
+const AA_CONTRAST = 4.5
+// A canonical compressed GlobalId (model-edit.md §5), standing in for the
+// one the fixture's element carries.
+const CANONICAL = '2O2Fr$t4X7Zf8NOew3FLOH'
+// The fixture's wall (tools.fixture.js makeTree).
+const WALL_ID = 100
+const FULL = 255
+const RED = [FULL, 0, 0]
+
+
+/**
+ * @param {string} color `rgba(r, g, b, a)`
+ * @return {Array<number>} its parts
+ */
+function rgba(color) {
+  return color.match(/[\d.]+/g).map(Number)
+}
+
+
+/**
+ * @param {string} under an opaque colour
+ * @param {string} over any colour, its alpha honoured
+ * @return {string} `over` painted on `under`, opaque
+ */
+function paint(under, over) {
+  const base = decomposeColor(under.startsWith('#') ? hexToRgb(under) : under).values
+  const top = decomposeColor(over.startsWith('#') ? hexToRgb(over) : over).values
+  const a = top[3] ?? 1
+  const mixed = [0, 1, 2].map((i) => Math.round((top[i] * a) + (base[i] * (1 - a))))
+  return `rgb(${mixed.join(', ')})`
+}
+
+
+describe('Containers/Shell/selectionChipState', () => {
+  describe('selectionChipLabel', () => {
+    it('is the element\'s name for one, on a desktop and a phone', () => {
+      expect(selectionChipLabel({count: 1, name: 'Wand-036', isMobile: false}))
+        .toEqual({text: 'Wand-036', isName: true, label: 'The selection: Wand-036'})
+      expect(selectionChipLabel({count: 1, name: 'Wand-036', isMobile: true}).text).toBe('Wand-036')
+    })
+
+    it('is the count for several: "Selected N" on a desktop, N on a phone', () => {
+      expect(selectionChipLabel({count: 3, name: null, isMobile: false}))
+        .toEqual({text: 'Selected 3', isName: false, label: 'The selection: 3 elements'})
+      expect(selectionChipLabel({count: 3, name: null, isMobile: true}).text).toBe('3')
+    })
+
+    it('is the count for one whose name has not arrived yet', () => {
+      expect(selectionChipLabel({count: 1, name: null, isMobile: false}))
+        .toEqual({text: 'Selected 1', isName: false, label: 'The selection: 1 element'})
+    })
+  })
+
+  describe('selectionWash', () => {
+    it('is the scene\'s selection colour at the wash\'s alpha', () => {
+      const theme = createTheme({palette: day})
+      const [r, g, b, a] = rgba(selectionWash(theme))
+      expect(`rgb(${r}, ${g}, ${b})`).toBe(hexToRgb(day.primary.sceneHighlight))
+      expect(a).toBe(SELECTION_WASH_ALPHA)
+    })
+
+    // One source: change the scene's colour and the chip follows.
+    it('follows the theme\'s sceneHighlight, not a literal of its own', () => {
+      const theme = createTheme({palette: {...day, primary: {...day.primary, sceneHighlight: '#ff0000'}}})
+      expect(rgba(selectionWash(theme)).slice(0, 3)).toEqual(RED)
+      expect(rgba(selectionWash(theme, true))[3]).toBeGreaterThan(SELECTION_WASH_ALPHA)
+    })
+
+    it.each([['day', day], ['night', night]])('keeps the label readable on the capsule (%s)', (_, palette) => {
+      const theme = createTheme({palette})
+      // The hover and open wash, the stronger of the two.
+      const under = paint(theme.palette.secondary.workspacePaper, selectionWash(theme, true))
+      const ink = paint(under, theme.palette.text.primary)
+      expect(getContrastRatio(ink, under)).toBeGreaterThanOrEqual(AA_CONTRAST)
+    })
+  })
+
+  describe('selectionMention', () => {
+    beforeEach(async () => {
+      await loadFixture()
+    })
+
+    /**
+     * Select one element as the funnel does.
+     *
+     * @param {number} id
+     * @param {object} selectedElement
+     */
+    function selectOne(id, selectedElement) {
+      useStore.setState({selectedElements: [`${id}`], selectedAnchorIds: [`${id}`], selectedElement})
+    }
+
+    it('carries the element\'s GlobalId when it resolves to that element', () => {
+      const {searchIndex} = useStore.getState()
+      useStore.setState({
+        searchIndex: {getExpressIdByGlobalId: (g) => (g === CANONICAL ? '100' : searchIndex.getExpressIdByGlobalId(g))},
+      })
+      selectOne(WALL_ID, {expressID: WALL_ID, GlobalId: {value: CANONICAL}})
+      expect(selectionMention(useStore.getState(), 'Wall A')).toEqual({label: 'Wall A', ref: `g${CANONICAL}`})
+    })
+
+    // A GLB cache hit's index has no GlobalIds (model-edit.md §5.1): the
+    // mention falls back to the ref the tools return, never a bare id.
+    it('falls back to the tools\' ref when the GlobalId doesn\'t resolve', () => {
+      useStore.setState({searchIndex: {getExpressIdByGlobalId: () => undefined}})
+      selectOne(WALL_ID, {expressID: WALL_ID, GlobalId: {value: CANONICAL}})
+      expect(selectionMention(useStore.getState(), 'Wall A')).toEqual({label: 'Wall A', ref: 'e100'})
+    })
+
+    it('does not take a GlobalId that names another element', () => {
+      useStore.setState({searchIndex: {getExpressIdByGlobalId: () => '102'}})
+      selectOne(WALL_ID, {expressID: WALL_ID, GlobalId: {value: CANONICAL}})
+      expect(selectionMention(useStore.getState(), 'Wall A').ref).toBe('e100')
+    })
+
+    it('is null for several, or without a name', () => {
+      useStore.setState({selectedElements: ['100', '102'], selectedAnchorIds: ['100', '102']})
+      expect(selectionMention(useStore.getState(), 'Wall A')).toBeNull()
+      selectOne(WALL_ID, {expressID: WALL_ID})
+      expect(selectionMention(useStore.getState(), '')).toBeNull()
+    })
+  })
+})

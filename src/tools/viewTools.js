@@ -689,7 +689,7 @@ function selectionUnchanged(before) {
  *   all (Codex review round 4 on #1946). Rows of a multi-selection keep
  *   their row refs, which is what such a selection holds (selectionHash.js).
  */
-function selectionRefs(viewer) {
+export function selectionRefs(viewer) {
   const {selectedAnchorIds, selectedOccurrencePath, selectedSolidExpressId} = useStore.getState()
   if (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) {
     return [occurrenceRef(occurrenceElementPathIds(0, selectedOccurrencePath, selectedSolidExpressId ?? null).slice(1))]

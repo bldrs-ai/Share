@@ -20,9 +20,10 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * then the tools capsule: a chip per tool that is on and the Vision eye
  * with its menu (slice 4, #2464).
  *
- * - Desktop: `[Selected N] [tool chips… eye]`, and the Cut or Display card
+ * - Desktop: `[Wand-036 | Selected N] [tool chips… eye]` (the selection
+ *   chip names one element, Follow-up G), and the Cut or Display card
  *   above the bar's right end while one is open (ViewCard).
- * - Phone: `[N] [eye with a count badge]`; no tool chips (no room: the
+ * - Phone: `[Wand-036 | N] [eye with a count badge]`; no tool chips (no room: the
  *   badge counts them and the menu ticks them), and the cards are sheets
  *   in the panel host (panels.jsx).
  *

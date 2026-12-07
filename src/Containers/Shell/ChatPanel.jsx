@@ -73,8 +73,9 @@ export const CHAT_SURFACES_SELECTOR = [
   'HostedMessage-Bubble', 'BotChat-Feedback', 'BotChat-Action', 'BotChat-Paused', 'BotChat-Composer', 'BotSettings',
 ].map((id) => `[data-testid="${id}"]`).concat('[role="separator"]').join(', ')
 
-// BotChat's message input and its scrolling message list.
-const INPUT_SELECTOR = 'input[aria-label="Message the assistant"]'
+// BotChat's message input (hosted, a contenteditable that holds element
+// mentions, Bot/MentionInput.jsx) and its scrolling message list.
+const INPUT_SELECTOR = '[aria-label="Message the assistant"]'
 const SCROLLER_SELECTOR = '[data-testid="BotChat-Messages"]'
 
 
