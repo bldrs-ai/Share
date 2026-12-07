@@ -156,7 +156,7 @@ describe('PathDropdown', () => {
 
   it('opens a desktop on the search field, focused, and closes from the path again', async () => {
     await renderBar()
-    const pathButton = screen.getByTestId('TopBar2-PathButton')
+    const pathButton = screen.getByTestId('TopBar2-PathButton-model')
     expect(pathButton).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(pathButton)
     await settle()
@@ -174,7 +174,7 @@ describe('PathDropdown', () => {
   it('opens a phone on the tree, focusing nothing a keyboard would pop up for', async () => {
     mockIsMobile.mockReturnValue(true)
     await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton'))
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
     expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
@@ -198,7 +198,7 @@ describe('PathDropdown', () => {
 
   it('keeps the typed text and the same field across the list/tree switch', async () => {
     await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton'))
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     const field = searchField()
     fireEvent.change(field, {target: {value: 'wal'}})
@@ -214,9 +214,9 @@ describe('PathDropdown', () => {
   })
 
   it('keeps the typed text, the tree\'s root and its expansion across the phone breakpoint', async () => {
-    useStore.setState({selectedAnchorIds: ['396'], selectedElements: ['396']})
+    useStore.setState({selectedElement: TOGETHER, selectedAnchorIds: ['396'], selectedElements: ['396']})
     const {rerender} = await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton'))
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
     await settle()
     fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
     await settle()
@@ -233,8 +233,8 @@ describe('PathDropdown', () => {
         <TopBar2 pathPrefix='/share/v/p' selectWithShiftClickEvents={select}/>
       </ShareMock>)
     await settle()
-    // The phone's layout draws its own path button; the dropdown hangs from it.
-    expect(screen.getByTestId('TopBar2-PathButton')).toHaveAttribute('aria-expanded', 'true')
+    // The phone's layout draws its own crumbs; the dropdown hangs from the open one.
+    expect(screen.getByTestId('TopBar2-PathButton-element')).toHaveAttribute('aria-expanded', 'true')
     expect(searchField()).toBe(field)
     expect(field).toHaveValue('wal')
     expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
@@ -277,9 +277,9 @@ describe('PathDropdown', () => {
   })
 
   it('roots the tree at the selection and steps up to the model\'s root, where Up is disabled', async () => {
-    useStore.setState({selectedAnchorIds: ['396'], selectedElements: ['396']})
+    useStore.setState({selectedElement: TOGETHER, selectedAnchorIds: ['396'], selectedElements: ['396']})
     await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton'))
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
     await settle()
     fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
     await settle()
@@ -330,9 +330,154 @@ describe('PathDropdown', () => {
     expect(flags().isSearchBarVisible).toBe(false)
   })
 
+  // Follow-up M (#2515): each crumb opens the dropdown on its own scope.
+  describe('scope', () => {
+    beforeEach(() => {
+      useStore.setState({
+        selectedElement: STOREY,
+        selectedAnchorIds: ['154'],
+        selectedElements: ['154'],
+        searchIndex: {search: () => [89, 154, 396]},
+      })
+    })
+
+    it('opens the element crumb on the element: its tree, its hits and its placeholder', async () => {
+      await renderBar(`${HOME_ROUTE}?q=x`)
+      const element = screen.getByTestId('TopBar2-PathButton-element')
+      const model = screen.getByTestId('TopBar2-PathButton-model')
+      fireEvent.click(element)
+      await settle()
+      expect(element).toHaveAttribute('aria-expanded', 'true')
+      expect(model).toHaveAttribute('aria-expanded', 'false')
+      expect(searchField()).toHaveAttribute('placeholder', 'Search in this element')
+      expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
+        .toEqual(['154', '396'])
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
+      await settle()
+      expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
+    })
+
+    it('switches to the model on the model crumb, keeping the mode, and closes on it again', async () => {
+      await renderBar(`${HOME_ROUTE}?q=x`)
+      const element = screen.getByTestId('TopBar2-PathButton-element')
+      const model = screen.getByTestId('TopBar2-PathButton-model')
+      fireEvent.click(element)
+      await settle()
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
+      await settle()
+      // A pointer down first, as a real press: the other crumb is not a
+      // click-away, so the dropdown stays open in its mode.
+      fireEvent.pointerDown(model)
+      fireEvent.click(model)
+      await settle()
+      expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
+      expect(model).toHaveAttribute('aria-expanded', 'true')
+      expect(element).toHaveAttribute('aria-expanded', 'false')
+      expect(searchField()).toHaveAttribute('placeholder', 'Search in this model')
+      expect(treeRows()[0]).toBe('Project')
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowList'))
+      await settle()
+      expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
+        .toEqual(['89', '154', '396'])
+      fireEvent.click(model)
+      await settle()
+      expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
+      expect(useStore.getState().pathScope).toBeNull()
+    })
+
+    it('roots the element\'s scope at the element the crumb names after a shift-click', async () => {
+      // Level 1, then Together with a shift-click: the crumb names Together.
+      useStore.setState({
+        selectedElement: TOGETHER,
+        selectedAnchorIds: ['154', '396'],
+        selectedElements: ['154', '396'],
+        isNavTreeVisible: false,
+      })
+      await renderBar(`${HOME_ROUTE}?q=x`)
+      fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
+      await settle()
+      expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
+        .toEqual(['396'])
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
+      await settle()
+      expect(treeRows()).toEqual(['Together'])
+    })
+
+    it.each([false, true])('takes focus into the dropdown on a switch of crumb, so Escape closes it (phone %s)',
+      async (isMobile) => {
+        mockIsMobile.mockReturnValue(isMobile)
+        await renderBar()
+        const element = screen.getByTestId('TopBar2-PathButton-element')
+        const model = screen.getByTestId('TopBar2-PathButton-model')
+        fireEvent.click(element)
+        await settle()
+        // The press focuses the other crumb, as a browser's does.
+        act(() => model.focus())
+        fireEvent.pointerDown(model)
+        fireEvent.click(model)
+        await settle()
+        expect(model).toHaveAttribute('aria-expanded', 'true')
+        const dropdown = screen.getByTestId('PathDropdown')
+        expect(dropdown.contains(document.activeElement)).toBe(true)
+        // Where a fresh open puts it: a desktop's field, a phone's dropdown.
+        if (isMobile) {
+          expect(document.activeElement?.tagName).not.toBe('INPUT')
+        } else {
+          expect(document.activeElement).toBe(searchField())
+        }
+        fireEvent.keyDown(document.activeElement, {key: 'Escape'})
+        await settle()
+        expect(screen.queryByTestId('PathDropdown')).toBeNull()
+        expect(document.activeElement).toBe(screen.getByTestId('TopBar2-PathButton-model'))
+      })
+
+    it('says a search found nothing in the element', async () => {
+      useStore.setState({searchIndex: {search: () => [89]}})
+      await renderBar(`${HOME_ROUTE}?q=x`)
+      fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
+      await settle()
+      expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('No matches for “x” in this element.')
+    })
+  })
+
+  it('puts the tree first and the results second in the switch', async () => {
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    const group = screen.getByRole('group', {name: 'Show as'})
+    expect(within(group).getAllByRole('button').map((button) => button.getAttribute('data-testid')))
+      .toEqual(['PathDropdown-ShowTree', 'PathDropdown-ShowList'])
+  })
+
+  // Follow-up M (#2515): one X in the field row.
+  it('has one X, which clears the text while there is some and closes when there is none', async () => {
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    const field = searchField()
+    const header = screen.getByTestId('PathDropdown-Field')
+    expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)
+    expect(screen.getByTestId('PathDropdown-Close')).toHaveAccessibleName('Close')
+    fireEvent.change(field, {target: {value: 'wal'}})
+    // SearchBar's own clear button is off here.
+    expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)
+    expect(header.querySelector('.MuiAutocomplete-clearIndicator')).toBeNull()
+    const x = screen.getByTestId('PathDropdown-Close')
+    expect(x).toHaveAccessibleName('Clear search')
+    fireEvent.click(x)
+    await settle()
+    expect(field).toHaveValue('')
+    expect(document.activeElement).toBe(field)
+    expect(flags().isSearchBarVisible).toBe(true)
+    expect(x).toHaveAccessibleName('Close')
+    fireEvent.click(x)
+    await settle()
+    expect(flags().isSearchBarVisible).toBe(false)
+  })
+
   it('gives focus back to the path on Close', async () => {
     await renderBar()
-    const pathButton = screen.getByTestId('TopBar2-PathButton')
+    const pathButton = screen.getByTestId('TopBar2-PathButton-model')
     fireEvent.click(pathButton)
     await settle()
     expect(document.activeElement).toBe(searchField())
@@ -344,7 +489,7 @@ describe('PathDropdown', () => {
 
   it('gives focus back to the path on Escape', async () => {
     await renderBar()
-    const pathButton = screen.getByTestId('TopBar2-PathButton')
+    const pathButton = screen.getByTestId('TopBar2-PathButton-model')
     fireEvent.click(pathButton)
     await settle()
     fireEvent.keyDown(screen.getByTestId('PathDropdown'), {key: 'Escape'})
@@ -361,12 +506,12 @@ describe('PathDropdown', () => {
     fireEvent.click(label)
     await settle()
     expect(screen.queryByTestId('PathDropdown')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByTestId('TopBar2-PathButton'))
+    expect(document.activeElement).toBe(screen.getByTestId('TopBar2-PathButton-model'))
   })
 
   it('leaves focus alone on a pointer down outside', async () => {
     await renderBar()
-    const pathButton = screen.getByTestId('TopBar2-PathButton')
+    const pathButton = screen.getByTestId('TopBar2-PathButton-model')
     fireEvent.click(pathButton)
     await settle()
     // Outside on something that takes no focus, as the canvas: focus isn't
@@ -448,7 +593,7 @@ describe('PathDropdown', () => {
   it('leaves the crumbs as text where neither search nor the tree is enabled', async () => {
     useStore.setState({isSearchEnabled: false, isNavTreeEnabled: false, isNavTreeVisible: true})
     await renderBar()
-    expect(screen.queryByTestId('TopBar2-PathButton')).toBeNull()
+    expect(screen.queryByTestId('TopBar2-PathButton-model')).toBeNull()
     expect(screen.getByTestId('TopBar2-Crumb-model')).toBeInTheDocument()
     expect(screen.queryByTestId('PathDropdown')).toBeNull()
   })
@@ -456,7 +601,7 @@ describe('PathDropdown', () => {
   it('offers only the tree, without a field or a switch, where search is off', async () => {
     useStore.setState({isSearchEnabled: false})
     await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton'))
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
     expect(within(screen.getByTestId('PathDropdown')).queryByRole('combobox')).toBeNull()

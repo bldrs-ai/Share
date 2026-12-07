@@ -46,7 +46,7 @@ describeMobileAndDesktop('Load report card (?feature=shell2)', (ff) => {
     test('a phone\'s path has no format chip, as the Mobile board', async ({page}) => {
       await returningUserVisitsHomepageWaitForModel(page, SHELL2)
       await expectShell2(page)
-      await expect(page.getByTestId('TopBar2-PathButton')).toBeVisible()
+      await expect(page.getByTestId('TopBar2-PathButton-model')).toBeVisible()
       await expect(page.getByTestId('TopBar2-Format')).toHaveCount(0)
     })
     return

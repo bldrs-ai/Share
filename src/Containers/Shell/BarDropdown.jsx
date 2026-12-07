@@ -45,6 +45,10 @@ import {BAR_MENU_ATTR, useBarEdge} from './presentModeState'
  *   menu: put a MenuList inside, which is the `menu` (named by its own
  *   `aria-label`) and owns the arrow keys
  * @property {string} [placement] Popper placement; `bottom-start` by default
+ * @property {string} [keepOpenOn] A selector: a pointer down on an element
+ *   inside a match is not a click-away, as one on the anchor isn't. For
+ *   controls beside the anchor that act on the open dropdown themselves
+ *   (the path's other crumb switches its scope, PathCapsule.jsx).
  * @property {object} [sx] More styles for the paper
  * @property {ReactElement} children Its content
  * @return {ReactElement|null}
@@ -57,6 +61,7 @@ export default function BarDropdown({
   label,
   role = 'dialog',
   placement = 'bottom-start',
+  keepOpenOn = null,
   sx = {},
   children,
   ...props
@@ -95,7 +100,7 @@ export default function BarDropdown({
     }
   }
   const onClickAway = (event) => {
-    if (anchorEl?.contains(event.target)) {
+    if (anchorEl?.contains(event.target) || (keepOpenOn && event.target?.closest?.(keepOpenOn))) {
       return
     }
     onClose()

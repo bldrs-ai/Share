@@ -84,13 +84,20 @@ describe('NavTree/treeRoot', () => {
     expect(findTreePath(tree, '3').map((n) => n.expressID)).toEqual([1, 3])
   })
 
-  it('roots at the selected occurrence, else the first picked element, else nothing', () => {
+  it('roots at the selected occurrence, else the last picked element, else nothing', () => {
     expect(selectionRootKey({selectedOccurrencePath: [11, 20], selectedAnchorIds: ['20'], selectedElements: ['20']}))
       .toBe('o:11/20')
     expect(selectionRootKey({selectedOccurrencePath: null, selectedAnchorIds: ['154'], selectedElements: ['154', '396']}))
       .toBe('154')
     expect(selectionRootKey({selectedOccurrencePath: null, selectedAnchorIds: [], selectedElements: ['396']}))
       .toBe('396')
+    // A shift-click adds B after A: B is what Properties and the element
+    // crumb show (CadView's last anchor), so the tree roots there too.
+    expect(selectionRootKey({selectedOccurrencePath: null, selectedAnchorIds: ['154', '396'], selectedElements: ['154', '396']}))
+      .toBe('396')
+    // The occurrence still wins over the anchors.
+    expect(selectionRootKey({selectedOccurrencePath: [11, 20], selectedAnchorIds: ['5', '20'], selectedElements: []}))
+      .toBe('o:11/20')
     expect(selectionRootKey({selectedOccurrencePath: [], selectedAnchorIds: [], selectedElements: []})).toBeNull()
   })
 })
