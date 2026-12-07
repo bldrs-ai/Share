@@ -1242,26 +1242,39 @@ the quota's `record` (a local file, unmetered), navigation, local recents. So
 nothing changes in the loader or conway. The registry is built outside React,
 so ViewerContainer registers the opener the tool calls (`app/uploadOpener.js`).
 
-- **Checked before opening.** The text must start with `ISO-10303-21;`, end
-  with `END-ISO-10303-21;` (a reply cut off by its output cap fails here), and
-  carry a FILE_SCHEMA that agrees with `format`, read the way Filetype's
-  sniffer reads it. These come back as `invalid_input` with the fix, and the
-  user sees no dialog.
+- **Checked before opening, with conway's own parser.** First the text: it
+  must start with `ISO-10303-21;` and end with `END-ISO-10303-21;` (a reply cut
+  off by its output cap fails here), and its FILE_SCHEMA must agree with
+  `format`. Then `engine/part21Check.js` parses it off the load path: format
+  detection, the header, the DATA section, a pass for type names the schema
+  lacks, and a read of every attribute, since conway's index is lazy. It
+  reports a syntax error with its line, and too few fields or a dangling `#ref`
+  with the entity and attribute. Only text that passes is opened. The deploy
+  preview showed why (#2514): a header syntax error went down the real load
+  path, and the user got conway's error in a dialog.
+- **Retries, then a workaround.** Every failure counts toward `MAX_ATTEMPTS`
+  (3) and says which attempt it was. Until the last, it tells the agent to fix
+  that and call again without asking the user. On the last, it tells the agent
+  to stop, explain in the chat, and suggest a workaround based on the errors.
+  A success, or reaching the limit, starts the count again.
 - **Waits for the load.** It returns once the store's `loadResult` is this
-  load's and `isModelReady` is set, with the load report's last lines. A
-  failed parse is `load_failed`, carrying the report, so the agent can fix the
-  text and call again (the instructions cap that at three tries). Past
-  `LOAD_WAIT_MS` it returns `status: 'loading'`.
+  load's and `isModelReady` is set, with the load report's last lines. If text
+  that parsed still fails to load (geometry, say), the user sees nothing:
+  `loadFailure.js` shows no alert for a storage id the tool marked, the tool
+  clears the report's error line and goes Back to the model the user had, and
+  the agent gets `load_failed` with the report. Past `LOAD_WAIT_MS` it returns
+  `status: 'loading'`.
 - **`viewState`, not `mutatesDocument`.** It replaces what the user sees, not
   a document: the previous model is one Back away and stays in recents and in
   a workspace. Share's assistant passes no approval policy yet, so a
   `confirm` tool would always be denied. It has no undo, because going back is
   navigation.
-- **Reported conditions.** A failed load shows the same alert as a dropped
-  file. It is **not** sent to Sentry (`loadFailure.js` skips a storage id the
-  tool marked this page): it is the agent's own text, not a defect. It is
-  counted in `model_open_count` as a `local` failure; a `generated` source
-  there needs the function's enum and the dashboard (follow-up).
+- **Reported conditions.** None for the user: a failure is the agent's to
+  explain, in the chat. Not to Sentry, since it is the agent's text, not a
+  defect, and not to GA's `load_failed` or `model_open_count`, which count the
+  user's own opens. A model that loads is counted as a `local` open; a
+  `generated` source there needs the function's enum and the dashboard
+  (follow-up).
 - **Limits.** The hosted relay caps a reply's output (`MAX_OUTPUT_TOKENS`
   by tier), and that caps the file's size: simple parts and a few elements,
   not detailed assemblies. The text stays in the conversation, so each retry

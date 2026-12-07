@@ -62,6 +62,16 @@ export function reportLoadFailure(e, {
   modelPath, installPrefix, report, reported, setAlert, isLegacyUploadRoute, getIsAuthenticated,
 }) {
   const isOOM = isOutOfMemoryError(e)
+  // A model the assistant wrote (`create.fromText`) that failed: the agent's
+  // own text, which the tool reports back to the agent, with the user taken
+  // back to the model they had (tools/createTools.js). So none of what
+  // follows: no alert over the chat, no GA count of a user's failed open, and
+  // no Sentry event, since nobody needs to fix Share for it (CLAUDE.md
+  // §"Reported Conditions"). The console keeps the error.
+  if (isGeneratedModelPath(modelPath)) {
+    console.warn('loadFailure: a model the assistant wrote did not load:', e)
+    return {isOOM}
+  }
   // GA's view of a load that did not display: the other half of
   // real_model_open, which only ever sees successes. Sent from here, the
   // one place every failure of an attempt lands, and not from loadModel's
@@ -212,15 +222,10 @@ export function reportLoadFailure(e, {
   // info-level message above, plus AlertDialog's analytics event. And
   // for a GitHub link that isn't there or isn't visible to this user
   // (SHARE-1XP, notFoundError.js): AlertDialog counts it in GA.
-  // And for a model the assistant wrote (`create.fromText`): a parse
-  // failure there is the agent's own malformed text, returned to it as the
-  // tool's error so it can fix and retry, not a defect in Share. The alert
-  // still shows, as it does for a dropped file.
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
       !(e instanceof GitHubRateLimitError) &&
-      !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound &&
-      !isGeneratedModelPath(modelPath)) {
+      !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
     report?.attachFailureContext()
     // A load that stalled before it failed says so on this event only
     // (loadProgress.js#LoadReporter#stallCaptureTags), never on the scope.

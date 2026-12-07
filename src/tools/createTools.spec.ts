@@ -63,6 +63,22 @@ describeMobileAndDesktop('Assist create.fromText', () => {
     })
   }
 
+  // The deploy preview's report on #2514: text with a header syntax error went
+  // down the real load path, and the user got conway's error in a dialog.
+  test('sends text that does not parse back to the agent, with no dialog and the model unchanged', async ({page}) => {
+    const before = page.url()
+    const text = fs.readFileSync(`${FIXTURES}/block.step`, 'utf8').replace('FILE_NAME(\'block.step\'', 'FILE_NAME(block.step')
+    const result = await callTool(page, 'create.fromText', {format: 'step', text})
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('load_failed')
+    expect(result.error?.message).toMatch(/STEP header syntax error at byte \d+/)
+    expect(result.error?.details).toEqual(expect.objectContaining({attempt: 1, retry: true}))
+    expect(page.url()).toBe(before)
+    await expect(page.getByText(/couldn't read this file/i)).toHaveCount(0)
+    await expect(page.getByText(/Load failed/)).toHaveCount(0)
+    await expect(page.getByTestId('cadview-dropzone')).toHaveAttribute('data-model-ready', 'true')
+  })
+
   test('refuses text whose schema is the other format, and opens nothing', async ({page}) => {
     const before = page.url()
     const text = fs.readFileSync(`${FIXTURES}/wall.ifc`, 'utf8')

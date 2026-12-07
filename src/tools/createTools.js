@@ -1,5 +1,7 @@
 import {ToolError} from '../assist'
 import {stepSchemaName} from '../Filetype'
+import {checkPart21Parse} from '../engine/part21Check'
+import {wire} from './assistInstructions'
 import {hasUploadOpener, markGenerated, openFileAsUpload} from '../app/uploadOpener'
 import useStore from '../store/useStore'
 
@@ -36,6 +38,13 @@ export const LOAD_WAIT_MS = 120_000
 const MAX_REPORT_LINES = 30
 const MAX_REPORT_LINE_CHARS = 300
 const MAX_NAME_CHARS = 64
+/**
+ * Failed calls in a row before the tool tells the agent to stop and explain
+ * (the preview's report on #2514: retry automatically, then report in the
+ * chat with a workaround). Counted here, not left to the prompt alone, so
+ * every failure says which attempt it was and whether to try again.
+ */
+export const MAX_ATTEMPTS = 3
 const DEFAULT_NAME = 'generated'
 // The storage extension each format is opened under: what Loader#findLoader
 // resolves the upload by, as for a dropped file.
@@ -92,7 +101,20 @@ export function createCreateToolProvider() {
  */
 async function fromText(input, ctx = {}) {
   const {format, text, name} = input
-  const schema = checkPart21(text, format)
+  let schema
+  try {
+    schema = checkPart21(text, format)
+  } catch (e) {
+    throw attemptFailed(e.code, e.message, e.details)
+  }
+  const bytes = new TextEncoder().encode(text)
+  // Conway's own parse, off the load path: a mistake here goes back to the
+  // agent with where it is, and the user sees nothing (engine/part21Check.js).
+  const parsed = checkPart21Parse(bytes)
+  if (!parsed.ok) {
+    throw attemptFailed('load_failed', `The ${format.toUpperCase()} text does not parse: ${parseFailureText(parsed)}.`,
+      {stage: parsed.stage, line: parsed.line, excerpt: parsed.excerpt, problems: parsed.problems})
+  }
   if (!hasUploadOpener()) {
     throw new ToolError('not_ready', 'The viewer is not ready to open a model. Try again in a moment.')
   }
@@ -100,7 +122,7 @@ async function fromText(input, ctx = {}) {
     throw new ToolError('rolled_back', 'Stopped before the model was opened; nothing changed.')
   }
   const fileName = `${fileStem(name)}.${EXTENSION[format]}`
-  const file = new File([text], fileName, {type: 'text/plain', lastModified: Date.now()})
+  const file = new File([bytes], fileName, {type: 'text/plain', lastModified: Date.now()})
   // Read before the open, so the wait below can tell the new load's result
   // from the one the previous model left in the store.
   const before = useStore.getState().loadResult
@@ -110,14 +132,21 @@ async function fromText(input, ctx = {}) {
       'The user\'s plan refused opening another model; a dialog tells them why. Do not retry.')
   }
   markGenerated(opened.storageId)
-  const facts = {file: fileName, format, schema, bytes: file.size}
+  const facts = {file: fileName, format, schema, bytes: file.size, entities: parsed.entities}
   const outcome = await settledLoad(opened.storageId, before, ctx.signal)
   if (outcome.status === 'error') {
-    throw new ToolError('load_failed',
-      `The ${format.toUpperCase()} text did not load: ${outcome.summary}. Read the report, fix the text and ` +
-      'call again.',
-      {...facts, report: outcome.report})
+    // It parsed, but the engine could not build it (geometry, say). The
+    // failure path shows nothing for a generated model (loadFailure.js), so
+    // clear the report's error line and take the user back to the model they
+    // had: what they see is unchanged, and the agent is told why.
+    useStore.getState().setLoadResult(null)
+    if (window.location.pathname.endsWith(opened.storageId)) {
+      window.history.back()
+    }
+    throw attemptFailed('load_failed', `The ${format.toUpperCase()} text parsed, but did not load: ` +
+      `${outcome.summary}. The user is back on the model they had.`, {...facts, report: outcome.report})
   }
+  failedAttempts = 0
   if (outcome.status === 'loading') {
     return {
       content: {...facts, status: 'loading',
@@ -133,6 +162,57 @@ async function fromText(input, ctx = {}) {
     }
   }
   return {content: {...facts, status: 'loaded', report: outcome.report}, echo: `Created ${fileName}`}
+}
+
+
+let failedAttempts = 0
+
+
+/**
+ * A failed call, counted toward {@link MAX_ATTEMPTS}: the error says which
+ * attempt it was and what to do next. On the last, the count starts again,
+ * so the user's next request gets its own attempts.
+ *
+ * @param {string} code a ToolErrorCode
+ * @param {string} message what went wrong, one or two sentences
+ * @param {object} [details]
+ * @return {ToolError}
+ */
+function attemptFailed(code, message, details = {}) {
+  failedAttempts += 1
+  const attempt = failedAttempts
+  const isLast = attempt >= MAX_ATTEMPTS
+  if (isLast) {
+    failedAttempts = 0
+  }
+  const next = isLast ?
+    ` That was attempt ${attempt} of ${MAX_ATTEMPTS}: do not call ${wire('create.fromText')} again for this ` +
+      'request. Tell the user the model could not be created, say what went wrong in plain words, and suggest ' +
+      'a workaround based on the errors (a simpler shape, fewer elements, the other format, or a detail they ' +
+      'could change).' :
+    ` Fix the text and call again: attempt ${attempt} of ${MAX_ATTEMPTS}.`
+  return new ToolError(code, `${message}${next}`, {...details, attempt, maxAttempts: MAX_ATTEMPTS, retry: !isLast})
+}
+
+
+/**
+ * @param {object} parsed a failed checkPart21Parse answer
+ * @return {string} for the agent: what failed and where
+ */
+function parseFailureText(parsed) {
+  if (parsed.problems) {
+    const list = parsed.problems.map((p) =>
+      `#${p.id} ${p.type}${p.attribute ? `.${p.attribute}` : ''}: ${p.message}`).join('; ')
+    return `${parsed.message}: ${list}`
+  }
+  const where = parsed.line ? ` at line ${parsed.line}: ${parsed.excerpt}` : ''
+  return `${parsed.message}${where}`
+}
+
+
+/** Start the attempt count again, for tests. */
+export function resetAttemptsForTest() {
+  failedAttempts = 0
 }
 
 

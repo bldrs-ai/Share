@@ -1,12 +1,13 @@
 import {captureException} from '@sentry/react'
+import {reportModelOpenFailure} from '../app/modelOpenCount'
 import {markGenerated} from '../app/uploadOpener'
 import {reportLoadFailure} from './loadFailure'
 
 
 // A model the assistant wrote (`create.fromText`) that fails to load is the
-// agent's own malformed text, told to the agent as the tool's error: kept out
-// of Sentry (CLAUDE.md §"Reported Conditions"). A dropped file that fails the
-// same way is still captured.
+// agent's own text, told to the agent as the tool's error: no alert, no GA
+// count, no Sentry (CLAUDE.md §"Reported Conditions"). A dropped file that
+// fails the same way still gets all three.
 jest.mock('../app/modelOpenCount', () => ({reportModelOpenFailure: jest.fn()}))
 jest.mock('@sentry/react', () => ({captureException: jest.fn()}))
 jest.mock('../privacy/analytics', () => ({
@@ -42,6 +43,7 @@ describe('Containers/loadFailure for a generated model', () => {
 
   beforeEach(() => {
     captureException.mockClear()
+    reportModelOpenFailure.mockClear()
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -56,13 +58,16 @@ describe('Containers/loadFailure for a generated model', () => {
     expect(errorSpy).toHaveBeenCalledWith(error)
   })
 
-  it('does not capture the parse failure of a model the assistant wrote, and still alerts', () => {
+  it('shows, counts and captures nothing for a model the assistant wrote', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
     markGenerated('generated-uuid.step')
     const error = new Error('parse error at #12')
     const ctx = uploadContext('generated-uuid.step')
-    reportLoadFailure(error, ctx)
+    expect(reportLoadFailure(error, ctx)).toEqual({isOOM: false})
     expect(captureException).not.toHaveBeenCalled()
-    expect(ctx.setAlert).toHaveBeenCalled()
-    expect(errorSpy).toHaveBeenCalledWith(error)
+    expect(ctx.setAlert).not.toHaveBeenCalled()
+    expect(reportModelOpenFailure).not.toHaveBeenCalled()
+    expect(warnSpy).toHaveBeenCalledWith('loadFailure: a model the assistant wrote did not load:', error)
+    warnSpy.mockRestore()
   })
 })

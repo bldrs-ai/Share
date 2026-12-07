@@ -2,7 +2,9 @@
 import {createRegistry} from '../assist'
 import {isGeneratedModelPath, registerUploadOpener} from '../app/uploadOpener'
 import useStore from '../store/useStore'
-import {LOAD_WAIT_MS, checkPart21, createCreateToolProvider, fileStem} from './createTools'
+import {
+  LOAD_WAIT_MS, MAX_ATTEMPTS, checkPart21, createCreateToolProvider, fileStem, resetAttemptsForTest,
+} from './createTools'
 
 
 /**
@@ -87,6 +89,7 @@ describe('tools/createTools', () => {
 
   beforeEach(() => {
     opened = []
+    resetAttemptsForTest()
     registry = createRegistry([createCreateToolProvider()])
     useStore.setState({
       modelPath: {kind: 'file', isUploadedFile: false, filepath: '/index.ifc'},
@@ -120,24 +123,64 @@ describe('tools/createTools', () => {
     expect(opened[0].text).toBe(STEP)
     expect(result.content).toEqual({
       file: 'bracket.step', format: 'step', schema: 'AUTOMOTIVE_DESIGN', bytes: STEP.length,
-      status: 'loaded', report: ['Parse 0.1s', 'Total 0.2s | 3 products'],
+      entities: 1, status: 'loaded', report: ['Parse 0.1s', 'Total 0.2s | 3 products'],
     })
     expect(result.echo).toBe('Created bracket.step')
     // Marked, so a failure of this model stays out of Sentry (loadFailure.js).
     expect(isGeneratedModelPath(useStore.getState().modelPath)).toBe(true)
   })
 
-  it('returns load_failed with the loader\'s report when the text does not load', async () => {
+  it('refuses text conway can\'t parse before opening anything, saying where', async () => {
+    unregister = registerUploadOpener(opener(() => {}))
+    const broken = STEP.replace('(0.,0.,0.));', '(0.,0.,0.);')
+    const error = await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+    expect(error.code).toBe('load_failed')
+    expect(error.message).toMatch(/does not parse: DATA section syntax error at line \d+: #1=CARTESIAN_POINT/)
+    expect(error.details).toEqual(expect.objectContaining({stage: 'data', attempt: 1, maxAttempts: MAX_ATTEMPTS,
+      retry: true}))
+    expect(opened).toHaveLength(0)
+  })
+
+  it('counts failed attempts, and on the last tells the agent to stop and suggest a workaround', async () => {
+    unregister = registerUploadOpener(opener(() => {}))
+    const broken = STEP.replace('(0.,0.,0.));', '(0.,0.,0.);')
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      const error = await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+      expect(error.message).toMatch(new RegExp(`Fix the text and call again: attempt ${attempt} of ${MAX_ATTEMPTS}`))
+    }
+    const last = await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+    expect(last.details).toEqual(expect.objectContaining({attempt: MAX_ATTEMPTS, retry: false}))
+    expect(last.message).toMatch(/do not call create_fromText again/)
+    expect(last.message).toMatch(/suggest a workaround/)
+    // The next request starts its own count.
+    const next = await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+    expect(next.details.attempt).toBe(1)
+  })
+
+  it('a success starts the count again', async () => {
+    const broken = STEP.replace('(0.,0.,0.));', '(0.,0.,0.);')
     unregister = registerUploadOpener(opener(() => {
-      useStore.setState({loadResult: {status: 'error', summaryLine: 'Failed: unexpected token at #7'},
-        loadReportLines: ['Parse failed: unexpected token at #7']})
+      useStore.setState({loadResult: {status: 'success', summaryLine: 'Loaded'}, isModelReady: true})
+    }))
+    await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+    await registry.call('create.fromText', {format: 'step', text: STEP})
+    const error = await rejection(registry.call('create.fromText', {format: 'step', text: broken}))
+    expect(error.details.attempt).toBe(1)
+  })
+
+  it('returns load_failed when text that parses does not load, and clears the error from the screen', async () => {
+    unregister = registerUploadOpener(opener(() => {
+      useStore.setState({loadResult: {status: 'error', summaryLine: 'Failed: no geometry'},
+        loadReportLines: ['Geometry failed: no geometry']})
     }))
     const error = await rejection(registry.call('create.fromText', {format: 'ifc', text: IFC}))
     expect(error.code).toBe('load_failed')
-    expect(error.message).toMatch(/Failed: unexpected token at #7/)
+    expect(error.message).toMatch(/parsed, but did not load: Failed: no geometry/)
     expect(error.details).toEqual(expect.objectContaining({
-      file: 'generated.ifc', format: 'ifc', schema: 'IFC4', report: ['Parse failed: unexpected token at #7'],
+      file: 'generated.ifc', format: 'ifc', schema: 'IFC4', report: ['Geometry failed: no geometry'], attempt: 1,
     }))
+    // The report's error line is gone (the failure path showed no alert either).
+    expect(useStore.getState().loadResult).toBe(null)
   })
 
   it('says the model is still loading when the load outlasts the wait', async () => {
@@ -177,7 +220,8 @@ describe('tools/createTools', () => {
     unregister = registerUploadOpener(opener(() => {}))
     const error = await rejection(registry.call('create.fromText', {format: 'step', text: IFC}))
     expect(error.code).toBe('invalid_input')
-    expect(error.details).toEqual({schema: 'IFC4', expectedFormat: 'ifc'})
+    expect(error.details).toEqual({schema: 'IFC4', expectedFormat: 'ifc', attempt: 1, maxAttempts: MAX_ATTEMPTS,
+      retry: true})
     expect(opened).toHaveLength(0)
   })
 
