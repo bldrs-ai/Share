@@ -9,7 +9,8 @@ import {
   X as XIcon,
 } from '@mui/icons-material'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
-import {submitTurn} from '../../Components/Bot/assistForward'
+import {attachAssistSession, submitTurn} from '../../Components/Bot/assistForward'
+import {assistScope} from '../../Components/Bot/assistSessionKey'
 import {useIsMobile} from '../../Components/Hooks'
 import {LogoB} from '../../Components/Logo/Logo'
 import {SAMPLE_MODELS, thumbnailUrl} from '../../Components/Open/sampleModelRoster'
@@ -17,6 +18,7 @@ import {handleDragLeave, handleDragOverOrEnter, handleFileDrop} from '../../app/
 import {defaultModelPathname, navigateToModel} from '../../app/navigate'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useQuota from '../../hooks/useQuota'
+import modelIdentity from '../../routes/modelIdentity'
 import {LANDING_COVERING, LANDING_LEAVING, LANDING_OFF, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {DIVE_MS, startLandingSweep} from './landingSweep'
@@ -180,6 +182,8 @@ function LandingPage({stage}) {
   const setIsSessionsDrawerOpen = useStore((state) => state.setIsSessionsDrawerOpen)
   const setIsAboutVisible = useStore((state) => state.setIsAboutVisible)
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
+  const modelPath = useStore((state) => state.modelPath)
+  const {isAuthenticated, isLoading: isAuthLoading, user} = useAuth0()
   const [isDragActive, setIsDragActive] = useState(false)
   // The prompt box's move to the bld chip, measured as the page leaves.
   const [tween, setTween] = useState(null)
@@ -311,11 +315,30 @@ function LandingPage({stage}) {
     }
   }
 
-  const onPrompt = (text) => {
+  // A prompt waits here until Auth0 has settled, as the chat's own attach
+  // does (BotChat.jsx): a turn sent under a first, signed-out render would
+  // be logged as anonymous and dropped from the device when the sign-in
+  // arrives. Settled is the usual case, so the wait is rarely seen.
+  const [queuedPrompt, setQueuedPrompt] = useState(null)
+  useEffect(() => {
+    if (queuedPrompt === null || isAuthLoading) {
+      return
+    }
+    setQueuedPrompt(null)
     go(LANDING_LEAVING)
     setIsBotVisible(true)
-    void submitTurn(text)
-  }
+    // The chat panel has not been mounted on this page, and its mount is
+    // what attaches the assistant to this model's saved chat. Attach first:
+    // a turn submitted before that is written to the forwarder's unkeyed,
+    // memory-only log, which the attach then replaces, so the question and
+    // its reply would be gone on reload (assistForward.js
+    // attachAssistSession; a no-op when already attached).
+    const modelRoute = modelPath ? modelIdentity(modelPath) : null
+    const scope = assistScope({isAuthenticated, userSub: user?.sub ?? null})
+    void Promise.resolve(attachAssistSession({modelRoute, scope})).then(() => submitTurn(queuedPrompt))
+  }, [queuedPrompt, isAuthLoading, isAuthenticated, user, modelPath, go, setIsBotVisible])
+
+  const onPrompt = (text) => setQueuedPrompt(text)
 
   const onDrop = async (event) => {
     event.preventDefault()

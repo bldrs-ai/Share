@@ -115,7 +115,13 @@ describeMobileAndDesktop('Landing (?feature=shell2)', ({isMobile}) => {
     await input.fill('How many parts are there?')
     await input.press('Enter')
     await expectWorkspace(page, isMobile)
-    await expect(page.getByText('How many parts are there?')).toBeVisible()
+    await expect(page.getByTestId('HostedMessage-Bubble').getByText('How many parts are there?')).toBeVisible()
+    if (!isMobile) {
+      // The turn is saved under the home model's chat, not only in the
+      // page's memory: the drawer the page opens lists it as a session
+      // (labelled by the question, then by the reply once it lands).
+      await expect(page.getByTestId('SessionsDrawer-Session')).toHaveCount(1)
+    }
     await expect(page).toHaveURL(/\/share\/v\/p\/index\.ifc/)
   })
 

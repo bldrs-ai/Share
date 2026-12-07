@@ -1,4 +1,4 @@
-import React, {ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import React, {ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useLocation} from 'react-router-dom'
 import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -129,6 +129,19 @@ export default function SessionsDrawer() {
   // only: a phone's is the whole screen and goes at once.
   const isLingering = useLingering(isOpen, isMobile || !canTween() ? 0 : SESSIONS_TWEEN_MS)
   const drawer = (isOpen || isLingering) ? <OpenSessionsDrawer/> : null
+  // A lingering drawer is on its way out: it gives up focus as the close
+  // commits and takes none back (`inert`). The top bar's Sessions button
+  // returns in that same commit and takes focus only when nothing else
+  // holds it (topBarButtons.js#useFocusOnReturn), so focus left on the
+  // drawer's collapse button for the tween would never reach it. A layout
+  // effect, so it runs before that hook's effect does.
+  const clipRef = useRef(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (isLingering && active instanceof HTMLElement && clipRef.current?.contains(active)) {
+      active.blur()
+    }
+  }, [isLingering])
   // On a desktop the column opens and closes by its width (§3.2's bar
   // timing), so main and its bars slide over with it instead of jumping.
   // The drawer inside keeps its full width, so its rows don't reflow while
@@ -145,6 +158,8 @@ export default function SessionsDrawer() {
         '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
       }}
       data-testid='SessionsDrawer-Clip'
+      ref={clipRef}
+      inert={isLingering ? '' : undefined}
     >
       {drawer}
     </Box>
