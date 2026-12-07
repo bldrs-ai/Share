@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -55,6 +56,7 @@ import {
 import {hostedSettingsView} from './assistChatView'
 import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
 import {assistScope} from './assistSessionKey'
+import {activeAssistSession} from './assistSessions'
 import {noteAssistUsage} from './assistUsage'
 import {
   assistAuth,
@@ -201,7 +203,19 @@ export default function BotChat({isHosted = false}) {
   const userSub = user?.sub ?? null
   const scope = assistScope({isAuthenticated, userSub})
   const current = useSyncExternalStore(assistCurrentSession.subscribe, assistCurrentSession.get)
-  const sessionKey = current.modelRoute === modelRoute && current.scope === scope ? current.key : null
+  // Until the chat has attached to this model and sign-in (the page's first
+  // render waits for Auth0; a sign-in made while the panel was closed), the
+  // draft is keyed by the chat the attach will pick, the model's active one
+  // (assistForward.js attachAssistSession), not by no chat: text typed in
+  // that gap must be found under the same key once it attaches, as it was
+  // when the key was only the model and sign-in (#2496 review).
+  const isAttachedHere = current.modelRoute === modelRoute && current.scope === scope
+  const sessionKey = useMemo(() => {
+    if (isAttachedHere) {
+      return current.key
+    }
+    return modelRoute && scope ? activeAssistSession({scope, modelRoute}) : null
+  }, [isAttachedHere, current.key, modelRoute, scope])
   const draftKey = assistDraftKey({modelRoute, scope, sessionKey})
   const draftKeyRef = useRef(draftKey)
   draftKeyRef.current = draftKey

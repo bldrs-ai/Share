@@ -23,6 +23,8 @@ import {
   resetAssistModelChoice,
 } from './assistModelChoice'
 import {ANON_TOKEN_KEY, assistChat, assistKeyStore, markCreditsExhausted, overflowNotice, resetAssistChat} from './assistState'
+import {resetAssistDrafts} from './assistDraft'
+import {assistCurrentSession, resetAssistForward} from './assistForward'
 import {assistUsage, chatTokens, resetAssistUsage} from './assistUsage'
 import {BOT_TITLE} from './component'
 import {reportAssistCondition} from './reportAssistCondition'
@@ -44,7 +46,7 @@ globalThis.AbortSignal = new NodeAbortController().signal.constructor as typeof 
 jest.mock('./reportAssistCondition', () => ({reportAssistCondition: jest.fn()}))
 // The panel reads the sign-in for the hosted transport (assistState.js
 // assistAuth); signed out unless a test says otherwise.
-const mockAuth = {isAuthenticated: false, getAccessTokenSilently: () => Promise.resolve('auth0-access-token')}
+const mockAuth = {isAuthenticated: false, isLoading: false, getAccessTokenSilently: () => Promise.resolve('auth0-access-token')}
 jest.mock('../../Auth0/Auth0Proxy', () => ({
   ...jest.requireActual('../../Auth0/Auth0Proxy'),
   useAuth0: () => mockAuth,
@@ -166,6 +168,7 @@ describe('BotChat', () => {
     Object.assign(mockControl, {runtimeFails: false, runtimeDelayMs: 0, startThrows: false, labelThrows: false})
     jest.mocked(reportAssistCondition).mockClear()
     mockAuth.isAuthenticated = false
+    mockAuth.isLoading = false
     act(() => {
       setStoreState({isBotVisible: true})
       assistKeyStore.set(OPENROUTER_KEY_ID, 'test-key')
@@ -322,6 +325,58 @@ describe('BotChat', () => {
     second.unmount()
     render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
     expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('')
+  })
+
+  // The draft is keyed by the chat the model attaches to, before and after
+  // the attach (#2496 review). Two ways to mount before it: the page's first
+  // render, while Auth0 settles, and a model changed with the panel closed.
+  describe('a draft and its saved chat', () => {
+    beforeEach(() => {
+      act(() => {
+        resetAssistForward()
+        resetAssistDrafts()
+        setStoreState({modelPath: {filepath: '/a.ifc'}})
+      })
+    })
+
+    afterEach(() => {
+      act(() => {
+        resetAssistForward()
+        resetAssistDrafts()
+        setStoreState({modelPath: null})
+      })
+    })
+
+    it('keeps a draft typed while Auth0 settles, once the chat has attached', async () => {
+      mockAuth.isLoading = true
+      const first = render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      fireEvent.change(screen.getByPlaceholderText('Type a message…'), {target: {value: 'typed early'}})
+      expect(assistCurrentSession.get().modelRoute).toBeNull()
+      mockAuth.isLoading = false
+      first.rerender(<BotChat/>)
+      await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+      first.unmount()
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('typed early')
+    })
+
+    it('keeps a draft typed on one model when the panel comes back on it after another model', async () => {
+      const onA = render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+      fireEvent.change(screen.getByPlaceholderText('Type a message…'), {target: {value: 'about a'}})
+      onA.unmount()
+
+      act(() => setStoreState({modelPath: {filepath: '/b.ifc'}}))
+      const onB = render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('')
+      onB.unmount()
+
+      act(() => setStoreState({modelPath: {filepath: '/a.ifc'}}))
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('about a')
+      await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+      expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('about a')
+    })
   })
 
   it('doesn\'t send on an Enter that commits an IME composition', async () => {

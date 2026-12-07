@@ -189,6 +189,52 @@ describe('Bot/assistSessions', () => {
       .toEqual(['kept'])
   })
 
+  // Once storage refuses writes, what this page wrote is in memory while the
+  // value before it may still be in storage: reads take memory's (#2496
+  // review). Storage that also refuses removals keeps the old value, so only
+  // reading memory first gets this right there.
+  it.each([
+    ['refuses writes', false],
+    ['refuses writes and removals', true],
+  ])('reads what this page last wrote once storage %s, not the value before it', (_name, isRemoveBlocked) => {
+    let isFull = false
+    const items = new Map()
+    const fills = {
+      get length() {
+        return items.size
+      },
+      key: (i) => [...items.keys()][i] ?? null,
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => {
+        if (isFull) {
+          throw new Error('QuotaExceededError')
+        }
+        items.set(key, String(value))
+      },
+      removeItem: (key) => {
+        if (isFull && isRemoveBlocked) {
+          throw new Error('SecurityError')
+        }
+        items.delete(key)
+      },
+    }
+    const first = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+    const other = assistSessionKey({modelRoute: A, scope: 'anonymous', sessionId: newAssistSessionId()})
+    noteAssistSession(first, fields(NOW, 'before'), {storage: fills})
+    setActiveAssistSession(first, {storage: fills})
+    isFull = true
+    noteAssistSession(first, fields(NOW + 1, 'after'), {storage: fills})
+    setActiveAssistSession(other, {storage: fills})
+    expect(readAssistSessionRow(first, {storage: fills})).toMatchObject({summary: 'after'})
+    expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {storage: fills, now: () => NOW}).map((r) => r.summary))
+      .toEqual(['after'])
+    expect(activeAssistSession({scope: 'anonymous', modelRoute: A}, {storage: fills})).toBe(other)
+    // Where removals land, the stale values are out of storage too, for
+    // another tab or a reload: the row is adopted again, the pointer is the first chat.
+    expect(items.has(assistSessionRowKey(first))).toBe(isRemoveBlocked)
+    expect(items.has(assistActiveSessionKey({scope: 'anonymous', modelRoute: A}))).toBe(isRemoveBlocked)
+  })
+
   it('a sweep removes rows and pointers whose log has gone, and keeps the rest', () => {
     const gone = assistSessionKey({modelRoute: A, scope: 'anonymous'})
     const kept = assistSessionKey({modelRoute: B, scope: 'anonymous'})

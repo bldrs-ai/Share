@@ -147,9 +147,14 @@ function listenForOtherTabs() {
 /**
  * @param {?Storage} storage
  * @param {string} key
- * @return {*} the parsed JSON stored under it (memory's when storage has none), or null
+ * @return {*} the parsed JSON under it, or null. Memory's first: an entry is
+ *   in memory only while its last write failed (a write that lands deletes
+ *   it), so storage may still hold the value before it (#2496 review).
  */
 function readJson(storage, key) {
+  if (memory.has(key)) {
+    return memory.get(key)
+  }
   let raw = null
   if (storage) {
     try {
@@ -183,6 +188,15 @@ function writeJson(storage, key, value) {
       return
     } catch {
       // Full or blocked: this page keeps it (the header's "Storage failing").
+      // The value before it, if storage holds one, is taken out, so another
+      // tab or a reload doesn't read it as current: a row missing is adopted
+      // again from its log, a pointer missing means the model's first chat.
+      // A removal frees space, so it lands where the write didn't.
+      try {
+        storage.removeItem(key)
+      } catch {
+        // Blocked outright: the old value stays for other pages; this page reads memory's.
+      }
     }
   }
   memory.set(key, value)
