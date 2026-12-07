@@ -44,6 +44,9 @@ const APPS_WIDTH = 280
 // shellLayout.js's BAR_INSET: the floating Apps drawer's gap to main's edge.
 const BAR_INSET = 4
 const HAIRLINE = 1
+// The old shell's Apps drawer width (AppsSlice appsDrawerWidth), which the
+// ViewCube kept clear for Apps before Follow-up I's review.
+const OLD_APPS_DRAWER_WIDTH = 370
 // The old shell's app card: a 140px image over its text. A row is far shorter.
 const OLD_CARD_IMAGE_HEIGHT = 140
 
@@ -242,6 +245,28 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     const pinnedMainRight = (pinnedMain?.x ?? 0) + (pinnedMain?.width ?? 0)
     expect(Math.abs(pinnedMainRight - await leftOf(apps))).toBeLessThanOrEqual(BOX_TOLERANCE)
   })
+
+
+  if (!ff.isMobile) {
+    test('the ViewCube stays clear of an Apps drawer dragged wider than the old shell\'s, floating and pinned', async ({page}) => {
+      // The cube is shown (ViewCubeSlice's stored switch) before the app reads it.
+      await page.addInitScript(() => localStorage.setItem('bldrs-viewcube-visible', 'true'))
+      await openHome(page)
+      const cube = page.getByTestId('view-cube')
+      await expect(cube).toBeVisible()
+      const apps = await openApps(page, false)
+      await dragBy(page, apps.getByRole('separator', {name: 'Resize Apps'}), -(OLD_APPS_DRAWER_WIDTH + DRAG - APPS_WIDTH))
+      await expect.poll(async () => (await apps.boundingBox())?.width).toBe(OLD_APPS_DRAWER_WIDTH + DRAG)
+      const cubeRight = async () => {
+        const box = await cube.boundingBox()
+        return (box?.x ?? 0) + (box?.width ?? 0)
+      }
+      await expect.poll(async () => await leftOf(apps) - await cubeRight()).toBeGreaterThan(0)
+      await apps.getByRole('button', {name: 'Pin Apps'}).click()
+      await expect(apps).toHaveAttribute('data-pinned', 'true')
+      await expect.poll(async () => await leftOf(apps) - await cubeRight()).toBeGreaterThan(0)
+    })
+  }
 
 
   test('the Events Logger is a compact row, and opens in a shell-styled frame', async ({page}) => {

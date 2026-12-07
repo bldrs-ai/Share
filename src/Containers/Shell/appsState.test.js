@@ -7,6 +7,7 @@ import {
   appsMode,
   appsOverlayWidth,
   appsSlotWidth,
+  appsViewCubeInset,
 } from './appsState'
 import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET, RESIZE_STEP} from './shellLayout'
 
@@ -49,6 +50,16 @@ describe('appsState', () => {
     expect(appsOverlayWidth(APPS_FLOATING)).toBe(APPS_DRAWER_WIDTH + BAR_INSET)
     for (const mode of [APPS_CLOSED, APPS_PINNED, APPS_COLLAPSED, APPS_SHEET]) {
       expect(appsOverlayWidth(mode)).toBe(0)
+    }
+  })
+
+  it('keeps the ViewCube clear of the drawer\'s real width, pinned or floating, and nothing else', () => {
+    const resized = APPS_DRAWER_WIDTH + RESIZE_STEP
+    expect(appsViewCubeInset(APPS_PINNED, resized)).toBe(resized)
+    expect(appsViewCubeInset(APPS_FLOATING, resized)).toBe(resized + BAR_INSET)
+    // The app bar is the cube's useAppsRail share; closed and a phone take none.
+    for (const mode of [APPS_CLOSED, APPS_COLLAPSED, APPS_SHEET]) {
+      expect(appsViewCubeInset(mode, resized)).toBe(0)
     }
   })
 

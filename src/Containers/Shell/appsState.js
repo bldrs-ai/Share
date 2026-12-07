@@ -79,3 +79,25 @@ export function appsSlotWidth(mode, drawerWidth = APPS_DRAWER_WIDTH) {
 export function appsOverlayWidth(mode, drawerWidth = APPS_DRAWER_WIDTH) {
   return mode === APPS_FLOATING ? drawerWidth + BAR_INSET : 0
 }
+
+
+/**
+ * How far the ViewCube (Components/ViewCube/ViewCube.jsx) moves in from the
+ * right edge for the new shell's Apps drawer, on a desktop: the drawer's
+ * real width, which the user resizes (Follow-up I, #2506), so a drawer
+ * dragged wide never covers the cube. Pinned, the column's width; floating,
+ * that and its gap to the edge (appsOverlayWidth). Collapsed adds nothing
+ * here: the app bar is counted by the cube through useAppsRail's
+ * `isVisible`, as in the old shell. The old shell keeps its own
+ * `appsDrawerWidth` rule.
+ *
+ * @param {string} mode An `appsMode`
+ * @param {number} drawerWidth The drawer's width (shellLayout.js#appsDrawerWidthOf)
+ * @return {number} px the cube keeps clear for Apps
+ */
+export function appsViewCubeInset(mode, drawerWidth) {
+  if (mode === APPS_PINNED) {
+    return drawerWidth
+  }
+  return appsOverlayWidth(mode, drawerWidth)
+}
