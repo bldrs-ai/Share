@@ -20,7 +20,7 @@ export default function EarthCredits() {
       variant='caption'
       noWrap
       data-testid='earth-credits'
-      title={state.credits.map((credit) => String(credit?.text ?? '')).join(' · ')}
+      title={state.credits.map((credit) => credit?.text).filter(Boolean).join(' · ')}
       // Just above the bottom bar's right end (BottomBar.jsx is its
       // positioned parent), on one line cut short: the bar's own controls
       // keep their room and its height on a phone.
@@ -41,15 +41,44 @@ export default function EarthCredits() {
 
 
 /**
- * @property {object} credit {text?, href?} from the guest
+ * One credit from the guest: its text, or its logo (Cesium's comes as
+ * `{img, href}` with no text, celestiary#416), as a link when it has one.
+ *
+ * @property {object} credit {text?, img?, href?} from the guest
  * @return {ReactElement}
  */
 export function CreditText({credit}) {
-  const text = String(credit?.text ?? credit?.href ?? '')
   const href = safeHref(credit?.href)
+  const img = credit?.text ? null : safeImageSrc(credit?.img)
+  const content = img ?
+    <img src={img} alt={href ? new URL(href).hostname : 'credit'} style={{height: '1em', verticalAlign: 'middle'}}/> :
+    String(credit?.text ?? '')
   return href ?
-    <Link href={href} target='_blank' rel='noopener noreferrer' color='inherit'>{text}</Link> :
-    <>{text}</>
+    <Link href={href} target='_blank' rel='noopener noreferrer' color='inherit'>{content}</Link> :
+    <>{content}</>
+}
+
+
+/**
+ * A logo's source from the guest: an https image or a data-URI image, nothing
+ * else (no script-bearing scheme, no plain-http mixed content).
+ *
+ * @param {*} src
+ * @return {?string}
+ */
+export function safeImageSrc(src) {
+  if (typeof src !== 'string') {
+    return null
+  }
+  if (/^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/.test(src)) {
+    return src
+  }
+  try {
+    const url = new URL(src)
+    return url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 

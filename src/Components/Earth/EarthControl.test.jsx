@@ -2,7 +2,7 @@ import React from 'react'
 import {act, fireEvent, render, screen} from '@testing-library/react'
 import useStore from '../../store/useStore'
 import ShareMock from '../../ShareMock'
-import EarthCredits, {safeHref} from './EarthCredits'
+import EarthCredits, {safeHref, safeImageSrc} from './EarthCredits'
 import EarthControl, {EARTH_LAYERS_SEEN_KEY} from './EarthControl'
 
 
@@ -91,6 +91,23 @@ describe('Components/Earth/EarthCredits', () => {
     expect(screen.getByTestId('earth-credits')).toHaveTextContent('© OpenStreetMap contributors · Cesium')
     act(() => viewer.setEarthShown(false))
     expect(screen.queryByTestId('earth-credits')).toBeNull()
+  })
+
+  it('shows a logo-only credit as its logo, linked', () => {
+    const cesium = {img: 'data:image/png;base64,AAAA', href: 'https://cesium.com/'}
+    act(() => useStore.setState({viewer: fakeViewer({available: true, shown: true, credits: [OSM, cesium]})}))
+    render(<ShareMock><EarthCredits/></ShareMock>)
+    const logo = screen.getByRole('img', {name: 'cesium.com'})
+    expect(logo).toHaveAttribute('src', cesium.img)
+    expect(logo.closest('a')).toHaveAttribute('href', 'https://cesium.com/')
+    expect(screen.getByTestId('earth-credits')).not.toHaveTextContent('https://cesium.com')
+  })
+
+  it('takes only https or data-URI images as logos', () => {
+    expect(safeImageSrc('https://cesium.com/logo.png')).toBe('https://cesium.com/logo.png')
+    expect(safeImageSrc('http://cesium.com/logo.png')).toBeNull()
+    expect(safeImageSrc('javascript:alert(1)')).toBeNull()
+    expect(safeImageSrc('data:text/html,<script>')).toBeNull()
   })
 
   it('follows only http(s) links from the guest', () => {
