@@ -378,24 +378,97 @@ export function sessionsDrawerWidthOf(state) {
 }
 
 
-/** A desktop Sessions drawer row (a group's header, a model), from the mocks; a phone's is TOUCH_TARGET */
+/** A desktop drawer row (the Apps drawer's rows, which take it), from the mocks; a phone's is TOUCH_TARGET */
 export const SESSIONS_ROW_HEIGHT = 28
 
 
 /**
- * How far a session's own rows (its models, Add model) are indented under
- * it, from the mocks. Group headers and session rows themselves start at
- * New's and Search's edge (Follow-up I, #2506).
+ * The Sessions drawer's type and spacing, from the mocks' Sessions drawer
+ * (interface-shell.md "Follow-up O", #2520, has the table and each value's
+ * token): `Main.dc.html` for a desktop, `Mobile.dc.html` for a phone, whose
+ * rows are all TOUCH_TARGET tall. Sizes are px. The theme's type scale is
+ * one 16px size, so the mocks' 13px, 14px and 12px text has no token: these
+ * are the shell's own, here rather than in the drawer's `sx`.
+ *
+ * Where the owner decided against the mock in Follow-up I (#2506) the
+ * decision stands: session rows start at the list's edge (the phone mock
+ * indents them), model rows keep their light, italic, secondary name, and
+ * the drawer resizes. Group headings take the mock's caret on the left.
  */
-export const SESSIONS_ROW_INDENT = 20
+const SESSIONS_METRICS_DESKTOP = Object.freeze({
+  // Text: the mock's body, 13px on 20px; the title medium weight.
+  textSize: 13,
+  lineHeight: 20,
+  titleSize: 13,
+  titleLineHeight: 20,
+  // A group heading's and a count's text.
+  smallTextSize: 12,
+  // The header: its title 12px in (BAR_INSET and this).
+  titlePadStart: 8,
+  // The list: 8px at the sides, 6px above, 8px below, 2px between rows.
+  listPadX: 8,
+  listPadTop: 6,
+  listPadBottom: 8,
+  rowGap: 2,
+  // New and Search: 28px rows, an 18px icon 6px in, 8px to the label.
+  actionRowHeight: 28,
+  actionPadStart: 6,
+  actionPadEnd: 8,
+  actionGap: 8,
+  actionIconSize: 18,
+  searchGapBelow: 4,
+  // A group heading: 26px, its 16px caret 2px in, 2px to the name.
+  groupRowHeight: 26,
+  groupPadStart: 2,
+  groupPadEnd: 8,
+  groupGap: 2,
+  caretSize: 16,
+  // A session: 28px, 8px at the sides, 8px to its count.
+  sessionRowHeight: 28,
+  sessionPadX: 8,
+  sessionGap: 8,
+  // Its count: a 12px box, 1px, then the number.
+  countIconSize: 12,
+  countGap: 1,
+  // A session's models and Add model: 26px, 22px in, a 14px icon, 6px to the name.
+  modelRowHeight: 26,
+  modelPadStart: 22,
+  modelGap: 6,
+  modelIconSize: 14,
+})
+const SESSIONS_METRICS_PHONE = Object.freeze({
+  ...SESSIONS_METRICS_DESKTOP,
+  textSize: 14,
+  titleSize: 16,
+  titleLineHeight: 24,
+  // The phone mock's 16px, with the bar's own BAR_INSET.
+  titlePadStart: 12,
+  listPadTop: 0,
+  actionRowHeight: TOUCH_TARGET,
+  actionIconSize: ICON_SIZE_MENU_PHONE,
+  groupRowHeight: TOUCH_TARGET,
+  caretSize: 18,
+  sessionRowHeight: TOUCH_TARGET,
+  sessionPadX: 12,
+  modelRowHeight: TOUCH_TARGET,
+  modelPadStart: 40,
+  modelGap: 8,
+  modelIconSize: 16,
+})
+
+
+/**
+ * @param {boolean} isMobile
+ * @return {object} the Sessions drawer's type and spacing for the form
+ *   factor (see SESSIONS_METRICS_DESKTOP's comment)
+ */
+export function sessionsDrawerMetrics(isMobile) {
+  return isMobile ? SESSIONS_METRICS_PHONE : SESSIONS_METRICS_DESKTOP
+}
 
 
 /** The Sessions drawer's menus' width (a group's or a row's More, the Bldrs mark), as the bars' menus */
 export const DRAWER_MENU_WIDTH = 220
-
-
-/** The gap around the Sessions drawer's search field, above and below it */
-export const SESSIONS_SEARCH_PAD = 4
 
 
 /**

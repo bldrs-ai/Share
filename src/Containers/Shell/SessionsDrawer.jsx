@@ -4,8 +4,10 @@ import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typ
 import {useTheme} from '@mui/material/styles'
 import {
   Add as AddIcon,
-  ExpandLess as ExpandLessIcon,
-  ExpandMore as ExpandMoreIcon,
+  // A group's caret, on the left of its name as the mocks draw it
+  // (Follow-up O, #2520): right while collapsed, down while expanded.
+  ChevronRight as CaretCollapsedIcon,
+  ExpandMore as CaretExpandedIcon,
   MoreVert as MoreVertIcon,
   Search as SearchIcon,
   // A model's icon (Follow-up I, #2506): the box the mocks draw for a model
@@ -59,11 +61,9 @@ import {
   SESSIONS_DRAWER_WIDTH,
   SESSIONS_DRAWER_WIDTH_MAX,
   SESSIONS_DRAWER_WIDTH_MIN,
-  SESSIONS_ROW_HEIGHT,
-  SESSIONS_ROW_INDENT,
-  SESSIONS_SEARCH_PAD,
   TOP_BAR_HEIGHT_DESKTOP,
   TOUCH_TARGET,
+  sessionsDrawerMetrics,
   sessionsDrawerWidthOf,
 } from './shellLayout'
 
@@ -303,7 +303,8 @@ function OpenSessionsDrawer() {
   // Where each session sits whatever the search shows: New places its
   // session by the open one's, which a search may have filtered out.
   const placed = query.trim() === '' ? groups : groupSessionsByProject(grouping)
-  const rowHeight = isMobile ? TOUCH_TARGET : SESSIONS_ROW_HEIGHT
+  // Every size and space in the drawer (Follow-up O, #2520).
+  const metrics = sessionsDrawerMetrics(isMobile)
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   const menuItemSx = isMobile ? {minHeight: TOUCH_TARGET} : {}
 
@@ -487,8 +488,9 @@ function OpenSessionsDrawer() {
           label={row.label}
           onClick={() => (row.kind === 'session' ? openSession(row.session) : openModel(row.model.path))}
           isCurrent={isCurrent}
-          height={rowHeight}
-          detail={<ModelCount count={count}/>}
+          metrics={metrics}
+          kind='session'
+          detail={<ModelCount count={count} metrics={metrics}/>}
           data-testid='SessionsDrawer-Session'
           data-model-only={row.kind === 'model' ? 'true' : undefined}
           end={
@@ -537,13 +539,15 @@ function OpenSessionsDrawer() {
             <DrawerRow
               key={model.modelRoute ?? model.path}
               label={modelNameOf(model)}
-              icon={<ModelIcon fontSize='small'/>}
+              // The name's colour (it inherits the row's) at a size matched
+              // to the text, so it weighs what the light name does (#2520).
+              icon={<ModelIcon sx={{fontSize: metrics.modelIconSize}} data-testid='SessionsDrawer-ModelIcon'/>}
               onClick={isOnScreen ? undefined : () => showSessionModel(model)}
               isCurrent={isOnScreen}
               isMarkOnly
               isSubdued
-              height={rowHeight}
-              indent={1}
+              metrics={metrics}
+              kind='model'
               data-testid='SessionsDrawer-SessionModel'
             />
           )
@@ -551,10 +555,10 @@ function OpenSessionsDrawer() {
         {isOpenSession && isOpenEnabled && !groups.isSearching && (
           <DrawerRow
             label='Add model'
-            icon={<AddIcon fontSize='small'/>}
+            icon={<AddIcon sx={{fontSize: metrics.modelIconSize}}/>}
             onClick={addModel}
-            height={rowHeight}
-            indent={1}
+            metrics={metrics}
+            kind='model'
             isSecondary
             data-testid='SessionsDrawer-AddModel'
           />
@@ -603,7 +607,13 @@ function OpenSessionsDrawer() {
         <Typography
           variant='body1'
           component='h2'
-          sx={{fontWeight: 500, pl: 1, flexGrow: 1}}
+          sx={{
+            fontWeight: theme.typography.fontWeightMedium,
+            fontSize: metrics.titleSize,
+            lineHeight: `${metrics.titleLineHeight}px`,
+            pl: `${metrics.titlePadStart}px`,
+            flexGrow: 1,
+          }}
           noWrap
           data-testid='SessionsDrawer-Title'
         >
@@ -619,38 +629,69 @@ function OpenSessionsDrawer() {
           <ViewSidebarIcon className='icon-share'/>
         </ShellIconButton>
       </Stack>
-      <Box sx={{flexShrink: 0, px: 0.5, pt: `${SESSIONS_SEARCH_PAD}px`}} data-testid='SessionsDrawer-Top'>
+      <Stack
+        sx={{
+          flexShrink: 0,
+          gap: `${metrics.rowGap}px`,
+          px: `${metrics.listPadX}px`,
+          pt: `${metrics.listPadTop}px`,
+          pb: `${metrics.searchGapBelow}px`,
+        }}
+        data-testid='SessionsDrawer-Top'
+      >
         {isAssistOn && (
           <DrawerRow
             label='New'
             aria-label='New session'
-            icon={<AddIcon fontSize='small'/>}
+            icon={<AddIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>}
             onClick={newSession}
             disabled={!saved.modelRoute || !saved.scope || saved.isUndoPending}
-            height={rowHeight}
+            metrics={metrics}
+            kind='action'
             data-testid='SessionsDrawer-New'
           />
         )}
-        <Stack direction='row' alignItems='center' sx={{height: rowHeight, px: 1, gap: 1}}>
-          <SearchIcon fontSize='small' color='action'/>
+        <Stack
+          direction='row'
+          alignItems='center'
+          sx={{
+            height: metrics.actionRowHeight,
+            pl: `${metrics.actionPadStart}px`,
+            pr: `${metrics.actionPadEnd}px`,
+            gap: `${metrics.actionGap}px`,
+          }}
+          data-testid='SessionsDrawer-SearchRow'
+        >
+          <SearchIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>
           <InputBase
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder='Search'
             inputProps={{'aria-label': 'Search sessions', 'data-testid': 'SessionsDrawer-Search'}}
-            sx={{flexGrow: 1, height: rowHeight, fontSize: 'body2.fontSize'}}
+            sx={{flexGrow: 1, height: metrics.actionRowHeight, fontSize: metrics.textSize, lineHeight: `${metrics.lineHeight}px`}}
           />
         </Stack>
-      </Box>
-      <Box sx={{flexGrow: 1, minHeight: 0, overflowY: 'auto', px: 0.5}} data-testid='SessionsDrawer-List'>
+      </Stack>
+      <Stack
+        sx={{
+          flexGrow: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          gap: `${metrics.rowGap}px`,
+          px: `${metrics.listPadX}px`,
+          pb: `${metrics.listPadBottom}px`,
+        }}
+        data-testid='SessionsDrawer-List'
+      >
         {workspaceProjects.length === 0 && !groups.isSearching && (
           // Each project's More menu has New project, which leaves no way
           // to make the first one: this row is that way.
           <DrawerRow
             label='New project'
-            icon={<AddIcon fontSize='small'/>}
+            icon={<AddIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>}
             onClick={() => setIsNewProjectOpen(true)}
-            height={rowHeight}
+            metrics={metrics}
+            kind='action'
             isSecondary
             data-testid='SessionsDrawer-NewProject'
           />
@@ -662,7 +703,7 @@ function OpenSessionsDrawer() {
             isExpanded={isExpanded}
             isSearching={groups.isSearching}
             onToggle={() => toggleWorkspaceProjectExpanded(project.id)}
-            height={rowHeight}
+            metrics={metrics}
             buttonSize={buttonSize}
             testId={`SessionsDrawer-Project-${project.id}`}
             menu={(onClose) => [
@@ -702,7 +743,12 @@ function OpenSessionsDrawer() {
                 variant='body2'
                 color='text.secondary'
                 noWrap
-                sx={{height: rowHeight, lineHeight: `${rowHeight}px`, px: 1}}
+                sx={{
+                  height: metrics.sessionRowHeight,
+                  lineHeight: `${metrics.sessionRowHeight}px`,
+                  fontSize: metrics.textSize,
+                  px: `${metrics.sessionPadX}px`,
+                }}
                 data-testid='SessionsDrawer-ProjectEmpty'
               >
                 No sessions yet.
@@ -716,7 +762,7 @@ function OpenSessionsDrawer() {
             isExpanded={groups.recents.isExpanded}
             isSearching={groups.isSearching}
             onToggle={() => setIsRecentsCollapsed(!isRecentsCollapsed)}
-            height={rowHeight}
+            metrics={metrics}
             buttonSize={buttonSize}
             testId='SessionsDrawer-Recents'
           >
@@ -724,16 +770,26 @@ function OpenSessionsDrawer() {
           </Group>
         )}
         {groups.isSearching && groups.isEmpty && (
-          <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}} data-testid='SessionsDrawer-NoMatch'>
+          <Typography
+            variant='body2'
+            color='text.secondary'
+            sx={{px: `${metrics.sessionPadX}px`, py: 1, fontSize: metrics.textSize}}
+            data-testid='SessionsDrawer-NoMatch'
+          >
             No sessions match.
           </Typography>
         )}
         {!groups.isSearching && groups.isEmpty && workspaceProjects.length === 0 && (
-          <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}} data-testid='SessionsDrawer-Empty'>
+          <Typography
+            variant='body2'
+            color='text.secondary'
+            sx={{px: `${metrics.sessionPadX}px`, py: 1, fontSize: metrics.textSize}}
+            data-testid='SessionsDrawer-Empty'
+          >
             No sessions yet.
           </Typography>
         )}
-      </Box>
+      </Stack>
       <Stack
         direction='row'
         alignItems='center'
@@ -768,13 +824,15 @@ function OpenSessionsDrawer() {
 
 
 /**
- * A session's model count, at the right of its row: the number and a small
- * model icon, read as "2 models".
+ * A session's model count, at the right of its row: a small model icon and
+ * the number, read as "2 models". The icon first, as the mocks draw it, in
+ * the number's colour and at its size (Follow-up O, #2520).
  *
  * @property {number} count How many models the session holds
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
  * @return {ReactElement}
  */
-function ModelCount({count}) {
+function ModelCount({count, metrics}) {
   return (
     <Stack
       direction='row'
@@ -782,43 +840,48 @@ function ModelCount({count}) {
       component='span'
       aria-label={count === 1 ? '1 model' : `${count} models`}
       role='img'
-      sx={{gap: 0.25, flexShrink: 0, color: 'text.secondary'}}
+      sx={{gap: `${metrics.countGap}px`, flexShrink: 0, color: 'text.secondary'}}
       data-testid='SessionsDrawer-ModelCount'
     >
-      <Typography variant='caption' component='span' sx={{fontVariantNumeric: 'tabular-nums'}} aria-hidden>
+      <ModelIcon sx={{fontSize: metrics.countIconSize}} aria-hidden data-testid='SessionsDrawer-CountIcon'/>
+      <Typography
+        component='span'
+        sx={{fontSize: metrics.smallTextSize, lineHeight: `${metrics.lineHeight}px`, fontVariantNumeric: 'tabular-nums'}}
+        aria-hidden
+      >
         {count}
       </Typography>
-      <ModelIcon sx={{fontSize: 'caption.fontSize'}} aria-hidden/>
     </Stack>
   )
 }
 
 
 /**
- * A group: its header (the collapse button, which is the uppercase label
- * with its chevron at the right, and a More menu when it has one) and, while
- * expanded, its rows. The label starts at New's and Search's left edge, as
- * the session rows under it do (Follow-up I, #2506): the chevron sits after
- * it, beside the menu, so it adds no indent. While a
- * search is on every group shown is expanded (groupByProject.js), so
- * the collapse button is disabled then rather than doing nothing.
+ * A group: its header (the collapse button, which is the caret then the
+ * uppercase name, and a More menu when it has one) and, while expanded, its
+ * rows. The caret is on the left of the name, as the mocks draw it
+ * (Follow-up O, #2520; Follow-up I had it after the name): right while
+ * collapsed, down while expanded. While a search is on every group shown is
+ * expanded (groupByProject.js), so the collapse button is disabled then
+ * rather than doing nothing.
  *
  * @property {string} name The group's label: a project's name, or Recents
  * @property {boolean} isExpanded Whether its rows are shown
  * @property {boolean} isSearching Whether a search is on
  * @property {Function} onToggle Collapses or expands it
- * @property {number} height A row's height
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
  * @property {number} buttonSize An icon button's size
  * @property {string} testId Its data-testid, and its controls' prefix
  * @property {Function} [menu] `(onClose) => MenuItems`, for a More menu
  * @property {ReactElement} children The rows
  * @return {ReactElement}
  */
-function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, testId, menu, children}) {
+function Group({name, isExpanded, isSearching, onToggle, metrics, buttonSize, testId, menu, children}) {
   const theme = useTheme()
+  const Caret = isExpanded ? CaretExpandedIcon : CaretCollapsedIcon
   return (
-    <Box role='group' aria-label={name} data-testid={testId}>
-      <Stack direction='row' alignItems='center' sx={{height, mt: 0.5}}>
+    <Stack role='group' aria-label={name} sx={{gap: `${metrics.rowGap}px`}} data-testid={testId}>
+      <Stack direction='row' alignItems='center' sx={{height: metrics.groupRowHeight}}>
         <ButtonBase
           onClick={onToggle}
           disabled={isSearching}
@@ -830,8 +893,9 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
             'minWidth': 0,
             'height': '100%',
             'justifyContent': 'flex-start',
-            'gap': 0.5,
-            'px': 1,
+            'gap': `${metrics.groupGap}px`,
+            'pl': `${metrics.groupPadStart}px`,
+            'pr': `${metrics.groupPadEnd}px`,
             'borderRadius': `${theme.shape.borderRadius}px`,
             'color': 'text.secondary',
             '&:hover': {backgroundColor: theme.palette.action.hover},
@@ -839,21 +903,28 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
           }}
           data-testid={`${testId}-Toggle`}
         >
+          <Caret sx={{fontSize: metrics.caretSize, flexShrink: 0}} data-testid='SessionsDrawer-GroupCaret'/>
           <Typography
-            variant='overline'
-            color='text.secondary'
+            component='span'
             noWrap
-            sx={{flex: '1 1 auto', minWidth: 0, textAlign: 'left'}}
+            sx={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              textAlign: 'left',
+              textTransform: 'uppercase',
+              fontSize: metrics.smallTextSize,
+              lineHeight: `${metrics.lineHeight}px`,
+              color: 'text.secondary',
+            }}
             data-testid='SessionsDrawer-GroupLabel'
           >
             {name}
           </Typography>
-          {isExpanded ? <ExpandLessIcon fontSize='small'/> : <ExpandMoreIcon fontSize='small'/>}
         </ButtonBase>
         {menu && <RowMenu label={`More for ${name}`} buttonSize={buttonSize} items={menu} testId={`${testId}-More`}/>}
       </Stack>
       {isExpanded && children}
-    </Box>
+    </Stack>
   )
 }
 
@@ -863,19 +934,21 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
  * add one), and beside it, not inside it, the row's own controls. A row
  * with no action (the model on screen, under its session) is the same
  * layout without the button: no hover, no pointer, not in the tab order.
+ * Its height, padding and gap are its kind's (Follow-up O, #2520).
  *
  * @property {string} label What the row says
  * @property {ReactElement} [icon] Before the label; a session row has none
  * @property {Function} [onClick] The row's action; none for a row that is
  *   only a mark
- * @property {number} height The row's height
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
+ * @property {string} kind 'action' (New, New project), 'session' (a
+ *   session, at the list's edge) or 'model' (a session's models and Add
+ *   model, indented under it)
  * @property {boolean} [isCurrent] The session open, or the model on screen:
  *   the selected wash, medium weight and `aria-current`
  * @property {boolean} [isMarkOnly] Marked current by weight and
  *   `aria-current` only, not the wash: a model under the open session, whose
  *   row already has it
- * @property {number} [indent] Levels in from New's and Search's edge: 0 a
- *   session, 1 its models and Add model
  * @property {boolean} [isSecondary] An action row (New project, Add model)
  * @property {boolean} [isSubdued] A part of a session (its models): light,
  *   italic, the secondary text colour, whether current or not
@@ -884,7 +957,7 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
  * @return {ReactElement}
  */
 function DrawerRow({
-  label, icon, onClick, height, isCurrent = false, isMarkOnly = false, indent = 0, isSecondary = false,
+  label, icon, onClick, metrics, kind, isCurrent = false, isMarkOnly = false, isSecondary = false,
   isSubdued = false, end, detail, ...props
 }) {
   const theme = useTheme()
@@ -895,6 +968,11 @@ function DrawerRow({
   } else if (isCurrent) {
     fontWeight = theme.typography.fontWeightMedium
   }
+  const box = {
+    action: {height: metrics.actionRowHeight, pl: metrics.actionPadStart, pr: metrics.actionPadEnd, gap: metrics.actionGap},
+    session: {height: metrics.sessionRowHeight, pl: metrics.sessionPadX, pr: metrics.sessionPadX, gap: metrics.sessionGap},
+    model: {height: metrics.modelRowHeight, pl: metrics.modelPadStart, pr: metrics.sessionPadX, gap: metrics.modelGap},
+  }[kind]
   const content = (
     <>
       {icon}
@@ -904,6 +982,8 @@ function DrawerRow({
         sx={{
           fontWeight,
           fontStyle: isSubdued ? 'italic' : undefined,
+          fontSize: metrics.textSize,
+          lineHeight: `${metrics.lineHeight}px`,
           flex: '1 1 auto',
           minWidth: 0,
           textAlign: 'left',
@@ -922,8 +1002,9 @@ function DrawerRow({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'flex-start',
-    gap: 1,
-    px: 1,
+    gap: `${box.gap}px`,
+    pl: `${box.pl}px`,
+    pr: `${box.pr}px`,
     borderRadius: `${theme.shape.borderRadius}px`,
     color: (isSecondary || isSubdued) ? 'text.secondary' : 'text.primary',
   }
@@ -932,10 +1013,8 @@ function DrawerRow({
       direction='row'
       alignItems='center'
       sx={{
-        height,
-        // A session starts at New's and Search's edge, as its group's
-        // header does (Follow-up I); its models one indent in.
-        pl: `${SESSIONS_ROW_INDENT * indent}px`,
+        height: box.height,
+        flexShrink: 0,
         borderRadius: `${theme.shape.borderRadius}px`,
         backgroundColor: isWashed ? theme.palette.secondary.selected : 'transparent',
       }}
@@ -1061,9 +1140,13 @@ function useSavedChats(isAssistOn, currentModelPath) {
     .filter((session) => session.summary !== null || session.key === currentKey)
     .map((session) => (session.key === currentKey ? {...session, summary: live} : session))
   if (currentKey !== null && !sessions.some((session) => session.key === currentKey)) {
-    // Not stored yet (a model's first chat before anything is in it).
-    sessions.unshift({
-      key: currentKey, modelRoute, path: currentModelPath, summary: live, updatedAt: Date.now(),
+    // Not stored yet (a model's first chat before anything is in it). It
+    // has never changed, so it has no time to be listed by: it takes its
+    // model's row's place (groupByProject.js `isUnsaved`), rather than the
+    // top it had when it was stamped with the time it was opened, which
+    // moved a model to the top for only being looked at (#2520).
+    sessions.push({
+      key: currentKey, modelRoute, path: currentModelPath, summary: live, isUnsaved: true,
       models: [{modelRoute, path: currentModelPath}], lastModelRoute: modelRoute,
     })
   }

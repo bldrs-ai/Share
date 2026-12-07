@@ -13,7 +13,9 @@ import {
   SESSIONS_DRAWER_WIDTH_MAX,
   SESSIONS_DRAWER_WIDTH_MIN,
   RESIZE_STEP,
+  TOUCH_TARGET,
   appsDrawerWidthOf,
+  sessionsDrawerMetrics,
   sessionsDrawerWidthOf,
 } from './shellLayout'
 
@@ -55,5 +57,38 @@ describe('shellLayout drawer widths (Follow-up I, #2506)', () => {
     expect(sessionsDrawerWidthOf(stateWith({[PANEL_COLUMN_SESSIONS]: 9000}))).toBe(SESSIONS_DRAWER_WIDTH_MAX)
     expect(appsDrawerWidthOf(stateWith({[PANEL_COLUMN_APPS]: 10}))).toBe(APPS_DRAWER_WIDTH_MIN)
     expect(appsDrawerWidthOf(stateWith({[PANEL_COLUMN_APPS]: 9000}))).toBe(APPS_DRAWER_WIDTH_MAX)
+  })
+})
+
+
+describe('shellLayout Sessions drawer metrics (Follow-up O, #2520)', () => {
+  const ROWS = ['actionRowHeight', 'groupRowHeight', 'sessionRowHeight', 'modelRowHeight']
+
+  it('gives every phone row at least a touch target', () => {
+    const phone = sessionsDrawerMetrics(true)
+    for (const row of ROWS) {
+      expect(phone[row]).toBeGreaterThanOrEqual(TOUCH_TARGET)
+    }
+  })
+
+  it('takes the mocks\' smaller type on a desktop, under the theme\'s one 16px size', () => {
+    const desktop = sessionsDrawerMetrics(false)
+    const phone = sessionsDrawerMetrics(true)
+    // eslint-disable-next-line no-magic-numbers
+    expect([desktop.textSize, desktop.titleSize, desktop.smallTextSize]).toEqual([13, 13, 12])
+    // eslint-disable-next-line no-magic-numbers
+    expect([phone.textSize, phone.titleSize, phone.smallTextSize]).toEqual([14, 16, 12])
+    // A model's icon is no bigger than its name's line, so it weighs what the name does.
+    for (const metrics of [desktop, phone]) {
+      expect(metrics.modelIconSize).toBeLessThanOrEqual(metrics.lineHeight)
+      expect(metrics.countIconSize).toBe(metrics.smallTextSize)
+    }
+  })
+
+  it('indents a session\'s models past its own text, and puts a group\'s caret before its name', () => {
+    for (const metrics of [sessionsDrawerMetrics(false), sessionsDrawerMetrics(true)]) {
+      expect(metrics.modelPadStart).toBeGreaterThan(metrics.sessionPadX)
+      expect(metrics.groupPadStart + metrics.caretSize).toBeLessThan(metrics.modelPadStart)
+    }
   })
 })
