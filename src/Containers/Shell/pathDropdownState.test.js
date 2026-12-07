@@ -12,8 +12,10 @@ import {
   pathScopeOf,
   pathTreeRoot,
   searchHits,
+  searchSelectionIds,
   setPathMode,
   togglePathScope,
+  treeFilter,
 } from './pathDropdownState'
 
 
@@ -35,10 +37,12 @@ describe('Shell/pathDropdownState', () => {
     expect(pathDropdownMode({...both, isSearchEnabled: false, isNavTreeEnabled: false})).toBeNull()
   })
 
-  it('opens a desktop on the results and a phone on the tree, falling back to the other', () => {
-    expect(openingPathMode(ON, false)).toBe(PATH_MODE_LIST)
+  // Break-it: put #2517's desktop list back (Follow-up Q, #2522).
+  it('opens on the tree on a desktop and a phone, falling back to the list', () => {
+    expect(openingPathMode(ON, false)).toBe(PATH_MODE_TREE)
     expect(openingPathMode(ON, true)).toBe(PATH_MODE_TREE)
     expect(openingPathMode({isSearchEnabled: false, isNavTreeEnabled: true}, false)).toBe(PATH_MODE_TREE)
+    expect(openingPathMode({isSearchEnabled: true, isNavTreeEnabled: false}, false)).toBe(PATH_MODE_LIST)
     expect(openingPathMode({isSearchEnabled: true, isNavTreeEnabled: false}, true)).toBe(PATH_MODE_LIST)
     expect(openingPathMode({isSearchEnabled: false, isNavTreeEnabled: false}, true)).toBeNull()
   })
@@ -107,12 +111,12 @@ describe('Shell/pathDropdownState', () => {
     it('opens on the crumb used, switches on the other, and closes on the same again', () => {
       const state = store({selectedAnchorIds: ['396']})
       togglePathScope(state, PATH_SCOPE_MODEL, false)
-      expect(pathDropdownMode(state)).toBe(PATH_MODE_LIST)
+      expect(pathDropdownMode(state)).toBe(PATH_MODE_TREE)
       expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_MODEL, key: null})
       // The other crumb switches scope, keeping the mode.
-      setPathMode(state, PATH_MODE_TREE)
+      setPathMode(state, PATH_MODE_LIST)
       togglePathScope(state, PATH_SCOPE_ELEMENT, false)
-      expect(pathDropdownMode(state)).toBe(PATH_MODE_TREE)
+      expect(pathDropdownMode(state)).toBe(PATH_MODE_LIST)
       expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
       togglePathScope(state, PATH_SCOPE_ELEMENT, false)
       expect(pathDropdownMode(state)).toBeNull()
@@ -232,6 +236,78 @@ describe('Shell/pathDropdownState', () => {
       expect(searchHits({searchIndex, query: 'x', rootElement, elementTypesMap, scopeKey: '999'})).toEqual([])
       expect(searchHits({searchIndex, query: 'x', rootElement, elementTypesMap}).map((hit) => hit.id))
         .toEqual([154, 396, 7])
+    })
+
+    // #2519: what Enter selects is what the list shows, from the same rule.
+    describe('searchSelectionIds', () => {
+      // Break-it: return searchIndex.search(query) in every scope (#2517's
+      // Enter), and the element's selection holds 154 and 7.
+      it('in an element\'s scope selects exactly the ids its list shows', () => {
+        const searchIndex = {search: () => [154, 396, 7]}
+        for (const scopeKey of ['396', '154', '999']) {
+          const listed = searchHits({searchIndex, query: 'x', rootElement, elementTypesMap, scopeKey})
+          expect(searchSelectionIds({searchIndex, query: 'x', rootElement, scopeKey}))
+            .toEqual(listed.map((hit) => hit.id))
+        }
+        expect(searchSelectionIds({searchIndex, query: 'x', rootElement, scopeKey: '396'})).toEqual([396])
+        expect(searchSelectionIds({searchIndex, query: 'x', rootElement, scopeKey: '999'})).toEqual([])
+      })
+
+      // Break-it: filter the model's scope through the tree too, and 7 (an
+      // id the tree doesn't hold) drops out of a search that always had it.
+      it('in the model\'s scope, the default, is the index\'s own result, unchanged', () => {
+        const searchIndex = {search: jest.fn(() => [154, 396, 7])}
+        expect(searchSelectionIds({searchIndex, query: 'x', rootElement})).toEqual([154, 396, 7])
+        expect(searchSelectionIds({searchIndex, query: 'x', rootElement, scopeKey: null})).toEqual([154, 396, 7])
+        expect(searchIndex.search).toHaveBeenCalledWith('x')
+      })
+
+      it('selects a STEP id once when the scope holds several of its occurrences', () => {
+        const nut = (parent) => ({expressID: 30, type: 'PART', occurrencePath: [10, parent, 30], children: []})
+        const bracket = (id) => ({expressID: id, type: 'ASSEMBLY', occurrencePath: [10, id], children: [nut(id)]})
+        const sub = {expressID: 10, type: 'ASSEMBLY', occurrencePath: [10], children: [bracket(20), bracket(21)]}
+        const step = {expressID: 1, type: 'ASSEMBLY', children: [sub]}
+        const searchIndex = {search: () => [30]}
+        expect(searchHits({searchIndex, query: 'nut', rootElement: step, elementTypesMap: [], scopeKey: 'o:10'}))
+          .toHaveLength(2)
+        expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10'})).toEqual([30])
+        expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})).toEqual([30])
+      })
+    })
+
+    // Follow-up Q (#2522): the tree as typing leaves it.
+    describe('treeFilter', () => {
+      const wall = {expressID: 400, type: 'IFCWALL', Name: {value: 'Wall'}, children: []}
+      const level = {...storey, children: [together, wall]}
+      const tree = {...rootElement, children: [level]}
+      const types = [...elementTypesMap, {name: 'IFCWALL', elements: [{expressID: 400}]}]
+
+      // Break-it: keep a node with no hit under it, and Wall stays.
+      it('keeps the hits and the nodes down to them, opened, and leaves the tree as it was', () => {
+        const hits = searchHits({searchIndex: {search: () => [396]}, query: 'x', rootElement: tree, elementTypesMap: types})
+        const filtered = treeFilter({hits, treeRoot: tree, elementTypesMap: types})
+        expect(filtered.root.expressID).toBe(89)
+        expect(filtered.root.children.map((n) => n.expressID)).toEqual([154])
+        expect(filtered.root.children[0].children).toEqual([{...together, children: []}])
+        expect(filtered.expandedIds.sort()).toEqual(['154', '89', 'IFCBUILDINGELEMENTPROXY'])
+        expect(filtered.types).toEqual([{name: 'IFCBUILDINGELEMENTPROXY', elements: [{expressID: 396}]}])
+        expect(level.children).toEqual([together, wall])
+      })
+
+      it('keeps a container hit with only its hit children, and is null without hits', () => {
+        const hits = searchHits({searchIndex: {search: () => [154]}, query: 'x', rootElement: tree, elementTypesMap: types})
+        const filtered = treeFilter({hits, treeRoot: tree, elementTypesMap: types})
+        expect(filtered.root.children[0].children).toEqual([])
+        expect(treeFilter({hits: [], treeRoot: tree, elementTypesMap: types})).toBeNull()
+      })
+
+      it('keeps only what is under the tree\'s root', () => {
+        const hits = searchHits({
+          searchIndex: {search: () => [400, 396]}, query: 'x', rootElement: tree, elementTypesMap: types, scopeKey: '396'})
+        const filtered = treeFilter({hits, treeRoot: together, elementTypesMap: types})
+        expect(filtered.root.expressID).toBe(396)
+        expect(filtered.types.map((t) => t.name)).toEqual(['IFCBUILDINGELEMENTPROXY'])
+      })
     })
 
     it('selects hits by the picked anchors, else the selected elements', () => {

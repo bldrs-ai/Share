@@ -89,6 +89,34 @@ describe('CadView: one view-terms step for a load and a return', () => {
 
 
 /**
+ * A search's scope (`&in=`, #2519) is a term of the step's first one, the
+ * query's: read where the query is read, in applySearchQuery, which a load
+ * and a return reach through applyViewTerms (above) and a search within the
+ * model through onSearchParams. Read anywhere else, a cold link, a load and
+ * a return could select different things for the same URL.
+ */
+describe('CadView: a search\'s scope is read with its query', () => {
+  // Break-it: drop readSearchTerms from applySearchQuery (the scope then
+  // never applies; a link's recipient sees the whole model's matches).
+  it('applySearchQuery reads it and selects through the one rule', () => {
+    const body = bodyOf('applySearchQuery')
+    expect(calls(body, 'readSearchTerms')).toBe(true)
+    expect(calls(body, 'searchSelectionIds')).toBe(true)
+  })
+
+  // Break-it: read the scope in resumeSession or onViewerInternal too.
+  it('is read nowhere else in CadView', () => {
+    expect(SOURCE.match(/\breadSearchTerms\(/g)).toHaveLength(1)
+    expect(SOURCE).not.toMatch(/\bSEARCH_SCOPE_PARAM\b/)
+  })
+
+  it('a search within the model reaches the same function', () => {
+    expect(calls(bodyOf('onSearchParams'), 'applySearchQuery')).toBe(true)
+  })
+})
+
+
+/**
  * The other half of the step (store/modelSwitch.js, "Effects across a model
  * switch"; codex on #2445, rounds 4 and 5): CadView's effects that react to
  * the URL act only on a change within the model, so on a switch the step
