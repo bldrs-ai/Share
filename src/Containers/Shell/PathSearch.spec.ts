@@ -172,10 +172,15 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
       } else {
         await expect(field).toBeFocused()
       }
+      // Collapsed to the model's root first: the home model's storey holds
+      // only the Togethers, so its expanded tree would already show them all,
+      // filtered or not. The filter's own expansion is what shows them here.
+      await dropdown.getByTestId('NavTreeNodeToggle').first().click()
+      await expect.poll(() => treeRows(page)).toEqual(['Bldrs'])
       const unfiltered = await treeRows(page)
 
       // The tree, filtered as the text is typed: the matches and the nodes
-      // down to them, without Enter.
+      // down to them, expanded, without Enter.
       await field.fill('together')
       await expect.poll(async () => (await treeRows(page)).filter((row) => row === 'Together').length)
         .toBe(TOGETHER_COUNT)

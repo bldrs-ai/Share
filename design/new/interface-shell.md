@@ -1058,6 +1058,90 @@ The owner looked at #2512's preview with the path dropdown open: the capsule rea
 
 **Tests:** unit: `pathDropdownState.test.js` (the scope's default, a crumb opening, switching and closing, a phone's tree, the element kept while the selection moves, a link's dropdown as the model crumb's, a stale scope dropped, `setPathMode(null)` forgetting it, `searchHits` in an element's scope), `PathDropdown.test.jsx` (the element crumb's placeholder, hits and rooted tree; switching to the model on a pointer press, keeping the mode, and closing on it again; the element's no-match note; tree first in the switch; one X clearing then closing, with no Autocomplete clear), `BarDropdown.test.jsx` (a pointer down in a `keepOpenOn` match is not a click-away), `TopBar2.test.jsx` (two crumb controls with a slash and the last one's magnifier shown, a phone's chevron and no magnifiers, Properties drawn only with a selection on both form factors, its dropdown drawn again with the next selection). E2E `PathCrumbs.spec.ts`, desktop and phone: each crumb opens its own scope (a desktop's search lists one hit in the element and more in the model; a phone's tree is rooted at the element, then at the model), the other switches in the mode it was in (a desktop's tree, a phone's results: the modes a reopen would not land on) and the same again closes, the dropdown hangs from the crumb used; the slash and the element's magnifier, the model's hidden at rest and revealed by a hover and by keyboard focus without moving the element crumb, and shown while its dropdown is open; the switch's order; one X that clears and then closes; the focused input's outline 0 while a keyboard-focused X draws its ring; Properties absent with nothing selected and present after a pick, then gone with Clear. `PathDropdown.spec.ts`, `PathDropdownTree.spec.ts`, `TopBar2.polish.spec.ts`, `ChatPanel.spec.ts` and `loadReportCard.spec.ts` follow the crumbs' new test ids, the element crumb for a tree rooted at the selection, the tree-first order and the X's two steps. Each new E2E assertion was seen red against a build with its rule broken. After review: `treeRoot.test.js` and `pathDropdownState.test.js` (the last anchor roots the element's scope and a link's tree; an occurrence still wins), `PathDropdown.test.jsx` (the element crumb after a shift-click; focus inside the dropdown after a switch of crumb, the field on a desktop, and Escape closing to the open crumb, both form factors), and `PathCrumbs.spec.ts` "after a shift-click the element crumb roots at the last pick; a switch takes focus, Escape closes", desktop and phone, red with the first anchor back and with the focus effect not following the scope.
 
+### Follow-up N: Enter in an element's scope selects only under the element (#2519)
+
+The owner: "Enter in element scope should search only under the element". This overrules Follow-up M's "its Enter selects the whole model's matches". Flag off is unchanged.
+
+**As built:**
+
+- **One rule** (`pathDropdownState.js#searchSelectionIds`). The selection is the unique ids of `searchHits` for the scope's key, the same call that draws the list, so the list and the selection cannot drift. With no scope it is `searchIndex.search(query)` as before, so the model crumb's Enter, the old shell's SearchBar, a `?q=` link and anything else through `applySearchQuery` are unchanged. A hit is under the element when the tree holds it below the scope's node, the node itself included, as the list already decided.
+- **The link term `in`** (`routes/pageQuery.ts#SEARCH_SCOPE_PARAM`). A scoped Enter writes `?q=<query>&in=<key>`, where the key is the tree root's: an IFC expressID, or `o:` and a STEP occurrence path. `readSearchTerms` reads both, and `in` counts only beside a `q`. `CadView#applySearchQuery` reads it and passes it to `searchSelectionIds` as the named input `scopeKey`, which defaults to the whole model. `applySearchQuery` is already the search term of the one restore step (§6.5 of `model-display-controls.md`): `applyViewTerms` runs it for a load and for a return to a kept model, and `onSearchParams` runs it for a search inside the open model. So a cold link, a load and a resume give the same selection, signed in or not, with or without a workspace. `in` is a model term (`MODEL_QUERY_TERMS`), so `pageSearch` drops it with `q` when the page leaves the model.
+- **Why a term and not `#sel:`.** SelectionHashWriter writes no `#sel:` while a `q` is in the URL, because the search term owns the selection then. Writing the hits as `#sel:` would also put every id into the link, while the scope is one key. The cost is that the recipient's selection is recomputed from their own index, so a change to the model or to matching could give a different set. That is already true of an unscoped `?q=` link.
+- **The element path.** A scoped Enter navigates to the model's path for any format (`workspace/modelPath.js#modelPathFromPathname`) and keeps the hash. If the element stayed in the path, a cold load's `selectElementBasedOnFilepath` would replace the search's selection with the element. The unscoped Enter behaves as before: IFC drops the element path and the hash, and STEP keeps both (see found, not changed). An unscoped Enter deletes a stale `in`.
+- **A link's scope** (`PathDropdown.jsx#useLinkSearchScope`). When a dropdown opens without a crumb chosen and the URL's `in` resolves in the tree, it is adopted as the element crumb's scope (`setPathScope`). So the reopened list is the list the sender saw, with the "Search in this element" placeholder.
+- **After Enter.** The selection becomes the hits. The open scope stays pinned to the key it was opened on, so the list, the tree's root and the placeholder stay on that element while the dropdown is open. The element crumb and Properties show `selectedElement`, which is the last hit (the last anchor, as in Follow-up M), and the crumb's next open is rooted there. An IFC URL's element path is gone (above), and the crumb still names `selectedElement`.
+- **#1658** (`search-320`) owns the rest of scoped search: a scope picked in the tree or by the assistant, several scopes, grouping by type or storey. Its comment beside `PLACEHOLDER_*` in `PathDropdown.jsx` says what this follow-up took.
+
+**Decisions:**
+
+- A query term rather than a hash term: the scope belongs with the search it narrows. It is dropped with `q` and read in the same place.
+- The scope is the tree's key, not an index: an expressID and a STEP occurrence path both already identify a tree node in links (`#n:`, `#sel:`).
+- A STEP reused part's id selects every occurrence of it, including occurrences outside the scope, because selection is by id. The list shows only the occurrence under the scope.
+
+**Found, not changed:**
+
+- On a STEP element path, an unscoped Enter keeps the path with the `?q=`, so a cold load selects the path's element and the live page selects the hits. The old shell already did this.
+- The unscoped IFC Enter drops the URL's hash (`SearchBar#onSubmit`'s IFC branch).
+
+**Tests:** unit: `pageQuery.test.ts` (`readSearchTerms`; `pageSearch` drops `in`), `pathDropdownState.test.js` (`searchSelectionIds`: equal to the list's ids in a scope, the model's search without one, a STEP id once), `SearchBar.test.jsx` (a scoped Enter writes `q` and `in` and drops an IFC or a STEP element path; an unscoped one drops a stale `in`; an empty field in a scope leaves the URL alone). Seam: `viewTermsSeam.test.js` (`applySearchQuery` reads the scope with `readSearchTerms` and selects through `searchSelectionIds`; CadView reads `in` in no other place; `onSearchParams` reaches `applySearchQuery`, so a load, a resume and a search in the open model share it). E2E `PathSearch.spec.ts`, desktop and phone: on Momentum's lower storey, "buildingelementproxy" lists 9 hits in the storey while the model holds at least 63. Enter writes `in=175` and the model's path, and the selection's anchors and the scene's selection equal the list. The same link opened cold gives the same selection and reopens the list scoped. The model crumb's Enter selects all of them with no `in`. Each new assertion was seen red with its rule broken (the scope ignored by `searchSelectionIds`, `in` not written, the element path kept, `readSearchTerms` dropped from `applySearchQuery`).
+
+### Follow-up Q: the path dropdown's switch, structure first, live results, no "Up" at the root (#2522)
+
+The owner, on the open path dropdown:
+
+- "there's a mis-aligned border around the structure/search selector. pls remove"
+- "let's set structure on by default instead of search by name"
+- "both searches should show realtime results, as in the mock"
+- "'Up to parent' shouldn't be shown for the root"
+
+The owner also asked whether the element crumb disappears with the tree open (18.png). Flag off is unchanged.
+
+**As built:**
+
+- **No border round the switch** (`PathDropdown.jsx`, `PathDropdown-ShowAs`). The group's outline and its buttons' square corners are gone. The two buttons sit 2px apart on a desktop and touch on a phone. A keyboard-focused button keeps its `Mui-focusVisible` ring.
+- **Structure first.** `openingPathMode` opens the tree whenever the tree is enabled, on a desktop too, and the list only when it is not. A desktop focuses the field in either mode, so typing goes straight in. A phone focuses the dropdown, which keeps the on-screen keyboard down, as before.
+- **Live results, as in the mock.** Typing filters in both crumbs' scopes and in both modes, without Enter. The query is `useDeferredValue(text.trim())`, and matching is `searchHits` with the open scope's key: the user's tree root if they moved it, else the tree's root in tree mode, else the element crumb's scope. That is the rule Follow-up N's Enter uses.
+  - In the list, a note above it reads "N matches. Enter selects them all." ("1 match. Enter selects it."). An empty field shows "Type a name, type or ID.", which replaces "…then press Enter". No match shows "No matches for "q"", plus "in this element" in a scope.
+  - In the tree, the tree is pruned to the hits and their ancestors (`treeFilter`), with every kept ancestor expanded. The Types tab gets the hits under their type names. No match shows the same note. Clearing the text brings back the tree as it was, with its expansion. The mock does the same: the tree is filtered, and it does not switch to the list.
+  - Nothing is written to the URL while typing. `q` is written only on Enter, so nothing typed reaches analytics or Sentry, and no new events were added.
+- **Enter** selects the hits the list counts: the open scope's hits, or the model's from the model crumb (Follow-up N). It does so in either mode, and the selection writes the link.
+- **No "Up to parent" at the root.** `UpToParent` is drawn only while the tree's root has a parent. Stepping up to the root removes it and puts focus back inside the dropdown, so Escape still closes it. The row leaves no gap.
+- **18.png.** Not reproduced. With `#sel:e621;n:` opened cold and the tree open, the element crumb reads "Together" and the selection is 621. The crumb is drawn from `selectedElement`, which CadView writes after the element's properties are fetched, so for a moment after a cold load there is only the model crumb. The screenshot is most likely from that moment, or from a build before #2517's crumbs. `PathSearch.spec.ts` keeps a test for it.
+
+**Decisions:**
+
+- "Up to parent" is hidden only at the model's root. The mock also hides it one level below, where the parent would be the model. The owner said "for the root", and the row is the only way up from an element-rooted tree.
+- The match count is a note above the list. In the mock, the first row reads "q" and the count, and Enter takes that row. The note says the same without being a row the arrows can land on.
+- Matching stays exact-token (`SearchIndex.search`: name tokens, type, GlobalId, expressID), so results appear as each whole token is typed, not by prefix. The old shell's search uses the same index, and prefix matching belongs to #1658.
+- A desktop focuses the field on the tree as well, since the field is how the tree is filtered.
+
+**Cost of a keystroke.** Measured in Playwright on a production build on this machine, on Momentum (5.9 MB, the largest model in the repo), typing "buildingelementproxy" from the model crumb. Each key's input event was timed through two animation frames and a 50 ms settle:
+
+| Mode | Time per key | Long tasks over the 20 keys |
+|---|---|---|
+| Tree | 72 to 83 ms, one key 194 ms | One, of 113 ms |
+| List | 71 to 88 ms, one key 179 ms | Two, of 111 ms |
+
+So beyond the settle, a key costs about two frames, and one key in the run is a long task: the first token that matches redraws the tree or list. `useDeferredValue` keeps the field's own echo ahead of that redraw.
+
+**Tests:** unit: `pathDropdownState.test.js` (the opening mode is the tree on both form factors and the list without a tree; `treeFilter` keeps hits and their ancestors, expanded, and gives the types tab its hits). `PathDropdown.test.jsx`:
+
+- A desktop opens on the tree with the field focused.
+- No "Up" at the root; "Up" below it steps to the root with focus kept, on both form factors.
+- The list is live and empty again on clear, and writes no `q`.
+- The tree is filtered in both tabs, shows the no-match note, and restores its expansion.
+- The hint's text.
+
+E2E `PathSearch.spec.ts`, desktop and phone:
+
+- A fresh open is the tree, with the field focused on a desktop only.
+- Typing filters the tree (7 Togethers) and lists live with the count note, from the model crumb and from the element crumb (one hit), and clearing takes them away.
+- The switch draws no box-shadow, border or outline, while a keyboard-focused button draws its ring.
+- No "Up" at the root and no gap; "Up" below the root; stepping up keeps Escape working.
+- The element crumb with a `#sel:` link's tree open.
+
+`PathDropdown.spec.ts` and `PathCrumbs.spec.ts` follow the tree as the opening mode and the root without "Up". Each new assertion was seen red with its rule broken: the switch's outline back, the list as the opening mode, "Up" at the root, the list read from the URL's `q`, the tree filter off.
+
 ### Planned: #2487, selection chips pinned (not built)
 
 The name is built (Follow-up G). Still planned: with a short prefix or mark while it is the active selection and the name alone otherwise; an element with no name is "Selection <serial>", the serial counting up per page. A pin on the chip (its menu, or a pin button on hover) keeps it after the selection moves on; clicking a pinned chip selects its element again. Pinned chips sit with the active one in the bottom bar's right group. Built on `SelectionChip.jsx`; no change to selection itself. Open: D16 (overflow), D17 (several elements), D18 (where pins live).

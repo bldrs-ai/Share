@@ -105,13 +105,18 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await expect(page).toHaveURL(SEARCH_HASH)
     const field = dropdown.getByRole('combobox')
     await field.fill('together')
+    // Live (Follow-up Q): the hits are listed before Enter. Read them then,
+    // not after Enter's navigation, which redraws the list.
+    const listedIds = async () => (await dropdown.getByTestId('PathDropdown-Result')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-express-id') ?? ''))).sort()
+    await expect.poll(async () => (await listedIds()).length).toBeGreaterThan(1)
+    const listed = await listedIds()
     await field.press('Enter')
     await expect(page).toHaveURL(/q=together/)
     // The search selects every hit, as it does in the old shell, and the
     // list holds the same elements.
-    await expect.poll(async () => (await pickedIds(page)).sort()).toEqual(
-      (await dropdown.getByTestId('PathDropdown-Result')
-        .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-express-id') ?? ''))).sort())
+    await expect.poll(async () => (await pickedIds(page)).sort()).toEqual(listed)
+    await expect.poll(listedIds).toEqual(listed)
     expect((await pickedIds(page)).length, 'the search selects several hits').toBeGreaterThan(1)
     // Picking one makes it the selection, alone, in the store and the scene,
     // as a NavTree row picked after a search does (#2476).
