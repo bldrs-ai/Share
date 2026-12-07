@@ -62,8 +62,8 @@ export function shareAssistInstructions() {
       `carries. If it says available:false, use ${t('model.measure')} (computed from the mesh), and tell the ` +
       `user which source the number came from. ${t('model.spatial')} lists the containment hierarchy: site, ` +
       `building and storeys for IFC, the assembly or scene tree for other formats.`,
-    `- To make a model the user describes, write a complete IFC4 (buildings) or STEP AP214 (parts) file and ` +
-      `open it with ${t('create.fromText')}, kept small. If it fails and says to retry, fix what it names; when it ` +
+    `- To make a model the user describes, write it as OBJ (parts, the default), IFC4 (buildings) or STEP (only ` +
+      `if asked) and open it with ${t('create.fromText')}. If it fails and says to retry, fix what it names; when it ` +
       'says to stop, tell the user why and suggest a workaround.',
     '- If an element has no such property, say it does not exist. Never invent a value, a name or a count.',
     `- Refs such as e123 or o1.2.3 are opaque handles. Pass them between tools exactly as a tool returned them; ` +

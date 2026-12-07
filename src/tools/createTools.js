@@ -2,14 +2,16 @@ import {ToolError} from '../assist'
 import {stepSchemaName} from '../Filetype'
 import {checkPart21Parse} from '../engine/part21Check'
 import {wire} from './assistInstructions'
+import {checkObjText} from './objCheck'
 import {hasUploadOpener, markGenerated, openFileAsUpload} from '../app/uploadOpener'
 import useStore from '../store/useStore'
 
 
 /**
- * The `create` tool provider: `create.fromText`, which opens IFC or STEP text
- * the assistant wrote as a model, so a user can describe a part or a building
- * and have the agent try to write it.
+ * The `create` tool provider: `create.fromText`, which opens OBJ, IFC or STEP
+ * text the assistant wrote as a model, so a user can describe a part or a
+ * building and have the agent try to write it. OBJ is the default for parts
+ * (compact, so quick to write), IFC for buildings, STEP when asked.
  *
  * The text becomes a `File` and is opened exactly as a dropped file is
  * (`app/dragAndDrop.js#openUploadedModel`): stored in OPFS (or held in
@@ -47,8 +49,11 @@ const MAX_NAME_CHARS = 64
 export const MAX_ATTEMPTS = 3
 const DEFAULT_NAME = 'generated'
 // The storage extension each format is opened under: what Loader#findLoader
-// resolves the upload by, as for a dropped file.
-const EXTENSION = Object.freeze({ifc: 'ifc', step: 'step'})
+// resolves the upload by, as for a dropped file. OBJ first: it is the
+// default for parts, being ~10x shorter than STEP for the same box (~200
+// bytes for a block, against 6.6 KB), and output tokens are what a turn
+// waits on. STEP is for when the user asks for it.
+const EXTENSION = Object.freeze({obj: 'obj', ifc: 'ifc', step: 'step'})
 
 
 /**
@@ -58,13 +63,16 @@ export function createCreateToolProvider() {
   const tools = [{
     name: 'create.fromText',
     description:
-      'Create a new model from the full text of an IFC or STEP file (ISO-10303-21) and open it in the viewer, ' +
-      'in place of the model open now, as if the user had uploaded that file. Write the whole file: ' +
-      '"ISO-10303-21;", a HEADER with FILE_DESCRIPTION, FILE_NAME and FILE_SCHEMA, the DATA section, and ' +
-      '"END-ISO-10303-21;". format must match FILE_SCHEMA: "ifc" for an IFC schema (use IFC4, for buildings ' +
-      'and their elements), "step" for any other (AUTOMOTIVE_DESIGN or AP242, for parts and assemblies). ' +
-      'Keep it small: the file must fit in one reply. Waits for the model to load and returns the load ' +
-      'report; on load_failed, read the report, fix the text and call again.',
+      'Create a new model from the full text of a file and open it in the viewer, in place of the model open ' +
+      'now, as if the user had uploaded that file. Formats: "obj" (the default, for parts and shapes: Wavefront ' +
+      'OBJ in millimetres, "o <Name>" per part, "v x y z" vertices and "f" faces of 1-based vertex indices, ' +
+      'counter-clockwise seen from outside; quads are fine, no normals or materials needed); "ifc" (for ' +
+      'buildings and their elements: IFC4); "step" (only when the user asks for STEP: AP214, ' +
+      'FILE_SCHEMA AUTOMOTIVE_DESIGN). For ifc and step write the whole ISO-10303-21 file, from ' +
+      '"ISO-10303-21;" through the HEADER (FILE_DESCRIPTION, FILE_NAME, FILE_SCHEMA) and DATA to ' +
+      '"END-ISO-10303-21;". Keep it small: the file must fit in one reply. The text is checked before it ' +
+      'opens; then the tool waits for the load and returns the report. On an error, it says what is wrong ' +
+      'and whether to try again.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -101,20 +109,10 @@ export function createCreateToolProvider() {
  */
 async function fromText(input, ctx = {}) {
   const {format, text, name} = input
-  let schema
-  try {
-    schema = checkPart21(text, format)
-  } catch (e) {
-    throw attemptFailed(e.code, e.message, e.details)
-  }
   const bytes = new TextEncoder().encode(text)
-  // Conway's own parse, off the load path: a mistake here goes back to the
-  // agent with where it is, and the user sees nothing (engine/part21Check.js).
-  const parsed = checkPart21Parse(bytes)
-  if (!parsed.ok) {
-    throw attemptFailed('load_failed', `The ${format.toUpperCase()} text does not parse: ${parseFailureText(parsed)}.`,
-      {stage: parsed.stage, line: parsed.line, excerpt: parsed.excerpt, problems: parsed.problems})
-  }
+  // Checked off the load path, so a mistake goes back to the agent with
+  // where it is, and the user sees nothing.
+  const {schema, parsed} = format === 'obj' ? checkedObj(text) : checkedPart21(text, bytes, format)
   if (!hasUploadOpener()) {
     throw new ToolError('not_ready', 'The viewer is not ready to open a model. Try again in a moment.')
   }
@@ -132,7 +130,8 @@ async function fromText(input, ctx = {}) {
       'The user\'s plan refused opening another model; a dialog tells them why. Do not retry.')
   }
   markGenerated(opened.storageId)
-  const facts = {file: fileName, format, schema, bytes: file.size, entities: parsed.entities}
+  const facts = {file: fileName, format, bytes: file.size,
+    ...(format === 'obj' ? {vertices: parsed.vertices, faces: parsed.faces} : {schema, entities: parsed.entities})}
   const outcome = await settledLoad(opened.storageId, before, ctx.signal)
   if (outcome.status === 'error') {
     // It parsed, but the engine could not build it (geometry, say). The
@@ -162,6 +161,44 @@ async function fromText(input, ctx = {}) {
     }
   }
   return {content: {...facts, status: 'loaded', report: outcome.report}, echo: `Created ${fileName}`}
+}
+
+
+/**
+ * @param {string} text
+ * @param {Uint8Array} bytes the same, encoded
+ * @param {string} format 'ifc' or 'step'
+ * @return {{schema: string, parsed: object}} the FILE_SCHEMA and conway's parse (engine/part21Check.js)
+ * @throws {ToolError} counted toward MAX_ATTEMPTS
+ */
+function checkedPart21(text, bytes, format) {
+  let schema
+  try {
+    schema = checkPart21(text, format)
+  } catch (e) {
+    throw attemptFailed(e.code, e.message, e.details)
+  }
+  const parsed = checkPart21Parse(bytes)
+  if (!parsed.ok) {
+    throw attemptFailed('load_failed', `The ${format.toUpperCase()} text does not parse: ${parseFailureText(parsed)}.`,
+      {stage: parsed.stage, line: parsed.line, excerpt: parsed.excerpt, problems: parsed.problems})
+  }
+  return {schema, parsed}
+}
+
+
+/**
+ * @param {string} text
+ * @return {{schema: null, parsed: object}} the OBJ check's answer (objCheck.js)
+ * @throws {ToolError} counted toward MAX_ATTEMPTS
+ */
+function checkedObj(text) {
+  const parsed = checkObjText(text)
+  if (!parsed.ok) {
+    throw attemptFailed('load_failed', `The OBJ text does not parse: ${parseFailureText(parsed)}.`,
+      {line: parsed.line, excerpt: parsed.excerpt})
+  }
+  return {schema: null, parsed}
 }
 
 

@@ -44,6 +44,7 @@ describeMobileAndDesktop('Assist create.fromText', () => {
   })
 
   for (const {format, file, name, label} of [
+    {format: 'obj', file: 'block.obj', name: 'block', label: 'Block'},
     {format: 'step', file: 'block.step', name: 'block', label: 'Block'},
     {format: 'ifc', file: 'wall.ifc', name: 'wall', label: 'Wall 1'},
   ]) {

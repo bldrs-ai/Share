@@ -28,6 +28,7 @@ function part21(schema, data = '#1=CARTESIAN_POINT(\'\',(0.,0.,0.));') {
 }
 
 const STEP = part21('AUTOMOTIVE_DESIGN')
+const OBJ = 'o Tri\nv 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n'
 const IFC = part21('IFC4', '#1=IFCPROJECT(\'0YvctVUKr0kugbFTf53O9L\',$,\'P\',$,$,$,$,$,$);')
 
 
@@ -128,6 +129,27 @@ describe('tools/createTools', () => {
     expect(result.echo).toBe('Created bracket.step')
     // Marked, so a failure of this model stays out of Sentry (loadFailure.js).
     expect(isGeneratedModelPath(useStore.getState().modelPath)).toBe(true)
+  })
+
+  it('opens OBJ as an obj upload, counting its vertices and faces', async () => {
+    unregister = registerUploadOpener(opener(() => {
+      useStore.setState({loadResult: {status: 'success', summaryLine: 'Loaded'}, isModelReady: true,
+        loadReportLines: ['Total 0.1s']})
+    }))
+    const result = await registry.call('create.fromText', {format: 'obj', text: OBJ, name: 'tri'})
+    expect(opened).toEqual([expect.objectContaining({type: 'obj', text: OBJ})])
+    expect(opened[0].file.name).toBe('tri.obj')
+    expect(result.content).toEqual({file: 'tri.obj', format: 'obj', bytes: OBJ.length, vertices: 3, faces: 1,
+      status: 'loaded', report: ['Total 0.1s']})
+  })
+
+  it('refuses OBJ with a bad face before opening anything, naming the line', async () => {
+    unregister = registerUploadOpener(opener(() => {}))
+    const error = await rejection(registry.call('create.fromText', {format: 'obj', text: OBJ.replace('f 1 2 3', 'f 1 2 4')}))
+    expect(error.code).toBe('load_failed')
+    expect(error.message).toMatch(/OBJ text does not parse: face reference "4" points at v 4.* at line 5: f 1 2 4/)
+    expect(error.details).toEqual(expect.objectContaining({line: 5, attempt: 1, retry: true}))
+    expect(opened).toHaveLength(0)
   })
 
   it('refuses text conway can\'t parse before opening anything, saying where', async () => {

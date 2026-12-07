@@ -1234,15 +1234,26 @@ they are available headless (CLI, MCP), where no view exists. `view.*` stays
 the canvas. #1946 ships the two reads under `model.*`.
 
 **`create.fromText` (Share, 2026-12-07).** The text-in path to a new
-model, with no Create service: the agent writes the whole of an IFC or STEP
-file (ISO-10303-21) and the tool opens it **as if the user had dropped that
-file** (`tools/createTools.js`). The text becomes a `File` and goes through
+model, with no Create service: the agent writes the whole of an OBJ, IFC or
+STEP file and the tool opens it **as if the user had dropped that file**
+(`tools/createTools.js`). OBJ is the default for a part, IFC4 for a building,
+and STEP only when the user asks for it. On the preview a STEP block took the
+agent minutes to write (a 40 × 20 × 10 mm B-rep is about 180 entities and 6.6
+KB), where the same block in OBJ is 8 vertices and 6 faces in 214 bytes
+(`tests/fixtures/createFromText/block.obj`); models write OBJ well, and three's
+`OBJLoader` already opens it, with each `o` name as a NavTree label. The text becomes a `File` and goes through
 the drop's own open (`app/dragAndDrop.js#openUploadedModel`): OPFS or memory,
 the quota's `record` (a local file, unmetered), navigation, local recents. So
 nothing changes in the loader or conway. The registry is built outside React,
 so ViewerContainer registers the opener the tool calls (`app/uploadOpener.js`).
 
-- **Checked before opening, with conway's own parser.** First the text: it
+- **OBJ is checked line by line** (`tools/objCheck.js`), since `OBJLoader`
+  skips what it can't read and an agent's mistake would open as a silently
+  broken mesh: `v` needs three numbers, `f` at least three references, every
+  index (1-based, or negative from the last) must point at a vertex defined
+  above it, and an unknown statement is refused. Each failure names its line.
+  It must hold at least one face, and `OBJLoader` must make a mesh of it.
+- **IFC and STEP are checked with conway's own parser.** First the text: it
   must start with `ISO-10303-21;` and end with `END-ISO-10303-21;` (a reply cut
   off by its output cap fails here), and its FILE_SCHEMA must agree with
   `format`. Then `engine/part21Check.js` parses it off the load path: format
