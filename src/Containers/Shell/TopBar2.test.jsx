@@ -4,6 +4,7 @@ import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import TopBar2 from './TopBar2'
+import {SESSIONS_TOGGLE_ID} from './SessionsToggle'
 import {BAR_INSET, TOP_BAR_HEIGHT_DESKTOP, TOUCH_TARGET} from './shellLayout'
 
 
@@ -97,7 +98,7 @@ describe('TopBar2', () => {
   // capsule (the 44px target on a phone).
   describe('Sessions toggle', () => {
     const desktopSize = TOP_BAR_HEIGHT_DESKTOP - (2 * BAR_INSET)
-    it.each([[false, desktopSize], [true, TOUCH_TARGET]])('is in the Sessions capsule (phone %s, %ipx), flipping the drawer',
+    it.each([[false, desktopSize], [true, TOUCH_TARGET]])('is in the Sessions capsule (phone %s, %ipx), opening the drawer',
       (isMobile, size) => {
         mockIsMobile.mockReturnValue(isMobile)
         useStore.setState({isSessionsDrawerOpen: false})
@@ -107,20 +108,68 @@ describe('TopBar2', () => {
         expect(getComputedStyle(toggle).height).toBe(`${size}px`)
         fireEvent.click(toggle)
         expect(useStore.getState().isSessionsDrawerOpen).toBe(true)
-        expect(toggle).toHaveAttribute('aria-expanded', 'true')
       })
+
+    // Follow-up J (#2507): the drawer's header has its own collapse, so a
+    // desktop draws neither the toggle nor its capsule while it is open. A
+    // phone's drawer covers the bar, and the toggle stays mounted under it.
+    it('is gone with its capsule on a desktop while the drawer is open, and back with focus as it closes', () => {
+      useStore.setState({isSessionsDrawerOpen: false})
+      renderBar()
+      fireEvent.click(screen.getByRole('button', {name: 'Sessions'}))
+      expect(screen.queryByRole('button', {name: 'Sessions'})).toBeNull()
+      expect(screen.queryByTestId('TopBar2-Sessions')).toBeNull()
+      // Focus was in the drawer, which took it along as it closed.
+      act(() => document.body.focus())
+      act(() => useStore.setState({isSessionsDrawerOpen: false}))
+      const toggle = screen.getByRole('button', {name: 'Sessions'})
+      expect(toggle.id).toBe(SESSIONS_TOGGLE_ID)
+      expect(toggle).toHaveFocus()
+    })
+
+    it('leaves focus where it is as it comes back, when the drawer did not take it', () => {
+      useStore.setState({isSessionsDrawerOpen: true})
+      renderBar()
+      const path = screen.getByTestId('TopBar2-PathButton')
+      act(() => path.focus())
+      act(() => useStore.setState({isSessionsDrawerOpen: false}))
+      expect(screen.getByRole('button', {name: 'Sessions'})).not.toHaveFocus()
+      expect(path).toHaveFocus()
+    })
+
+    it('takes no focus on the page\'s first render', () => {
+      useStore.setState({isSessionsDrawerOpen: false})
+      renderBar()
+      expect(screen.getByRole('button', {name: 'Sessions'})).not.toHaveFocus()
+    })
+
+    it('stays under a phone\'s drawer, which covers the bar', () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({isSessionsDrawerOpen: true})
+      renderBar()
+      expect(screen.getByRole('button', {name: 'Sessions'})).toHaveAttribute('aria-expanded', 'true')
+    })
   })
 
 
   describe('Notes button', () => {
-    it('is in the actions capsule only while Notes is enabled (a GitHub model)', () => {
+    // Follow-up J (#2507): a capsule of its own, before Profile and Share's,
+    // with the placemark icon.
+    it('is a capsule of its own before the actions, only while Notes is enabled (a GitHub model)', () => {
       const first = renderBar()
       expect(first.queryByRole('button', {name: 'Notes'})).toBeNull()
+      expect(first.queryByTestId('TopBar2-NotesCapsule')).toBeNull()
       first.unmount()
 
       useStore.setState({isNotesEnabled: true})
       const {getByRole, getByTestId} = renderBar()
-      expect(getByTestId('TopBar2-Actions').contains(getByRole('button', {name: 'Notes'}))).toBe(true)
+      const notes = getByRole('button', {name: 'Notes'})
+      const capsule = getByTestId('TopBar2-NotesCapsule')
+      expect(capsule.children).toHaveLength(1)
+      expect(capsule.firstElementChild).toBe(notes)
+      expect(getByTestId('TopBar2-Actions').contains(notes)).toBe(false)
+      expect(capsule.nextElementSibling).toBe(getByTestId('TopBar2-Actions'))
+      expect(within(notes).getByTestId('PlaceIcon')).toBeInTheDocument()
     })
 
     it('toggles Notes\' own flag and says whether it is on', () => {
@@ -289,6 +338,14 @@ describe('TopBar2', () => {
       expect(screen.queryByTestId('TopBar2-Properties')).toBeNull()
       expect(screen.queryByTestId('control-button-share')).toBeNull()
       expect(screen.queryByTestId('control-button-profile')).toBeNull()
+    })
+
+    // Follow-up J (#2507): Notes left this capsule, so it can be empty.
+    it('is not drawn empty on a desktop', () => {
+      useStore.setState({isNotesEnabled: true, isShareEnabled: false, isLoginEnabled: false, isAppsEnabled: false})
+      renderBar()
+      expect(screen.queryByTestId('TopBar2-Actions')).toBeNull()
+      expect(screen.getByTestId('TopBar2-NotesCapsule')).toBeInTheDocument()
     })
 
     it('takes a popup sign-in\'s token once, through ProfileControl, on either form factor', async () => {

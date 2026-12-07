@@ -15,7 +15,7 @@ import {aiCreditsCopy} from '../../quota/aiCreditsCopy'
 import {TIERS, getTier} from '../../quota/quota'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
-import Capsule from './Capsule'
+import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
 import {BLD_CHIP_BUTTON_ID, openChat} from './ChatPanel'
 import {CHAT_TITLE, modelChoiceLabel, replySummary} from './chatState'
 import {
@@ -101,6 +101,7 @@ export default function BldChip({height}) {
         aria-expanded={isBotVisible}
         title={isMobile ? CHAT_TITLE : `${CHAT_TITLE} (/)`}
         onClick={onClick}
+        className={CAPSULE_CONTROL_CLASS}
         sx={{
           'flex': '0 1 auto',
           'minWidth': 0,
@@ -153,7 +154,7 @@ export default function BldChip({height}) {
           </Box>
         )}
       </ButtonBase>
-      {isOpenOnDesktop && <OpenChipTools/>}
+      {isOpenOnDesktop && <OpenChipTools height={height}/>}
     </Capsule>
   )
 }
@@ -198,9 +199,10 @@ function KeyCap() {
  * the model button, wired as BotChat wires its own (the same stores and the
  * same Pro check).
  *
+ * @property {number} height The chip capsule's height
  * @return {ReactElement}
  */
-function OpenChipTools() {
+function OpenChipTools({height}) {
   const theme = useTheme()
   const {isAuthenticated} = useAuth0()
   const appMetadata = useStore((state) => state.appMetadata)
@@ -215,7 +217,7 @@ function OpenChipTools() {
     <>
       {(credits && !hasKey) && (
         <>
-          <UsageMeter credits={credits}/>
+          <UsageMeter credits={credits} height={height}/>
           <Box
             aria-hidden='true'
             sx={{flex: '0 0 auto', width: '1px', height: BLD_DIVIDER_HEIGHT, backgroundColor: theme.palette.divider}}
@@ -230,7 +232,8 @@ function OpenChipTools() {
         aria-expanded={isSettingsOpen}
         aria-controls={isSettingsOpen ? 'bld-model-settings' : undefined}
         onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-        sx={chipPartSx(theme, isSettingsOpen)}
+        className={CAPSULE_CONTROL_CLASS}
+        sx={chipPartSx(theme, isSettingsOpen, height)}
         data-testid='BldChip-Model'
       >
         <Box
@@ -278,9 +281,10 @@ function OpenChipTools() {
  * credits are used up, offers the tier's next step.
  *
  * @property {object} credits `{tier, used, limit, exhausted}`
+ * @property {number} height The chip capsule's height
  * @return {ReactElement}
  */
-function UsageMeter({credits}) {
+function UsageMeter({credits, height}) {
   const theme = useTheme()
   const {percent, state, label} = meterView(credits)
   const {cta, ctaLabel} = aiCreditsCopy(credits.tier)
@@ -297,7 +301,8 @@ function UsageMeter({credits}) {
         aria-haspopup='dialog'
         aria-expanded={isCardOpen}
         onClick={() => setIsCardOpen(!isCardOpen)}
-        sx={chipPartSx(theme, isCardOpen)}
+        className={CAPSULE_CONTROL_CLASS}
+        sx={chipPartSx(theme, isCardOpen, height)}
         data-testid='BldChip-Meter'
         data-state={state}
       >
@@ -397,16 +402,19 @@ export function meterFill(theme, state) {
 /**
  * A button inside the open chip (the meter, the model): the chip's height,
  * the theme's radius, the hover and selected washes and the accent focus
- * ring, as the chip's own button.
+ * ring, as the chip's own button. A capsule control (Capsule.jsx, Follow-up
+ * J), so it is the capsule's height, not its content box's, and its wash is
+ * inset as the chip button's is.
  *
  * @param {object} theme
  * @param {boolean} isOpen What it opens is open
+ * @param {number} height The chip capsule's height
  * @return {object} sx
  */
-function chipPartSx(theme, isOpen) {
+function chipPartSx(theme, isOpen, height) {
   return {
     'flex': '0 0 auto',
-    'height': '100%',
+    'height': height,
     'px': 1,
     'gap': 0.25,
     'borderRadius': `${theme.shape.borderRadius}px`,

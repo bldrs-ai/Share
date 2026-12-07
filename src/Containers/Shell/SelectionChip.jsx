@@ -15,7 +15,7 @@ import {clearSelection, elementToolsState, hideSelected, toggleIsolation} from '
 import {useIsMobile} from '../../Components/Hooks'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
-import Capsule from './Capsule'
+import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
 import ToolMenuItem from './ToolMenuItem'
 import {openChat} from './ChatPanel'
 import {elementCrumb} from './pathCrumbs'
@@ -131,6 +131,7 @@ export default function SelectionChip({height, deselectItems}) {
         onClick={() => setIsOpen(!isOpen)}
         draggable={!isMobile && canMention}
         onDragStart={onDragStart}
+        className={CAPSULE_CONTROL_CLASS}
         sx={{
           // The capsule's height, not 100% of its content box (2px less
           // for the hairline): the 44px target on a phone, as TopBar2's

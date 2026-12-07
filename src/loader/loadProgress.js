@@ -216,6 +216,10 @@ export class LoadReporter {
     // A GLB cache hit's artifact size, beside the source's fileSize: the
     // bytes that load actually parsed (recordModelInfo).
     this.artifactSize = undefined
+    // What the Source line says the bytes came from (source), and where that
+    // line sits in `lines`, so a GLB cache hit can rewrite it (modelInfo).
+    this.sourceOrigin = undefined
+    this.sourceLineIndex = -1
     // Page-wide console.warn / console.error calls in the load window, from
     // the console tee. NOT engine severity: see finishReport's finalStats.
     this.warningCount = 0
@@ -1365,13 +1369,12 @@ export class LoadReporter {
   }
 
   /**
-   * A report line of its own, during the load: where the model bytes came
-   * from — OPFS cache vs network (PR #1727 feedback: reloads served from
-   * OPFS should say "cache HIT" for every format, not just the GLB-artifact
-   * path's console log) — how the engine read them, or a renderer limit the
-   * load will draw under (reportRendererLimits.js).
+   * A report line of its own, during the load: how the engine read its
+   * bytes, or a renderer limit the load will draw under
+   * (reportRendererLimits.js). Where the bytes came from has its own method,
+   * `source`, since a GLB cache hit found later rewrites that line.
    *
-   * @param {string} line e.g. 'Source: OPFS cache HIT (GitHub content unchanged)'
+   * @param {string} line e.g. 'Engine source: buffered (231.4 MB, cap 1024 MB)'
    * @param {object} [opts]
    * @param {string} [opts.sentryLine] the line as the Sentry copy carries it,
    *   when the shown one holds what Sentry must not get (a private model's
@@ -1395,9 +1398,58 @@ export class LoadReporter {
     if (!this.ended) {
       this.recordModelInfo(info)
       this.addReportLine(
-        this.log.setModelInfo(info) + cachedArtifactSuffix(info, this.fileSize),
+        this.log.setModelInfo(info) + unrecordedSourceSizeNote(info, this.fileSize),
         true, this.sentryModelLine())
+      // A GLB cache hit is known only now, after the source line was
+      // written (a GitHub hit is found before it, every other kind's after
+      // its bytes are hashed), so the cached GLB's size goes onto that line
+      // here, or onto a new one for a kind that wrote none (#2508).
+      if (Number.isFinite(info?.artifactByteLength)) {
+        this.sourceOrigin = this.sourceOrigin ?? {kind: SOURCE_KIND_OTHER}
+        this.writeSourceLine()
+      }
     }
+  }
+
+  /**
+   * Where the model's bytes came from: the report's `Source:` line
+   * (sourceLine, load-log-format.md "The Source line"). Loader#load calls it
+   * once it knows the kind; a GLB cache hit, reported later through
+   * modelInfo, rewrites the same line with the cached GLB's size.
+   *
+   * @param {object} origin
+   * @param {string} origin.kind SOURCE_KIND_UPLOAD, SOURCE_KIND_GITHUB or
+   *   SOURCE_KIND_OTHER
+   * @param {boolean} [origin.isCacheHit] for GitHub: the bytes were read from
+   *   this browser's copy, the upstream content unchanged
+   */
+  source(origin) {
+    if (!this.ended && origin) {
+      this.sourceOrigin = origin
+      this.writeSourceLine()
+    }
+  }
+
+  /**
+   * Add the Source line, or replace it in place once a GLB cache hit gives
+   * it the artifact's size, so the report has one Source line for the
+   * origin. The line names no file, so the Sentry copy is the same text.
+   */
+  writeSourceLine() {
+    const line = sourceLine({...this.sourceOrigin, cachedGlbBytes: this.artifactSize})
+    if (line === null) {
+      return
+    }
+    if (this.sourceLineIndex >= 0) {
+      this.lines[this.sourceLineIndex] = line
+      this.sentryLines[this.sourceLineIndex] = line
+      // eslint-disable-next-line no-console
+      console.info(line)
+      this.publishReport()
+      return
+    }
+    this.sourceLineIndex = this.lines.length
+    this.addReportLine(line)
   }
 
   /**
@@ -2126,23 +2178,68 @@ function knownAuthoringTool(value) {
 }
 
 
+/** The Source line's kinds (sourceLine): a local or Drive file, kept in this browser */
+export const SOURCE_KIND_UPLOAD = 'upload'
+/** … a GitHub file */
+export const SOURCE_KIND_GITHUB = 'github'
 /**
- * The model line's tail on a GLB cache hit: the cached artifact's size,
- * beside the source's that `formatModelLine` already printed, so
- * "Momentum.ifc — IFC, 5.6 MB (cached GLB 1.3 MB)". When the artifact
- * predates the source-size stamp the source's is unknown, and the line says
- * so rather than leave the GLB's as the only size on it. Same MB rounding as
- * conway's formatModelLine.
+ * … any other: a hosted model or a web link. Their downloads decide hit or
+ * miss inside the storage worker and don't say which, so such a kind has a
+ * Source line only on a GLB cache hit.
+ */
+export const SOURCE_KIND_OTHER = 'other'
+
+
+/**
+ * The report's Source line: where the model's bytes came from (#2508,
+ * load-log-format.md "The Source line"). Plain words a person reads: the
+ * browser storage the copies live in is "this browser's storage" or a
+ * cache, never its API's name. On a GLB cache hit the line names the cached
+ * GLB and its size, with the origin's note in the words the line used
+ * before. A GitHub hit always says the content is unchanged: the artifact
+ * is keyed by the upstream sha the loader just read (sourceCacheKey.js).
+ *
+ * @param {object} origin
+ * @param {string} origin.kind SOURCE_KIND_*
+ * @param {boolean} [origin.isCacheHit] GitHub: read from this browser's copy
+ * @param {number} [origin.cachedGlbBytes] the cached GLB's size on a hit
+ * @return {string|null} null where the kind has nothing it can say
+ */
+export function sourceLine({kind, isCacheHit = false, cachedGlbBytes} = {}) {
+  const note = {
+    [SOURCE_KIND_UPLOAD]: ' (uploaded file)',
+    [SOURCE_KIND_GITHUB]: ' (GitHub content unchanged)',
+  }[kind] ?? ''
+  if (Number.isFinite(cachedGlbBytes)) {
+    // Same MB rounding as conway's formatModelLine.
+    return `Source: cached GLB ${(cachedGlbBytes / BYTES_PER_MB).toFixed(1)} MB${note}`
+  }
+  if (kind === SOURCE_KIND_UPLOAD) {
+    return `Source: this browser's storage${note}`
+  }
+  if (kind === SOURCE_KIND_GITHUB) {
+    return isCacheHit ?
+      `Source: cache HIT${note}` :
+      'Source: network download (GitHub), cached in this browser'
+  }
+  return null
+}
+
+
+/**
+ * The model line's tail on a GLB cache hit whose artifact predates the
+ * source-size stamp: the source's size is unknown, and the line says so
+ * rather than show none. The cached GLB's own size is on the Source line
+ * (#2508), so the model line only ever names the model, its format and its
+ * size.
  *
  * @param {object} info model metadata, with `artifactByteLength` on a hit
  * @param {number|undefined} sourceBytes the source size recorded for this load
- * @return {string} '' when not a hit
+ * @return {string} '' unless a hit without a recorded source size
  */
-export function cachedArtifactSuffix(info, sourceBytes) {
-  if (!Number.isFinite(info?.artifactByteLength)) {
+export function unrecordedSourceSizeNote(info, sourceBytes) {
+  if (!Number.isFinite(info?.artifactByteLength) || Number.isFinite(sourceBytes)) {
     return ''
   }
-  const glb = `cached GLB ${(info.artifactByteLength / BYTES_PER_MB).toFixed(1)} MB`
-  return Number.isFinite(sourceBytes) ? ` (${glb})` : ` (source size not recorded; ${glb})`
+  return ' (source size not recorded)'
 }
-

@@ -133,7 +133,9 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       const drawer = page.getByRole('region', {name: 'Apps'})
       await expect(drawer).toBeVisible()
       await expect(drawer).toHaveAttribute('data-pinned', 'false')
-      await expect(appsButton).toHaveAttribute('aria-expanded', 'true')
+      // Not drawn while the drawer is open (Follow-up J, #2507): the drawer's
+      // header has Close.
+      await expect(appsButton).toHaveCount(0)
       await expect(page).toHaveURL(APPS_HASH)
       expect((await drawer.boundingBox())?.width).toBeCloseTo(DRAWER_WIDTH, 0)
 
