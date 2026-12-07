@@ -154,17 +154,20 @@ describe('PathDropdown', () => {
   })
 
 
-  it('opens a desktop on the search field, focused, and closes from the path again', async () => {
+  // Follow-up Q (#2522): structure by default on a desktop too, with the
+  // field focused, since it is live in the tree.
+  it('opens a desktop on the tree, the field focused, and closes from the path again', async () => {
     await renderBar()
     const pathButton = screen.getByTestId('TopBar2-PathButton-model')
     expect(pathButton).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(pathButton)
     await settle()
-    expect(flags()).toEqual({isSearchBarVisible: true, isNavTreeVisible: false})
+    expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
     expect(screen.getByTestId('PathDropdown')).toBeVisible()
     expect(pathButton).toHaveAttribute('aria-expanded', 'true')
     expect(document.activeElement).toBe(searchField())
-    expect(screen.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
+    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
     fireEvent.click(pathButton)
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
@@ -218,15 +221,15 @@ describe('PathDropdown', () => {
     const {rerender} = await renderBar()
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
     await settle()
-    fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
-    await settle()
     const field = searchField()
-    fireEvent.change(field, {target: {value: 'wal'}})
+    fireEvent.change(field, {target: {value: 'together'}})
+    await settle()
     expect(treeRows()).toEqual(['Together'])
-    // A root the user chose, not the selection's, so a reset would show.
+    // A root the user chose, not the selection's, so a reset would show;
+    // the typed text filters it (Wall A is no match).
     fireEvent.click(screen.getByTestId('PathDropdown-Up'))
     await settle()
-    expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
+    expect(treeRows()).toEqual(['Level 1', 'Together'])
     mockIsMobile.mockReturnValue(true)
     rerender(
       <ShareMock initialEntries={[HOME_ROUTE]}>
@@ -236,8 +239,8 @@ describe('PathDropdown', () => {
     // The phone's layout draws its own crumbs; the dropdown hangs from the open one.
     expect(screen.getByTestId('TopBar2-PathButton-element')).toHaveAttribute('aria-expanded', 'true')
     expect(searchField()).toBe(field)
-    expect(field).toHaveValue('wal')
-    expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
+    expect(field).toHaveValue('together')
+    expect(treeRows()).toEqual(['Level 1', 'Together'])
     expect(screen.getByTestId('PathDropdown-Up')).toHaveAccessibleName('Up to parent: Building')
   })
 
@@ -276,38 +279,41 @@ describe('PathDropdown', () => {
     expect(treeRows()[0]).toBe('Project')
   })
 
-  it('roots the tree at the selection and steps up to the model\'s root, where Up is disabled', async () => {
-    useStore.setState({selectedElement: TOGETHER, selectedAnchorIds: ['396'], selectedElements: ['396']})
-    await renderBar()
-    fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
-    await settle()
-    fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
-    await settle()
-    expect(treeRows()).toEqual(['Together'])
-    const up = screen.getByTestId('PathDropdown-Up')
-    expect(up).toHaveAccessibleName('Up to parent: Level 1')
-    expect(up).toHaveAttribute('aria-disabled', 'false')
-    fireEvent.click(up)
-    await settle()
-    // The parent is opened, so the element shows among its siblings.
-    expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
-    expect(useStore.getState().expandedElements).toContain('154')
-    fireEvent.click(up)
-    fireEvent.click(up)
-    fireEvent.click(up)
-    await settle()
-    expect(treeRows()[0]).toBe('Project')
-    expect(up).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(up)
-    await settle()
-    expect(treeRows()[0]).toBe('Project')
-  })
+  // Follow-up Q (#2522): no Up at the model's root.
+  it.each([false, true])('roots the tree at the selection and steps up to the model\'s root, where Up goes (phone %s)',
+    async (isMobile) => {
+      mockIsMobile.mockReturnValue(isMobile)
+      useStore.setState({selectedElement: TOGETHER, selectedAnchorIds: ['396'], selectedElements: ['396']})
+      await renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
+      await settle()
+      expect(treeRows()).toEqual(['Together'])
+      const up = () => screen.getByTestId('PathDropdown-Up')
+      expect(up()).toHaveAccessibleName('Up to parent: Level 1')
+      fireEvent.click(up())
+      await settle()
+      // The parent is opened, so the element shows among its siblings.
+      expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
+      expect(useStore.getState().expandedElements).toContain('154')
+      fireEvent.click(up())
+      fireEvent.click(up())
+      act(() => up().focus())
+      fireEvent.click(up())
+      await settle()
+      expect(treeRows()[0]).toBe('Project')
+      expect(screen.queryByTestId('PathDropdown-Up')).toBeNull()
+      // The row focus was on went with it: focus is back in the dropdown,
+      // the field on a desktop, so Escape still closes.
+      const dropdown = screen.getByTestId('PathDropdown')
+      expect(dropdown.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement === searchField()).toBe(!isMobile)
+    })
 
-  it('has Up disabled at once without a selection', async () => {
+  it('has no Up at once at the model\'s root', async () => {
     useStore.setState({isNavTreeVisible: true})
     await renderBar()
-    expect(screen.getByTestId('PathDropdown-Up')).toHaveAttribute('aria-disabled', 'true')
     expect(treeRows()[0]).toBe('Project')
+    expect(screen.queryByTestId('PathDropdown-Up')).toBeNull()
   })
 
   it('selects a tree row and closes; a shift-click adds and stays open', async () => {
@@ -350,11 +356,12 @@ describe('PathDropdown', () => {
       expect(element).toHaveAttribute('aria-expanded', 'true')
       expect(model).toHaveAttribute('aria-expanded', 'false')
       expect(searchField()).toHaveAttribute('placeholder', 'Search in this element')
+      // The link's `x` is in the field, so the tree opens filtered to it.
+      expect(treeRows()).toEqual(['Level 1', 'Together'])
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowList'))
+      await settle()
       expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
         .toEqual(['154', '396'])
-      fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
-      await settle()
-      expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
     })
 
     it('switches to the model on the model crumb, keeping the mode, and closes on it again', async () => {
@@ -396,11 +403,11 @@ describe('PathDropdown', () => {
       await renderBar(`${HOME_ROUTE}?q=x`)
       fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
       await settle()
+      expect(treeRows()).toEqual(['Together'])
+      fireEvent.click(screen.getByTestId('PathDropdown-ShowList'))
+      await settle()
       expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
         .toEqual(['396'])
-      fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
-      await settle()
-      expect(treeRows()).toEqual(['Together'])
     })
 
     it.each([false, true])('takes focus into the dropdown on a switch of crumb, so Escape closes it (phone %s)',
@@ -440,6 +447,47 @@ describe('PathDropdown', () => {
     })
   })
 
+  // Follow-up Q (#2522): results as the text is typed, without Enter.
+  describe('live results', () => {
+    it('lists the hits as the text is typed and none once it is cleared', async () => {
+      useStore.setState({isSearchBarVisible: true})
+      await renderBar()
+      const field = searchField()
+      fireEvent.change(field, {target: {value: 'together'}})
+      await settle()
+      expect(screen.getAllByTestId('PathDropdown-Result').map((row) => row.getAttribute('data-express-id')))
+        .toEqual(['396'])
+      expect(screen.getAllByTestId('PathDropdown-Note')[0]).toHaveTextContent('1 match. Enter selects it.')
+      // Nothing was written: the URL's query is Enter's.
+      expect(window.location.search).not.toContain('q=')
+      fireEvent.change(field, {target: {value: ''}})
+      await settle()
+      expect(screen.queryAllByTestId('PathDropdown-Result')).toEqual([])
+    })
+
+    it('filters the tree to the hits and the nodes down to them, in both tabs', async () => {
+      useStore.setState({isNavTreeVisible: true})
+      await renderBar()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+      fireEvent.change(searchField(), {target: {value: 'together'}})
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
+      fireEvent.click(screen.getByTestId('PathDropdown-Tab-Type'))
+      await settle()
+      expect(treeRows()).toEqual(['Element (generic proxy)', 'Together'])
+      fireEvent.change(searchField(), {target: {value: 'nothing'}})
+      await settle()
+      expect(treeRows()).toEqual([])
+      expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('No matches for “nothing”.')
+      fireEvent.change(searchField(), {target: {value: ''}})
+      await settle()
+      fireEvent.click(screen.getByTestId('PathDropdown-Tab-Structure'))
+      await settle()
+      // The tree's own expansion is back: the filter opened nothing of it.
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+    })
+  })
+
   it('puts the tree first and the results second in the switch', async () => {
     await renderBar()
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
@@ -468,11 +516,11 @@ describe('PathDropdown', () => {
     await settle()
     expect(field).toHaveValue('')
     expect(document.activeElement).toBe(field)
-    expect(flags().isSearchBarVisible).toBe(true)
+    expect(flags().isNavTreeVisible).toBe(true)
     expect(x).toHaveAccessibleName('Close')
     fireEvent.click(x)
     await settle()
-    expect(flags().isSearchBarVisible).toBe(false)
+    expect(flags().isNavTreeVisible).toBe(false)
   })
 
   it('gives focus back to the path on Close', async () => {
@@ -502,7 +550,9 @@ describe('PathDropdown', () => {
     useStore.setState({isNavTreeVisible: true, expandedElements: ['89', '112', '139', '154']})
     await renderBar()
     const label = within(document.querySelector('[data-node-label="Wall A"]')).getByTestId('NavTreeNodeLabel')
-    label.focus()
+    // In act: the field had focus (a desktop's tree focuses it, Follow-up
+    // Q), and its blur updates the field's Autocomplete.
+    act(() => label.focus())
     fireEvent.click(label)
     await settle()
     expect(screen.queryByTestId('PathDropdown')).toBeNull()
@@ -554,7 +604,8 @@ describe('PathDropdown', () => {
   it('says what to do before a search and when nothing matches', async () => {
     useStore.setState({isSearchBarVisible: true})
     await renderBar()
-    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Search by name, type or ID')
+    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Type a name, type or ID.')
+    expect(screen.getByTestId('PathDropdown-Note')).not.toHaveTextContent('Enter')
     cleanup()
     useStore.setState({isSearchBarVisible: true})
     await renderBar(`${HOME_ROUTE}?q=nothing`)

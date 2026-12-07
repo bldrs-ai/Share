@@ -18,7 +18,7 @@ import {InMemoryUploadGoneError} from '../OPFS/messages'
 import {getBrowser} from '../connections/registry'
 import {installEngineDevHook} from '../app/engineDevHook'
 import modelIdentity from '../routes/modelIdentity'
-import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
+import {SEARCH_QUERY_PARAM, readSearchTerms} from '../routes/pageQuery'
 import useExistInFeature from '../hooks/useExistInFeature'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
 import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
@@ -79,6 +79,7 @@ import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
 import SelectionHashWriter from './SelectionHashWriter'
 import {readSelectionHash, resolveSelectionRefs, selectionFitsLink} from './selectionHash'
 import ShellSwitch from './Shell/ShellSwitch'
+import {searchSelectionIds} from './Shell/pathDropdownState'
 import ViewerContainer from './ViewerContainer'
 import {
   AUTH_SETTLE_GRACE_MS,
@@ -856,7 +857,8 @@ export default function CadView({
    * In order, as a load has always applied them:
    *
    * 1. The search query (`?q=`): its matches selected, over the index the
-   *    caller has built. A query only: a URL without one leaves the selection
+   *    caller has built, only those under its scope's element where it has
+   *    one (`&in=`, #2519; applySearchQuery reads both). A query only: a URL without one leaves the selection
    *    (a return's kept one; a load's, which is new and empty or a replay's),
    *    where the [searchParams] effect's `onSearchParams` clears it, which is
    *    the user taking a query away within a model; not when the selection
@@ -2569,7 +2571,14 @@ export default function CadView({
 
 
   /**
-   * Select the URL's search query's matches (`?q=`), if it has one.
+   * Select the URL's search query's matches (`?q=`), if it has one: the
+   * whole model's, or with a scope (`&in=`, the new shell's element crumb,
+   * #2519) only those under that element, as the path dropdown lists them
+   * (Shell/pathDropdownState.js#searchSelectionIds, whose `scopeKey`
+   * defaults to the whole model). Both terms are read here, the one place
+   * a load, a return and a search within the model all reach
+   * (applyViewTerms, onSearchParams), so no path applies one without the
+   * other.
    *
    * @return {boolean} whether the URL had a query
    */
@@ -2583,7 +2592,13 @@ export default function CadView({
     if (query === '') {
       throw new Error('IllegalState: empty search query')
     }
-    const resultIDs = searchIndex.search(query)
+    const {scopeKey} = readSearchTerms(sp)
+    const resultIDs = searchSelectionIds({
+      searchIndex,
+      query,
+      rootElement: useStore.getState().rootElement,
+      scopeKey,
+    })
     selectItemsInScene(resultIDs, false)
     setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
     // The store's, not this render's: a load's end and a return run from a
