@@ -1,5 +1,25 @@
+import {RenderPass} from 'postprocessing'
 import {Camera, Scene, UnsignedShortType} from 'three'
 import CustomPostProcessor from './CustomPostProcessor'
+import {MultisampleRenderPass} from './multisampleRenderPass'
+
+
+// OutlineEffect builds a RenderPass over a cloned material that jsdom's three
+// can't make; the order and canvas tests below need only an outline-shaped
+// EffectPass, so a pass-through effect stands in.
+jest.mock('postprocessing', () => {
+  const actual = jest.requireActual('postprocessing')
+  return {
+    ...actual,
+    OutlineEffect: class extends actual.Effect {
+      /** A pass-through effect. */
+      constructor() {
+        super('OutlineStandIn', 'void mainImage(const in vec4 c, const in vec2 uv, out vec4 o) { o = c; }')
+      }
+    },
+  }
+})
+jest.mock('./outlineBatching', () => ({patchOutlineForBatchedMeshes: () => {}}))
 
 
 /**
@@ -116,5 +136,75 @@ describe('CustomPostProcessor AO level (motionAO.js fades)', () => {
     pp.setAOLevel(1)
     expect(pp._n8aoPass.configuration.intensity).toBeCloseTo(full, 5)
     expect(pp.isAORunning()).toBe(true)
+  })
+})
+
+
+describe('CustomPostProcessor antialiasing (#2525)', () => {
+  const build = () => new CustomPostProcessor(fakeRenderer(), new Scene(), new Camera())
+
+  it('draws the scene with a MultisampleRenderPass, still a RenderPass to the hover overlay', () => {
+    const pp = build()
+    const scenePass = pp.getComposer.passes.find((pass) => pass instanceof RenderPass)
+    expect(scenePass).toBe(pp.getRenderPass())
+    expect(scenePass).toBeInstanceOf(MultisampleRenderPass)
+    expect(pp.isMultisampling()).toBe(false)
+    pp.setMultisample(4, true)
+    expect(pp.isMultisampling()).toBe(true)
+    pp.setMultisample(4, false)
+    expect(pp.isMultisampling()).toBe(false)
+    expect(pp.getRenderPass().samples).toBe(4)
+    pp.setMultisample(0, true)
+    expect(pp.isMultisampling()).toBe(false)
+  })
+
+  it('builds no edge smoothing until asked, then keeps it last, after outlines added later', () => {
+    const pp = build()
+    const before = pp.getComposer.passes.length
+    pp.setEdgeSmoothingActive(false)
+    expect(pp.getEdgePass()).toBeNull()
+    expect(pp.getComposer.passes.length).toBe(before)
+
+    expect(pp.setEdgeSmoothingActive(true)).toBe(true)
+    const edge = pp.getEdgePass()
+    pp.createOutlineEffect({})
+    const passes = pp.getComposer.passes
+    expect(passes[passes.length - 1]).toBe(edge)
+    expect(edge.enabled).toBe(true)
+  })
+
+  it('draws the canvas from edge smoothing while it runs, else from the pass before it', () => {
+    const pp = build()
+    pp.createOutlineEffect({})
+    pp.setEdgeSmoothingActive(true)
+    const passes = pp.getComposer.passes
+    const edge = pp.getEdgePass()
+    const before = () => passes[passes.indexOf(edge) - 1]
+    expect(edge.renderToScreen).toBe(true)
+    expect(before().renderToScreen).toBe(false)
+    // At rest, moving: the pass before draws the canvas, as before #2525.
+    pp.setEdgeSmoothingActive(false)
+    expect(edge.enabled).toBe(false)
+    expect(before().renderToScreen).toBe(true)
+    // An outline added while it is off takes over the canvas; the old one
+    // draws into the buffer again.
+    const oldBefore = before()
+    pp.createOutlineEffect({})
+    expect(oldBefore.renderToScreen).toBe(false)
+    expect(before().renderToScreen).toBe(true)
+    expect(passes.filter((pass) => pass.renderToScreen && pass.enabled)).toHaveLength(1)
+  })
+
+  it('takes edge smoothing out at Off, keeping the composer\'s 16-bit depth', () => {
+    const pp = build()
+    const lastBefore = pp.getComposer.passes[pp.getComposer.passes.length - 1]
+    pp.setEdgeSmoothingActive(true)
+    pp.disposeEdgeSmoothing()
+    const composer = pp.getComposer
+    expect(pp.getEdgePass()).toBeNull()
+    expect(composer.passes[composer.passes.length - 1]).toBe(lastBefore)
+    expect(lastBefore.renderToScreen).toBe(true)
+    expect(composer.inputBuffer.depthTexture?.type).toBe(UnsignedShortType)
+    expect(composer.stableDepthTexture?.type).toBe(UnsignedShortType)
   })
 })

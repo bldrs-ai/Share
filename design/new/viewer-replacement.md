@@ -2030,6 +2030,18 @@ deleted in 5d.4 once the fork `scene.js` stopped loading. Re-tuning to
 the modern pipeline edits the vendored copy directly now, not a build
 rewrite.
 
+**Antialiasing (#2525).** The look's composer drew every frame into
+single-sampled buffers, so nothing smoothed an edge, look on or off
+(`antialias: true` on the canvas never applied). Two methods now, each Off,
+At rest or Always from the Display menu, a device preference
+(`viewer/display/antialiasMode.js`): multisampling the scene into a
+separate target that is resolved and copied into the composer's input
+(`three/multisampleRenderPass.js`), and SMAA run last, after tone mapping
+and the outlines, so it smooths what the user sees, look on or off. At rest
+switches on MotionAO's rest, the same moment AO fades back in. The order of
+the composer's passes, and why the readers of its input are untouched, is
+in DESIGN.md §"Render loop & perf monitor", "Antialiasing".
+
 ---
 
 ## 7. Risk register

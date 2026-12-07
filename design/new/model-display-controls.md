@@ -493,6 +493,22 @@ grid") and `viewTermsSeam.test.js` hold it.
     polycurves without arcs. A radial grid's arcs are counted and skipped.
   - IFC2x3 and IFC4 are covered; IFC4X3 is a conway follow-up.
 
+### 6.3c Antialiasing — a device preference, not an axis (#2525)
+
+Antialiasing, the Display menu's section just above the look's Render section (Neutral/Flat and Render..., #2535), has two rows, Multisampling
+and Edge smoothing, each Off, At rest or Always. It is **not** an appearance
+axis: it isn't in the override stack, `APPEARANCE_AXES`, `#d:` or the restore
+step (§6.5). How smooth edges are depends on this device's GPU and on what
+the user is willing to spend on it, not on what is being shared. So it is
+kept per device in a cookie beside the theme and the Neutral/Flat look
+(`viewer/display/antialiasMode.js`, `privacy/preferences.js`), and in memory
+for the page when cookies can't be written. A link recipient sees their own
+setting, the default (edge smoothing at rest, multisampling off) unless
+they changed it, whether signed in, signed out or in a workspace. Because
+it applies to every model, the menu is now offered for every model a viewer
+shows. How each method draws: DESIGN.md §"Render loop & perf monitor",
+"Antialiasing".
+
 ### 6.4 The live view link — one rule for camera, cut planes and display
 
 Every piece of view state the link carries follows one rule, set for the

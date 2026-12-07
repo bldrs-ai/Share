@@ -1210,7 +1210,8 @@ The owner, on the open view menu: the ViewCube sat under the Display card; the c
 - The phone hides the cube under a sheet that leaves it no room, rather than shrinking it or moving it to the top bar. It keeps its corner and its own switch.
 - The gap is the cube's edge margin, 20px.
 - The Cut card moves the cube too, as the Display card does: both are the view menu.
-- The look's choice is drawn only where the Display menu is (a model loaded), as the rest of the menu is.
+- The look's choice is drawn wherever the Display menu is, which since #2534's Antialiasing section is every loaded model.
+- Antialiasing (#2534, merged alongside) stays where it landed, the section just above Render: the menu reads Grid, the model's own axes (volume, Shading, Color, Residency, While moving), then the device's preferences (Antialiasing, then Render's Neutral/Flat and Render...).
 
 **Found, not changed:** recorded in the PR for #2535 (page text that does not compute to 16px; the old shell's overlap).
 
