@@ -210,14 +210,16 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
       return
     }
     const main = page.getByTestId('ShellRoot-Main')
-    const toggle = page.getByTestId('TopBar2-Sessions')
+    // The top bar's first capsule beside the open drawer is the path: since
+    // Follow-up J (#2512) the Sessions toggle is not drawn while it is open.
+    const path = page.getByTestId('TopBar2-Path')
     expect(Math.abs(await leftOf(main) - SESSIONS_WIDTH)).toBeLessThanOrEqual(BOX_TOLERANCE)
-    const toggleBefore = await leftOf(toggle)
+    const pathBefore = await leftOf(path)
     await dragBy(page, sessionsHandle, DRAG)
     await expect.poll(async () => (await sessions.boundingBox())?.width).toBe(SESSIONS_WIDTH + DRAG)
     // Main, and the top bar in it, start at the drawer's new edge.
     expect(Math.abs(await leftOf(main) - (SESSIONS_WIDTH + DRAG))).toBeLessThanOrEqual(BOX_TOLERANCE)
-    expect(Math.abs(await leftOf(toggle) - (toggleBefore + DRAG))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(await leftOf(path) - (pathBefore + DRAG))).toBeLessThanOrEqual(BOX_TOLERANCE)
     // Kept across a close and an open.
     await sessions.getByRole('button', {name: 'Collapse sessions'}).click()
     await openSessions(page)
