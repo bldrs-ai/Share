@@ -50,4 +50,11 @@ export default {
   // owner chose to test the look in the specs that are about it
   // (debugPanels, hoverOverlay) rather than add shards or time.
   LOOK_IS_OPT_IN: true,
+  // Antialiasing (#2525) starts off unless a spec opts in
+  // (`withAntialiasing`, src/tests/e2e/antialiasing.ts; the check is
+  // viewer/display/antialiasMode.js#defaultAntialiasing). Edge smoothing
+  // changes the pixels of every model screenshot baseline and adds passes to
+  // each rest paint under CI's software rasteriser, the same reasons the look
+  // is opt-in above. The Display menu's controls still work in every spec.
+  ANTIALIASING_IS_OPT_IN: true,
 }

@@ -40,6 +40,9 @@ import {readModelDisplayHash} from './displayHash'
 import {useGridAxes, useGridOverlay} from './useGridOverlay'
 import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
 import {remountKeyOf} from '../remountKey'
+import {useIsMobile} from '../Hooks'
+import {antialiasingOffReason, getAntialiasing, setAntialiasing} from '../../viewer/display/antialiasMode'
+import AntialiasingSection from './AntialiasingSection'
 
 
 /**
@@ -70,6 +73,12 @@ import {remountKeyOf} from '../remountKey'
  *     above becomes the at-rest setting and keeps its default and behaviour;
  *     the camera coming to rest always restores it. Shown only where the
  *     Residency section is, since it drives the same controller.
+ *   - **Antialiasing** (#2525) — Multisampling and Edge smoothing, each Off,
+ *     At rest or Always. Unlike the sections above it is a DEVICE preference
+ *     (viewer/display/antialiasMode.js), kept in a cookie and never in
+ *     `#d:`, so it is held here in component state rather than in the
+ *     override stack. Shown for every model a viewer shows, so the menu is
+ *     offered for every loaded model.
  *
  * One popover with sections rather than a button each: they answer adjacent
  * questions ("how does it look" / "how much of it do I see") and the bottom
@@ -325,7 +334,21 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending)
+  // Antialiasing (#2525): the device's setting, read again at each remount
+  // (one per model) from the page's copy, so both hosts and a rebuilt viewer
+  // agree. Applied to the viewer at once, which repaints.
+  const isMobile = useIsMobile()
+  const [antialiasing, setAntialiasingState] = useState(() => getAntialiasing())
+  const viewerAntialiasing = viewer?.antialiasing ?? null
+  const showAntialiasing = Boolean(model && viewerAntialiasing)
+  const onAntialiasing = (patch) => {
+    const next = setAntialiasing({...antialiasing, ...patch})
+    viewer?.setAntialiasing?.(next)
+    setAntialiasingState(next)
+  }
+
+  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending ||
+    showAntialiasing)
   useEffect(() => {
     if (isHosted) {
       onOfferChange(isOffered)
@@ -599,6 +622,18 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
               data-testid='motion-residency-metric-distance'
             />
           </RadioGroup>
+        </>}
+
+      {showAntialiasing &&
+        <>
+          {(volumeFound || showShading || showColor || showGrid || gridPending || controller) && <Divider/>}
+          <AntialiasingSection
+            setting={antialiasing}
+            onChange={onAntialiasing}
+            offReason={antialiasingOffReason()}
+            multisampleUnavailable={viewerAntialiasing.multisampleUnavailable?.() ?? null}
+            isMobile={isMobile}
+          />
         </>}
 
       {/* Last: the Render panel (look tuning) in the debug dock. */}

@@ -141,6 +141,40 @@ showed the frame stretched, pixelated, until the page was reloaded.
 `src/viewer/three/canvasSize.spec.ts` checks the canvas and the composer
 against the CSS size times the ratio after each change.
 
+**Antialiasing (#2525).** The renderer's `antialias: true` only ever
+applied to the canvas, and every frame is drawn into the composer's own
+buffers, so before #2525 nothing smoothed an edge. Two methods now, each
+Off, At rest or Always from the Display menu's Antialiasing section, set per
+device (`viewer/display/antialiasMode.js`: a cookie beside the theme, never
+`#d:`, so a link recipient sees their own; edge smoothing at rest and
+multisampling off by default):
+- *Multisampling* (`three/multisampleRenderPass.js`, the composer's scene
+  pass, a `RenderPass` subclass): the scene drawn into a separate target of
+  `min(4, MAX_SAMPLES)` samples, resolved by three after the draw (colour
+  and depth), then blitted into the composer's input buffer. The composer's
+  buffers stay single-sampled, so every reader of them works unchanged: the
+  hover overlay's cache blits (which a multisampled input would turn off),
+  the Earth pass and Cesium guest host (which refuse one), AO, the outlines
+  and the feedback screenshot. A device under 2 samples gets the row
+  disabled with its reason.
+- *Edge smoothing* (`CustomPostProcessor#setEdgeSmoothingActive`): SMAA
+  (postprocessing's, its lookup tables are data URLs in the package, so no
+  fetch) in an `EffectPass` kept last, after tone mapping and the outlines
+  (`createOutlineEffect` inserts before it). The composer draws to the
+  canvas from its last pass only and skips a disabled one, so while SMAA is
+  off the pass before it draws the canvas, as before #2525.
+At rest uses MotionAO's motion seam (`viewer/motionAO.js` calls
+`ViewerAntialiasing#setAtRest`; a load counts as motion), with no timer of
+its own. Each switch drops the hover cache and asks for a full paint. The
+multisampled target and the SMAA pass are kept through a motion cycle
+(measured: no GL object created over 10 cycles) and freed at Off, so Off is
+the composer as it was. `?feature=disableAntialiasing`, or the
+`disableAntialiasing` rollback in FeatureFlags.js, forces both off; Sentry's
+`antialiasing` tag carries the setting. The Playwright build starts both off
+unless a spec opts in (`ANTIALIASING_IS_OPT_IN`, `withAntialiasing`), as with
+the look. `src/viewer/antialiasing.spec.ts` reads the blended pixels along a
+diagonal edge.
+
 **On-demand painting while a model streams in (open-205 #2043).** The
 closure consults the viewer's `RenderDemand` (`src/viewer/three/renderDemand.js`,
 one per `IfcContext`, `ThreeContext#getRenderDemand`). Outside a load it is

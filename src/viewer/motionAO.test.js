@@ -40,7 +40,7 @@ function fakePostProcessor(enabled = true) {
  * @param {object} [opts]
  * @return {object} a MotionAO wired to fakes, plus the fakes
  */
-function setup({enabled = true, follow = false, shadowShowing = false} = {}) {
+function setup({enabled = true, follow = false, shadowShowing = false, antialiasing = null} = {}) {
   let t = 0
   const shadowMap = {autoUpdate: true, needsUpdate: false}
   const shadow = {
@@ -66,6 +66,7 @@ function setup({enabled = true, follow = false, shadowShowing = false} = {}) {
     paint,
     shadowMap,
     shadow,
+    antialiasing,
   })
   const frame = (dtMs = 16) => {
     t += dtMs
@@ -244,5 +245,46 @@ describe('viewer/motionAO', () => {
     s.controls.update()
     s.frame(FADE_OUT_MS / 2)
     expect(s.paint).toHaveBeenCalled()
+  })
+})
+
+
+describe('viewer/motionAO tells antialiasing when the camera rests (#2525)', () => {
+  /** @return {object} a ViewerAntialiasing stand-in recording setAtRest */
+  function fakeAntialiasing() {
+    return {calls: [], setAtRest(isAtRest) {
+      this.calls.push(isAtRest)
+    }}
+  }
+
+  it('says moving on the drag\'s first change and at rest on the same rule as AO', () => {
+    const antialiasing = fakeAntialiasing()
+    const s = setup({antialiasing})
+    s.controls.update()
+    expect(antialiasing.calls).toEqual([false])
+    drag(s, 3)
+    // Once per change, not per frame: no timer of its own and no repeats.
+    expect(antialiasing.calls).toEqual([false])
+    rest(s)
+    expect(antialiasing.calls).toEqual([false, true])
+  })
+
+  it('counts a model load as not at rest', () => {
+    const antialiasing = fakeAntialiasing()
+    const s = setup({antialiasing})
+    s.renderDemand.isLoading = true
+    s.frame()
+    expect(antialiasing.calls).toEqual([false])
+    s.renderDemand.isLoading = false
+    s.frame()
+    expect(antialiasing.calls).toEqual([false, true])
+  })
+
+  it('says nothing at dispose: the antialiasing goes with the viewer', () => {
+    const antialiasing = fakeAntialiasing()
+    const s = setup({antialiasing})
+    s.controls.update()
+    s.motion.dispose()
+    expect(antialiasing.calls).toEqual([false])
   })
 })

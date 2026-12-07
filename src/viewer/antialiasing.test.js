@@ -1,0 +1,149 @@
+/* eslint-disable no-magic-numbers */
+import {MultisampleUnavailable, ViewerAntialiasing} from './antialiasing'
+
+
+const mockFlags = {kill: false}
+jest.mock('../FeatureFlags', () => ({
+  flags: [],
+  isFeatureEnabled: (name) => name === 'disableAntialiasing' && mockFlags.kill,
+}))
+
+
+/** @return {object} the CustomPostProcessor surface antialiasing drives */
+function fakePostProcessor() {
+  return {
+    samples: 0,
+    msActive: false,
+    edge: null,
+    builds: 0,
+    disposes: 0,
+    setMultisample(samples, active) {
+      this.samples = samples
+      this.msActive = active
+    },
+    setEdgeSmoothingActive(active, onReady) {
+      if (!this.edge) {
+        this.edge = {enabled: false, onReady}
+        this.builds++
+      }
+      this.edge.enabled = active
+      return true
+    },
+    getEdgePass() {
+      return this.edge
+    },
+    disposeEdgeSmoothing() {
+      if (this.edge) {
+        this.edge = null
+        this.disposes++
+      }
+    },
+  }
+}
+
+
+/**
+ * @param {object} [opts]
+ * @return {object} a ViewerAntialiasing on fakes, and the fakes
+ */
+function setup({maxSamples = 4} = {}) {
+  const pp = fakePostProcessor()
+  const overlay = {invalidate: jest.fn()}
+  const paint = jest.fn()
+  const tag = jest.fn()
+  const aa = new ViewerAntialiasing(pp, {maxSamples, getHoverOverlay: () => overlay, paint, tag})
+  return {aa, pp, overlay, paint, tag}
+}
+
+
+describe('ViewerAntialiasing (#2525)', () => {
+  afterEach(() => {
+    mockFlags.kill = false
+  })
+
+  it('builds nothing and paints nothing with both off', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'off', post: 'off'})
+    expect(s.pp.samples).toBe(0)
+    expect(s.pp.builds).toBe(0)
+    expect(s.paint).not.toHaveBeenCalled()
+  })
+
+  it('turns Always on at once, dropping the hover cache and painting', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'always', post: 'always'})
+    expect(s.pp.samples).toBe(4)
+    expect(s.pp.msActive).toBe(true)
+    expect(s.pp.edge.enabled).toBe(true)
+    expect(s.overlay.invalidate).toHaveBeenCalled()
+    expect(s.paint).toHaveBeenCalledTimes(1)
+    // Moving changes nothing for Always.
+    s.aa.setAtRest(false)
+    expect(s.pp.msActive && s.pp.edge.enabled).toBe(true)
+    expect(s.paint).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs At rest only at rest, keeping samples and pass through the move, and paints each switch', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'rest', post: 'rest'})
+    s.paint.mockClear()
+    s.overlay.invalidate.mockClear()
+    for (let cycle = 0; cycle < 10; cycle++) {
+      s.aa.setAtRest(false)
+      expect(s.pp.msActive).toBe(false)
+      expect(s.pp.edge.enabled).toBe(false)
+      // The target's samples stay asked for: no reallocation per cycle.
+      expect(s.pp.samples).toBe(4)
+      s.aa.setAtRest(true)
+      expect(s.pp.msActive).toBe(true)
+      expect(s.pp.edge.enabled).toBe(true)
+    }
+    expect(s.pp.builds).toBe(1)
+    expect(s.paint).toHaveBeenCalledTimes(20)
+    expect(s.overlay.invalidate).toHaveBeenCalledTimes(20)
+  })
+
+  it('takes edge smoothing out, and frees the samples, when set Off', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'always', post: 'always'})
+    s.aa.setSetting({multisample: 'off', post: 'off'})
+    expect(s.pp.edge).toBeNull()
+    expect(s.pp.disposes).toBe(1)
+    expect(s.pp.samples).toBe(0)
+  })
+
+  it('never multisamples on a device without samples, and says why', () => {
+    const s = setup({maxSamples: 1})
+    expect(s.aa.multisampleUnavailable()).toBe(MultisampleUnavailable.NO_SAMPLES)
+    s.aa.setSetting({multisample: 'always', post: 'off'})
+    expect(s.pp.samples).toBe(0)
+    expect(s.pp.msActive).toBe(false)
+    expect(setup({maxSamples: 8}).aa.getSamples()).toBe(4)
+  })
+
+  it('paints again when SMAA\'s lookup textures have decoded', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'off', post: 'always'})
+    s.paint.mockClear()
+    s.pp.edge.onReady()
+    expect(s.paint).toHaveBeenCalledTimes(1)
+  })
+
+  it('tags Sentry with the setting, or the kill switch', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'rest', post: 'always'})
+    expect(s.tag).toHaveBeenLastCalledWith('antialiasing', 'ms:rest,post:always')
+    expect(setup({maxSamples: 0}).aa.setSetting({multisample: 'always', post: 'off'})).toBeUndefined()
+    mockFlags.kill = true
+    s.aa.setSetting({multisample: 'off', post: 'off'})
+    expect(s.tag).toHaveBeenLastCalledWith('antialiasing', 'off:disableAntialiasing')
+  })
+
+  it('does nothing once disposed', () => {
+    const s = setup()
+    s.aa.dispose()
+    s.aa.setSetting({multisample: 'always', post: 'always'})
+    expect(s.pp.samples).toBe(0)
+    expect(s.paint).not.toHaveBeenCalled()
+  })
+})
