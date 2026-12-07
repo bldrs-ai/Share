@@ -209,7 +209,10 @@ describe('SessionsDrawer: saved chats', () => {
     seed(WALL_ID, 'You: how thick?', 3000, WALL_PATH)
     seed(BOX_ID, 'Two doors', 2000, ROUTE)
     renderDrawer()
-    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['Two doors', '1 model'], ['Roof is steel', '1 model']]))
+    // The model on screen's first chat, empty, is the open session: the
+    // drawer attaches it, chat opened or not, and lists it named after its model.
+    await waitFor(() => expect(rowsIn('Maple Street'))
+      .toEqual([['box.ifc', '1 model'], ['Two doors', '1 model'], ['Roof is steel', '1 model']]))
     expect(rowsIn('Recents')).toEqual([['You: how thick?', '1 model']])
     // No "Sessions" group any more: projects and Recents group sessions.
     expect(screen.queryByRole('group', {name: 'Sessions'})).toBeNull()
@@ -267,7 +270,7 @@ describe('SessionsDrawer: saved chats', () => {
     await waitFor(() => expect(rowsIn('Recents')).toHaveLength(1))
     await chooseFromMenu('Plaster finish', 'Delete session')
     await waitFor(() => expect(rowsIn('Recents')).toEqual([]))
-    expect(rowsIn('Maple Street')).toEqual([['Roof is steel', '1 model']])
+    expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model'], ['Roof is steel', '1 model']])
     expect(localStorage.getItem(key)).toBeNull()
   })
 
@@ -276,8 +279,8 @@ describe('SessionsDrawer: saved chats', () => {
     renderDrawer()
     await waitFor(() => expect(rowsIn('Recents')).toHaveLength(1))
     await chooseFromMenu('Plaster finish', 'Move to Maple Street')
-    // Before box.ifc, which no session holds, listed as a session of one model.
-    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['Plaster finish', '1 model'], ['box.ifc', '1 model']]))
+    // After box.ifc's open session, listed first.
+    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model'], ['Plaster finish', '1 model']]))
     expect(rowsIn('Recents')).toEqual([])
     await chooseFromMenu('Plaster finish', 'Move to Recents')
     await waitFor(() => expect(rowsIn('Recents')).toEqual([['Plaster finish', '1 model']]))
@@ -412,5 +415,12 @@ describe('SessionsDrawer: saved chats', () => {
     expect(navigateToModel).not.toHaveBeenCalled()
     expect(useStore.getState().snackMessage).toEqual({text: 'Open wall.ifc to see this chat', autoDismiss: true})
     expect(useStore.getState().isBotVisible).toBe(false)
+  })
+
+  it('attaches the model on screen\'s session when it opens, so it is the open session with Add model, chat opened or not', async () => {
+    renderDrawer()
+    await waitFor(() => expect(assistCurrentSession.get()).toMatchObject({modelRoute: BOX_ID, scope: SCOPE}))
+    expect(sessionNamed('box.ifc')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('SessionsDrawer-AddModel')).toBeInTheDocument()
   })
 })

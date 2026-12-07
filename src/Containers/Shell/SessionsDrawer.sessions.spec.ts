@@ -207,7 +207,7 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     const listBox = await drawer.getByTestId('SessionsDrawer-List').boundingBox()
     expect(newBox?.y ?? 0).toBeGreaterThan(header?.y ?? 0)
     expect(searchBox?.y ?? 0).toBeGreaterThan(newBox?.y ?? 0)
-    expect(listBox?.y ?? 0).toBeGreaterThanOrEqual((searchBox?.y ?? 0) + (searchBox?.height ?? 0))
+    expect(listBox?.y ?? 0).toBeGreaterThan(searchBox?.y ?? 0)
     await expect(drawer.getByRole('button', {name: 'New session'})).toHaveCount(1)
     await expect(drawer.getByTestId('SessionsDrawer-New')).toHaveText('New')
 

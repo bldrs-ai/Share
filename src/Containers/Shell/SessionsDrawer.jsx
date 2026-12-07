@@ -18,6 +18,7 @@ import {
   adoptSavedAssistChats,
   armAssistSessionJoin,
   assistCurrentSession,
+  attachAssistSession,
   assistSessionReopenModel,
   deleteAssistSession,
   disarmAssistSessionJoin,
@@ -850,6 +851,16 @@ function useSavedChats(isAssistOn, currentModelPath) {
       adoptSavedAssistChats(scope)
     }
   }, [scope])
+
+  // The model on screen's session is the open one, chat opened or not, so
+  // its models and Add model are under it from the start. BotChat attaches
+  // the same way when it mounts (same route and scope, so this is the one
+  // attach whichever comes first); until then nothing had.
+  useEffect(() => {
+    if (scope && modelRoute) {
+      void attachAssistSession({modelRoute, scope})
+    }
+  }, [scope, modelRoute])
 
   // listVersion: re-read when the index changes, here or in another tab.
   // eslint-disable-next-line react-hooks/exhaustive-deps
