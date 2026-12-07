@@ -121,9 +121,12 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
       expect(Math.abs((drawerBox?.width ?? 0) - (viewport?.width ?? 0))).toBeLessThanOrEqual(BOX_TOLERANCE)
       expect(Math.abs((drawerBox?.height ?? 0) - (viewport?.height ?? 0))).toBeLessThanOrEqual(BOX_TOLERANCE)
     } else {
-      // A 264px column, with the top bar starting right of it.
+      // A 264px column, with the top bar starting right of it. Its first
+      // capsule is the path: the Sessions toggle is not drawn while the
+      // drawer is open (Follow-up J, #2507).
       expect(Math.abs((drawerBox?.width ?? 0) - DRAWER_WIDTH)).toBeLessThanOrEqual(BOX_TOLERANCE)
-      const capsule = await page.getByTestId('TopBar2-Sessions').boundingBox()
+      await expect(page.getByTestId('TopBar2-Sessions')).toHaveCount(0)
+      const capsule = await page.getByTestId('TopBar2-Path').boundingBox()
       expect(capsule?.x ?? 0).toBeGreaterThanOrEqual(DRAWER_WIDTH)
     }
     // The model on screen, recorded under Recents by ShellMounts' recorder,
