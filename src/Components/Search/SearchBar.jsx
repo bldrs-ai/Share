@@ -6,7 +6,8 @@ import {looksLikeLink, githubUrlOrPathToSharePath} from '../../net/github/utils'
 import {processExternalUrl} from '../../routes/routes'
 import {disablePageReloadApprovalCheck} from '../../utils/event'
 import {navWithSearchParamRemoved, navigateToModel} from '../../app/navigate'
-import {SEARCH_QUERY_PARAM} from '../../routes/pageQuery'
+import {SEARCH_QUERY_PARAM, SEARCH_SCOPE_PARAM} from '../../routes/pageQuery'
+import {modelPathFromPathname} from '../../workspace/modelPath'
 import {assertDefined} from '../../utils/assert'
 import {useIsMobile} from '../Hooks'
 import {SEARCH_BAR_PLACEHOLDER_TEXT} from './component'
@@ -33,6 +34,12 @@ import {SEARCH_BAR_PLACEHOLDER_TEXT} from './component'
  *   `focus()` focuses the field.
  * @property {Function} [onTextChange] Called with the field's text as it
  *   changes, for a host whose controls depend on it
+ * @property {string|null} [scopeKey] The element a search is made in (the
+ *   new shell's element crumb; a NavTree/treeRoot.js key), written beside
+ *   the query as its scope (`&in=`, routes/pageQuery.ts), so the restore
+ *   step selects only the matches under it (#2519). Null, the default and
+ *   every other host's, is the whole model: any scope left in the URL by
+ *   an earlier search is dropped.
  * @return {ReactElement}
  */
 const SearchBar = forwardRef(function SearchBar({
@@ -44,6 +51,7 @@ const SearchBar = forwardRef(function SearchBar({
   takeFocus = false,
   isClearable = true,
   onTextChange = null,
+  scopeKey = null,
 }, ref) {
   assertDefined(placeholder, isGitHubSearch)
   const location = useLocation()
@@ -130,6 +138,29 @@ const SearchBar = forwardRef(function SearchBar({
     }
 
 
+    // A search in an element's scope (#2519) carries the element as the
+    // query's scope, and drops the element path whatever the model's format:
+    // the path's element is selected after the search on a cold load
+    // (CadView#applyViewTerms), which would replace the scoped hits the
+    // sender saw. The hash (view terms, the open dropdown) is kept. An
+    // empty field's Enter is no search, and is left as it was.
+    if (scopeKey !== null && inputText.trim() !== '') {
+      const sp = new URLSearchParams(location.search)
+      sp.set(QUERY_PARAM, inputText)
+      sp.set(SEARCH_SCOPE_PARAM, scopeKey)
+      disablePageReloadApprovalCheck()
+      navigate({
+        pathname: modelPathFromPathname(location.pathname),
+        search: `?${sp.toString()}`,
+        hash: location.hash,
+      })
+      if (onSuccess) {
+        onSuccess()
+      }
+      searchInputRef.current.blur()
+      return
+    }
+
     // Searches from SearchBar clear current URL's IFC path. Existing
     // params (feature flags in particular) ride along — replacing the
     // whole query string here ejected workspace users from the shell
@@ -138,6 +169,7 @@ const SearchBar = forwardRef(function SearchBar({
       const newPath = stripIfcPathFromLocation(location)
       const sp = new URLSearchParams(location.search)
       sp.set(QUERY_PARAM, inputText)
+      sp.delete(SEARCH_SCOPE_PARAM)
       disablePageReloadApprovalCheck()
       navigate({
         pathname: newPath,
@@ -149,6 +181,7 @@ const SearchBar = forwardRef(function SearchBar({
       // into a garbage query string.
       const sp = new URLSearchParams(location.search)
       sp.set(QUERY_PARAM, inputText)
+      sp.delete(SEARCH_SCOPE_PARAM)
       setSearchParams(sp)
       if (onSuccess) {
         onSuccess()

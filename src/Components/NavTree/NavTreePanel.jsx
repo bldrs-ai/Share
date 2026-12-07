@@ -72,6 +72,13 @@ const IFC_TYPE = /^ifc/i
  *   iconSize}` in px; Follow-up C, #2486), each with its kind after the
  *   name (getVisibleNodes' `hasKinds`). Without it a hosted row is drawn as
  *   the old tree's.
+ * @property {object|null} [filter] Hosted only: what typing in the host's
+ *   search field leaves of the tree (the path dropdown's live search,
+ *   Follow-up Q, #2522; Shell/pathDropdownState.js#treeFilter):
+ *   `{root, types, expandedIds}`, drawn in place of the spatial root and
+ *   the types, with exactly `expandedIds` opened, so every hit shows. Rows
+ *   act as the unfiltered tree's; opening and closing one writes the
+ *   tree's own expansion, which shows again once the filter goes.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -83,6 +90,7 @@ export default function NavTreePanel({
   navigationMode: hostNavigationMode,
   rowMinHeight: hostRowMinHeight,
   rowLayout: hostRowLayout,
+  filter: hostFilter = null,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -109,6 +117,7 @@ export default function NavTreePanel({
   const itemDefaultHeight = 24
   const rowMinHeight = isHosted ? hostRowMinHeight : undefined
   const rowLayout = isHosted ? hostRowLayout : undefined
+  const filter = isHosted ? hostFilter : null
   const hasKinds = rowLayout !== undefined
 
   // Canonical key of the selected occurrence path, computed once per render and
@@ -156,14 +165,14 @@ export default function NavTreePanel({
 
   const listRef = useRef(null)
 
-  const expandedNodeIds = isNavTree ? expandedElements : expandedTypes
+  const expandedNodeIds = filter ? filter.expandedIds : (isNavTree ? expandedElements : expandedTypes)
   const setExpandedNodeIds = isNavTree ? setExpandedElements : setExpandedTypes
   // Without a rootId this is rootElement itself, as it always was.
   const spatialRoot = useMemo(() => {
     const path = findTreePath(rootElement, rootId)
     return path ? path[path.length - 1] : rootElement
   }, [rootElement, rootId])
-  const treeData = isNavTree ? spatialRoot : elementTypesMap
+  const treeData = filter ? (isNavTree ? filter.root : filter.types) : (isNavTree ? spatialRoot : elementTypesMap)
 
   const [visibleNodes, setVisibleNodes] = useState([])
 
@@ -892,5 +901,10 @@ NavTreePanel.propTypes = {
     indent: PropTypes.number.isRequired,
     caretWidth: PropTypes.number.isRequired,
     iconSize: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
+  }),
+  filter: PropTypes.shape({
+    root: PropTypes.object,
+    types: PropTypes.array.isRequired,
+    expandedIds: PropTypes.arrayOf(PropTypes.string).isRequired,
   }),
 }

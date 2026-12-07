@@ -99,11 +99,9 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await page.getByTestId('TopBar2-PathButton-model').click()
     const dropdown = page.getByTestId('PathDropdown')
     await expect(dropdown).toBeVisible()
-    if (ff.isMobile) {
-      // A phone opens on the tree; the results are one switch away.
-      await expect(page).toHaveURL(TREE_HASH)
-      await dropdown.getByTestId('PathDropdown-ShowList').click()
-    }
+    // It opens on the tree (Follow-up Q, #2522); the results are one switch away.
+    await expect(page).toHaveURL(TREE_HASH)
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
     await expect(page).toHaveURL(SEARCH_HASH)
     const field = dropdown.getByRole('combobox')
     await field.fill('together')
@@ -137,13 +135,10 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await expect(page.getByTestId('TopBar2-Crumb-element')).toHaveText('Together')
     await page.getByTestId('TopBar2-PathButton-element').click()
     const dropdown = page.getByTestId('PathDropdown')
-    if (!ff.isMobile) {
-      await dropdown.getByTestId('PathDropdown-ShowTree').click()
-    }
     await expect(page).toHaveURL(TREE_HASH)
     await expect.poll(() => treeRows(page)).toEqual(['Together'])
     const up = dropdown.getByTestId('PathDropdown-Up')
-    await expect(up).toHaveAttribute('aria-disabled', 'false')
+    await expect(up).toBeVisible()
     await up.click()
     // The storey, opened, with Together among its elements.
     await expect.poll(async () => (await treeRows(page)).length).toBeGreaterThan(2)
@@ -171,14 +166,14 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
     await expect.poll(() => treeRows(page)).toEqual(['Together'])
     const up = dropdown.getByTestId('PathDropdown-Up')
-    await expect(up).toHaveAttribute('aria-disabled', 'false')
+    await expect(up).toBeVisible()
     await up.click()
     const storeyRow = dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${STOREY_ID}"]`)
     await expect(storeyRow).toBeVisible()
     expect((await treeRows(page))[0]).toBe(await storeyRow.getAttribute('data-node-label'))
-    // Up to the model's root: the list scrolls the selected row into view,
-    // with a phone's taller rows too.
-    while (await up.getAttribute('aria-disabled') === 'false') {
+    // Up to the model's root, where the row goes (Follow-up Q, #2522): the
+    // list scrolls the selected row into view, with a phone's taller rows too.
+    while (await up.count() > 0) {
       await up.click()
     }
     const selectedRow = dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${TOGETHER_ID}"]`)
@@ -208,7 +203,9 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
       const box = await page.getByTestId('TopBar2-PathButton-model').boundingBox()
       expect(box?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
     } else {
-      await expect(dropdown.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')
+      // The tree on a desktop too (Follow-up Q, #2522), its field focused,
+      // since typing filters the tree.
+      await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
       expect(focusedTag).toBe('INPUT')
     }
     // Escape closes it, and the hash goes with it.

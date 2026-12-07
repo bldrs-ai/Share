@@ -54,17 +54,18 @@ Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_
 
 ### 2.2 Path dropdown (search and the tree)
 
-Opening a crumb (§2.1) drops one panel under it, on that crumb's **scope** (Follow-up M): the model crumb's is the whole model, the element crumb's the selected element. A `#s:` or `#n:` link carries no scope and opens on the model's, its tree starting at the selection as before.
+Opening a crumb (§2.1) drops one panel under it, on that crumb's **scope** (Follow-up M): the model crumb's is the whole model, the element crumb's the selected element. A `#s:` or `#n:` link carries no scope and opens on the model's, its tree starting at the selection as before, unless the search it carries has one (`?q=…&in=<element>`, Follow-up N), which opens it on that element as the element crumb would.
 
 - One field row: a **tree / list** switch (tree first, the owner's order over the mocks'), a search field (the mocks' `scopeq`, a combobox; "Search in this model" or "Search in this element"), and one X: it clears the text while there is any, and closes the dropdown when there is none (its name says which: "Clear search", "Close"). The field draws no outline of its own, focused or not; the caret shows focus, and the row's buttons keep their focus rings.
-- **Tree mode:** Structure / Type tabs at the top, then an "Up to parent" row, then the tree as a listbox rooted at the scope: the model's root, or the element.
-- **List mode:** search results in the scope: the whole model's, or those under the element. A search's Enter still selects the whole model's matches in the scene (`CadView#applySearchQuery`); scoped selection is #1658's.
-- Keys: Up/Down move, Enter accepts, Left/Right collapse/expand, Escape closes. A phone opens in tree mode with no autofocus (the keyboard would cover the tree).
+- **Tree mode:** Structure / Type tabs at the top, then an "Up to parent" row while the tree is rooted below the model's root (none at the root, Follow-up Q), then the tree as a listbox rooted at the scope: the model's root, or the element. Typing filters it as the mocks do: the matches under its root and the nodes down to them, opened; in the Type tab the types holding a match, with only the matches.
+- **List mode:** search results in the scope, live as the text is typed (Follow-up Q): the whole model's, or those under the element, with a count line ("7 matches. Enter selects them all.").
+- **Enter in the field** selects every match in the scope, the ones the list and the filtered tree show (one rule, `pathDropdownState.js#searchSelectionIds`; Follow-up N), and writes the search to the URL: `?q=<text>`, and in an element's scope `&in=<element>`, which the one restore step applies (§3.5).
+- Keys: Up/Down move, Enter accepts, Left/Right collapse/expand, Escape closes. Both form factors open in tree mode (Follow-up Q); a desktop focuses the field, live in the tree too, and a phone focuses nothing (the keyboard would cover the tree).
 - Accepting a row closes the dropdown (the mocks' `acceptSug`); slice 5 lets a shift-click add to the selection and stay open. Size: 320px wide, at most 420px tall (the mocks), a phone's full width.
 - Type names are prettified everywhere (`IfcBuildingStorey` → Storey).
 - Rows (Follow-up C): one line each, the depth's indent (14px; a phone's 16px), a caret column that a leaf keeps empty, the name, then the element's kind in the secondary ink (its prettified IFC type; in the Type tab a type's element count). The selected row has the selection's wash, a hovered row the hover wash.
 
-The mocks also show "N matches" as the first row while typing, and accepted rows becoming find chips in the bottom bar. Those are search behaviour, §4 (c).
+The mocks show "N matches" as the first row while typing, which Enter takes; the shell draws it as a line above the list, and the field's Enter takes it. The mocks also show accepted rows becoming find chips in the bottom bar; that is search behaviour, §4 (c).
 
 ### 2.3 Bottom bar
 
@@ -210,7 +211,7 @@ No literal colours in the shell. A value the theme doesn't settle is a question 
 
 Every panel and dialog that has a hash prefix today keeps it, through `hooks/useHashState.js` (as `ControlButtonWithHashState` in `Components/Buttons.jsx` does): `about`, `apps`, `bot`, `c` (camera), `cp` (cut planes), `help`, `i` (notes), `ic` (comment), `login`, `m` (placemark), `n` (nav tree), `open`, `p` (properties), `s` (search), `share`, `v` (versions). A link made in the old shell opens the same thing in the new one and the reverse.
 
-The shell adds nothing to the one restore step (CLAUDE.md; `model-display-controls.md` §6.5). Whether a bar is hidden, which panel is pinned and how wide are per-page chrome state, not view terms: they are not in links and not per model. A link recipient, signed out or without a workspace, sees the same model view with the shell's default chrome.
+The shell adds one term to the one restore step (CLAUDE.md; `model-display-controls.md` §6.5): a search's scope, `&in=<element>` beside `?q=` (Follow-up N), read where the query is read (`CadView#applySearchQuery`), so a cold link, a load and a return select the same. Whether a bar is hidden, which panel is pinned and how wide are per-page chrome state, not view terms: they are not in links and not per model. A link recipient, signed out or without a workspace, sees the same model view with the shell's default chrome.
 
 
 ## 4. What is real: (a) / (b) / (c)

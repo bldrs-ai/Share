@@ -119,7 +119,8 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
       await expect(dropdown.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')
       await expect(dropdown.getByRole('combobox')).toHaveAttribute('placeholder', 'Search in this model')
       await dropdown.getByTestId('PathDropdown-ShowTree').click()
-      await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveAttribute('aria-disabled', 'true')
+      // The model's root: no "Up to parent" (Follow-up Q, #2522).
+      await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveCount(0)
       await expect.poll(async () => (await treeRows(page)).length).toBeGreaterThan(1)
       await model.click()
       await expect(dropdown).toHaveCount(0)
@@ -163,6 +164,7 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     await expect(field).toHaveAttribute('placeholder', 'Search in this element')
     expect(Math.abs((await boxOf(dropdown)).x - (await boxOf(element)).x)).toBeLessThanOrEqual(ANCHOR_TOLERANCE)
     // Its hits are the element's: Together only, where the model has more.
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
     await field.fill('together')
     await field.press('Enter')
     await expect(page).toHaveURL(/q=together/)
@@ -170,19 +172,20 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     await expect(results).toHaveCount(1)
     await expect(results).toHaveAttribute('data-express-id', `${TOGETHER_ID}`)
 
-    // On the tree, the model crumb switches scope with the dropdown kept
-    // open in its mode, where a reopen would be a desktop's results.
-    await dropdown.getByTestId('PathDropdown-ShowTree').click()
-    await expect.poll(() => treeRows(page)).toEqual(['Together'])
+    // On the results, the model crumb switches scope with the dropdown kept
+    // open in its mode, where a reopen would be the tree: the whole model's
+    // hits for the same text.
     await model.click()
     await expect(dropdown).toBeVisible()
     await expect(model).toHaveAttribute('aria-expanded', 'true')
-    await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
+    await expect(dropdown.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')
     await expect(field).toHaveAttribute('placeholder', 'Search in this model')
-    await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveAttribute('aria-disabled', 'true')
-    // The whole model's hits.
-    await dropdown.getByTestId('PathDropdown-ShowList').click()
     await expect.poll(async () => await results.count()).toBeGreaterThan(1)
+    // Its tree is the model's, at the root, with no "Up to parent".
+    await field.fill('')
+    await dropdown.getByTestId('PathDropdown-ShowTree').click()
+    await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveCount(0)
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
     expect(Math.abs((await boxOf(dropdown)).x - (await boxOf(model)).x)).toBeLessThanOrEqual(ANCHOR_TOLERANCE)
     // Its magnifier stays while its dropdown is open, the pointer elsewhere.
     await page.mouse.move(AWAY.x, AWAY.y)
@@ -199,10 +202,9 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     const model = page.getByTestId('TopBar2-PathButton-model')
     const element = page.getByTestId('TopBar2-PathButton-element')
     const dropdown = page.getByTestId('PathDropdown')
+    // Both form factors open on the tree (Follow-up Q, #2522).
     const showTree = async () => {
-      if (!ff.isMobile) {
-        await dropdown.getByTestId('PathDropdown-ShowTree').click()
-      }
+      await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
     }
     // Together, then its storey added with a shift-click in the tree.
     await element.click()
@@ -261,8 +263,8 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     const tree = dropdown.getByTestId('PathDropdown-ShowTree')
     const list = dropdown.getByTestId('PathDropdown-ShowList')
     expect((await boxOf(tree)).x).toBeLessThan((await boxOf(list)).x)
-    // The opening mode is unchanged: a desktop's results, a phone's tree.
-    await expect(ff.isMobile ? tree : list).toHaveAttribute('aria-pressed', 'true')
+    // Both open on the tree (Follow-up Q, #2522).
+    await expect(tree).toHaveAttribute('aria-pressed', 'true')
 
     const row = dropdown.getByTestId('PathDropdown-Field')
     const field = dropdown.getByRole('combobox')
@@ -309,9 +311,7 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     // Pick Together from a search, as PathDropdown.spec.ts does: the button is back.
     await page.getByTestId('TopBar2-PathButton-model').click()
     const dropdown = page.getByTestId('PathDropdown')
-    if (ff.isMobile) {
-      await dropdown.getByTestId('PathDropdown-ShowList').click()
-    }
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
     const field = dropdown.getByRole('combobox')
     await field.fill('together')
     await field.press('Enter')

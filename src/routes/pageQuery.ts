@@ -8,9 +8,10 @@
  * carries it forward, so the user stays in the flags they were running
  * (isFeatureEnabled reads them from the URL it lands on).
  *
- * The search query (`?q=`) is not: it is a view term of the model shown, as
- * the hash's `#c:`, `#sel:`, `#d:` and `#cp:` are, applied to that model's
- * own index by the one restore step (Containers/CadView.jsx#applyViewTerms).
+ * The search query (`?q=`), with its scope (`&in=`), is not: it is a view
+ * term of the model shown, as the hash's `#c:`, `#sel:`, `#d:` and `#cp:`
+ * are, applied to that model's own index by the one restore step
+ * (Containers/CadView.jsx#applyViewTerms).
  * Carried to the next model, it read as that model's link term, so B
  * opened with A's search (#2453). A view term reaches a model only from a
  * link that names it, then from what the model was left with, then the
@@ -24,8 +25,41 @@
 export const SEARCH_QUERY_PARAM = 'q'
 
 
+/**
+ * The search's scope (#2519): the element a search was made in, as the new
+ * shell's element crumb names it (a NavTree/treeRoot.js key: an IFC
+ * expressID, or `o:` and a STEP occurrence path), so `?q=Wall&in=154`
+ * selects the walls under element 154 only. Absent, the search is the
+ * whole model's, as every `?q=` link before it. It means something only
+ * beside a query, and goes with it: written by SearchBar's Enter in an
+ * element's scope, applied by the one restore step
+ * (Containers/CadView.jsx#applySearchQuery, through {@link readSearchTerms}).
+ */
+export const SEARCH_SCOPE_PARAM = 'in'
+
+
 /** The query's terms that belong to the model shown, never carried to another. */
-export const MODEL_QUERY_TERMS: ReadonlyArray<string> = [SEARCH_QUERY_PARAM]
+export const MODEL_QUERY_TERMS: ReadonlyArray<string> = [SEARCH_QUERY_PARAM, SEARCH_SCOPE_PARAM]
+
+
+/**
+ * The search a URL carries, read in one place for the restore step and the
+ * path dropdown, so the selection and the list are made from the same terms.
+ *
+ * @param search a location's search, `''` or starting with `?`, or its params
+ * @return `{query, scopeKey}`: the query, trimmed, or null when there is none
+ *   (absent, empty or blank); the scope's key, or null for the whole model,
+ *   and always null without a query
+ */
+export function readSearchTerms(search: string | URLSearchParams): {query: string | null, scopeKey: string | null} {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search
+  const query = (params.get(SEARCH_QUERY_PARAM) ?? '').trim()
+  if (query === '') {
+    return {query: null, scopeKey: null}
+  }
+  const scopeKey = params.get(SEARCH_SCOPE_PARAM)
+  return {query, scopeKey: (scopeKey === null || scopeKey === '') ? null : scopeKey}
+}
 
 
 /**
