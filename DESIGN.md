@@ -118,6 +118,29 @@ future refactor pulls render-driving out of the highlighter — e.g. into
 a dedicated `RenderLoop` module — `setRenderUpdate` is the seam that
 moves with it.
 
+**The canvas's size (#2521).** Every frame is drawn into the frame
+composer's buffers (`CustomPostProcessor`, postprocessing's
+`EffectComposer`) and from there onto the canvas, so both are sized
+together, to the container's CSS size times the pixel ratio
+(`renderer.js#viewerPixelRatio`: the window's `devicePixelRatio`, capped at
+2): `IfcRenderer#adjustRendererSize` sets the renderer's ratio and size and
+calls the composer's `setSize()`, which sizes its buffers and every pass
+(AO, outline, the hover overlay's cache) from the drawing buffer, then asks
+for a paint. `ShareViewer` hands the composer over through
+`ThreeContext#setFrameComposer`. `IfcContext#setupWindowRescale` calls it
+on a window `resize`, on the container's own size changing (a
+`ResizeObserver`: a layout change, a phone's `vh` landing after the
+window's resize, a container the canvas moves into) and on the ratio
+changing (a media query re-armed per ratio: a window moved to another
+display). A call that changes neither size nor ratio returns at once, so a
+drag reallocates once per size and the observer reports at most once a
+frame. Before #2521 the composer's buffers kept the size they were made
+at, and the ratio was read once: with one viewer kept for the page
+(open-t200 slice 2e) a window that grew, was zoomed or moved to a denser display
+showed the frame stretched, pixelated, until the page was reloaded.
+`src/viewer/three/canvasSize.spec.ts` checks the canvas and the composer
+against the CSS size times the ratio after each change.
+
 **On-demand painting while a model streams in (open-205 #2043).** The
 closure consults the viewer's `RenderDemand` (`src/viewer/three/renderDemand.js`,
 one per `IfcContext`, `ThreeContext#getRenderDemand`). Outside a load it is
@@ -152,7 +175,8 @@ never asks leaves a stale frame up, so asking is layered,
 cheapest-to-forget last:
 
 1. The camera: camera-controls `update` (input, damping, transitions:
-   ViewCube, fit, permalink pose), window resize. Between loads a
+   ViewCube, fit, permalink pose), a resize (window, container or pixel
+   ratio; "The canvas's size" above). Between loads a
    `controlstart` alone doesn't paint (the move after it does), and the
    camera updates before the renderer in the frame rather than after it
    (`IfcContext#updateAllComponents`), so a frame shows this frame's pose.
