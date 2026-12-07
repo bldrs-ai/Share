@@ -133,10 +133,15 @@ describeMobileAndDesktop('ChatPanel follow-up H (?feature=shell2)', (ff) => {
         expect(await summary.textContent()).not.toMatch(/\[|\]\(ref:/)
       }
 
+      // Since Follow-up F a session is a row of its project group or
+      // Recents; the open one is this chat, labelled live from it.
       await page.getByTestId('TopBar2-Sessions').getByRole('button', {name: 'Sessions'}).click()
-      const row = page.getByRole('group', {name: 'Sessions'}).getByTestId('SessionsDrawer-Session')
+      const drawer = page.getByRole('navigation', {name: 'Sessions'})
+      await expect(drawer).toBeVisible()
+      const row = drawer.getByTestId('SessionsDrawer-Session')
       await expect(row).toHaveCount(1)
-      const label = row.getByTestId('SessionsDrawer-RowLabel')
+      // The row's own label, before any model rows it holds.
+      const label = row.getByTestId('SessionsDrawer-RowLabel').first()
       await expect(label).toHaveText(SCRIPT.mentionFirstSummary)
       expect(await label.textContent()).not.toMatch(/\[|\]\(ref:/)
     })

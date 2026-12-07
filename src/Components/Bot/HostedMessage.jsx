@@ -79,13 +79,13 @@ export default function HostedMessage({message, testId, footer = null}) {
         </Typography>
         {isMarkdown ? (
           <Box sx={{...theme.typography.body2}} data-testid={testId}>
-            <AssistantMarkdown text={message.text}/>
+            <AssistantMarkdown text={message.text} modelRoute={message.modelRoute}/>
           </Box>
         ) : (
           <Typography variant='body2' component='div' sx={{whiteSpace: 'pre-wrap'}} data-testid={testId}>
             {/* The user's element mentions as chips (#2498); notices and
                 errors are the panel's own text and hold none. */}
-            {isUser ? <MentionText text={message.text}/> : message.text}
+            {isUser ? <MentionText text={message.text} modelRoute={message.modelRoute}/> : message.text}
           </Typography>
         )}
         {footer && (

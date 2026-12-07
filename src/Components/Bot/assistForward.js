@@ -7,9 +7,12 @@ import {expiresAt, openAssistLog, sweepAssistLogs} from './assistLog'
 import {assistSessionKey, newAssistSessionId, parseAssistSessionKey} from './assistSessionKey'
 import {
   activeAssistSession,
+  assistSessionHolds,
+  assistSessionModels,
   forgetAssistSession,
   listAssistSessions,
   noteAssistSession,
+  readAssistSessionRow,
   setActiveAssistSession,
   sweepAssistSessions,
 } from './assistSessions'
@@ -71,6 +74,20 @@ import {
  * another model keeps it. The old shell never calls these: with the flag
  * off a model has its one chat, as before.
  *
+ * Sessions of several models (Follow-up F, #2497): a session holds the
+ * models joined to it ("Add model" under it in the drawer arms
+ * {@link armAssistSessionJoin}; the next model opened joins), and its chat is
+ * the same on each. When a model comes on screen (attachAssistSession): if
+ * the session on screen holds it, or a join is armed, the chat stays (no
+ * switch: the draft, the token count and the paused turn stay; only a reply
+ * in flight stops, since its tools would act on the model now loading);
+ * else the model's active session is shown, as before. A row or model the
+ * drawer clicked names its session first (`intent`), which wins. A turn
+ * records the model it was asked about, and is forwarded only while that
+ * model is on screen (routeIsCurrent); each bubble records the model it was
+ * shown with (`modelRoute`), so an element chip never resolves its ref in
+ * another model (RefChip.jsx).
+ *
  * What the log holds stays on the device: none of it is sent to analytics,
  * Sentry or the console (assistLog.js says what it holds and when it goes).
  */
@@ -100,6 +117,11 @@ export const SENT_ELSEWHERE_NOTICE = 'This message was sent from another tab.'
 export const INTERRUPTED_NOTICE = 'Stopped when you switched models. Ask again to carry on.'
 /** Restored under a turn stopped by switching to another saved chat (the new shell's sessions). */
 export const SWITCHED_CHAT_NOTICE = 'Stopped when you switched chats. Ask again to carry on.'
+/**
+ * How long an armed "Add model" waits for a model to open: the workspace's
+ * own capture's TTL (workspace/persistence.ts CAPTURE_TTL_MS), mirrored.
+ */
+export const JOIN_TTL_MS = 10 * 60 * 1000 // eslint-disable-line no-magic-numbers
 /** Restored under a turn whose reply a reload cut off. */
 export const CUT_OFF_NOTICE = 'The reply was cut off when the page reloaded. Ask again to carry on.'
 
@@ -120,6 +142,15 @@ let sender = null
 // turn, in seq order, in the log and in the page's store alike; A's ending
 // can't take B's context either, as each forward clears only its own entry.
 const forwarding = new Map()
+// "Add model" under the session on screen (the drawer): `{key, scope,
+// fromRoute, at}` until a model opens, a drawer action replaces it, or
+// JOIN_TTL_MS passes. Not disarmed by the Open dialog closing: it closes
+// before the file is picked (ProjectsDrawer.jsx's note on its own capture).
+let joining = null
+// A session the drawer asked for on a model it is opening (a row, or a
+// model under the open session): `{key, scope, modelRoute}`, taken by the
+// attach for that model, where it wins over the session on screen.
+let intent = null
 let timer = null
 let refusedAgain = 0
 let listening = false
@@ -255,10 +286,22 @@ export function attachAssistSession({modelRoute, scope}) {
   if (previous.modelRoute !== modelRoute) {
     // Its tools would act on the model now loading, not the one it was asked about.
     assistInstance.current?.session?.abort()
+    const wanted = intent?.modelRoute === modelRoute && intent.scope === scope ? intent.key : null
+    const isJoining = joining !== null && joining.key === previous.log.key && joining.scope === scope &&
+      Date.now() - joining.at <= JOIN_TTL_MS
+    intent = null
+    joining = null
+    const isStaying = previous.log.key !== null && previous.scope === scope && (wanted ?
+      wanted === previous.log.key :
+      isJoining || assistSessionHolds(readAssistSessionRow(previous.log.key), modelRoute))
+    if (isStaying) {
+      stayInSession(modelRoute)
+      return Promise.resolve()
+    }
     refusedAgain = 0
     // The model's active saved chat (assistSessions.js): its first chat
     // unless the new shell's Sessions drawer picked another.
-    setSession({log: openLog(activeAssistSession({scope, modelRoute})), modelRoute, scope})
+    setSession({log: openLog(wanted ?? activeAssistSession({scope, modelRoute})), modelRoute, scope})
     return restore({replace: true})
   }
   previous.log.clear()
@@ -300,12 +343,15 @@ export function attachAssistSession({modelRoute, scope}) {
  * @param {object} inputs
  * @param {?string} inputs.modelRoute the model on screen (modelIdentity), or null
  * @param {?string} inputs.scope assistSessionKey.js assistScope
+ * @param {?string} [inputs.projectId] where it is placed (assistSessions.js
+ *   `projectId`); absent, by its model, like any session with none stored
  * @return {boolean} whether a new chat was started
  */
-export function startNewAssistSession({modelRoute, scope}) {
+export function startNewAssistSession({modelRoute, scope, ...placement}) {
   if (!modelRoute || !scope || assistChat.get().undoPending) {
     return false
   }
+  joining = null
   const key = assistSessionKey({modelRoute, scope, sessionId: newAssistSessionId()})
   setActiveAssistSession(key)
   const log = openLog(key)
@@ -319,16 +365,20 @@ export function startNewAssistSession({modelRoute, scope}) {
   // Stored at once, empty, so the pointer names a log that exists (a model
   // whose pointer names none shows its first chat) and a reload finds this.
   log.begin(session.log.key === key ? assistChat.get().conversationId : initialAssistChat().conversationId)
+  // Its row at once, so it holds its model and, given one, the project of
+  // the session it was started from (interface-shell.md "Follow-up F").
+  noteRow(log, Object.prototype.hasOwnProperty.call(placement, 'projectId') ? {projectId: placement.projectId} : {})
   return true
 }
 
 
 /**
- * Show a saved chat (a row of the new shell's Sessions drawer). It becomes
- * its model's active chat. On the model on screen, with the chat attached,
- * it replaces the chat now; the one that was open stays saved. For another
- * model, the caller opens that model in the app, and the chat shows this one
- * when it attaches to it (attachAssistSession reads the pointer).
+ * Show a saved chat (a row of the new shell's Sessions drawer). When it
+ * holds the model on screen it becomes that model's active chat and, with
+ * the chat attached, replaces the chat now; the one that was open stays
+ * saved. Otherwise the caller opens the model it reopens on
+ * ({@link assistSessionReopenModel}: the one it last showed, else its first)
+ * in the app, and the chat shows it when it attaches to that model.
  *
  * @param {string} sessionKey the saved chat's log key
  * @return {string} 'shown' (on screen now, or will be when the chat opens on
@@ -340,20 +390,111 @@ export function switchAssistSession(sessionKey) {
   if (!parsed || assistChat.get().undoPending) {
     return 'refused'
   }
-  setActiveAssistSession(sessionKey)
+  joining = null
+  const row = readAssistSessionRow(sessionKey) ?? {modelRoute: parsed.modelRoute, path: null}
   const route = currentModelRoute()
-  if (parsed.modelRoute !== route) {
+  if (route === null || !assistSessionHolds(row, route)) {
+    const target = assistSessionReopenModel(row)
+    setActiveAssistSession(sessionKey, {modelRoute: target.modelRoute})
+    intent = {key: sessionKey, scope: parsed.scope, modelRoute: target.modelRoute}
     return 'otherModel'
   }
-  if (session.log.key === sessionKey || session.modelRoute !== parsed.modelRoute || session.scope !== parsed.scope) {
+  setActiveAssistSession(sessionKey, {modelRoute: route})
+  if (session.log.key === sessionKey || session.modelRoute !== route || session.scope !== parsed.scope) {
     // Already shown, or not attached here yet: the pointer is enough.
     return 'shown'
   }
   stopForSwitch()
   assistInstance.current?.session?.abort()
-  setSession({log: openLog(sessionKey), modelRoute: parsed.modelRoute, scope: parsed.scope}, {isSwitch: true})
+  setSession({log: openLog(sessionKey), modelRoute: route, scope: parsed.scope}, {isSwitch: true})
   void restore({replace: true})
   return 'shown'
+}
+
+
+/**
+ * The model a click on a session's row opens when none of its models is on
+ * screen: the one it was last shown with, else its first.
+ *
+ * @param {object} row a saved chat's row, as stored or listed
+ * @return {{modelRoute: string, path: ?string}}
+ */
+export function assistSessionReopenModel(row) {
+  const models = assistSessionModels(row)
+  return models.find((m) => m.modelRoute === row.lastModelRoute) ?? models[0]
+}
+
+
+/**
+ * "Add model" under the session on screen: the next model opened, within
+ * {@link JOIN_TTL_MS}, joins it, and the chat stays. Refused (false) with no
+ * chat attached.
+ *
+ * @return {boolean}
+ */
+export function armAssistSessionJoin() {
+  if (session.log.key === null || session.modelRoute === null) {
+    return false
+  }
+  joining = {key: session.log.key, scope: session.scope, fromRoute: session.modelRoute, at: Date.now()}
+  return true
+}
+
+
+/** Forget an armed "Add model" (any other drawer action does). */
+export function disarmAssistSessionJoin() {
+  joining = null
+}
+
+
+/**
+ * Move a session to a project, or to Recents (null). The session on screen
+ * is stored first if it has never been (an empty chat holds no log yet).
+ *
+ * @param {string} sessionKey
+ * @param {?string} projectId
+ */
+export function moveAssistSession(sessionKey, projectId) {
+  if (!parseAssistSessionKey(sessionKey)) {
+    return
+  }
+  const log = session.log.key === sessionKey ? session.log : openLog(sessionKey)
+  if (log === session.log) {
+    log.ensure(assistChat.get().conversationId)
+  }
+  noteRow(log, {projectId})
+}
+
+
+/**
+ * The session on screen stays on the model coming on screen (it holds it,
+ * or "Add model" joined it): no switch, so the chat, its draft, token count
+ * and paused turn stay. A reply in flight is stopped (aborted by the caller,
+ * and marked stopped here): its tools would act on this model with the last
+ * one's refs. The model joins
+ * the session's row if it wasn't one of its models.
+ *
+ * @param {string} modelRoute
+ */
+function stayInSession(modelRoute) {
+  const {log, scope} = session
+  // A send still in flight was asked about the model before: it never goes
+  // on against this one. A streaming reply's session was aborted above; a
+  // page's first send may still be waiting for the runtime to load, with no
+  // session to abort, so it is marked stopped as Stop marks it, and runTurn
+  // ends it with the stopped notice before it sends (BotChat.jsx). The
+  // chat's conversation is the same, so nothing else would stop it.
+  if (assistChat.get().streamingTurn !== null) {
+    assistChat.update((chat) => ({...chat, stoppedTurn: chat.streamingTurn}))
+  }
+  setSession({log, modelRoute, scope})
+  setActiveAssistSession(log.key, {modelRoute})
+  log.ensure(assistChat.get().conversationId)
+  noteRow(log)
+  if (assistChat.get().paused) {
+    // Sent only on the model it was asked about (routeIsCurrent).
+    arm()
+  }
 }
 
 
@@ -433,24 +574,31 @@ function stopForSwitch() {
 /**
  * Write a saved chat's row in the index from its log: its label (the bld
  * chip's summary of it, chatState.js#sessionSummary), its times, and, when
- * its model is the one on screen, that model's route, to reopen it from the
- * drawer. A log with no messages drops its row (an empty chat isn't listed).
+ * it is the chat on screen, the model on screen (which joins its models and
+ * is the one it was last shown with) and that model's route, to reopen it
+ * from the drawer. A log that has gone (cleared) drops its row.
  *
  * @param {object} log
+ * @param {object} [extra] `{projectId}` to move it (assistSessions.js)
  */
-function noteRow(log) {
+function noteRow(log, extra = {}) {
   if (!log?.key) {
     return
   }
   const record = log.load()
-  const summary = record ? sessionSummary(chatFromRecord(record).chat.messages) : null
+  if (!record) {
+    forgetAssistSession(log.key)
+    return
+  }
+  const summary = sessionSummary(chatFromRecord(record).chat.messages)
   const isOnScreen = session.log.key === log.key && session.modelRoute !== null &&
     session.modelRoute === currentModelRoute()
   noteAssistSession(log.key, {
     summary,
-    updatedAt: record?.updatedAt ?? 0,
-    expiresAt: record ? expiresAt(record) : 0,
-    path: isOnScreen ? currentModelPathOf(window.location.pathname) : null,
+    updatedAt: record.updatedAt,
+    expiresAt: expiresAt(record),
+    ...(isOnScreen ? {modelRoute: session.modelRoute, path: currentModelPathOf(window.location.pathname)} : {}),
+    ...extra,
   })
 }
 
@@ -471,7 +619,7 @@ export function submitTurn(text) {
     streamingTurn: turn,
   }))
   session.log.ensure(assistChat.get().conversationId)
-  const seq = session.log.appendTurn({text})
+  const seq = session.log.appendTurn({text, modelRoute: session.modelRoute ?? undefined})
   noteRow(session.log)
   return forward(seq, {text, messageId, turn, manual: true})
 }
@@ -528,6 +676,8 @@ export function resetAssistForward() {
   setSession({log: openAssistLog(null), modelRoute: null, scope: null})
   forwarding.clear()
   refusedAgain = 0
+  joining = null
+  intent = null
 }
 
 
@@ -547,7 +697,7 @@ export function resetAssistForward() {
  */
 async function forward(seq, {text, messageId, turn, ignoreNotBefore = false, manual = false}) {
   const {log} = session
-  if (!turn && !routeIsCurrent(log)) {
+  if (!turn && !routeIsCurrent(log, seq)) {
     // A timer, restore or Resume for a turn whose model isn't the one loaded
     // (the panel was closed when the user moved on): its tools would act on
     // the wrong model. It stays queued; this checks again, and a return to
@@ -620,7 +770,7 @@ async function forward(seq, {text, messageId, turn, ignoreNotBefore = false, man
     let next = log.requeue(seq, {notBefore, tier})
     if (next === null && onScreen) {
       log.ensure(conversationId)
-      next = log.appendTurn({text, notBefore, tier})
+      next = log.appendTurn({text, notBefore, tier, modelRoute: log.turn(seq)?.modelRoute})
     }
     if (onScreen) {
       assistChat.update((c) => ({...c, paused: {seq: next, text, notBefore, tier, messageId, awaitingResume: false}}))
@@ -773,7 +923,8 @@ function chatFromRecord(record) {
       // model: each is shown as asked, with why it has no reply, and not
       // sent again (it may have run tools); the user can ask again.
       const messageId = `turn-${entry.seq}`
-      bubbles.push({id: messageId, kind: 'user', text: entry.text})
+      bubbles.push({id: messageId, kind: 'user', text: entry.text,
+        ...(typeof entry.modelRoute === 'string' ? {modelRoute: entry.modelRoute} : {})})
       if (entry.state === 'queued') {
         paused = {seq: entry.seq, text: entry.text, notBefore: entry.notBefore, tier: entry.tier, messageId,
           awaitingResume: false}
@@ -786,7 +937,12 @@ function chatFromRecord(record) {
       }
     }
   }
-  return {chat: {...initialAssistChat(), conversationId: record.conversationId, messages: bubbles, paused}, messages}
+  // A bubble records the model it was shown with (stampModel; a shown
+  // turn's bubbles are logged with it, a turn's entry has its own); one
+  // from before sessions of several models was about the key's own.
+  const keyModel = parseAssistSessionKey(record.key ?? '')?.modelRoute ?? null
+  const stamped = keyModel ? bubbles.map((b) => (b.modelRoute ? b : {...b, modelRoute: keyModel})) : bubbles
+  return {chat: {...initialAssistChat(), conversationId: record.conversationId, messages: stamped, paused}, messages}
 }
 
 
@@ -824,19 +980,22 @@ function isHidden() {
 
 /**
  * @param {object} log the turn's
- * @return {boolean} whether the model loaded now is the log's own (a
+ * @param {number} seq the turn
+ * @return {boolean} whether the model loaded now is the turn's own (a
  *   memory-only log, which has no model, always is)
  */
-function routeIsCurrent(log) {
+function routeIsCurrent(log, seq) {
   if (log.key === null) {
     return true
   }
   // The turn's own model and sign-in, and its own saved chat: a paused turn
-  // is sent only from the chat it was asked in.
+  // is sent only from the chat it was asked in, on the model it was asked
+  // about (recorded on the turn since Follow-up F; before, the key's).
   const parsed = parseAssistSessionKey(log.key)
   const route = currentModelRoute()
+  const turnModel = log.turn(seq)?.modelRoute ?? parsed?.modelRoute
   return parsed !== null && route !== null && session.scope !== null &&
-    parsed.modelRoute === route && parsed.scope === session.scope && session.log.key === log.key
+    turnModel === route && parsed.scope === session.scope && session.log.key === log.key
 }
 
 
@@ -847,12 +1006,32 @@ function currentModelRoute() {
 }
 
 
+/**
+ * Each new bubble records the model it was shown with (`modelRoute`), so a
+ * session of several models never resolves an element chip's ref in another
+ * model (RefChip.jsx; interface-shell.md "Follow-up F"). Run on every change
+ * of the chat; the update it makes finds nothing left to stamp.
+ */
+function stampModel() {
+  const route = session.modelRoute
+  const {messages} = assistChat.get()
+  if (route === null || messages.every((m) => m.modelRoute)) {
+    return
+  }
+  assistChat.update((chat) => ({
+    ...chat,
+    messages: chat.messages.map((m) => (m.modelRoute ? m : {...m, modelRoute: route})),
+  }))
+}
+
+
 /** The page-level listeners, installed with the first session. */
 function listen() {
   if (listening || typeof window === 'undefined') {
     return
   }
   listening = true
+  assistChat.subscribe(stampModel)
   // The model route, watched here rather than only by the panel, which is
   // unmounted while closed: a switch to another model with the panel away
   // still moves the chat to that model's session and stops A's timer.
