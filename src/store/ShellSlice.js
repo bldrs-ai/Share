@@ -199,7 +199,8 @@ export default function createShellSlice(set) {
     peekBars: {top: false, bottom: false},
     // The path dropdown's scope (Follow-up M, #2515): which crumb opened
     // it, `{kind, key, tree}` (Shell/pathDropdownState.js#togglePathScope),
-    // or null for the default, the most specific crumb (#pathScopeOf).
+    // or null for the default: the model's scope, with the tree following
+    // the selection (#pathScopeOf).
     // Whether the dropdown is open stays in the search and tree flags.
     pathScope: null,
 
