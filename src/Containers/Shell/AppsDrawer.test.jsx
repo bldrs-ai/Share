@@ -6,7 +6,14 @@ import useStore from '../../store/useStore'
 import {APPS_BUTTON_ID, APP_BAR_BUTTON_ID} from './AppsButton'
 import {MORE_BUTTON_ID} from './MoreMenu'
 import ShellRoot from './ShellRoot'
-import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET} from './shellLayout'
+import {
+  APPS_DRAWER_WIDTH,
+  APPS_DRAWER_WIDTH_MAX,
+  APPS_DRAWER_WIDTH_MIN,
+  APP_BAR_WIDTH,
+  BAR_INSET,
+  RESIZE_STEP,
+} from './shellLayout'
 
 
 // Only Apps' always-mounted part runs here (the real AppsMounts, with its
@@ -224,6 +231,31 @@ describe('AppsDrawer', () => {
       expect(getComputedStyle(panelSlot).right).toBe('0px')
       expect(screen.getByTestId('ShellRoot-Main').contains(screen.getByRole('region', {name: 'Apps'}))).toBe(false)
     })
+
+    // Follow-up I (#2506): its left edge resizes it, floating or pinned,
+    // within its own limits; the panel slot and the row's slot follow.
+    it('resizes from its left edge, and the panel slot and the pinned slot follow the width', () => {
+      renderShell()
+      fireEvent.click(topBarApps())
+      const drawer = screen.getByRole('region', {name: 'Apps'})
+      const handle = within(drawer).getByRole('separator', {name: 'Resize Apps'})
+      expect(handle).toHaveAttribute('aria-valuemin', `${APPS_DRAWER_WIDTH_MIN}`)
+      expect(handle).toHaveAttribute('aria-valuemax', `${APPS_DRAWER_WIDTH_MAX}`)
+      // A left edge: Left widens.
+      fireEvent.keyDown(handle, {key: 'ArrowLeft'})
+      const wider = APPS_DRAWER_WIDTH + RESIZE_STEP
+      expect(getComputedStyle(drawer).width).toBe(`${wider}px`)
+      expect(getComputedStyle(screen.getByTestId('ShellRoot-PanelSlot')).right).toBe(`${wider + BAR_INSET}px`)
+      // Pinned keeps the width, and the row's slot takes it.
+      fireEvent.click(screen.getByRole('button', {name: 'Pin Apps'}))
+      expect(getComputedStyle(drawer).width).toBe(`${wider}px`)
+      expect(getComputedStyle(screen.getByTestId('ShellRoot-AppsSlot')).width).toBe(`${wider}px`)
+      // Clamped to its own floor.
+      for (let i = 0; i < APPS_DRAWER_WIDTH / RESIZE_STEP; i++) {
+        fireEvent.keyDown(handle, {key: 'ArrowRight'})
+      }
+      expect(getComputedStyle(drawer).width).toBe(`${APPS_DRAWER_WIDTH_MIN}px`)
+    })
   })
 
 
@@ -310,6 +342,24 @@ describe('AppsDrawer', () => {
 
 
   describe('the drawer\'s apps', () => {
+    // Follow-up I (#2506): an available app is a row in the shell's type,
+    // with its pin as a shell icon button, not the old shell's image card.
+    it('lists an available app as a row with its name, its description and a pin', () => {
+      renderShell()
+      fireEvent.click(topBarApps())
+      const row = screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)
+      expect(within(row).queryByRole('img', {name: APP.name ?? APP.description})).toBeNull()
+      expect(row.querySelector(`img[src="${APP.image}"]`)).toBeNull()
+      const open = within(row).getByRole('button', {name: `${APP.appName} ${APP.description}`})
+      const pin = within(row).getByRole('button', {name: `Pin ${APP.appName} to the Apps bar`})
+      expect(pin).toHaveAttribute('aria-pressed', 'false')
+      fireEvent.click(pin)
+      expect(useStore.getState().pinnedAppNames).toEqual([APP.appName])
+      expect(within(row).getByRole('button', {name: `Unpin ${APP.appName}`})).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(open)
+      expect(useStore.getState().selectedApp).toBe(APP)
+    })
+
     it('starts an app from the listing, lists it running with Stop, and filters both lists by the search', () => {
       renderShell()
       fireEvent.click(topBarApps())

@@ -6,10 +6,17 @@ import Dialog from '../../Components/Dialog'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {getModelSessionHost} from '../../session/modelSession'
 import ShareMock from '../../ShareMock'
+import {PANEL_WIDTH_MIN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import SessionsDrawer from './SessionsDrawer'
 import SessionsToggle, {SESSIONS_TOGGLE_ID} from './SessionsToggle'
-import {SESSIONS_DRAWER_WIDTH, TOUCH_TARGET} from './shellLayout'
+import {
+  RESIZE_STEP,
+  SESSIONS_DRAWER_WIDTH,
+  SESSIONS_DRAWER_WIDTH_MAX,
+  SESSIONS_DRAWER_WIDTH_MIN,
+  TOUCH_TARGET,
+} from './shellLayout'
 
 
 // The in-app open is navigate.js's own, tested there; here it only has to
@@ -210,6 +217,32 @@ describe('SessionsDrawer', () => {
     resizeTo(PHONE_WIDTH)
     expect(getComputedStyle(drawer).position).toBe('fixed')
     expect(getComputedStyle(drawer).width).toBe('100vw')
+  })
+
+  // Follow-up I (#2506): its right edge resizes it on a desktop, within its
+  // own limits, as the chat's edge does; a phone's drawer is the screen.
+  it('resizes from its right edge on a desktop, within its limits, and has no handle on a phone', () => {
+    renderDrawer()
+    const drawer = screen.getByTestId('SessionsDrawer')
+    const handle = screen.getByRole('separator', {name: 'Resize Sessions'})
+    expect(drawer.contains(handle)).toBe(true)
+    expect(handle).toHaveAttribute('aria-valuemin', `${SESSIONS_DRAWER_WIDTH_MIN}`)
+    expect(handle).toHaveAttribute('aria-valuemax', `${SESSIONS_DRAWER_WIDTH_MAX}`)
+    // A right edge: Right widens.
+    fireEvent.keyDown(handle, {key: 'ArrowRight'})
+    expect(getComputedStyle(drawer).width).toBe(`${SESSIONS_DRAWER_WIDTH + RESIZE_STEP}px`)
+    // Clamped to its own floor, not the panels' 180px (a drag is
+    // SessionsDrawer.spec.ts's: jsdom's pointer events carry no clientX).
+    const steps = Math.ceil((SESSIONS_DRAWER_WIDTH - PANEL_WIDTH_MIN) / RESIZE_STEP) + 1
+    for (let i = 0; i < steps; i++) {
+      fireEvent.keyDown(handle, {key: 'ArrowLeft'})
+    }
+    expect(getComputedStyle(drawer).width).toBe(`${SESSIONS_DRAWER_WIDTH_MIN}px`)
+    // And the stored width is the drawer's floor, not the panels' (the
+    // handle reports what is stored).
+    expect(handle).toHaveAttribute('aria-valuenow', `${SESSIONS_DRAWER_WIDTH_MIN}`)
+    resizeTo(PHONE_WIDTH)
+    expect(screen.queryByRole('separator', {name: 'Resize Sessions'})).toBeNull()
   })
 
   // Without a chat (the assistant off here), every workspace model is

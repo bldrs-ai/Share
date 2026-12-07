@@ -45,6 +45,24 @@ export const PANEL_COLUMN_RIGHT = 'right'
 export const PANEL_COLUMN_CHAT = 'chat'
 
 
+/**
+ * The Sessions drawer's `panelWidths` key (Follow-up I, #2506): the drawer
+ * resizes from its right edge on a desktop. Its default, floor and ceiling
+ * are Shell/shellLayout.js's SESSIONS_DRAWER_WIDTH*; read it with
+ * shellLayout.js#sessionsDrawerWidthOf.
+ */
+export const PANEL_COLUMN_SESSIONS = 'sessions'
+
+
+/**
+ * The Apps drawer's `panelWidths` key (Follow-up I, #2506): floating or
+ * pinned, it resizes from its left edge on a desktop and keeps one width
+ * across a pin. Its limits are shellLayout.js's APPS_DRAWER_WIDTH*; read it
+ * with shellLayout.js#appsDrawerWidthOf.
+ */
+export const PANEL_COLUMN_APPS = 'apps'
+
+
 /** The chat's width on a desktop before the user resizes it (§2.6: 440px). */
 export const CHAT_WIDTH_DEFAULT = 440
 
@@ -95,10 +113,21 @@ export function chatWidthOf(state) {
 
 /**
  * @param {number} px
+ * @param {number} min
+ * @param {number} max
+ * @return {number} px rounded and clamped to [min, max]
+ */
+export function clampWidth(px, min, max) {
+  return Math.max(min, Math.min(max, Math.round(px)))
+}
+
+
+/**
+ * @param {number} px
  * @return {number} px rounded and clamped to [PANEL_WIDTH_MIN, PANEL_WIDTH_MAX]
  */
 export function clampPanelWidth(px) {
-  return Math.max(PANEL_WIDTH_MIN, Math.min(PANEL_WIDTH_MAX, Math.round(px)))
+  return clampWidth(px, PANEL_WIDTH_MIN, PANEL_WIDTH_MAX)
 }
 
 
@@ -216,13 +245,19 @@ export default function createShellSlice(set) {
 
     // `id` is a `panelWidths` key (PANEL_COLUMN_RIGHT for the right-hand
     // stack); `px` is clamped to [PANEL_WIDTH_MIN, PANEL_WIDTH_MAX].
-    // The chat's own column has its own floor, CHAT_WIDTH_MIN.
-    setPanelWidth: (id, px) => set((state) => ({
-      panelWidths: {
-        ...state.panelWidths,
-        [id]: id === PANEL_COLUMN_CHAT ? Math.max(CHAT_WIDTH_MIN, clampPanelWidth(px)) : clampPanelWidth(px),
-      },
-    })),
+    // The chat's own column has its own floor, CHAT_WIDTH_MIN. A column
+    // with limits of its own passes them as `{min, max}` (the drawers',
+    // in Shell/shellLayout.js; Shell/PanelHost.jsx#ResizeHandle passes
+    // its `minWidth` and `maxWidth`), and is clamped to those instead.
+    setPanelWidth: (id, px, limits) => set((state) => {
+      let width
+      if (limits) {
+        width = clampWidth(px, limits.min, limits.max)
+      } else {
+        width = id === PANEL_COLUMN_CHAT ? Math.max(CHAT_WIDTH_MIN, clampPanelWidth(px)) : clampPanelWidth(px)
+      }
+      return {panelWidths: {...state.panelWidths, [id]: width}}
+    }),
 
     // Minimize a pinned panel to its header, or restore it. Only a pinned
     // panel minimizes; a floating one closes instead.
