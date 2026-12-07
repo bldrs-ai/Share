@@ -44,6 +44,8 @@ const TEST_TIMEOUT_MS = 120_000
 const MARKDOWN_SUMMARY = 'Project: Bldrs'
 // The Samples tab's Caffeine (sampleModelRoster.js), a hosted test-models
 // path served from a fixture (SessionsDrawer.spec.ts picked it before).
+// A prompt the scripted relay answers with SCRIPT.fallback.
+const ORDER_PROMPT = 'hello there'
 const CAFFEINE_PATH = '/share/v/gh/bldrs-ai/test-models/main/pdb/caffeine.pdb'
 
 
@@ -181,6 +183,20 @@ async function closeChatIfOpen(page: Page, isMobile: boolean) {
 }
 
 
+/**
+ * Close the drawer if it is open, so the chip is reachable.
+ *
+ * @param page
+ */
+async function collapseDrawerIfOpen(page: Page) {
+  const drawer = page.getByTestId('SessionsDrawer')
+  if (await drawer.count() > 0) {
+    await drawer.getByRole('button', {name: 'Collapse sessions'}).click()
+    await expect(drawer).toHaveCount(0)
+  }
+}
+
+
 describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(TEST_TIMEOUT_MS)
@@ -291,6 +307,70 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expect(sessionRow(project, label)).toHaveCount(1)
     await expect(sessionRow(recents, label)).toHaveCount(0)
     await expect(project.getByText('No sessions yet.')).toHaveCount(0)
+  })
+
+
+  test('selecting a session or a model keeps the order; a message sent moves it to the top', async ({page}) => {
+    // The owner's report (#2520): a row jumped to the top when it was only
+    // selected. The list is newest change first; a look is not a change.
+    // A model with no chat (box.ifc here) is listed as a session named
+    // after it, under the saved chats.
+    await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
+    await page.goto(`${BOX_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await rememberShownModel(page, 'box')
+
+    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await rememberShownModel(page, 'home')
+    const older = await askAndClose(page, ff.isMobile, SCRIPT.markdownPrompt, /Project/) ?? MARKDOWN_SUMMARY
+    await openDrawer(page)
+    const drawer = page.getByTestId('SessionsDrawer')
+    await drawer.getByTestId('SessionsDrawer-New').click()
+    await expect(chatFrame(page, ff.isMobile).getByTestId('BotChat-Empty')).toBeVisible()
+    await closeChatIfOpen(page, ff.isMobile)
+    await collapseDrawerIfOpen(page)
+    await askAndClose(page, ff.isMobile, ORDER_PROMPT, SCRIPT.fallback)
+    await openDrawer(page)
+    const before = await labelsIn(drawer)
+    // The newer chat, the older one, then the model with no chat.
+    expect(before).toHaveLength(3)
+    expect(before[1]).toBe(older)
+    expect(before[2]).toBe('box.ifc')
+
+    // Select the older chat (on the model on screen): it keeps its place.
+    await sessionRow(drawer, older).click()
+    await reopenDrawerOnPhone(page, ff.isMobile)
+    await expect(sessionRow(drawer, older)).toHaveAttribute('aria-current', 'page')
+    expect(await labelsIn(drawer)).toEqual(before)
+
+    // Select the model with no chat: it opens, and keeps its place too.
+    await sessionRow(drawer, 'box.ifc').click()
+    await waitForModelOtherThan(page, 'home')
+    await closeChatIfOpen(page, ff.isMobile)
+    if (await drawer.count() === 0) {
+      await openDrawer(page)
+    }
+    await expect(sessionRow(drawer, 'box.ifc')).toHaveAttribute('aria-current', 'page')
+    expect(await labelsIn(drawer)).toEqual(before)
+
+    // A reload reads the same order: it is stored, not the open time.
+    await page.reload({waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await openDrawer(page)
+    expect(await labelsIn(drawer)).toEqual(before)
+
+    // A message sent in it is a change: it moves to the top.
+    await collapseDrawerIfOpen(page)
+    await askAndClose(page, ff.isMobile, ORDER_PROMPT, SCRIPT.fallback)
+    await openDrawer(page)
+    const after = await labelsIn(drawer)
+    expect(after).toHaveLength(3)
+    expect(after.slice(1)).toEqual(before.slice(0, 2))
+    expect(after[0]).not.toBe('box.ifc')
   })
 
 

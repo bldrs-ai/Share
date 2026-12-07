@@ -11,8 +11,9 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  *
  * - The Sessions header's title is drawn in the theme's text colour, light
  *   on the night theme's dark green header.
- * - Group headers and session rows start at New's and Search's left edge;
- *   a session's own models are one indent in.
+ * - Session rows start at the list's edge (Follow-up O moved a group's
+ *   caret before its name, and took the mock's padding: SessionsSpacing.spec.ts);
+ *   a session's own models are indented under it.
  * - A model row under the open session is subdued (light, italic, the
  *   secondary text colour), drawn with the box icon, as the session row's
  *   count is; the model on screen is not a button.
@@ -36,9 +37,14 @@ const NIGHT_TEXT_PRIMARY = 'rgb(255, 255, 255)'
 const DAY_TEXT_PRIMARY = 'rgba(0, 0, 0, 0.87)'
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
-// shellLayout.js's SESSIONS_ROW_INDENT.
-const ROW_INDENT = 20
+// shellLayout.js#sessionsDrawerMetrics (Follow-up O, #2520): how far in
+// from the list's edge a session's text and its models' icons start, per
+// form factor.
+const SESSION_PAD = {desktop: 8, phone: 12}
+const MODEL_PAD = {desktop: 22, phone: 40}
 const DRAG = 64
+// How often to re-read a box while waiting for the drawer to stop moving.
+const SETTLE_POLL_MS = 100
 const SESSIONS_WIDTH = 264
 const APPS_WIDTH = 280
 // shellLayout.js's BAR_INSET: the floating Apps drawer's gap to main's edge.
@@ -80,6 +86,16 @@ async function openSessions(page: Page): Promise<Locator> {
   await page.getByTestId('TopBar2-Sessions').getByRole('button', {name: 'Sessions'}).click()
   const drawer = page.getByTestId('SessionsDrawer')
   await expect(drawer).toBeVisible()
+  // A desktop's drawer opens by a 280ms width tween (interface-shell.md
+  // §2.5) that moves its rows: measure once its box has stopped changing.
+  let last = ''
+  await expect.poll(async () => {
+    const box = await drawer.boundingBox()
+    const now = JSON.stringify(box)
+    const isStill = now === last
+    last = now
+    return isStill
+  }, {intervals: [SETTLE_POLL_MS]}).toBe(true)
   return drawer
 }
 
@@ -160,27 +176,27 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
   })
 
 
-  test('groups and sessions start at New\'s edge; the open session\'s model is indented, subdued and boxed', async ({page}) => {
+  test('sessions start at the list\'s edge; the open session\'s model is indented, subdued and boxed', async ({page}) => {
     await openHome(page)
     const drawer = await openSessions(page)
-    const edge = await leftOf(drawer.getByTestId('SessionsDrawer-New').locator('svg'))
+    const factor = ff.isMobile ? 'phone' : 'desktop'
+    const edge = await leftOf(drawer.getByTestId('SessionsDrawer-Session').first().locator('..'))
     const recents = drawer.getByRole('group', {name: 'Recents'})
     const groupLabel = recents.getByTestId('SessionsDrawer-GroupLabel')
     const session = recents.getByTestId('SessionsDrawer-Session').first()
     const sessionLabel = session.getByTestId('SessionsDrawer-RowLabel')
-    const searchIcon = drawer.getByTestId('SessionsDrawer-Top').locator('svg[data-testid="SearchIcon"]')
-    expect(Math.abs(await leftOf(searchIcon) - edge)).toBeLessThanOrEqual(BOX_TOLERANCE)
-    expect(Math.abs(await leftOf(groupLabel) - edge)).toBeLessThanOrEqual(BOX_TOLERANCE)
-    expect(Math.abs(await leftOf(sessionLabel) - edge)).toBeLessThanOrEqual(BOX_TOLERANCE)
+    // The row's own box is the list's edge, as New's and the group's are.
+    expect(Math.abs(await leftOf(recents) - edge)).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(await leftOf(sessionLabel) - (edge + SESSION_PAD[factor]))).toBeLessThanOrEqual(BOX_TOLERANCE)
 
-    // The model on screen, under its open session: one indent in, the box
-    // icon, light, italic and the secondary colour (the group label's), and
-    // not a button.
+    // The model on screen, under its open session: indented, the box icon,
+    // light, italic and the secondary colour (the group label's), and not a
+    // button.
     const model = drawer.getByTestId('SessionsDrawer-SessionModel').first()
     await expect(model).toHaveAttribute('aria-current', 'page')
-    const modelIcon = model.locator('svg[data-testid="ViewInArOutlinedIcon"]')
+    const modelIcon = model.locator('svg[data-testid="SessionsDrawer-ModelIcon"]')
     await expect(modelIcon).toHaveCount(1)
-    expect(Math.abs(await leftOf(modelIcon) - (edge + ROW_INDENT))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(await leftOf(modelIcon) - (edge + MODEL_PAD[factor]))).toBeLessThanOrEqual(BOX_TOLERANCE)
     expect(await model.evaluate((el) => el.tagName)).not.toBe('BUTTON')
     await expect(model).not.toHaveAttribute('role', 'button')
     await expect(model).toHaveCSS('cursor', 'default')
@@ -192,8 +208,7 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     expect(secondary).not.toBe(primary)
     await expect(modelLabel).toHaveCSS('color', secondary)
     // The session row's count uses the same box.
-    await expect(session.getByTestId('SessionsDrawer-ModelCount').locator('svg[data-testid="ViewInArOutlinedIcon"]'))
-      .toHaveCount(1)
+    await expect(session.getByTestId('SessionsDrawer-CountIcon')).toHaveCount(1)
     await expect(drawer.locator('svg[data-testid="InsertDriveFileOutlinedIcon"]')).toHaveCount(0)
   })
 

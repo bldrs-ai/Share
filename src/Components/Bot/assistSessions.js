@@ -39,7 +39,7 @@ import {
  *
  *   row:     `bldrs.assist.chats.v1|row|<scope>|<log key>` →
  *            {v: 1, key, modelRoute, path, summary, updatedAt, expiresAt,
- *             models?, lastModelRoute?, projectId?}
+ *             models?, lastModelRoute?, projectId?, changedAt?}
  *   pointer: `bldrs.assist.chats.v1|active|<scope>|<modelRoute>` →
  *            {v: 1, key, at}   (key: any session holding that model)
  *
@@ -62,6 +62,9 @@ import {
  *   project; null, Recents. Set only by a move.
  * - `updatedAt` / `expiresAt` are the log's (assistLog.js#expiresAt): a row
  *   lives exactly as long as its log, LOG_MAX_AGE_MS after its last write.
+ * - `changedAt` (Follow-up O, #2520) is when the session last changed, the
+ *   list's order ({@link sessionChangedAt} says what counts). Absent on a row
+ *   written before, which reads as its `updatedAt`.
  *
  * A model with no pointer, or whose pointer names a log that has gone,
  * shows its first chat: the two-part key every model had before sessions
@@ -248,7 +251,53 @@ function isRow(row, key) {
     (row.path === null || typeof row.path === 'string') &&
     (row.models === undefined || (Array.isArray(row.models) && row.models.length > 0 && row.models.every(isModelEntry))) &&
     (row.lastModelRoute === undefined || typeof row.lastModelRoute === 'string') &&
-    (row.projectId === undefined || row.projectId === null || typeof row.projectId === 'string')
+    (row.projectId === undefined || row.projectId === null || typeof row.projectId === 'string') &&
+    (row.changedAt === undefined || Number.isFinite(row.changedAt))
+}
+
+
+/**
+ * When a session last changed: the time the Sessions drawer lists it by,
+ * newest first. The one rule for the list's order (interface-shell.md
+ * "Follow-up O", #2520): a session moves up when it changes, never when it
+ * is only looked at, so a user can check a session without losing the
+ * order. A change is
+ *  - a new session (no row before): its log's time, so New is at the top
+ *    and a chat adopted from before sessions keeps its age;
+ *  - a write to its log (assistLog.js stamps `updatedAt` on each): a message
+ *    sent, a reply received or stopped, a paused turn cancelled, the chat
+ *    forgotten;
+ *  - its label, read from the chat, changing;
+ *  - a model joining it (Add model), or leaving it;
+ *  - a move to another project or to Recents.
+ * Opening it, showing another of its models (`lastModelRoute`), restoring it
+ * on a load or a reload, and filling in a model's path found later are not
+ * changes. The Sessions drawer has no rename yet; one would be a change of
+ * the label.
+ *
+ * @param {?object} before the stored row, or null for a new one
+ * @param {object} next the row about to be written
+ * @param {number} now
+ * @return {number}
+ */
+export function sessionChangedAt(before, next, now) {
+  if (!before) {
+    return next.updatedAt
+  }
+  const routes = (row) => assistSessionModels(row).map((m) => m.modelRoute).join('\n')
+  const projectOf = (row) => (Object.prototype.hasOwnProperty.call(row, 'projectId') ? row.projectId : undefined)
+  const isChange = next.updatedAt !== before.updatedAt || next.summary !== before.summary ||
+    routes(next) !== routes(before) || projectOf(next) !== projectOf(before)
+  return isChange ? now : sessionOrderTime(before)
+}
+
+
+/**
+ * @param {object} row a session's row, as stored or listed
+ * @return {number} the time it is listed by (its `changedAt`, else its `updatedAt`)
+ */
+export function sessionOrderTime(row) {
+  return Number.isFinite(row.changedAt) ? row.changedAt : row.updatedAt
 }
 
 
@@ -318,8 +367,9 @@ export function readAssistSessionRow(sessionKey, {storage = defaultStorage()} = 
  * @param {?string} [fields.projectId] the project it is moved to (null: Recents); absent keeps the stored one
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
+ * @param {Function} [deps.now]
  */
-export function noteAssistSession(sessionKey, fields, {storage = defaultStorage()} = {}) {
+export function noteAssistSession(sessionKey, fields, {storage = defaultStorage(), now = Date.now} = {}) {
   const {summary, updatedAt, expiresAt, path, modelRoute} = fields
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed) {
@@ -357,6 +407,7 @@ export function noteAssistSession(sessionKey, fields, {storage = defaultStorage(
   } else if (before && Object.prototype.hasOwnProperty.call(before, 'projectId')) {
     row.projectId = before.projectId
   }
+  row.changedAt = sessionChangedAt(before, row, now())
   if (before && JSON.stringify(before) === JSON.stringify(row)) {
     return
   }
@@ -464,9 +515,9 @@ export function setActiveAssistSession(sessionKey, {modelRoute, storage = defaul
 
 
 /**
- * Every saved chat of a sign-in scope, newest first: the rows whose logs
- * haven't expired, after adopting any log that has no row yet (the header's
- * "The migration").
+ * Every saved chat of a sign-in scope, newest change first
+ * ({@link sessionChangedAt}): the rows whose logs haven't expired, after
+ * adopting any log that has no row yet (the header's "The migration").
  *
  * @param {object} inputs
  * @param {string} inputs.scope from assistSessionKey.js assistScope
@@ -475,7 +526,8 @@ export function setActiveAssistSession(sessionKey, {modelRoute, storage = defaul
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
  * @param {Function} [deps.now]
- * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt, models, lastModelRoute, projectId?}`;
+ * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt, changedAt, models, lastModelRoute, projectId?}`,
+ *   newest change first ({@link sessionChangedAt});
  *   empty chats (summary null) included: the drawer lists one only while it is on screen
  */
 export function listAssistSessions({scope, adopt}, {storage = defaultStorage(), now = Date.now} = {}) {
@@ -508,11 +560,11 @@ export function listAssistSessions({scope, adopt}, {storage = defaultStorage(), 
     }
     rows.push({
       key: row.key, modelRoute: row.modelRoute, path: row.path, summary: row.summary, updatedAt: row.updatedAt,
-      models: assistSessionModels(row), lastModelRoute: row.lastModelRoute ?? row.modelRoute,
+      changedAt: sessionOrderTime(row), models: assistSessionModels(row), lastModelRoute: row.lastModelRoute ?? row.modelRoute,
       ...(Object.prototype.hasOwnProperty.call(row, 'projectId') ? {projectId: row.projectId} : {}),
     })
   }
-  return rows.sort((a, b) => b.updatedAt - a.updatedAt)
+  return rows.sort((a, b) => b.changedAt - a.changedAt)
 }
 
 
