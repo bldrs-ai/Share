@@ -347,16 +347,17 @@ export const CHAT_VEIL_SLIDER_MIN_WIDTH = 36
  * The floating chat's width below which its header drops the opacity
  * slider and keeps the switch (Follow-up D review, #2493), so the controls
  * stay inside the frame. The windowed header without the slider: padding
- * 16 + 6, the title about 24, the switch 26, six 26px icon buttons (New
- * chat, Settings, Full scene, Pin, Minimize, Close) each with the theme's
- * 5px button margin each side (theme/Components.js) 216, seven 2px gaps
- * 14: 302, so the chat's floor is 304 (ShellSlice CHAT_WIDTH_MIN). The
- * slider at its least adds 36 and a gap: 340, rounded up to a resize step
- * from the floor (304 + 3 x 16). The full-scene header has no Pin or
+ * 16 + 6, the title about 24, the switch 26, five 26px icon buttons
+ * (Settings, Full scene, Pin, Minimize, Close; New chat left it in
+ * Follow-up E) each with the theme's 5px button margin each side
+ * (theme/Components.js) 180, six 2px gaps 12: 264, so the chat's floor is
+ * 264 (ShellSlice CHAT_WIDTH_MIN; interface-shell.md "Follow-up F"). The
+ * slider at its least adds 36 and a gap: 302, rounded up to a resize step
+ * from the floor (264 + 3 x 16). The full-scene header has no Pin or
  * Minimize, so it keeps the slider down to its floor
- * (CHAT_FULL_SCENE_MIN_WIDTH, 268 needed).
+ * (CHAT_FULL_SCENE_MIN_WIDTH, about 230 needed).
  */
-export const CHAT_SLIDER_MIN_CHAT_WIDTH = 352
+export const CHAT_SLIDER_MIN_CHAT_WIDTH = 312
 
 
 /** The veil's opacity slider moves in steps of this much (of 0 to 1) */

@@ -1,4 +1,4 @@
-import {Page, expect, test} from '@playwright/test'
+import {Locator, Page, expect, test} from '@playwright/test'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {setupVirtualPathIntercept} from '../../tests/e2e/models'
 import {
@@ -15,16 +15,18 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
 
 /**
  * interface-200 slice 6 (#2466; design/new/interface-shell.md §2.5, §8
- * "Slice 6"): under `?feature=shell2` the Sessions drawer opens from the top
- * bar's toggle and lists the workspace's projects and models (D8, until
- * sessions exist as data), and its foot is the Bldrs menu.
+ * "Slice 6", "Follow-up F"): under `?feature=shell2` the Sessions drawer
+ * opens from the top bar's toggle and lists sessions grouped by the
+ * workspace's projects and Recents; a model with no chat is listed as a
+ * session of one model named after it. Its foot is the Bldrs menu. Sessions
+ * with chats, Add model and New are SessionsDrawer.sessions.spec.ts's.
  *
  * - A model opened from the drawer opens in-app: the same document, the
  *   flag kept (spaModelNavSurfaces.spec.ts checks ProjectsDrawer the same
  *   way). A phone's drawer closes on that pick; a desktop's stays.
  * - A collapsed group stays collapsed when the drawer is closed and opened.
- * - Add model files the model picked in the Open dialog into its project.
- * - Removing the model on screen from its row menu goes to the home model.
+ * - Add model, under the open session, opens the Open dialog.
+ * - Deleting the session of the model on screen goes to the home model.
  * - The Bldrs menu opens About, Help and Shortcuts, each dialog's close
  *   taking its own hash term out and leaving the others; cold `#about:` and
  *   `#help:` links open About and Help with the drawer closed.
@@ -39,9 +41,6 @@ const DRAWER_WIDTH = 264
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
 const TOUCH_TARGET = 44
-// The Samples tab's Caffeine (sampleModelRoster.js), a hosted test-models
-// path served from a fixture (spaModelNavSurfaces.spec.ts picks it too).
-const CAFFEINE_PATH = '/share/v/gh/bldrs-ai/test-models/main/pdb/caffeine.pdb'
 // A camera term, as navToDefault writes one: a link term that stays in the
 // URL until the user moves the camera, so a dialog's close must leave it.
 const CAMERA_TERM = 'c:-57.022,131.828,173.3,37.922,22.64,9.136'
@@ -84,6 +83,17 @@ async function openDrawer(page: Page) {
 }
 
 
+/**
+ * @param scope the drawer, or one of its groups
+ * @param label the row's label
+ * @return the session row with exactly that label
+ */
+function sessionRow(scope: Locator, label: string) {
+  return scope.getByTestId('SessionsDrawer-Session')
+    .filter({has: scope.page().getByTestId('SessionsDrawer-RowLabel').getByText(label, {exact: true})})
+}
+
+
 describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(SWITCH_TEST_TIMEOUT_MS)
@@ -116,11 +126,12 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
       const capsule = await page.getByTestId('TopBar2-Sessions').boundingBox()
       expect(capsule?.x ?? 0).toBeGreaterThanOrEqual(DRAWER_WIDTH)
     }
-    // The model on screen, recorded under Recents by ShellMounts' recorder.
-    await expect(drawer.getByRole('group', {name: 'Recents'}).locator('[data-testid^="SessionsDrawer-Recent-"]'))
+    // The model on screen, recorded under Recents by ShellMounts' recorder,
+    // is the open session, named after it.
+    await expect(sessionRow(drawer.getByRole('group', {name: 'Recents'}), 'index.ifc'))
       .toHaveAttribute('aria-current', 'page')
 
-    const row = drawer.getByTestId('SessionsDrawer-Model-m1')
+    const row = sessionRow(drawer.getByRole('group', {name: 'Maple Street'}), 'box.ifc')
     if (ff.isMobile) {
       const rowBox = await row.boundingBox()
       expect(rowBox?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_TARGET)
@@ -146,10 +157,10 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await expectShell2(page)
     await openDrawer(page)
     const drawer = page.getByTestId('SessionsDrawer')
-    await expect(drawer.getByTestId('SessionsDrawer-Model-m1')).toBeVisible()
+    await expect(sessionRow(drawer, 'box.ifc')).toBeVisible()
 
     await drawer.getByRole('button', {name: 'Collapse Maple Street'}).click()
-    await expect(drawer.getByTestId('SessionsDrawer-Model-m1')).toHaveCount(0)
+    await expect(sessionRow(drawer, 'box.ifc')).toHaveCount(0)
     await expect(drawer.getByRole('button', {name: 'Expand Maple Street'})).toHaveAttribute('aria-expanded', 'false')
 
     await drawer.getByRole('button', {name: 'Collapse sessions'}).click()
@@ -157,7 +168,7 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await expect(page.getByRole('button', {name: 'Sessions'})).toBeFocused()
     await openDrawer(page)
     await expect(drawer.getByRole('button', {name: 'Expand Maple Street'})).toBeVisible()
-    await expect(drawer.getByTestId('SessionsDrawer-Model-m1')).toHaveCount(0)
+    await expect(sessionRow(drawer, 'box.ifc')).toHaveCount(0)
   })
 
   test('Add model opens the Open dialog', async ({page}) => {
@@ -166,7 +177,7 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await waitForModelSettled(page)
     await expectShell2(page)
     await openDrawer(page)
-    await page.getByTestId('SessionsDrawer-AddModel-p1').click()
+    await page.getByTestId('SessionsDrawer-AddModel').click()
     await expect(page.getByTestId('dialog-open-model-tabs-stack')).toBeVisible()
     await expect(page).toHaveURL(/[#;]open:/)
     if (ff.isMobile) {
@@ -174,37 +185,7 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     }
   })
 
-  test('Add model files the model picked in the Open dialog into its project', async ({page}) => {
-    await seedProject(page)
-    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
-    await waitForModelSettled(page)
-    await expectShell2(page)
-    await rememberShownModel(page, 'start')
-    await openDrawer(page)
-    const project = page.getByTestId('SessionsDrawer').getByRole('group', {name: 'Maple Street'})
-    await expect(project.getByRole('button', {name: /caffeine/})).toHaveCount(0)
-
-    await page.getByTestId('SessionsDrawer-AddModel-p1').click()
-    await page.getByTestId('tab-samples').click()
-    await page.getByTestId('dialog-open-model-samples').getByText('Caffeine').click()
-    await expect(page).toHaveURL(new RegExp(CAFFEINE_PATH))
-    await waitForModelOtherThan(page, 'start')
-    await expectShell2(page)
-
-    if (ff.isMobile) {
-      // A phone's drawer closed as the dialog opened.
-      await expect(page.getByTestId('SessionsDrawer')).toHaveCount(0)
-      await openDrawer(page)
-    }
-    const caffeine = project.getByRole('button', {name: 'caffeine.pdb', exact: true})
-    await expect(caffeine).toHaveAttribute('aria-current', 'page')
-    await expect(project.locator('[data-testid^="SessionsDrawer-Model-"]')).toHaveCount(2)
-    // Filed into the project, not left in Recents.
-    await expect(page.getByTestId('SessionsDrawer').getByRole('group', {name: 'Recents'})
-      .getByRole('button', {name: /caffeine/})).toHaveCount(0)
-  })
-
-  test('removing the model on screen from its row menu goes to the home model', async ({page}) => {
+  test('deleting the session of the model on screen, with no chat, goes to the home model', async ({page}) => {
     await setupVirtualPathIntercept(page, BOX_PATH, 'box.ifc')
     // box.ifc in Recents, as the recorder lists a model opened outside a
     // project.
@@ -222,19 +203,19 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await openDrawer(page)
     const drawer = page.getByTestId('SessionsDrawer')
     const recents = drawer.getByRole('group', {name: 'Recents'})
-    await expect(recents.getByTestId('SessionsDrawer-Recent-u1')).toHaveAttribute('aria-current', 'page')
+    await expect(sessionRow(recents, 'box.ifc')).toHaveAttribute('aria-current', 'page')
 
     await recents.getByRole('button', {name: 'Actions for box.ifc'}).click()
-    await page.getByRole('menuitem', {name: 'Remove'}).click()
+    await page.getByRole('menuitem', {name: 'Delete session'}).click()
     await expect(page).toHaveURL(new RegExp(`${HOME_PATH}\\?feature=shell2`))
     await waitForModelOtherThan(page, 'start')
     await expectShell2(page)
-    // The removed row is gone, and the home model, recorded as it opens, is
-    // the one Recents row, marked as the model on screen.
-    await expect(drawer.getByTestId('SessionsDrawer-Recent-u1')).toHaveCount(0)
-    const rows = recents.locator('[data-testid^="SessionsDrawer-Recent-"]')
+    // The deleted row is gone, and the home model, recorded as it opens, is
+    // the one Recents row, the open session.
+    await expect(sessionRow(drawer, 'box.ifc')).toHaveCount(0)
+    const rows = recents.getByTestId('SessionsDrawer-Session')
     await expect(rows).toHaveCount(1)
-    await expect(rows).toHaveText('index.ifc')
+    await expect(rows.getByTestId('SessionsDrawer-RowLabel')).toHaveText('index.ifc')
     await expect(rows).toHaveAttribute('aria-current', 'page')
   })
 

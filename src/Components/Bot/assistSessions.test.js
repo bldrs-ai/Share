@@ -10,7 +10,9 @@ import {
 } from './assistSessionKey'
 import {
   activeAssistSession,
+  assistSessionHolds,
   assistSessionList,
+  assistSessionModels,
   forgetAssistSession,
   listAssistSessions,
   noteAssistSession,
@@ -81,18 +83,25 @@ describe('Bot/assistSessions', () => {
     noteAssistSession(three, fields(NOW + 1, 'You: third'))
     const rows = listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})
     expect(rows.map((row) => row.summary)).toEqual(['second', 'You: third', 'first'])
-    expect(rows[2]).toEqual({key: one, modelRoute: A, path: '/share/v/p/a.ifc', summary: 'first', updatedAt: NOW})
+    expect(rows[2]).toEqual({
+      key: one, modelRoute: A, path: '/share/v/p/a.ifc', summary: 'first', updatedAt: NOW,
+      // Its first model, from its key and the path written with it.
+      models: [{modelRoute: A, path: '/share/v/p/a.ifc'}], lastModelRoute: A,
+    })
     expect(rows[0].path).toBeNull()
   })
 
-  it('keeps a row\'s path when a later write doesn\'t know it, and drops the row of a chat with no label', () => {
+  it('keeps a row\'s path when a later write doesn\'t know it, and keeps the row of a chat with no label', () => {
     const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
     noteAssistSession(key, fields(NOW, 'hello', '/share/v/p/a.ifc'))
     noteAssistSession(key, fields(NOW + 5, 'hello again'))
     expect(readAssistSessionRow(key)).toMatchObject({summary: 'hello again', path: '/share/v/p/a.ifc'})
-    noteAssistSession(key, {summary: null, updatedAt: NOW, expiresAt: NOW})
-    expect(readAssistSessionRow(key)).toBeNull()
-    expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})).toEqual([])
+    // An empty chat keeps its row (Follow-up F): it may already hold models
+    // and a project, and the drawer lists it while it is on screen.
+    noteAssistSession(key, {summary: null, updatedAt: NOW, expiresAt: NOW + 10})
+    expect(readAssistSessionRow(key)).toMatchObject({summary: null, path: '/share/v/p/a.ifc'})
+    expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW}).map((row) => row.summary))
+      .toEqual([null])
   })
 
   it('keeps sign-in scopes apart', () => {
@@ -246,5 +255,85 @@ describe('Bot/assistSessions', () => {
     expect(readAssistSessionRow(gone)).toBeNull()
     expect(readAssistSessionRow(kept)).toMatchObject({summary: 'kept'})
     expect(localStorage.getItem(assistActiveSessionKey({scope: 'anonymous', modelRoute: A}))).toBeNull()
+  })
+
+  describe('a session of several models (Follow-up F)', () => {
+    const C = 'https://bldrs.ai/c.ifc'
+    const shown = (at, modelRoute, path) => ({...fields(at, 'chat'), modelRoute, path})
+
+    it('adds each model shown with it once, in the order they joined, and remembers the last shown', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      noteAssistSession(key, shown(NOW, A, '/a'))
+      noteAssistSession(key, shown(NOW + 1, B, '/b'))
+      noteAssistSession(key, shown(NOW + 2, C, '/c'))
+      noteAssistSession(key, shown(NOW + 3, B, '/b2'))
+      const row = readAssistSessionRow(key)
+      expect(assistSessionModels(row)).toEqual([
+        {modelRoute: A, path: '/a'}, {modelRoute: B, path: '/b2'}, {modelRoute: C, path: '/c'},
+      ])
+      expect(row.lastModelRoute).toBe(B)
+      // The first model's path stays the row's `path`, as #2494 read it.
+      expect(row.path).toBe('/a')
+      // A write with no model on screen (the chat changed elsewhere) keeps them.
+      noteAssistSession(key, fields(NOW + 4, 'later'))
+      expect(readAssistSessionRow(key)).toMatchObject({lastModelRoute: B, summary: 'later'})
+      expect(assistSessionModels(readAssistSessionRow(key))).toHaveLength(3)
+      expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})[0])
+        .toMatchObject({lastModelRoute: B, models: assistSessionModels(row)})
+    })
+
+    it('a row from before reads as its one model', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      localStorage.setItem(assistSessionRowKey(key), JSON.stringify({
+        v: 1, key, modelRoute: A, path: '/a', summary: 'old', updatedAt: NOW, expiresAt: LATER,
+      }))
+      const row = readAssistSessionRow(key)
+      expect(assistSessionModels(row)).toEqual([{modelRoute: A, path: '/a'}])
+      expect(assistSessionHolds(row, A)).toBe(true)
+      expect(assistSessionHolds(row, B)).toBe(false)
+    })
+
+    it('a model in several sessions: its pointer names any of them, and only one that holds it', () => {
+      const first = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      const other = assistSessionKey({modelRoute: B, scope: 'anonymous', sessionId: newAssistSessionId()})
+      noteAssistSession(first, shown(NOW, A, '/a'))
+      noteAssistSession(first, shown(NOW, B, '/b'))
+      noteAssistSession(other, shown(NOW, B, '/b'))
+      setActiveAssistSession(first, {modelRoute: B})
+      expect(activeAssistSession({scope: 'anonymous', modelRoute: B})).toBe(first)
+      setActiveAssistSession(other, {modelRoute: B})
+      expect(activeAssistSession({scope: 'anonymous', modelRoute: B})).toBe(other)
+      // A pointer naming a session that doesn't hold the model is ignored.
+      setActiveAssistSession(other, {modelRoute: C})
+      expect(activeAssistSession({scope: 'anonymous', modelRoute: C}))
+        .toBe(assistSessionKey({modelRoute: C, scope: 'anonymous'}))
+    })
+
+    it('forgetting a session drops every pointer naming it, and leaves another session\'s', () => {
+      const first = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      const other = assistSessionKey({modelRoute: C, scope: 'anonymous'})
+      noteAssistSession(first, shown(NOW, A, '/a'))
+      noteAssistSession(first, shown(NOW, B, '/b'))
+      noteAssistSession(other, shown(NOW, C, '/c'))
+      setActiveAssistSession(first, {modelRoute: A})
+      setActiveAssistSession(first, {modelRoute: B})
+      setActiveAssistSession(other, {modelRoute: C})
+      forgetAssistSession(first)
+      expect(localStorage.getItem(assistActiveSessionKey({scope: 'anonymous', modelRoute: A}))).toBeNull()
+      expect(localStorage.getItem(assistActiveSessionKey({scope: 'anonymous', modelRoute: B}))).toBeNull()
+      expect(activeAssistSession({scope: 'anonymous', modelRoute: C})).toBe(other)
+    })
+
+    it('stores a project on a move, keeps it on later writes, and null means Recents', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      noteAssistSession(key, fields(NOW, 'chat'))
+      expect(Object.prototype.hasOwnProperty.call(readAssistSessionRow(key), 'projectId')).toBe(false)
+      noteAssistSession(key, {...fields(NOW, 'chat'), projectId: 'p1'})
+      noteAssistSession(key, fields(NOW + 1, 'chat again'))
+      expect(readAssistSessionRow(key).projectId).toBe('p1')
+      noteAssistSession(key, {...fields(NOW + 2, 'chat again'), projectId: null})
+      expect(readAssistSessionRow(key).projectId).toBeNull()
+      expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})[0].projectId).toBeNull()
+    })
   })
 })

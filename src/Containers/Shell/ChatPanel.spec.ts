@@ -56,8 +56,8 @@ const WHEEL_STEP = 200
 // its header draws the opacity slider (shellLayout.js
 // CHAT_SLIDER_MIN_CHAT_WIDTH) and a keyboard resize step (RESIZE_STEP),
 // mirrored, as the other Shell specs do.
-const CHAT_WIDTH_MIN = 304
-const CHAT_SLIDER_MIN_CHAT_WIDTH = 352
+const CHAT_WIDTH_MIN = 264
+const CHAT_SLIDER_MIN_CHAT_WIDTH = 312
 const RESIZE_STEP = 16
 // Enough Left presses on the resize handle to reach the floor from 440px.
 const PRESSES_TO_FLOOR = 20

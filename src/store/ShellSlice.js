@@ -56,7 +56,7 @@ export const CHAT_WIDTH_DEFAULT = 440
  * CHAT_SLIDER_MIN_CHAT_WIDTH has the sum). The rest of the panels' 180px
  * would push the trailing buttons out of the frame.
  */
-export const CHAT_WIDTH_MIN = 304
+export const CHAT_WIDTH_MIN = 264
 
 
 /**
@@ -128,9 +128,6 @@ export default function createShellSlice(set) {
     isSessionsDrawerOpen: false,
     sessionsQuery: '',
     isRecentsCollapsed: false,
-    // Its Sessions group, the saved chats (Follow-up E, #2494), collapsed or
-    // not, kept here for the same reason.
-    isSavedChatsCollapsed: false,
     // The Bldrs menu's Shortcuts dialog (D7). Here rather than in the menu,
     // which is mounted only while open: ShellMounts draws the dialog.
     isShortcutsVisible: false,
@@ -240,7 +237,6 @@ export default function createShellSlice(set) {
     setIsSessionsDrawerOpen: (is) => set(() => ({isSessionsDrawerOpen: is})),
     setSessionsQuery: (query) => set(() => ({sessionsQuery: query})),
     setIsRecentsCollapsed: (is) => set(() => ({isRecentsCollapsed: is})),
-    setIsSavedChatsCollapsed: (is) => set(() => ({isSavedChatsCollapsed: is})),
     setIsShortcutsVisible: (is) => set(() => ({isShortcutsVisible: is})),
 
     // Pinning and unpinning restore a minimized chat, as a pinned panel's

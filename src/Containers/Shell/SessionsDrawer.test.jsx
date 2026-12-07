@@ -1,6 +1,6 @@
 import React, {ReactElement} from 'react'
 import {useLocation} from 'react-router-dom'
-import {act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within} from '@testing-library/react'
+import {act, cleanup, fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react'
 import {navToDefault, navigateToModel} from '../../app/navigate'
 import Dialog from '../../Components/Dialog'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
@@ -102,6 +102,41 @@ function resizeTo(width) {
 }
 
 
+/**
+ * @param {string} label
+ * @return {HTMLElement} the drawer's row (its button) with this label
+ */
+function rowNamed(label) {
+  const rows = screen.getAllByTestId('SessionsDrawer-Session')
+    .filter((row) => within(row).getByTestId('SessionsDrawer-RowLabel').textContent === label)
+  expect(rows).toHaveLength(1)
+  return rows[0]
+}
+
+
+/**
+ * @param {HTMLElement} group
+ * @return {Array<string>} the labels of its session rows, in order
+ */
+function labelsIn(group) {
+  return within(group).queryAllByTestId('SessionsDrawer-Session')
+    .map((row) => within(row).getByTestId('SessionsDrawer-RowLabel').textContent)
+}
+
+
+/**
+ * Pick an item from a row's menu.
+ *
+ * @param {string} label the row's
+ * @param {string} item the menu item's name
+ */
+async function chooseFromMenu(label, item) {
+  fireEvent.click(screen.getByRole('button', {name: `Actions for ${label}`}))
+  await armClickAway()
+  fireEvent.click(screen.getByRole('menuitem', {name: item}))
+}
+
+
 /** Wait out ClickAwayListener's arming (BarDropdown.test.jsx says why). */
 async function armClickAway() {
   await act(async () => {
@@ -177,50 +212,71 @@ describe('SessionsDrawer', () => {
     expect(getComputedStyle(drawer).width).toBe('100vw')
   })
 
-  it('lists the projects with their models, the model on screen marked, and Recents', () => {
+  // Without a chat (the assistant off here), every workspace model is
+  // listed as a session of one model, named after it (interface-shell.md
+  // "Follow-up F").
+  it('lists each project\'s models and Recents as sessions of one model, with no icon, the one on screen marked', () => {
     renderDrawer()
     const project = screen.getByRole('group', {name: 'Maple Street'})
-    expect(within(project).getByTestId('SessionsDrawer-Model-m1')).toHaveTextContent('box.ifc')
-    expect(within(project).getByTestId('SessionsDrawer-Model-m1')).toHaveAttribute('aria-current', 'page')
-    expect(within(project).getByTestId('SessionsDrawer-Model-m2')).not.toHaveAttribute('aria-current')
-    const recents = screen.getByRole('group', {name: 'Recents'})
-    expect(within(recents).getByTestId('SessionsDrawer-Recent-u1')).toHaveTextContent('recent.ifc')
+    expect(labelsIn(project)).toEqual(['box.ifc', 'wall.ifc'])
+    const box = rowNamed('box.ifc')
+    expect(box).toHaveAttribute('data-model-only', 'true')
+    expect(box).toHaveAttribute('aria-current', 'page')
+    expect(rowNamed('wall.ifc')).not.toHaveAttribute('aria-current')
+    // No leading icon: the label is the row's first child, and the count,
+    // with its small model icon, is the only icon in it.
+    expect(box.firstElementChild).toHaveAttribute('data-testid', 'SessionsDrawer-RowLabel')
+    expect(within(box).getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName('1 model')
+    expect(box.querySelectorAll('svg')).toHaveLength(1)
+    expect(labelsIn(screen.getByRole('group', {name: 'Recents'}))).toEqual(['recent.ifc'])
+  })
+
+  it('offers no Add model directly under a project', () => {
+    renderDrawer()
+    expect(within(screen.getByRole('group', {name: 'Maple Street'})).queryByText('Add model')).toBeNull()
+    expect(screen.queryByTestId('SessionsDrawer-AddModel')).toBeNull()
+  })
+
+  it('an empty project says so', () => {
+    useStore.setState({workspaceProjects: [{id: 'p2', name: 'Oak Lane', models: []}], expandedProjectIds: ['p2']})
+    renderDrawer()
+    expect(within(screen.getByRole('group', {name: 'Oak Lane'})).getByText('No sessions yet.')).toBeInTheDocument()
   })
 
   it('collapses and expands a project, keeping the state in the store ProjectsDrawer shares', () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'Collapse Maple Street'}))
-    expect(screen.queryByTestId('SessionsDrawer-Model-m1')).toBeNull()
+    expect(screen.queryByText('box.ifc')).toBeNull()
     expect(useStore.getState().expandedProjectIds).toEqual([])
     fireEvent.click(screen.getByRole('button', {name: 'Expand Maple Street'}))
-    expect(screen.getByTestId('SessionsDrawer-Model-m1')).toBeInTheDocument()
+    expect(rowNamed('box.ifc')).toBeInTheDocument()
   })
 
   it('collapses Recents', () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'Collapse Recents'}))
-    expect(screen.queryByTestId('SessionsDrawer-Recent-u1')).toBeNull()
+    expect(screen.queryByText('recent.ifc')).toBeNull()
     expect(useStore.getState().isRecentsCollapsed).toBe(true)
   })
 
   it('opens a model with the in-app open, disarming an Add model capture first, and stays open on a desktop', () => {
     useStore.setState({workspaceCapture: {projectId: 'p1', armedPathname: ROUTE, armedAtMs: 0}})
     renderDrawer()
-    fireEvent.click(screen.getByTestId('SessionsDrawer-Model-m2'))
+    fireEvent.click(rowNamed('wall.ifc'))
     expect(navigateToModel).toHaveBeenCalledTimes(1)
     expect(navigateToModel.mock.calls[0][0]).toBe(WALL.path)
     expect(typeof navigateToModel.mock.calls[0][1]).toBe('function')
     expect(useStore.getState().workspaceCapture).toBeNull()
     expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByTestId('SessionsDrawer-Recent-u1'))
+    fireEvent.click(rowNamed('recent.ifc'))
     expect(navigateToModel.mock.calls[1][0]).toBe(RECENT.path)
   })
 
   it('closes on a pick on a phone, with 44px rows, giving focus to the toggle', () => {
     resizeTo(PHONE_WIDTH)
     renderDrawer()
-    const row = screen.getByTestId('SessionsDrawer-Model-m2')
+    const row = rowNamed('wall.ifc')
     expect(getComputedStyle(row.parentElement).height).toBe(`${TOUCH_TARGET}px`)
     act(() => row.focus())
     fireEvent.click(row)
@@ -241,50 +297,19 @@ describe('SessionsDrawer', () => {
       expect(screen.getByRole('navigation', {name: 'Sessions'}).contains(document.activeElement)).toBe(true)
     })
 
-  it('Add model arms the capture on this route and opens the Open dialog', () => {
+  it('deleting a model\'s row removes it and closes it as ProjectsDrawer does, staying on the model on screen', async () => {
     renderDrawer()
-    fireEvent.click(screen.getByTestId('SessionsDrawer-AddModel-p1'))
-    expect(useStore.getState().workspaceCapture).toMatchObject({projectId: 'p1', armedPathname: ROUTE})
-    expect(useStore.getState().isOpenModelVisible).toBe(true)
-  })
-
-  // The dialog hands focus back on close to what had it as it opened; on a
-  // phone the Add model row is gone with the drawer by then.
-  it('on a phone, Add model closes the drawer and the Open dialog\'s close gives focus to the toggle', async () => {
-    resizeTo(PHONE_WIDTH)
-    renderDrawer()
-    const addModel = screen.getByTestId('SessionsDrawer-AddModel-p1')
-    act(() => addModel.focus())
-    fireEvent.click(addModel)
-    expect(screen.queryByTestId('SessionsDrawer')).toBeNull()
-    const dialog = screen.getByRole('dialog')
-    // MUI's trap focuses the dialog's container, around the role='dialog'
-    // paper.
-    expect(document.activeElement.contains(dialog)).toBe(true)
-    fireEvent.keyDown(dialog, {key: 'Escape'})
-    expect(useStore.getState().isOpenModelVisible).toBe(false)
-    await waitFor(() => expect(document.getElementById(SESSIONS_TOGGLE_ID)).toHaveFocus())
-  })
-
-  it('offers no Add model where the Open dialog isn\'t mounted (isOpenEnabled off)', () => {
-    useStore.setState({isOpenEnabled: false})
-    renderDrawer()
-    expect(screen.queryByTestId('SessionsDrawer-AddModel-p1')).toBeNull()
-  })
-
-  it('removes a model and closes it as ProjectsDrawer does, staying on the model on screen', () => {
-    renderDrawer()
-    fireEvent.click(screen.getByRole('button', {name: 'Remove model wall.ifc'}))
+    await chooseFromMenu('wall.ifc', 'Delete session')
     expect(useStore.getState().workspaceProjects[0].models).toEqual([BOX])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(WALL.path)]])
     expect(navToDefault).not.toHaveBeenCalled()
     expect(screen.getByTestId('location')).toHaveTextContent(ROUTE)
   })
 
-  it('the model on screen removed: goes to the home model', () => {
+  it('the model on screen deleted: goes to the home model', async () => {
     getModelSessionHost().closeRemoved.mockReturnValueOnce(true)
     renderDrawer()
-    fireEvent.click(screen.getByRole('button', {name: 'Remove model box.ifc'}))
+    await chooseFromMenu('box.ifc', 'Delete session')
     expect(useStore.getState().workspaceProjects[0].models).toEqual([WALL])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(BOX.path)]])
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/share\/v\/p\/index\.ifc$/)
@@ -319,18 +344,26 @@ describe('SessionsDrawer', () => {
     expect(screen.getByTestId('projects-new-name')).toBeInTheDocument()
   })
 
-  it('a recent\'s menu files it into a project or removes it', async () => {
+  it('a model\'s row moves it between Recents and the projects, or deletes it', async () => {
+    const OAK = {id: 'p2', name: 'Oak Lane', models: []}
+    useStore.setState({workspaceProjects: [MAPLE, OAK], expandedProjectIds: ['p1', 'p2']})
     renderDrawer()
+    // Its own group isn't offered.
     fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
     await armClickAway()
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Add to Maple Street'}))
+    expect(screen.queryByRole('menuitem', {name: 'Move to Recents'})).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to Maple Street'}))
     expect(useStore.getState().ungroupedModels).toEqual([])
     expect(useStore.getState().workspaceProjects[0].models.map((m) => m.id)).toEqual(['m1', 'm2', 'u1'])
+    await chooseFromMenu('recent.ifc', 'Move to Oak Lane')
+    expect(useStore.getState().workspaceProjects[0].models.map((m) => m.id)).toEqual(['m1', 'm2'])
+    expect(useStore.getState().workspaceProjects[1].models.map((m) => m.path)).toEqual([RECENT.path])
+    expect(labelsIn(screen.getByRole('group', {name: 'Oak Lane'}))).toEqual(['recent.ifc'])
+    await chooseFromMenu('recent.ifc', 'Move to Recents')
+    expect(useStore.getState().workspaceProjects[1].models).toEqual([])
+    expect(useStore.getState().ungroupedModels.map((m) => m.path)).toEqual([RECENT.path])
 
-    act(() => useStore.setState({ungroupedModels: [RECENT], workspaceProjects: [MAPLE]}))
-    fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
-    await armClickAway()
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Remove'}))
+    await chooseFromMenu('recent.ifc', 'Delete session')
     expect(useStore.getState().ungroupedModels).toEqual([])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(RECENT.path)]])
   })
@@ -339,13 +372,13 @@ describe('SessionsDrawer', () => {
     useStore.setState({expandedProjectIds: []})
     renderDrawer()
     fireEvent.change(screen.getByRole('textbox', {name: 'Search sessions'}), {target: {value: 'WALL'}})
-    expect(screen.getByTestId('SessionsDrawer-Model-m2')).toBeInTheDocument()
-    expect(screen.queryByTestId('SessionsDrawer-Model-m1')).toBeNull()
+    expect(rowNamed('wall.ifc')).toBeInTheDocument()
+    expect(screen.queryByText('box.ifc')).toBeNull()
     expect(screen.queryByRole('group', {name: 'Recents'})).toBeNull()
     expect(screen.getByTestId('SessionsDrawer-Project-p1-Toggle')).toBeDisabled()
 
     fireEvent.change(screen.getByRole('textbox', {name: 'Search sessions'}), {target: {value: 'nothing'}})
-    expect(screen.getByText('No matches')).toBeInTheDocument()
+    expect(screen.getByText('No sessions match.')).toBeInTheDocument()
   })
 
   // Lesson of slice 4: the real component on both sides of the breakpoint.

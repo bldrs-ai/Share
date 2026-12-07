@@ -24,7 +24,10 @@ import {
 } from './assistModelChoice'
 import {ANON_TOKEN_KEY, assistChat, assistKeyStore, markCreditsExhausted, overflowNotice, resetAssistChat} from './assistState'
 import {resetAssistDrafts} from './assistDraft'
-import {assistCurrentSession, resetAssistForward} from './assistForward'
+import {armAssistSessionJoin, assistCurrentSession, resetAssistForward} from './assistForward'
+import {openAssistLog} from './assistLog'
+import {assistSessionKey} from './assistSessionKey'
+import {noteAssistSession} from './assistSessions'
 import {assistUsage, chatTokens, resetAssistUsage} from './assistUsage'
 import {BOT_TITLE} from './component'
 import {reportAssistCondition} from './reportAssistCondition'
@@ -146,6 +149,9 @@ function mockViewTools() {
     }],
   }
 }
+
+
+const ONE_DAY_MS = 86_400_000
 
 
 type StoreState = ReturnType<typeof useStore.getState> & {isBotVisible: boolean}
@@ -376,6 +382,78 @@ describe('BotChat', () => {
       expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('about a')
       await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
       expect(screen.getByPlaceholderText('Type a message…')).toHaveValue('about a')
+    })
+  })
+
+  // A session of several models (interface-shell.md "Follow-up F", #2502
+  // review): the page's first send waits for the lazy runtime with no
+  // session to abort. If the view moves to another model of the same
+  // session meanwhile, the conversation stays, so only the stopped mark
+  // keeps that send from running, with its tools, against the new model.
+  describe('a first send still loading the runtime when the view moves to another model of its session', () => {
+    beforeEach(() => {
+      act(() => {
+        resetAssistForward()
+        resetAssistDrafts()
+        setStoreState({modelPath: {filepath: '/a.ifc'}})
+      })
+    })
+
+    afterEach(() => {
+      act(() => {
+        resetAssistForward()
+        resetAssistDrafts()
+        setStoreState({modelPath: null})
+      })
+    })
+
+    /** @param beforeMove what makes the session stay: Add model armed, or nothing (it holds both) */
+    async function expectStopped(beforeMove: () => void) {
+      mockControl.runtimeDelayMs = 50
+      const bodies: Array<object> = []
+      const onRequest = ({request}: {request: Request}) => {
+        void request.clone().json().then((body) => bodies.push(body))
+      }
+      getServer().events.on('request:start', onRequest)
+      try {
+        render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+        await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+        const key = assistCurrentSession.get().key
+        send(SCRIPT.selectPrompt)
+        beforeMove()
+        act(() => setStoreState({modelPath: {filepath: '/b.ifc'}}))
+        await waitFor(() => expect(assistCurrentSession.get()).toMatchObject({key, modelRoute: '/b.ifc'}))
+        expect(await screen.findByText(assistErrorMessage('aborted', 'OpenRouter'))).toBeInTheDocument()
+        await waitFor(() => expect(screen.getByTestId('BotChat-SendButton')).toBeInTheDocument())
+        await act(() => new Promise((resolve) => setTimeout(resolve, mockControl.runtimeDelayMs * 2)))
+        // Nothing was sent, and no tool ran on the model now on screen.
+        expect(bodies).toEqual([])
+        expect(mockView.selected).toEqual(['e9'])
+        // A message on the new model sends as usual.
+        send('Hello again')
+        expect(await screen.findByText('Test received.')).toBeInTheDocument()
+        expect(bodies).toHaveLength(1)
+      } finally {
+        getServer().events.removeListener('request:start', onRequest)
+      }
+    }
+
+    it('joining it through Add model: the send never runs, says it stopped, and the next one is sent', async () => {
+      await expectStopped(() => expect(armAssistSessionJoin()).toBe(true))
+    })
+
+    it('a session that holds both models: the send never runs, says it stopped, and the next one is sent', async () => {
+      const key = assistSessionKey({modelRoute: '/a.ifc', scope: 'anonymous'})
+      const log = openAssistLog(key)
+      log.begin('conversation-both')
+      const seq = log.appendTurn({text: 'earlier'})
+      log.settle(seq, 'answered')
+      log.appendShown(seq, [{id: 'u', kind: 'user', text: 'earlier'}, {id: 'a', kind: 'assistant', text: 'earlier reply'}])
+      const far = Date.now() + ONE_DAY_MS
+      const row = {summary: 'earlier reply', updatedAt: Date.now(), expiresAt: far}
+      noteAssistSession(key, {...row, modelRoute: '/a.ifc', path: '/share/v/p/a.ifc'})
+      noteAssistSession(key, {...row, modelRoute: '/b.ifc', path: '/share/v/p/b.ifc'})
+      await expectStopped(() => undefined)
     })
   })
 

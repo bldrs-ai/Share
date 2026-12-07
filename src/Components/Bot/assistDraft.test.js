@@ -28,4 +28,14 @@ describe('Bot/assistDraft', () => {
     writeAssistDraft(assistDraftKey({modelRoute: 'b', scope: 'a|'}), 'one')
     expect(readAssistDraft(assistDraftKey({modelRoute: '|b', scope: 'a'}))).toBe('')
   })
+
+  // A session of several models (interface-shell.md "Follow-up F") has one
+  // draft on each of them; two sessions on one model have one each.
+  it('keys a saved chat\'s draft by the chat alone, whichever of its models is on screen', () => {
+    writeAssistDraft(assistDraftKey({modelRoute: '/a.ifc', scope: 'anonymous', sessionKey: 's1'}), 'half a thought')
+    expect(readAssistDraft(assistDraftKey({modelRoute: '/b.ifc', scope: 'anonymous', sessionKey: 's1'})))
+      .toBe('half a thought')
+    expect(readAssistDraft(assistDraftKey({modelRoute: '/a.ifc', scope: 'anonymous', sessionKey: 's2'}))).toBe('')
+    expect(readAssistDraft(assistDraftKey({modelRoute: '/a.ifc', scope: 'anonymous'}))).toBe('')
+  })
 })

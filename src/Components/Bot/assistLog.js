@@ -194,7 +194,8 @@ function fit(record) {
  * @property {Function} load `() => ?record`, a copy
  * @property {Function} begin `(conversationId) => void`: a fresh, empty log
  * @property {Function} ensure `(conversationId) => void`: begin unless the log already holds that conversation
- * @property {Function} appendTurn `({text, notBefore?, tier?}) => seq`
+ * @property {Function} appendTurn `({text, notBefore?, tier?, modelRoute?}) => seq`; `modelRoute` is
+ *   the model the turn was asked about, in a session of several (interface-shell.md "Follow-up F")
  * @property {Function} appendMessages `(turn, messages) => void`
  * @property {Function} appendShown `(turn, bubbles) => void`
  * @property {Function} claim `(seq, {ignoreNotBefore?, manual?}) => Promise<boolean>`: queued → sent, once.
@@ -347,8 +348,9 @@ export function openAssistLog(sessionKey, {
         write(fresh(conversationId))
       }
     },
-    appendTurn: ({text, notBefore = null, tier = null}) =>
-      append({kind: 'turn', text, state: 'queued', notBefore, tier, at: now(), stateAt: now()}) ?? null,
+    appendTurn: ({text, notBefore = null, tier = null, modelRoute}) =>
+      append({kind: 'turn', text, state: 'queued', notBefore, tier, at: now(), stateAt: now(),
+        ...(typeof modelRoute === 'string' ? {modelRoute} : {})}) ?? null,
     appendMessages: (turn, messages) => {
       append({kind: 'messages', turn, messages})
     },
@@ -379,7 +381,7 @@ export function openAssistLog(sessionKey, {
       const next = record.nextSeq
       record.nextSeq = next + 1
       record.entries.push({seq: next, kind: 'turn', text: entry.text, state: 'queued', notBefore, tier,
-        at: now(), stateAt: now(), requeueOf: seq})
+        at: now(), stateAt: now(), requeueOf: seq, ...(entry.modelRoute ? {modelRoute: entry.modelRoute} : {})})
       // The text moves to the new entry: one copy, which Cancel can drop.
       delete entry.text
       return next

@@ -9,7 +9,8 @@
  * `attachAssistSession`: the model route and whose credits), so a draft
  * typed about one model is not offered on another, nor to whoever signs in
  * next; and by the saved chat on screen (the new shell's sessions,
- * assistForward.js `assistCurrentSession`), so each saved chat has its own.
+ * assistForward.js `assistCurrentSession`), so each saved chat has its own,
+ * the same on every model of a session of several.
  * Page memory only: never stored, never sent, never reported. BotChat
  * clears it on send and on New chat by setting it to ''.
  */
@@ -27,8 +28,12 @@ const drafts = new Map()
  * @return {string} the draft's key
  */
 export function assistDraftKey({modelRoute, scope, sessionKey = null}) {
-  // JSON, so no route, scope or chat can be read as another.
-  return JSON.stringify([scope, modelRoute ?? null, sessionKey ?? null])
+  // JSON, so no route, scope or chat can be read as another. With a saved
+  // chat, the chat alone: a session of several models (interface-shell.md
+  // "Follow-up F") has one draft on each of them. Its key already names its
+  // sign-in and first model, so with the flag off, where every model has
+  // its one chat, a draft stays per model and sign-in, as before.
+  return JSON.stringify(sessionKey ? [sessionKey] : [scope, modelRoute ?? null, null])
 }
 
 
