@@ -66,7 +66,7 @@ export default function HostedMessage({message, testId}) {
         </Typography>
         {isMarkdown ? (
           <Box sx={{...theme.typography.body2}} data-testid={testId}>
-            <AssistantMarkdown text={message.text}/>
+            <AssistantMarkdown text={message.text} modelRoute={message.modelRoute}/>
           </Box>
         ) : (
           <Typography variant='body2' component='div' sx={{whiteSpace: 'pre-wrap'}} data-testid={testId}>

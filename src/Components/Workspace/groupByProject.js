@@ -1,22 +1,22 @@
 /**
- * The workspace drawers' grouping seam (design/new/interface-shell.md §2.5,
- * Slice 6, D8): a pure function from the workspace's data to the groups and
- * rows a drawer draws. ProjectsDrawer (`?feature=workspace`) draws its
- * project groups from it, and the new shell's Sessions drawer
- * (`?feature=shell2`) draws its project groups and Recents from it.
+ * The workspace drawers' grouping seam (design/new/interface-shell.md §2.5):
+ * pure functions from the workspace's data to the groups and rows a drawer
+ * draws.
  *
- * The owner's framing (2026-12-06): the two are one drawer with a different
- * grouping. Without sessions, models are grouped by project plus a default
- * Recents group (this function). Once sessions exist as data, a second
- * function over the same data (sessions, each with a model count and its
- * models as an indented sub-list) will feed the same row components; that is
- * #2193 / #1672 / #2194. Its first, smaller step is here: under the new shell
- * a session is, for now, a saved chat about one model (Follow-up E, #2494),
- * and {@link groupSessions} gives the Sessions drawer its "Sessions" group
- * of them, above the projects and Recents, which stay as they are.
+ * The owner's framing (2026-12-06): the two drawers are one drawer with a
+ * different grouping. Without sessions, models are grouped by project plus a
+ * default Recents group ({@link groupByProject}, ProjectsDrawer under
+ * `?feature=workspace`). With sessions, the same projects and Recents group
+ * sessions, each with a model count and its models as an indented sub-list
+ * ({@link groupSessionsByProject}, the new shell's Sessions drawer under
+ * `?feature=shell2`; interface-shell.md "Follow-up F", #2497). A session is
+ * still the saved chat of Follow-up E (assistSessions.js), now holding
+ * several models; the session document of #2193 / #1672 replaces that data
+ * later, not this grouping.
  *
  * Recents is ProjectsDrawer's Ungrouped: the models opened outside any
- * project, in the order each caller names (`recentsOrder`).
+ * project, in the order each caller names (`recentsOrder`), and, in the
+ * Sessions drawer, the sessions placed in no project.
  */
 
 
@@ -113,37 +113,151 @@ export function groupByProject({
 
 
 /**
- * @typedef {object} SessionRow
- * @property {object} session A saved chat, assistForward.js
- *   `listSavedAssistChats`' row `{key, modelRoute, path, summary, updatedAt}`
- * @property {string} label What the row says: the chat's summary
- * @property {string} modelName Its model's name, as the list shows it
+ * @typedef {object} SessionsDrawerRow
+ * @property {string} kind 'session' (a saved chat) or 'model' (a workspace
+ *   model no listed chat holds: listed as a session of one model, named
+ *   after it, so every model the workspace keeps stays reachable)
+ * @property {string} label What the row says
+ * @property {Array<object>} models The session's models `{modelRoute, path}`
+ *   (assistSessions.js); a model row's one model `{modelRoute: null, path}`
+ * @property {object} [session] kind 'session': the listed row
+ * @property {object} [model] kind 'model': the WorkspaceSlice entry `{id, label, path}`
+ * @property {?string} [projectId] kind 'model': the project holding it, null in Recents
  */
 
 
 /**
- * The Sessions drawer's "Sessions" group: the saved chats in the order given
- * (newest first, as listed), each with its label and its model's name. A
- * search (`query`, trimmed, case-insensitive) keeps the chats whose label or
- * model name contains it, and the group is expanded while it does, as
- * {@link groupByProject}'s groups are.
+ * The Sessions drawer's groups (interface-shell.md "Follow-up F"): the
+ * projects in their stored order and Recents, each listing sessions.
+ *
+ * Where a session sits:
+ * - `projectId` stored on it (a move) wins: a string naming a project that
+ *   still exists puts it there; null puts it in Recents.
+ * - Otherwise (none stored, or its project was deleted) it sits with its
+ *   first model: in the first project whose models hold that model's path,
+ *   else in Recents. So a model filed in a project before sessions held
+ *   models keeps its project.
+ *
+ * A workspace model (a project's or Recents') that no listed session holds
+ * is listed as a row of kind 'model' in the group the workspace keeps it
+ * in, after that group's sessions. Sessions come in the order given (the
+ * index's newest first).
+ *
+ * A search (`query`, trimmed, case-insensitive) keeps the rows whose label
+ * or one of whose models' names contains it, and every row of a project
+ * whose name contains it; the groups shown are expanded, and a group left
+ * with nothing to show is left out (a project matched by name stays, empty).
+ * `isEmpty` says nothing at all is listed, so the drawer can say "No
+ * sessions match." (searching) or show only its New row.
  *
  * @param {object} args
- * @param {Array<object>} args.sessions the saved chats
- * @param {Function} args.labelOf `(session) => string`, the row's label
- * @param {Function} args.modelNameOf `(session) => string`, its model's name
- * @param {boolean} [args.isCollapsed] ShellSlice's `isSavedChatsCollapsed`
- * @param {string} [args.query] the drawer's search text
- * @return {{isExpanded: boolean, rows: Array<SessionRow>}}
+ * @param {Array<object>} args.sessions the listed sessions, each with `key`,
+ *   `models` and, when stored, `projectId`
+ * @param {Array<object>} args.projects WorkspaceSlice `workspaceProjects`
+ * @param {Array<object>} args.ungrouped WorkspaceSlice `ungroupedModels`
+ * @param {Array<string>} args.expandedProjectIds WorkspaceSlice's
+ * @param {string} args.recentsOrder RECENTS_OLDEST_FIRST or RECENTS_NEWEST_FIRST,
+ *   for the model rows of Recents
+ * @param {Function} args.sessionLabelOf `(session) => string`
+ * @param {Function} args.modelNameOf `({modelRoute, path}) => string`, a model's name
+ * @param {Function} args.workspaceLabelOf a workspace entry's name (workspaceModelLabel)
+ * @param {boolean} [args.isRecentsCollapsed]
+ * @param {string} [args.query]
+ * @return {{isSearching: boolean, isEmpty: boolean,
+ *   projects: Array<{project: object, isExpanded: boolean, rows: Array<SessionsDrawerRow>}>,
+ *   recents: {isExpanded: boolean, rows: Array<SessionsDrawerRow>}}}
  */
-export function groupSessions({sessions, labelOf, modelNameOf, isCollapsed = false, query = ''}) {
+export function groupSessionsByProject({
+  sessions,
+  projects,
+  ungrouped,
+  expandedProjectIds,
+  recentsOrder,
+  sessionLabelOf,
+  modelNameOf,
+  workspaceLabelOf,
+  isRecentsCollapsed = false,
+  query = '',
+}) {
+  if (recentsOrder !== RECENTS_OLDEST_FIRST && recentsOrder !== RECENTS_NEWEST_FIRST) {
+    throw new Error(`groupSessionsByProject: unknown recentsOrder ${recentsOrder}`)
+  }
   const needle = query.trim().toLowerCase()
-  const rows = sessions.map((session) => ({session, label: labelOf(session), modelName: modelNameOf(session)}))
-  if (needle === '') {
-    return {isExpanded: !isCollapsed, rows}
+  const isSearching = needle !== ''
+  const matches = (text) => text.toLowerCase().includes(needle)
+  const projectIds = new Set(projects.map((project) => project.id))
+  const projectOfPath = (path) => projects.find((project) => project.models.some((m) => m.path === path))?.id ?? null
+
+  const placeOf = (session) => {
+    if (Object.prototype.hasOwnProperty.call(session, 'projectId')) {
+      if (session.projectId === null) {
+        return null
+      }
+      if (projectIds.has(session.projectId)) {
+        return session.projectId
+      }
+    }
+    const first = session.models[0]
+    return first?.path ? projectOfPath(first.path) : null
   }
-  return {
-    isExpanded: true,
-    rows: rows.filter((row) => row.label.toLowerCase().includes(needle) || row.modelName.toLowerCase().includes(needle)),
+
+  // Keyed by project id, '' for Recents.
+  const byPlace = new Map([['', []], ...projects.map((project) => [project.id, []])])
+  const heldPaths = new Set()
+  for (const session of sessions) {
+    for (const model of session.models) {
+      if (model.path) {
+        heldPaths.add(model.path)
+      }
+    }
+    byPlace.get(placeOf(session) ?? '').push({
+      kind: 'session',
+      session,
+      label: sessionLabelOf(session),
+      models: session.models,
+    })
   }
+  const modelRow = (model, projectId) => ({
+    kind: 'model',
+    model,
+    projectId,
+    label: workspaceLabelOf(model),
+    models: [{modelRoute: null, path: model.path}],
+  })
+  for (const project of projects) {
+    for (const model of project.models) {
+      if (!heldPaths.has(model.path)) {
+        byPlace.get(project.id).push(modelRow(model, project.id))
+      }
+    }
+  }
+  const recentModels = recentsOrder === RECENTS_NEWEST_FIRST ? [...ungrouped].reverse() : ungrouped
+  for (const model of recentModels) {
+    if (!heldPaths.has(model.path)) {
+      byPlace.get('').push(modelRow(model, null))
+    }
+  }
+
+  const rowMatches = (row) => matches(row.label) || (row.kind === 'session' &&
+    row.models.some((model) => matches(modelNameOf(model))))
+  const projectGroups = []
+  for (const project of projects) {
+    const rows = byPlace.get(project.id)
+    if (!isSearching) {
+      projectGroups.push({project, isExpanded: expandedProjectIds.includes(project.id), rows})
+      continue
+    }
+    const isNamed = matches(project.name)
+    const shown = isNamed ? rows : rows.filter(rowMatches)
+    if (shown.length > 0 || isNamed) {
+      projectGroups.push({project, isExpanded: true, rows: shown})
+    }
+  }
+  const recentRows = byPlace.get('')
+  const recents = isSearching ?
+    {isExpanded: true, rows: recentRows.filter(rowMatches)} :
+    {isExpanded: !isRecentsCollapsed, rows: recentRows}
+  const isEmpty = recents.rows.length === 0 && projectGroups.every((group) => group.rows.length === 0) &&
+    (isSearching ? projectGroups.length === 0 : true)
+  return {isSearching, isEmpty, projects: projectGroups, recents}
 }

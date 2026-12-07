@@ -1,5 +1,5 @@
 import {openAssistLog} from './assistLog'
-import {assistSessionKey} from './assistSessionKey'
+import {assistSessionKey, newAssistSessionId} from './assistSessionKey'
 
 
 /**
@@ -99,7 +99,9 @@ function shown(tab) {
  */
 function labels(tab) {
   tab.forward.adoptSavedAssistChats(SCOPE)
-  return tab.forward.listSavedAssistChats(SCOPE).map((row) => row.summary)
+  // Empty chats are listed too (summary null; Follow-up F), but the drawer
+  // shows one only while it is on screen, so these are the chats with words.
+  return tab.forward.listSavedAssistChats(SCOPE).map((row) => row.summary).filter((label) => label !== null)
 }
 
 
@@ -304,5 +306,230 @@ describe('Bot/assistForward: saved chats', () => {
     tab.state.assistChat.update((chat) => ({...chat, undoPending: true}))
     expect(tab.forward.startNewAssistSession({modelRoute: A, scope: SCOPE})).toBe(false)
     expect(tab.forward.switchAssistSession(assistSessionKey({modelRoute: B, scope: SCOPE}))).toBe('refused')
+  })
+
+
+  describe('a session of several models (Follow-up F)', () => {
+    const C = 'https://bldrs.ai/c.ifc'
+    const models = (tab, key) => tab.sessions.assistSessionModels(tab.sessions.readAssistSessionRow(key))
+      .map((m) => m.modelRoute)
+
+    it('Add model: the next model opened joins the session on screen, and its chat stays', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      const switches = tab.forward.assistCurrentSession.get().switches
+      expect(tab.forward.armAssistSessionJoin()).toBe(true)
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get()).toMatchObject({key, modelRoute: B, switches})
+      expect(shown(tab)).toEqual([['user', 'about a'], ['assistant', 're: about a']])
+      expect(models(tab, key)).toEqual([A, B])
+      expect(tab.sessions.readAssistSessionRow(key).lastModelRoute).toBe(B)
+      // B's chat is now this one, after a reload too.
+      expect(tab.sessions.activeAssistSession({scope: SCOPE, modelRoute: B})).toBe(key)
+      // Back on A: it holds A, so it stays, even with A's pointer naming
+      // another of A's sessions (a model in several, made active in another tab).
+      const elsewhere = assistSessionKey({modelRoute: A, scope: SCOPE, sessionId: newAssistSessionId()})
+      openAssistLog(elsewhere).begin('conversation-elsewhere')
+      tab.sessions.setActiveAssistSession(elsewhere, {modelRoute: A})
+      await goTo(tab, A)
+      expect(tab.forward.assistCurrentSession.get()).toMatchObject({key, modelRoute: A, switches})
+      // A reload on B shows it.
+      const reload = page()
+      await goTo(reload, B)
+      expect(reload.forward.assistCurrentSession.get().key).toBe(key)
+      expect(shown(reload).map(([, text]) => text)).toEqual(['about a', 're: about a'])
+    })
+
+    it('without Add model, another model shows its own chat; an armed join expires', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(assistSessionKey({modelRoute: B, scope: SCOPE}))
+      expect(shown(tab)).toEqual([])
+      expect(models(tab, key)).toEqual([A])
+      await goTo(tab, A)
+      expect(tab.forward.armAssistSessionJoin()).toBe(true)
+      jest.advanceTimersByTime(tab.forward.JOIN_TTL_MS + 1)
+      await goTo(tab, C)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(assistSessionKey({modelRoute: C, scope: SCOPE}))
+      expect(models(tab, key)).toEqual([A])
+      // Disarmed by hand, too.
+      await goTo(tab, A)
+      tab.forward.armAssistSessionJoin()
+      tab.forward.disarmAssistSessionJoin()
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get().key).not.toBe(key)
+    })
+
+    it('a reply streaming when the view moves to another model of the session is stopped', async () => {
+      // Its tools would act on the model now on screen with refs about the
+      // last one, so the move stops it (the assistant's session aborts, and
+      // the chat shows the runtime's own stopped notice, BotChat.jsx).
+      let release
+      const tab = page([{wait: new Promise((resolve) => {
+        release = resolve
+      })}])
+      await goTo(tab, A)
+      void tab.forward.submitTurn('slow')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      let aborts = 0
+      tab.state.assistInstance.current = {
+        session: {abort: () => {
+          aborts++
+        }},
+        // What a restore reopens the conversation with, were the move a switch.
+        assist: {open: () => ({abort: () => undefined})},
+      }
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      expect(aborts).toBeGreaterThan(0)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+      tab.state.assistInstance.current = null
+      release()
+      await flush()
+    })
+
+    it('each bubble records the model it was shown with, after a reload too', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      await tab.forward.submitTurn('about b')
+      await flush()
+      const byText = (t) => Object.fromEntries(t.state.assistChat.get().messages.map((m) => [m.text, m.modelRoute]))
+      const expected = {'about a': A, 're: about a': A, 'about b': B, 're: about b': B}
+      expect(byText(tab)).toEqual(expected)
+      const reload = page()
+      await goTo(reload, A)
+      expect(byText(reload)).toEqual(expected)
+    })
+
+    it('a session of models not on screen: switching to it opens the one it last showed', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, C)
+      await goTo(tab, A)
+      expect(tab.sessions.readAssistSessionRow(key).lastModelRoute).toBe(A)
+      // On a model it doesn't hold, the chat there is another one.
+      const elsewhere = 'https://bldrs.ai/d.ifc'
+      await goTo(tab, elsewhere)
+      expect(tab.forward.assistCurrentSession.get().key).not.toBe(key)
+      expect(tab.forward.switchAssistSession(key)).toBe('otherModel')
+      const row = tab.forward.listSavedAssistChats(SCOPE).find((r) => r.key === key)
+      expect(tab.forward.assistSessionReopenModel(row).modelRoute).toBe(A)
+      await goTo(tab, A)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+    })
+
+    it('a model of the session shown again keeps this session, over that model\'s own chat', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      // Another session on B becomes B's active one.
+      expect(tab.forward.startNewAssistSession({modelRoute: B, scope: SCOPE})).toBe(true)
+      await tab.forward.submitTurn('other on b')
+      await flush()
+      const other = tab.forward.assistCurrentSession.get().key
+      expect(tab.sessions.activeAssistSession({scope: SCOPE, modelRoute: B})).toBe(other)
+      // Back to the first session (it holds B, on screen): switched in place.
+      expect(tab.forward.switchAssistSession(key)).toBe('shown')
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+      await goTo(tab, A)
+      // B under it, clicked: B shows this session, not B's other chat.
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+    })
+
+    it('switching to a session whose model another session on screen also holds shows the one picked', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const first = tab.forward.assistCurrentSession.get().key
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      // A second session, on B only.
+      tab.forward.startNewAssistSession({modelRoute: B, scope: SCOPE})
+      const second = tab.forward.assistCurrentSession.get().key
+      expect(tab.forward.switchAssistSession(first)).toBe('shown')
+      await goTo(tab, A)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(first)
+      // The second, picked while on A: B opens, and shows it, although the
+      // session on screen holds B too.
+      expect(tab.forward.switchAssistSession(second)).toBe('otherModel')
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(second)
+    })
+
+    it('a turn waiting to be sent keeps the model it was asked on, after a reload too', async () => {
+      const tab = page([{}, {refusal: {resumeAt: START + (3600 * 1000), tier: 'free'}}])
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      await tab.forward.submitTurn('about b')
+      await flush()
+      expect(tab.state.assistChat.get().paused).not.toBeNull()
+      const reload = page()
+      await goTo(reload, A)
+      const waiting = reload.state.assistChat.get().messages.find((m) => m.text === 'about b')
+      expect(waiting.modelRoute).toBe(B)
+    })
+
+    it('moves a session to a project and back to Recents; New stores the project it is given', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      tab.forward.moveAssistSession(key, 'p1')
+      expect(tab.sessions.readAssistSessionRow(key).projectId).toBe('p1')
+      await tab.forward.submitTurn('again')
+      await flush()
+      expect(tab.sessions.readAssistSessionRow(key).projectId).toBe('p1')
+      tab.forward.moveAssistSession(key, null)
+      expect(tab.sessions.readAssistSessionRow(key).projectId).toBeNull()
+      expect(tab.forward.startNewAssistSession({modelRoute: A, scope: SCOPE, projectId: 'p2'})).toBe(true)
+      const fresh = tab.forward.assistCurrentSession.get().key
+      expect(tab.sessions.readAssistSessionRow(fresh)).toMatchObject({projectId: 'p2', summary: null})
+      expect(tab.forward.startNewAssistSession({modelRoute: A, scope: SCOPE})).toBe(true)
+      const unplaced = tab.forward.assistCurrentSession.get().key
+      expect(Object.prototype.hasOwnProperty.call(tab.sessions.readAssistSessionRow(unplaced), 'projectId')).toBe(false)
+    })
+
+    it('deleting a session of several models frees each model\'s chat', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      await goTo(tab, C)
+      expect(tab.forward.deleteAssistSession(key)).toBe(true)
+      expect(tab.sessions.readAssistSessionRow(key)).toBeNull()
+      expect(tab.sessions.activeAssistSession({scope: SCOPE, modelRoute: B}))
+        .toBe(assistSessionKey({modelRoute: B, scope: SCOPE}))
+    })
   })
 })

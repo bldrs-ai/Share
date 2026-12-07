@@ -1,4 +1,4 @@
-import {RECENTS_NEWEST_FIRST, RECENTS_OLDEST_FIRST, groupByProject} from './groupByProject'
+import {RECENTS_NEWEST_FIRST, RECENTS_OLDEST_FIRST, groupByProject, groupSessionsByProject} from './groupByProject'
 
 
 const maple = {
@@ -105,6 +105,95 @@ describe('groupByProject', () => {
     const groups = groupByProject({...base, query: '   ', isRecentsCollapsed: true})
     expect(groups.isSearching).toBe(false)
     expect(groups.projects[1].isExpanded).toBe(false)
+    expect(groups.recents.isExpanded).toBe(false)
+  })
+})
+
+
+describe('groupSessionsByProject', () => {
+  // A session holding box.ifc (filed in Maple Street) and last.ifc.
+  const onBox = {key: 's1', summary: 'Count the windows', models: [
+    {modelRoute: 'r-box', path: '/v/box.ifc'}, {modelRoute: 'r-last', path: '/v/last.ifc'},
+  ]}
+  // A session of first.ifc (Recents), moved to Oak Lane.
+  const moved = {key: 's2', summary: 'Moved one', projectId: 'p2', models: [{modelRoute: 'r-first', path: '/v/first.ifc'}]}
+  // A session of door.step (Oak Lane), moved to Recents.
+  const toRecents = {key: 's3', summary: 'Door talk', projectId: null, models: [{modelRoute: 'r-door', path: '/v/door.step'}]}
+  const name = (model) => (model.path ?? '').split('/').pop()
+  const sessionBase = {
+    projects: [maple, oak],
+    ungrouped,
+    expandedProjectIds: ['p1', 'p2'],
+    recentsOrder: RECENTS_NEWEST_FIRST,
+    sessionLabelOf: (session) => session.summary ?? name(session.models[0]),
+    modelNameOf: name,
+    workspaceLabelOf: labelOf,
+  }
+  const describeRows = (rows) => rows.map((row) => (row.kind === 'session' ? row.session.key : `model:${row.model.id}`))
+
+  it('places a session by its first model\'s project, else in Recents, and a stored project wins', () => {
+    const groups = groupSessionsByProject({...sessionBase, sessions: [onBox, moved, toRecents]})
+    // Maple: the session on box.ifc, then wall.ifc, which no session holds.
+    expect(describeRows(groups.projects[0].rows)).toEqual(['s1', 'model:m2'])
+    // Oak: the moved session; door.step is held by s3, so no model row.
+    expect(describeRows(groups.projects[1].rows)).toEqual(['s2'])
+    // Recents: s3 (moved there), then the ungrouped models no session holds,
+    // the last recorded first; first.ifc and last.ifc are held.
+    expect(describeRows(groups.recents.rows)).toEqual(['s3', 'model:u2'])
+    expect(groups.isEmpty).toBe(false)
+  })
+
+  it('a stored project that no longer exists counts as none', () => {
+    const orphan = {...moved, projectId: 'gone'}
+    const groups = groupSessionsByProject({...sessionBase, sessions: [orphan]})
+    expect(describeRows(groups.recents.rows)).toContain('s2')
+    expect(groups.projects.flatMap((g) => describeRows(g.rows))).not.toContain('s2')
+  })
+
+  it('lists a model no session holds as a session of one model, named after it', () => {
+    const groups = groupSessionsByProject({...sessionBase, sessions: []})
+    const row = groups.projects[1].rows[0]
+    expect(row).toMatchObject({kind: 'model', label: 'door.step', projectId: 'p2',
+      models: [{modelRoute: null, path: '/v/door.step'}]})
+    expect(groups.recents.rows[0]).toMatchObject({kind: 'model', label: 'last.ifc', projectId: null})
+  })
+
+  it('gives a session its label and its models, in their order', () => {
+    const row = groupSessionsByProject({...sessionBase, sessions: [onBox]}).projects[0].rows[0]
+    expect(row).toMatchObject({kind: 'session', label: 'Count the windows'})
+    expect(row.models.map((m) => m.modelRoute)).toEqual(['r-box', 'r-last'])
+    const empty = {key: 's9', summary: null, models: [{modelRoute: 'r-mid', path: '/v/middle.glb'}]}
+    expect(groupSessionsByProject({...sessionBase, sessions: [empty]}).recents.rows[0].label).toBe('middle.glb')
+  })
+
+  it('searches session labels and model names, and keeps every row of a project matched by name', () => {
+    const byModel = groupSessionsByProject({...sessionBase, sessions: [onBox, moved, toRecents], query: 'LAST'})
+    expect(describeRows(byModel.projects.flatMap((g) => g.rows))).toEqual(['s1'])
+    expect(byModel.recents.rows).toEqual([])
+    const byLabel = groupSessionsByProject({...sessionBase, sessions: [onBox, moved, toRecents], query: 'door t'})
+    expect(byLabel.projects).toEqual([])
+    expect(describeRows(byLabel.recents.rows)).toEqual(['s3'])
+    const byProject = groupSessionsByProject({...sessionBase, sessions: [onBox], query: 'maple'})
+    expect(describeRows(byProject.projects[0].rows)).toEqual(['s1', 'model:m2'])
+    expect(byProject.projects.every((g) => g.isExpanded)).toBe(true)
+  })
+
+  it('says when nothing is listed: no match, or nothing at all', () => {
+    const none = groupSessionsByProject({...sessionBase, sessions: [onBox], query: 'zzz'})
+    expect(none).toMatchObject({isSearching: true, isEmpty: true, projects: []})
+    expect(none.recents.rows).toEqual([])
+    const bare = groupSessionsByProject({...sessionBase, projects: [{id: 'p3', name: 'Empty', models: []}],
+      ungrouped: [], sessions: []})
+    expect(bare.isEmpty).toBe(true)
+    // The empty project is still listed, for its "No sessions yet."
+    expect(bare.projects).toHaveLength(1)
+    expect(bare.projects[0].rows).toEqual([])
+  })
+
+  it('collapses by the stored states unless searching', () => {
+    const groups = groupSessionsByProject({...sessionBase, sessions: [], expandedProjectIds: ['p1'],
+      isRecentsCollapsed: true})
+    expect(groups.projects.map((g) => g.isExpanded)).toEqual([true, false])
     expect(groups.recents.isExpanded).toBe(false)
   })
 })

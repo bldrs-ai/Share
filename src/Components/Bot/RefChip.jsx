@@ -1,8 +1,21 @@
-import React, {ReactElement, useMemo} from 'react'
+import React, {ReactElement, createContext, useContext, useMemo} from 'react'
 import {Chip, Tooltip} from '@mui/material'
 import {ViewInArOutlined as ElementIcon} from '@mui/icons-material'
+import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
 import {describeRef, jumpToRef} from '../../tools/refLinks'
+
+
+/**
+ * The model the message a chip sits in was shown with (its bubble's
+ * `modelRoute`, assistForward.js#stampModel), given by the new shell's
+ * HostedMessage. In a session of several models (interface-shell.md
+ * "Follow-up F") a chip from a reply about another model must not resolve
+ * its ref in the model on screen: an `e` ref is an express id, which the
+ * other model may well have for another element. Undefined (the old shell's
+ * chat, one model per chat): the chip resolves against the model open, as before.
+ */
+export const RefChipModelContext = createContext(undefined)
 
 
 /**
@@ -26,9 +39,15 @@ export default function RefChip({refText, children}) {
   const model = useStore((state) => state.model)
   const rootElement = useStore((state) => state.rootElement)
   const isModelReady = useStore((state) => state.isModelReady)
+  const modelPath = useStore((state) => state.modelPath)
+  const messageModel = useContext(RefChipModelContext)
+  const isOtherModel = typeof messageModel === 'string' && messageModel !== (modelPath ? modelIdentity(modelPath) : null)
   // describeRef reads the store itself; these are its re-resolve triggers.
+  const link = useMemo(() => (isOtherModel ?
+    {ok: false, reason: 'This element is in another model of this session. Open that model to jump to it.'} :
+    describeRef(refText)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const link = useMemo(() => describeRef(refText), [refText, viewer, model, rootElement, isModelReady])
+  [refText, viewer, model, rootElement, isModelReady, isOtherModel])
 
   const onClick = (event) => {
     // Let the browser's own handling of a link win for open-in-new-tab.

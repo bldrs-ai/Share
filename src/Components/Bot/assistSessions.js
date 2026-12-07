@@ -20,7 +20,15 @@ import {
  * active chat, the one the bld chat shows when the model is on screen. This
  * is a first, small step toward the session document of
  * design/new/workspace-sessions.md (`WorkspaceSession`), and deliberately
- * not named after it: no project, no several models, no op logs.
+ * not named after it: no op logs, no placements, one model on screen.
+ *
+ * Since Follow-up F (#2497) a saved chat holds several models: "Add model"
+ * under it in the drawer joins the next model opened to it, and its chat
+ * (log, draft, token count) is the same on each. Its log key stays what it
+ * was, the key of the model it was started on, and is the session's id; a
+ * model's pointer may name a session whose key is another model's. A
+ * session sits in a project or in Recents (`projectId`), or, with none
+ * stored, wherever its first model sits in the workspace's data.
  *
  * ## Shape
  *
@@ -30,9 +38,10 @@ import {
  * race does is the last writer winning on one row or one pointer.
  *
  *   row:     `bldrs.assist.chats.v1|row|<scope>|<log key>` →
- *            {v: 1, key, modelRoute, path, summary, updatedAt, expiresAt}
+ *            {v: 1, key, modelRoute, path, summary, updatedAt, expiresAt,
+ *             models?, lastModelRoute?, projectId?}
  *   pointer: `bldrs.assist.chats.v1|active|<scope>|<modelRoute>` →
- *            {v: 1, key, at}
+ *            {v: 1, key, at}   (key: any session holding that model)
  *
  * - `key` is the chat's log key; `modelRoute` the model's identity
  *   (routes/modelIdentity.ts), which the log key also holds.
@@ -41,8 +50,16 @@ import {
  *   model the way the drawer's model rows do. Null until the chat has been
  *   seen with its model on screen (a chat from before sessions existed).
  * - `summary` is the row's label, chatState.js#sessionSummary of the chat,
- *   written by assistForward.js as the chat changes. A chat with no label
- *   (no messages) has no row and is not listed.
+ *   written by assistForward.js as the chat changes; null while the chat has
+ *   no messages. The drawer lists an empty chat only while it is the one
+ *   on screen (it can already hold models and a project then).
+ * - `models` (Follow-up F) is the session's models in the order they joined,
+ *   each `{modelRoute, path}`, its first the one it was started on; absent
+ *   on a row written before, which reads as its one model. `lastModelRoute`
+ *   is the one it was last shown with, which a click on the row reopens.
+ * - `projectId` (Follow-up F): absent, the session is placed by its first
+ *   model (groupByProject.js#groupSessionsByProject); a string, that
+ *   project; null, Recents. Set only by a move.
  * - `updatedAt` / `expiresAt` are the log's (assistLog.js#expiresAt): a row
  *   lives exactly as long as its log, LOG_MAX_AGE_MS after its last write.
  *
@@ -226,9 +243,48 @@ function remove(storage, key) {
  */
 function isRow(row, key) {
   return Boolean(row) && row.v === ASSIST_SESSION_INDEX_VERSION && row.key === key &&
-    typeof row.modelRoute === 'string' && typeof row.summary === 'string' && row.summary !== '' &&
+    typeof row.modelRoute === 'string' && (row.summary === null || (typeof row.summary === 'string' && row.summary !== '')) &&
     Number.isFinite(row.updatedAt) && Number.isFinite(row.expiresAt) &&
-    (row.path === null || typeof row.path === 'string')
+    (row.path === null || typeof row.path === 'string') &&
+    (row.models === undefined || (Array.isArray(row.models) && row.models.length > 0 && row.models.every(isModelEntry))) &&
+    (row.lastModelRoute === undefined || typeof row.lastModelRoute === 'string') &&
+    (row.projectId === undefined || row.projectId === null || typeof row.projectId === 'string')
+}
+
+
+/**
+ * @param {*} entry
+ * @return {boolean} whether it is one of a row's `models`
+ */
+function isModelEntry(entry) {
+  return Boolean(entry) && typeof entry.modelRoute === 'string' && (entry.path === null || typeof entry.path === 'string')
+}
+
+
+/**
+ * A session's models, in the order they joined: a row's `models`, or, for a
+ * row written before Follow-up F, its one model.
+ *
+ * @param {object} row a saved chat's row (as stored or as listed)
+ * @return {Array<{modelRoute: string, path: ?string}>}
+ */
+export function assistSessionModels(row) {
+  if (!row) {
+    return []
+  }
+  return Array.isArray(row.models) && row.models.length > 0 ?
+    row.models.map((m) => ({modelRoute: m.modelRoute, path: m.path})) :
+    [{modelRoute: row.modelRoute, path: row.path ?? null}]
+}
+
+
+/**
+ * @param {object} row
+ * @param {string} modelRoute
+ * @return {boolean} whether the session holds that model
+ */
+export function assistSessionHolds(row, modelRoute) {
+  return assistSessionModels(row).some((m) => m.modelRoute === modelRoute)
 }
 
 
@@ -246,41 +302,60 @@ export function readAssistSessionRow(sessionKey, {storage = defaultStorage()} = 
 
 
 /**
- * Write a saved chat's row, or drop it when the chat has no label (it has
- * no messages: not listed). Fields not given keep the stored row's: a chat
- * whose model isn't on screen keeps the `path` it was last seen with.
+ * Write a saved chat's row. Fields not given keep the stored row's: a chat
+ * whose model isn't on screen keeps the `path` it was last seen with, and
+ * its models and project. The model on screen (`modelRoute`), when given,
+ * joins the session's models if it isn't one yet, and becomes the one it
+ * was last shown with.
  *
  * @param {string} sessionKey the chat's log key
  * @param {object} fields
- * @param {?string} fields.summary chatState.js#sessionSummary of the chat; null drops the row
+ * @param {?string} fields.summary chatState.js#sessionSummary of the chat; null for an empty one
  * @param {number} fields.updatedAt the log's
  * @param {number} fields.expiresAt the log's (assistLog.js#expiresAt)
- * @param {?string} [fields.path] the model's route, when its model is on screen
+ * @param {?string} [fields.path] the route of the model on screen, when given with `modelRoute`
+ * @param {?string} [fields.modelRoute] the model on screen, when the chat is shown with it
+ * @param {?string} [fields.projectId] the project it is moved to (null: Recents); absent keeps the stored one
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
  */
-export function noteAssistSession(sessionKey, {summary, updatedAt, expiresAt, path}, {storage = defaultStorage()} = {}) {
+export function noteAssistSession(sessionKey, fields, {storage = defaultStorage()} = {}) {
+  const {summary, updatedAt, expiresAt, path, modelRoute} = fields
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed) {
     return
   }
   const rowKey = assistSessionRowKey(sessionKey)
-  if (typeof summary !== 'string' || summary === '') {
-    if (readJson(storage, rowKey) !== null) {
-      remove(storage, rowKey)
-      changed()
-    }
-    return
-  }
   const before = readAssistSessionRow(sessionKey, {storage})
+  const shownPath = typeof path === 'string' && path !== '' ? path : null
+  // Before Follow-up F a row had no `modelRoute` field given: its `path`
+  // was its one model's, which is the key's.
+  const shownRoute = typeof modelRoute === 'string' ? modelRoute : (shownPath ? parsed.modelRoute : null)
+  let models = assistSessionModels(before ?? {modelRoute: parsed.modelRoute, path: null})
+  if (shownRoute) {
+    const at = models.findIndex((m) => m.modelRoute === shownRoute)
+    if (at < 0) {
+      models = [...models, {modelRoute: shownRoute, path: shownPath}]
+    } else if (shownPath) {
+      models = models.map((m, i) => (i === at ? {...m, path: shownPath} : m))
+    }
+  }
   const row = {
     v: ASSIST_SESSION_INDEX_VERSION,
     key: sessionKey,
     modelRoute: parsed.modelRoute,
-    path: typeof path === 'string' && path !== '' ? path : (before?.path ?? null),
-    summary,
+    // The first model's, as before: what a row written by #2494 read.
+    path: models[0].path,
+    summary: typeof summary === 'string' && summary !== '' ? summary : null,
     updatedAt,
     expiresAt,
+    models,
+    lastModelRoute: shownRoute ?? before?.lastModelRoute ?? models[0].modelRoute,
+  }
+  if (Object.prototype.hasOwnProperty.call(fields, 'projectId')) {
+    row.projectId = fields.projectId ?? null
+  } else if (before && Object.prototype.hasOwnProperty.call(before, 'projectId')) {
+    row.projectId = before.projectId
   }
   if (before && JSON.stringify(before) === JSON.stringify(row)) {
     return
@@ -303,10 +378,15 @@ export function forgetAssistSession(sessionKey, {storage = defaultStorage()} = {
   if (!parsed) {
     return
   }
+  const models = assistSessionModels(readAssistSessionRow(sessionKey, {storage}) ??
+    {modelRoute: parsed.modelRoute, path: null})
   remove(storage, assistSessionRowKey(sessionKey))
-  const pointerKey = assistActiveSessionKey(parsed)
-  if (readJson(storage, pointerKey)?.key === sessionKey) {
-    remove(storage, pointerKey)
+  // Each of its models' pointers that names it: a session holds several.
+  for (const {modelRoute} of models) {
+    const pointerKey = assistActiveSessionKey({scope: parsed.scope, modelRoute})
+    if (readJson(storage, pointerKey)?.key === sessionKey) {
+      remove(storage, pointerKey)
+    }
   }
   changed()
 }
@@ -325,7 +405,8 @@ export function activeAssistSession({scope, modelRoute}, {storage = defaultStora
   const pointer = readJson(storage, assistActiveSessionKey({scope, modelRoute}))
   const key = pointer?.v === ASSIST_SESSION_INDEX_VERSION ? pointer.key : null
   const parsed = key ? parseAssistSessionKey(key) : null
-  if (parsed && parsed.scope === scope && parsed.modelRoute === modelRoute) {
+  if (parsed && parsed.scope === scope &&
+      (parsed.modelRoute === modelRoute || assistSessionHolds(readAssistSessionRow(key, {storage}), modelRoute))) {
     return key
   }
   return assistSessionKey({modelRoute, scope})
@@ -333,20 +414,22 @@ export function activeAssistSession({scope, modelRoute}, {storage = defaultStora
 
 
 /**
- * Make a saved chat its model's active one: what the bld chat shows when
- * that model is on screen, from now on and after a reload.
+ * Make a saved chat a model's active one: what the bld chat shows when that
+ * model is on screen, from now on and after a reload.
  *
  * @param {string} sessionKey
  * @param {object} [deps]
+ * @param {string} [deps.modelRoute] which of its models (default: the one it was started on)
  * @param {?Storage} [deps.storage]
  * @param {Function} [deps.now]
  */
-export function setActiveAssistSession(sessionKey, {storage = defaultStorage(), now = Date.now} = {}) {
+export function setActiveAssistSession(sessionKey, {modelRoute, storage = defaultStorage(), now = Date.now} = {}) {
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed) {
     return
   }
-  writeJson(storage, assistActiveSessionKey(parsed), {v: ASSIST_SESSION_INDEX_VERSION, key: sessionKey, at: now()})
+  const pointerKey = assistActiveSessionKey({scope: parsed.scope, modelRoute: modelRoute ?? parsed.modelRoute})
+  writeJson(storage, pointerKey, {v: ASSIST_SESSION_INDEX_VERSION, key: sessionKey, at: now()})
   changed()
 }
 
@@ -363,7 +446,8 @@ export function setActiveAssistSession(sessionKey, {storage = defaultStorage(), 
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
  * @param {Function} [deps.now]
- * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt}`
+ * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt, models, lastModelRoute, projectId?}`;
+ *   empty chats (summary null) included: the drawer lists one only while it is on screen
  */
 export function listAssistSessions({scope, adopt}, {storage = defaultStorage(), now = Date.now} = {}) {
   const prefix = assistSessionRowPrefix(scope)
@@ -393,7 +477,11 @@ export function listAssistSessions({scope, adopt}, {storage = defaultStorage(), 
       remove(storage, rowKey)
       continue
     }
-    rows.push({key: row.key, modelRoute: row.modelRoute, path: row.path, summary: row.summary, updatedAt: row.updatedAt})
+    rows.push({
+      key: row.key, modelRoute: row.modelRoute, path: row.path, summary: row.summary, updatedAt: row.updatedAt,
+      models: assistSessionModels(row), lastModelRoute: row.lastModelRoute ?? row.modelRoute,
+      ...(Object.prototype.hasOwnProperty.call(row, 'projectId') ? {projectId: row.projectId} : {}),
+    })
   }
   return rows.sort((a, b) => b.updatedAt - a.updatedAt)
 }

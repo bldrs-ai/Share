@@ -4,7 +4,8 @@ import useStore from '../../store/useStore'
 import {ThemeCtx} from '../../theme/Theme.fixture'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import {loadFixture, makeStoreFunnel} from '../../tools/tools.fixture'
-import RefChip from './RefChip'
+import modelIdentity from '../../routes/modelIdentity'
+import RefChip, {RefChipModelContext} from './RefChip'
 
 
 jest.mock('../../viewer/ShareViewer', () => ({}))
@@ -33,6 +34,27 @@ describe('Components/Bot/RefChip', () => {
     act(() => {
       useStore.setState({isModelReady: true})
     })
+    expect(screen.getByTestId('BotChat-RefChip')).toHaveAttribute('href', expect.stringContaining('#sel:e102'))
+  })
+
+  // A session of several models (interface-shell.md "Follow-up F"): a reply
+  // about another of its models keeps its chips, but they never select by a
+  // ref that names an element of that model in the one on screen.
+  it('is disabled with a reason when its reply was about another model, and enabled for this one', () => {
+    useStore.setState({isModelReady: true})
+    const here = modelIdentity(useStore.getState().modelPath)
+    const {unmount} = render(
+      <RefChipModelContext.Provider value='https://bldrs.ai/another.ifc'>
+        <RefChip refText='e102'>Window 1</RefChip>
+      </RefChipModelContext.Provider>, {wrapper: ThemeCtx})
+    expect(screen.getByTestId('BotChat-RefChip-Disabled')).toBeInTheDocument()
+    expect(screen.queryByTestId('BotChat-RefChip')).toBeNull()
+    expect(screen.getByLabelText(/another model of this session/)).toBeInTheDocument()
+    unmount()
+    render(
+      <RefChipModelContext.Provider value={here}>
+        <RefChip refText='e102'>Window 1</RefChip>
+      </RefChipModelContext.Provider>, {wrapper: ThemeCtx})
     expect(screen.getByTestId('BotChat-RefChip')).toHaveAttribute('href', expect.stringContaining('#sel:e102'))
   })
 })

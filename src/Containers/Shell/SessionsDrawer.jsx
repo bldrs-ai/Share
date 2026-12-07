@@ -4,11 +4,10 @@ import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typ
 import {useTheme} from '@mui/material/styles'
 import {
   Add as AddIcon,
-  Close as CloseIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
-  ChatBubbleOutline as ChatIcon,
-  InsertDriveFileOutlined as InsertDriveFileOutlinedIcon,
+  // A model's icon: the one this drawer's model rows had, and ProjectsDrawer's.
+  InsertDriveFileOutlined as ModelIcon,
   MoreVert as MoreVertIcon,
   Search as SearchIcon,
   ViewSidebar as ViewSidebarIcon,
@@ -17,9 +16,13 @@ import {useAuth0} from '../../Auth0/Auth0Proxy'
 import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {
   adoptSavedAssistChats,
+  armAssistSessionJoin,
   assistCurrentSession,
+  assistSessionReopenModel,
   deleteAssistSession,
+  disarmAssistSessionJoin,
   listSavedAssistChats,
+  moveAssistSession,
   startNewAssistSession,
   switchAssistSession,
 } from '../../Components/Bot/assistForward'
@@ -27,7 +30,7 @@ import {assistScope} from '../../Components/Bot/assistSessionKey'
 import {assistSessionList} from '../../Components/Bot/assistSessions'
 import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
-import {RECENTS_NEWEST_FIRST, groupByProject, groupSessions} from '../../Components/Workspace/groupByProject'
+import {RECENTS_NEWEST_FIRST, groupSessionsByProject} from '../../Components/Workspace/groupByProject'
 import NewProjectDialog from '../../Components/Workspace/NewProjectDialog'
 import {currentModelPathOf} from '../../Components/Workspace/useRecordOpenedModel'
 import useWorkspaceDrawerActions from '../../Components/Workspace/useWorkspaceDrawerActions'
@@ -57,44 +60,54 @@ import {
 
 
 /**
- * The Sessions drawer (design/new/interface-shell.md §2.5, Slice 6): a 264px
- * column on the left of a desktop, the whole screen on a phone. Drawn only
- * while open (the top bar's SessionsToggle, or its own collapse button).
+ * The Sessions drawer (design/new/interface-shell.md §2.5, "Follow-up F",
+ * #2497): a 264px column on the left of a desktop, the whole screen on a
+ * phone. Drawn only while open (the top bar's SessionsToggle, or its own
+ * collapse button).
  *
- * At its top, a "Sessions" group: the saved chats (Follow-up E, #2494; the
- * owner: "for now sessions can just be saved chats"), newest first, each
- * labelled with the bld chip's summary of it (chatState.js#sessionSummary)
- * and its model's name, the one on screen marked current, with a menu to
- * delete it (SessionsGroup below). New session, in the header, starts an
- * empty chat on the model on screen. Under it, what ProjectsDrawer lists
- * (D8; Components/Workspace/groupByProject.js, the grouping seam the two
- * drawers share): project groups with their models, and the models opened
- * outside a project as Recents, which stay how a model is opened without a
- * chat. Session marks (working, input, unread), several models per session
- * and the current-session tag wait for #2193 / #1672.
+ * Sessions are what it lists (the owner, 2026-12-07: "sessions are primary,
+ * can be grouped into projects, and models are indented/owned by a
+ * session"). Its body starts with two rows, New (an empty chat on the model
+ * on screen, in the group of the session it was started from) and Search;
+ * then the projects and Recents, each listing sessions
+ * (Components/Workspace/groupByProject.js#groupSessionsByProject says where
+ * each sits). A session is a saved chat (assistSessions.js) holding one or
+ * more models:
  *
- * - A row does what ProjectsDrawer's does, through the same hook
- *   (Components/Workspace/useWorkspaceDrawerActions.js): a model row opens
- *   its model with the in-app open, disarming an "Add model" capture first
- *   (every row here; ProjectsDrawer's Ungrouped rows keep it, the hook says
- *   why), and "Add model" arms the capture and opens the Open dialog. On a
- *   phone the drawer closes on either pick.
+ * - A session row has no icon (sessions are primary; models carry one): its
+ *   label (the bld chip's summary of its chat, chatState.js#sessionSummary,
+ *   or, with no messages yet, its first model's name) and its model count
+ *   with a small model icon. The open one is marked current.
+ * - Under the open session only, its models, indented, each with the model
+ *   icon, the one on screen marked; then "Add model", which joins the next
+ *   model opened to this session (assistForward.js#armAssistSessionJoin):
+ *   the chat stays, and the view moves to it in-app.
+ * - A workspace model no listed session holds (opened with no chat, or its
+ *   chats deleted) is listed where the workspace keeps it, as a session of
+ *   one model named after it, so every model stays reachable.
+ * - A row's menu: Move to project (the projects and Recents) and Delete
+ *   session; a group's: New project and Delete project.
+ *
+ * Opening goes through the hook ProjectsDrawer's rows use
+ * (Components/Workspace/useWorkspaceDrawerActions.js): a row opens a model
+ * with the in-app open, disarming a workspace capture first. On a phone the
+ * drawer closes on any pick that takes the user somewhere.
  * - The Open dialog is ShellMounts', and recording the opened model is
  *   ShellMounts' ModelRecorder (useRecordOpenedModel). Both stay there, not
  *   here: this drawer is unmounted while closed, and the dialog, a cold
  *   `#open:` link and the recording must work with it closed.
- * - Removing an entry closes its model as ProjectsDrawer's removals do
- *   (useRemoveWorkspaceEntries, #2455).
+ * - Removing a workspace entry closes its model as ProjectsDrawer's
+ *   removals do (useRemoveWorkspaceEntries, #2455).
  *
  * Its own effect is focus (§3.4, the keyboard rules in Slice 6's notes): on
  * open, on both form factors, focus moves to its collapse button, its first
  * control (not the search field, whose keyboard would cover a phone's list).
  * On a close by Escape (here or on the toggle), by the toggle or by the
- * collapse button, or a phone's close on a model pick, focus goes back to
- * the toggle; after "Add model" the Open dialog takes it and hands it back
- * to the toggle on a phone. A menu or dialog opened from inside takes its
- * own Escape first (BarDropdown and MUI's Dialog stop it), so one press
- * closes one thing.
+ * collapse button, or a phone's close on a pick, focus goes back to the
+ * toggle; after "Add model" the Open dialog takes it and hands it back to
+ * the toggle on a phone. A menu or dialog opened from inside takes its own
+ * Escape first (BarDropdown and MUI's Dialog stop it), so one press closes
+ * one thing.
  *
  * Its search text and Recents' collapse are ShellSlice's and the projects'
  * collapse is WorkspaceSlice's, so closing the drawer or crossing the phone
@@ -126,7 +139,11 @@ function OpenSessionsDrawer() {
   const toggleWorkspaceProjectExpanded = useStore((state) => state.toggleWorkspaceProjectExpanded)
   const removeWorkspaceProject = useStore((state) => state.removeWorkspaceProject)
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
+  const addWorkspaceModel = useStore((state) => state.addWorkspaceModel)
+  const addUngroupedModel = useStore((state) => state.addUngroupedModel)
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
+  const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
+  const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   const setSnackMessage = useStore((state) => state.setSnackMessage)
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
@@ -138,7 +155,7 @@ function OpenSessionsDrawer() {
   const currentModelPath = currentModelPathOf(location.pathname)
   const collapseRef = useRef(null)
   const isAssistOn = useExistInFeature('assist')
-  const saved = useSavedChats(isAssistOn)
+  const saved = useSavedChats(isAssistOn, currentModelPath)
 
   // Focus moves into the drawer when it opens, on both form factors: the
   // toggle comes after the drawer in the DOM, so with focus left on it Tab
@@ -150,91 +167,275 @@ function OpenSessionsDrawer() {
     collapseRef.current?.focus()
   }, [])
 
-  const groups = groupByProject({
+  // A model's name: the workspace's label for its path when it lists it
+  // (the name a model row had), else what sessionModelName finds.
+  const workspaceEntries = [...workspaceProjects.flatMap((project) => project.models), ...ungroupedModels]
+  const modelNameOf = (model) => {
+    const entry = model.path ? workspaceEntries.find((m) => m.path === model.path) : undefined
+    return entry ? workspaceModelLabel(entry) : sessionModelName(model)
+  }
+  const groups = groupSessionsByProject({
+    sessions: saved.sessions,
     projects: workspaceProjects,
     ungrouped: ungroupedModels,
     expandedProjectIds,
     // The mocks' Recents: what was opened last is what is looked for.
     recentsOrder: RECENTS_NEWEST_FIRST,
+    sessionLabelOf: (session) => session.summary ?? modelNameOf(session.models[0]),
+    modelNameOf,
+    workspaceLabelOf: workspaceModelLabel,
     isRecentsCollapsed,
     query,
-    labelOf: workspaceModelLabel,
   })
   const rowHeight = isMobile ? TOUCH_TARGET : SESSIONS_ROW_HEIGHT
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
-  const sessionGroup = groupSessions({
-    sessions: saved.sessions,
-    labelOf: (session) => session.summary,
-    modelNameOf: sessionModelName,
-    isCollapsed: saved.isCollapsed,
-    query,
-  })
+  const menuItemSx = isMobile ? {minHeight: TOUCH_TARGET} : {}
 
   const close = () => {
     setIsOpen(false)
     focusSessionsToggle()
   }
   // A phone's drawer is the whole screen, so a pick that takes the user
-  // somewhere (a model, the Open dialog) closes it (§2.5). Focus goes to the
-  // toggle rather than to the body with the removed row.
+  // somewhere (a model, a chat, the Open dialog) closes it (§2.5). Focus
+  // goes to the toggle rather than to the body with the removed row.
+  const closeOnPhone = () => {
+    if (isMobile) {
+      close()
+    }
+  }
+  // Every drawer action but Add model forgets an armed one: the dialog
+  // closes before a file is picked, so its close can't tell a cancel from a
+  // pick (ProjectsDrawer.jsx says the same of the workspace capture), and a
+  // join left armed would pull an unrelated model into the session.
   const openModel = (path) => {
+    disarmAssistSessionJoin()
     actions.openModel(path)
-    if (isMobile) {
-      close()
-    }
+    closeOnPhone()
   }
-  // On a phone the toggle takes focus BEFORE the dialog opens: MUI's dialog
-  // hands focus back on close to whatever had it as it opened, and the Add
-  // model row is gone with the drawer by then. On a desktop the drawer stays
-  // and the row gets it back.
-  const addModel = (projectId) => {
-    if (isMobile) {
-      close()
+  // Where the session on screen sits ('' for Recents), for New.
+  const currentPlace = (() => {
+    const isCurrent = (row) => row.kind === 'session' && row.session.key === saved.currentKey
+    const group = groups.projects.find((g) => g.rows.some(isCurrent))
+    if (group) {
+      return group.project.id
     }
-    actions.addModel(projectId)
-  }
-  // New session: an empty chat on the model on screen, opened with its
-  // input focused (the mocks' "the chat open with the caret in its input");
-  // the chat that was open stays in the list. A phone's drawer closes, as
-  // on any pick that takes the user somewhere.
+    return groups.recents.rows.some(isCurrent) ? '' : undefined
+  })()
+  // New: an empty chat on the model on screen, opened with its input
+  // focused (the mocks' "the chat open with the caret in its input"); the
+  // chat that was open stays in the list. It lands in the group of the
+  // session it was started from: stored on it only when its model alone
+  // wouldn't place it there (groupByProject.js), so it follows its model's
+  // filing otherwise, as every session with nothing stored does.
   const newSession = () => {
-    if (!startNewAssistSession({modelRoute: saved.modelRoute, scope: saved.scope})) {
+    disarmAssistSessionJoin()
+    const naturalPlace = workspaceProjects.find((project) =>
+      project.models.some((m) => m.path === currentModelPath))?.id ?? ''
+    const placement = currentPlace === undefined || currentPlace === naturalPlace ?
+      {} : {projectId: currentPlace === '' ? null : currentPlace}
+    if (!startNewAssistSession({modelRoute: saved.modelRoute, scope: saved.scope, ...placement})) {
       return
     }
     hostedSettingsView.set(false)
-    if (isMobile) {
-      close()
-    }
+    closeOnPhone()
     openChat({focus: true})
   }
-  // A saved chat: shown in the bld chat, which opens. One about another
-  // model opens that model first, the way a model row does, and the chat
-  // shows it once that model's chat attaches (assistForward.js reads the
-  // pointer). A chat saved before its model's route was known (one from
-  // before sessions, not shown since) can't be reopened from here: say so.
+  // A session: shown in the bld chat, which opens. When none of its models
+  // is on screen, the one it last showed (else its first) opens in the app,
+  // and the chat shows it once that model's chat attaches (assistForward.js
+  // keeps the intent). A chat saved before its model's route was known (one
+  // from before sessions, not shown since) can't be reopened: say so.
   const openSession = (session) => {
     const result = switchAssistSession(session.key)
     if (result === 'refused') {
       return
     }
     if (result === 'otherModel') {
-      if (!session.path) {
-        setSnackMessage({text: `Open ${sessionModelName(session)} to see this chat`, autoDismiss: true})
+      const target = assistSessionReopenModel(session)
+      if (!target?.path) {
+        setSnackMessage({text: `Open ${modelNameOf(target ?? session)} to see this chat`, autoDismiss: true})
         return
       }
-      actions.openModel(session.path)
+      actions.openModel(target.path)
     }
     hostedSettingsView.set(false)
-    if (isMobile) {
-      close()
-    }
+    closeOnPhone()
     openChat({focus: !isMobile})
+  }
+  // One of the open session's models: shown, and the chat stays this
+  // session's on it (it holds that model: assistForward.js's attach rule).
+  const showSessionModel = (model) => {
+    if (model.modelRoute === saved.modelRoute) {
+      return
+    }
+    if (!model.path) {
+      setSnackMessage({text: `Open ${modelNameOf(model)} to see it here`, autoDismiss: true})
+      return
+    }
+    actions.openModel(model.path)
+    closeOnPhone()
+  }
+  // Add model: the next model opened joins the session on screen. The
+  // workspace capture is disarmed, so the model isn't also filed into a
+  // project; ModelRecorder records it in Recents as any opened model, where
+  // the session holding it hides its row. On a phone the toggle takes focus
+  // BEFORE the dialog opens: MUI's dialog hands focus back on close to
+  // whatever had it as it opened, and the row is gone with the drawer by
+  // then. On a desktop the drawer stays and the row gets it back.
+  const addModel = () => {
+    if (!armAssistSessionJoin()) {
+      return
+    }
+    disarmWorkspaceCapture()
+    closeOnPhone()
+    setIsOpenModelVisible(true)
+  }
+  // A workspace model, moved where the workspace keeps it.
+  const moveModelRow = (row, projectId) => {
+    const {model} = row
+    if (row.projectId === projectId) {
+      return
+    }
+    if (row.projectId === null) {
+      actions.addToProject(model.id, projectId)
+      return
+    }
+    removeWorkspaceModel(row.projectId, model.id)
+    if (projectId === null) {
+      addUngroupedModel({label: model.label, path: model.path})
+    } else {
+      addWorkspaceModel(projectId, {label: model.label, path: model.path})
+    }
+  }
+  // Removes every workspace entry of these paths, closing a model no entry
+  // holds then.
+  const removeModels = (paths) => {
+    const {workspaceProjects: projectsNow, ungroupedModels: ungroupedNow} = useStore.getState()
+    for (const project of projectsNow) {
+      for (const model of project.models) {
+        if (paths.includes(model.path)) {
+          removeWorkspaceModel(project.id, model.id)
+        }
+      }
+    }
+    for (const model of ungroupedNow) {
+      if (paths.includes(model.path)) {
+        removeUngroupedModel(model.id)
+      }
+    }
+    removeEntries(paths, currentModelPath)
+  }
+  const deleteRow = (row) => {
+    disarmAssistSessionJoin()
+    if (row.kind === 'model') {
+      removeModels([row.model.path])
+      return
+    }
+    deleteAssistSession(row.session.key)
+    // A session with no messages looks like its model: deleting only the
+    // chat would bring the same row back (the open one restarts empty), so
+    // its models go from the workspace too, as a model row's would.
+    if (row.session.summary === null) {
+      removeModels(row.models.map((model) => model.path).filter(Boolean))
+    }
+  }
+  const moveRow = (row, projectId) => {
+    disarmAssistSessionJoin()
+    if (row.kind === 'model') {
+      moveModelRow(row, projectId)
+    } else {
+      moveAssistSession(row.session.key, projectId)
+    }
   }
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
       event.stopPropagation()
       close()
     }
+  }
+
+  const renderRow = (row, place) => {
+    const isOpenSession = row.kind === 'session' && row.session.key === saved.currentKey
+    // A model's row is marked while its model is on screen with no chat
+    // attached (the assistant still loading, or off).
+    const isCurrent = isOpenSession || (row.kind === 'model' && row.model.path === currentModelPath)
+    const key = row.kind === 'session' ? row.session.key : `model-${row.model.id}`
+    const count = row.models.length
+    return (
+      <React.Fragment key={key}>
+        <DrawerRow
+          label={row.label}
+          onClick={() => (row.kind === 'session' ? openSession(row.session) : openModel(row.model.path))}
+          isCurrent={isCurrent}
+          height={rowHeight}
+          indent={1}
+          detail={<ModelCount count={count}/>}
+          data-testid='SessionsDrawer-Session'
+          data-model-only={row.kind === 'model' ? 'true' : undefined}
+          end={
+            <RowMenu
+              label={`Actions for ${row.label}`}
+              buttonSize={buttonSize}
+              items={(onClose) => [
+                ...[...workspaceProjects.map((project) => ({id: project.id, name: project.name})),
+                  {id: null, name: 'Recents'}]
+                  .filter((target) => (target.id ?? '') !== place)
+                  .map((target) => (
+                    <MenuItem
+                      key={target.id ?? 'recents'}
+                      onClick={() => {
+                        onClose()
+                        moveRow(row, target.id)
+                      }}
+                      sx={menuItemSx}
+                      data-testid={`SessionsDrawer-SessionMenu-MoveTo-${target.id ?? 'recents'}`}
+                    >
+                      <ListItemText primaryTypographyProps={{noWrap: true}}>
+                        {`Move to ${target.name}`}
+                      </ListItemText>
+                    </MenuItem>
+                  )),
+                <MenuItem
+                  key='delete'
+                  onClick={() => {
+                    onClose()
+                    deleteRow(row)
+                  }}
+                  sx={menuItemSx}
+                  data-testid='SessionsDrawer-SessionMenu-Delete'
+                >
+                  <ListItemText>Delete session</ListItemText>
+                </MenuItem>,
+              ]}
+            />
+          }
+        />
+        {isOpenSession && row.models.map((model) => (
+          <DrawerRow
+            key={model.modelRoute ?? model.path}
+            label={modelNameOf(model)}
+            icon={<ModelIcon fontSize='small'/>}
+            onClick={() => showSessionModel(model)}
+            isCurrent={model.modelRoute === saved.modelRoute}
+            isMarkOnly
+            height={rowHeight}
+            indent={2}
+            data-testid='SessionsDrawer-SessionModel'
+          />
+        ))}
+        {isOpenSession && isOpenEnabled && !groups.isSearching && (
+          <DrawerRow
+            label='Add model'
+            icon={<AddIcon fontSize='small'/>}
+            onClick={addModel}
+            height={rowHeight}
+            indent={2}
+            isSecondary
+            data-testid='SessionsDrawer-AddModel'
+          />
+        )}
+      </React.Fragment>
+    )
   }
 
   const shell = theme.palette.secondary
@@ -273,17 +474,6 @@ function OpenSessionsDrawer() {
         }}
       >
         <Typography variant='body1' sx={{fontWeight: 500, pl: 1, flexGrow: 1}} noWrap>Sessions</Typography>
-        {isAssistOn && (
-          <ShellIconButton
-            label='New session'
-            onClick={newSession}
-            disabled={!saved.modelRoute || !saved.scope || saved.isUndoPending}
-            size={isMobile ? TOUCH_TARGET : headerHeight - (2 * BAR_INSET)}
-            data-testid='SessionsDrawer-NewSession'
-          >
-            <AddIcon/>
-          </ShellIconButton>
-        )}
         <ShellIconButton
           ref={collapseRef}
           label='Collapse sessions'
@@ -294,61 +484,30 @@ function OpenSessionsDrawer() {
           <ViewSidebarIcon className='icon-share'/>
         </ShellIconButton>
       </Stack>
-      <Stack direction='row' alignItems='center' sx={{px: 1.5, py: `${SESSIONS_SEARCH_PAD}px`, flexShrink: 0, gap: 1}}>
-        <SearchIcon fontSize='small' color='action'/>
-        <InputBase
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder='Search'
-          inputProps={{'aria-label': 'Search sessions', 'data-testid': 'SessionsDrawer-Search'}}
-          sx={{flexGrow: 1, height: rowHeight, fontSize: 'body2.fontSize'}}
-        />
-      </Stack>
-      <Box sx={{flexGrow: 1, minHeight: 0, overflowY: 'auto', px: 0.5}} data-testid='SessionsDrawer-List'>
-        {sessionGroup.rows.length > 0 && (
-          <Group
-            name='Sessions'
-            isExpanded={sessionGroup.isExpanded}
-            isSearching={groups.isSearching}
-            onToggle={() => saved.setIsCollapsed(!saved.isCollapsed)}
+      <Box sx={{flexShrink: 0, px: 0.5, pt: `${SESSIONS_SEARCH_PAD}px`}} data-testid='SessionsDrawer-Top'>
+        {isAssistOn && (
+          <DrawerRow
+            label='New'
+            aria-label='New session'
+            icon={<AddIcon fontSize='small'/>}
+            onClick={newSession}
+            disabled={!saved.modelRoute || !saved.scope || saved.isUndoPending}
             height={rowHeight}
-            buttonSize={buttonSize}
-            testId='SessionsDrawer-Sessions'
-          >
-            {sessionGroup.rows.map(({session, label, modelName}) => (
-              <DrawerRow
-                key={session.key}
-                label={label}
-                detail={modelName}
-                icon={<ChatIcon fontSize='small'/>}
-                onClick={() => openSession(session)}
-                isCurrent={session.key === saved.currentKey}
-                height={rowHeight}
-                indent
-                data-testid='SessionsDrawer-Session'
-                end={
-                  <RowMenu
-                    label={`Actions for ${label}`}
-                    buttonSize={buttonSize}
-                    items={(onClose) => [
-                      <MenuItem
-                        key='delete'
-                        onClick={() => {
-                          onClose()
-                          deleteAssistSession(session.key)
-                        }}
-                        sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
-                        data-testid='SessionsDrawer-SessionMenu-Delete'
-                      >
-                        <ListItemText>Delete session</ListItemText>
-                      </MenuItem>,
-                    ]}
-                  />
-                }
-              />
-            ))}
-          </Group>
+            data-testid='SessionsDrawer-New'
+          />
         )}
+        <Stack direction='row' alignItems='center' sx={{height: rowHeight, px: 1, gap: 1}}>
+          <SearchIcon fontSize='small' color='action'/>
+          <InputBase
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder='Search'
+            inputProps={{'aria-label': 'Search sessions', 'data-testid': 'SessionsDrawer-Search'}}
+            sx={{flexGrow: 1, height: rowHeight, fontSize: 'body2.fontSize'}}
+          />
+        </Stack>
+      </Box>
+      <Box sx={{flexGrow: 1, minHeight: 0, overflowY: 'auto', px: 0.5}} data-testid='SessionsDrawer-List'>
         {workspaceProjects.length === 0 && !groups.isSearching && (
           // Each project's More menu has New project, which leaves no way
           // to make the first one: this row is that way.
@@ -361,7 +520,7 @@ function OpenSessionsDrawer() {
             data-testid='SessionsDrawer-NewProject'
           />
         )}
-        {groups.projects.map(({project, isExpanded, models}) => (
+        {groups.projects.map(({project, isExpanded, rows}) => (
           <Group
             key={project.id}
             name={project.name}
@@ -378,7 +537,7 @@ function OpenSessionsDrawer() {
                   onClose()
                   setIsNewProjectOpen(true)
                 }}
-                sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
+                sx={menuItemSx}
                 data-testid='SessionsDrawer-ProjectMenu-New'
               >
                 <ListItemText>New project</ListItemText>
@@ -387,54 +546,36 @@ function OpenSessionsDrawer() {
                 key='delete'
                 onClick={() => {
                   onClose()
+                  disarmAssistSessionJoin()
+                  // Its models leave the workspace and close, as before
+                  // sessions; its sessions stay, placed by their first
+                  // model (a stored projectId naming no project counts as
+                  // none: groupByProject.js), so in Recents unless that
+                  // model is filed in another project.
                   removeWorkspaceProject(project.id)
                   removeEntries(project.models.map((model) => model.path), currentModelPath)
                 }}
-                sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
+                sx={menuItemSx}
                 data-testid='SessionsDrawer-ProjectMenu-Delete'
               >
                 <ListItemText>Delete project</ListItemText>
               </MenuItem>,
             ]}
           >
-            {models.map(({model, label}) => (
-              <DrawerRow
-                key={model.id}
-                label={label}
-                icon={<InsertDriveFileOutlinedIcon fontSize='small'/>}
-                onClick={() => openModel(model.path)}
-                isCurrent={currentModelPath === model.path}
-                height={rowHeight}
-                indent
-                data-testid={`SessionsDrawer-Model-${model.id}`}
-                end={
-                  <ShellIconButton
-                    label={`Remove model ${label}`}
-                    onClick={() => {
-                      removeWorkspaceModel(project.id, model.id)
-                      removeEntries([model.path], currentModelPath)
-                    }}
-                    size={buttonSize}
-                  >
-                    <CloseIcon fontSize='inherit'/>
-                  </ShellIconButton>
-                }
-              />
-            ))}
-            {isOpenEnabled && !groups.isSearching && (
-              <DrawerRow
-                label='Add model'
-                icon={<AddIcon fontSize='small'/>}
-                onClick={() => addModel(project.id)}
-                height={rowHeight}
-                indent
-                isSecondary
-                data-testid={`SessionsDrawer-AddModel-${project.id}`}
-              />
-            )}
+            {rows.length === 0 && !groups.isSearching ? (
+              <Typography
+                variant='body2'
+                color='text.secondary'
+                noWrap
+                sx={{height: rowHeight, lineHeight: `${rowHeight}px`, ml: `${SESSIONS_ROW_INDENT}px`, px: 1}}
+                data-testid='SessionsDrawer-ProjectEmpty'
+              >
+                No sessions yet.
+              </Typography>
+            ) : rows.map((row) => renderRow(row, project.id))}
           </Group>
         ))}
-        {groups.recents.models.length > 0 && (
+        {groups.recents.rows.length > 0 && (
           <Group
             name='Recents'
             isExpanded={groups.recents.isExpanded}
@@ -444,59 +585,17 @@ function OpenSessionsDrawer() {
             buttonSize={buttonSize}
             testId='SessionsDrawer-Recents'
           >
-            {groups.recents.models.map(({model, label}) => (
-              <DrawerRow
-                key={model.id}
-                label={label}
-                icon={<InsertDriveFileOutlinedIcon fontSize='small'/>}
-                onClick={() => openModel(model.path)}
-                isCurrent={currentModelPath === model.path}
-                height={rowHeight}
-                indent
-                data-testid={`SessionsDrawer-Recent-${model.id}`}
-                end={
-                  <RowMenu
-                    label={`Actions for ${label}`}
-                    buttonSize={buttonSize}
-                    items={(onClose) => [
-                      ...workspaceProjects.map((project) => (
-                        <MenuItem
-                          key={project.id}
-                          onClick={() => {
-                            onClose()
-                            actions.addToProject(model.id, project.id)
-                          }}
-                          sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
-                          data-testid={`SessionsDrawer-RecentMenu-AddTo-${project.id}`}
-                        >
-                          <ListItemText primaryTypographyProps={{noWrap: true}}>
-                            {`Add to ${project.name}`}
-                          </ListItemText>
-                        </MenuItem>
-                      )),
-                      <MenuItem
-                        key='remove'
-                        onClick={() => {
-                          onClose()
-                          removeUngroupedModel(model.id)
-                          removeEntries([model.path], currentModelPath)
-                        }}
-                        sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
-                        data-testid='SessionsDrawer-RecentMenu-Remove'
-                      >
-                        <ListItemText>Remove</ListItemText>
-                      </MenuItem>,
-                    ]}
-                  />
-                }
-              />
-            ))}
+            {groups.recents.rows.map((row) => renderRow(row, ''))}
           </Group>
         )}
-        {groups.isSearching && groups.projects.length === 0 && groups.recents.models.length === 0 &&
-          sessionGroup.rows.length === 0 && (
-          <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}}>
-            No matches
+        {groups.isSearching && groups.isEmpty && (
+          <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}} data-testid='SessionsDrawer-NoMatch'>
+            No sessions match.
+          </Typography>
+        )}
+        {!groups.isSearching && groups.isEmpty && workspaceProjects.length === 0 && (
+          <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}} data-testid='SessionsDrawer-Empty'>
+            No sessions yet.
           </Typography>
         )}
       </Box>
@@ -515,6 +614,33 @@ function OpenSessionsDrawer() {
       </Stack>
       <NewProjectDialog isOpen={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)}/>
     </Box>
+  )
+}
+
+
+/**
+ * A session's model count, at the right of its row: the number and a small
+ * model icon, read as "2 models".
+ *
+ * @property {number} count How many models the session holds
+ * @return {ReactElement}
+ */
+function ModelCount({count}) {
+  return (
+    <Stack
+      direction='row'
+      alignItems='center'
+      component='span'
+      aria-label={count === 1 ? '1 model' : `${count} models`}
+      role='img'
+      sx={{gap: 0.25, flexShrink: 0, color: 'text.secondary'}}
+      data-testid='SessionsDrawer-ModelCount'
+    >
+      <Typography variant='caption' component='span' sx={{fontVariantNumeric: 'tabular-nums'}} aria-hidden>
+        {count}
+      </Typography>
+      <ModelIcon sx={{fontSize: 'caption.fontSize'}} aria-hidden/>
+    </Stack>
   )
 }
 
@@ -572,31 +698,41 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
 
 
 /**
- * One row: a button that does the row's action (open a model, add one),
- * and beside it, not inside it, the row's own controls.
+ * One row: a button that does the row's action (show a session, a model,
+ * add one), and beside it, not inside it, the row's own controls.
  *
  * @property {string} label What the row says
- * @property {ReactElement} icon Before the label
+ * @property {ReactElement} [icon] Before the label; a session row has none
  * @property {Function} onClick The row's action
  * @property {number} height The row's height
- * @property {boolean} [isCurrent] The model on screen: the selected wash
- * @property {boolean} [indent] Under a group's header
+ * @property {boolean} [isCurrent] The session open, or the model on screen:
+ *   the selected wash, medium weight and `aria-current`
+ * @property {boolean} [isMarkOnly] Marked current by weight and
+ *   `aria-current` only, not the wash: a model under the open session, whose
+ *   row already has it
+ * @property {number} [indent] Levels under a group's header: 1 a session, 2 its models
  * @property {boolean} [isSecondary] An action row (New project, Add model)
  * @property {ReactElement} [end] Controls after the row's button
- * @property {string} [detail] Beside the label, secondary: a saved chat's model name
+ * @property {ReactElement} [detail] At the right, inside the button: a session's model count
  * @return {ReactElement}
  */
-function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = false, isSecondary = false, end, detail, ...props}) {
+function DrawerRow({
+  label, icon, onClick, height, isCurrent = false, isMarkOnly = false, indent = 0, isSecondary = false, end, detail,
+  ...props
+}) {
   const theme = useTheme()
+  const isWashed = isCurrent && !isMarkOnly
   return (
     <Stack
       direction='row'
       alignItems='center'
       sx={{
         height,
-        pl: indent ? `${SESSIONS_ROW_INDENT}px` : 0,
+        // A session sits under its group's header by the mocks' indent; its
+        // models one indent further.
+        pl: `${SESSIONS_ROW_INDENT * indent}px`,
         borderRadius: `${theme.shape.borderRadius}px`,
-        backgroundColor: isCurrent ? theme.palette.secondary.selected : 'transparent',
+        backgroundColor: isWashed ? theme.palette.secondary.selected : 'transparent',
       }}
     >
       <ButtonBase
@@ -611,8 +747,9 @@ function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = fa
           'px': 1,
           'borderRadius': `${theme.shape.borderRadius}px`,
           'color': isSecondary ? 'text.secondary' : 'text.primary',
-          '&:hover': {backgroundColor: isCurrent ? 'transparent' : theme.palette.action.hover},
+          '&:hover': {backgroundColor: isWashed ? 'transparent' : theme.palette.action.hover},
           '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
+          '&.Mui-disabled': {color: 'text.disabled'},
         }}
         {...props}
       >
@@ -622,23 +759,15 @@ function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = fa
           noWrap
           sx={{
             fontWeight: isCurrent ? theme.typography.fontWeightMedium : undefined,
-            ...(detail ? {flex: '1 1 auto', minWidth: 0, textAlign: 'left'} : {}),
+            flex: '1 1 auto',
+            minWidth: 0,
+            textAlign: 'left',
           }}
           data-testid='SessionsDrawer-RowLabel'
         >
           {label}
         </Typography>
-        {detail && (
-          <Typography
-            variant='caption'
-            color='text.secondary'
-            noWrap
-            sx={{flex: '0 1 auto', maxWidth: '45%'}}
-            data-testid='SessionsDrawer-RowDetail'
-          >
-            {detail}
-          </Typography>
-        )}
+        {detail}
       </ButtonBase>
       {end}
     </Stack>
@@ -692,23 +821,25 @@ function RowMenu({label, buttonSize, items, testId}) {
 
 
 /**
- * The saved chats the Sessions group lists, for the sign-in scope the chat
- * keeps them under (assistSessionKey.js `assistScope`), once Auth0 has
- * settled: nothing while it hasn't, so a reload never lists another
- * account's chats for a frame. The chat on screen is labelled live from the
- * chat itself, so its row says what the bld chip says while a reply
- * streams, and is listed as soon as it has a message.
+ * The sessions the drawer lists, for the sign-in scope the chat keeps them
+ * under (assistSessionKey.js `assistScope`), once Auth0 has settled:
+ * nothing while it hasn't, so a reload never lists another account's chats
+ * for a frame. Saved chats with messages, and the session on screen
+ * whatever it holds: labelled live from the chat itself, so its row says
+ * what the bld chip says while a reply streams, and listed while still
+ * empty, so a model opened with no chat is a session (named after the
+ * model) with its models and Add model under it.
  *
  * @param {boolean} isAssistOn the assistant is on (`shell2` implies it)
- * @return {object} `{sessions, currentKey, modelRoute, scope, isUndoPending, isCollapsed, setIsCollapsed}`
+ * @param {?string} currentModelPath the model on screen's route
+ *   (useRecordOpenedModel#currentModelPathOf)
+ * @return {object} `{sessions, currentKey, modelRoute, scope, isUndoPending}`
  */
-function useSavedChats(isAssistOn) {
+function useSavedChats(isAssistOn, currentModelPath) {
   const {isAuthenticated, isLoading, user} = useAuth0()
   const scope = isAssistOn && !isLoading ? assistScope({isAuthenticated, userSub: user?.sub ?? null}) : null
   const modelPath = useStore((state) => state.modelPath)
   const modelRoute = modelPath ? modelIdentity(modelPath) : null
-  const isCollapsed = useStore((state) => state.isSavedChatsCollapsed)
-  const setIsCollapsed = useStore((state) => state.setIsSavedChatsCollapsed)
   const listVersion = useSyncExternalStore(assistSessionList.subscribe, assistSessionList.get)
   const current = useSyncExternalStore(assistCurrentSession.subscribe, assistCurrentSession.get)
   const messages = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().messages)
@@ -724,41 +855,40 @@ function useSavedChats(isAssistOn) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stored = useMemo(() => (scope ? listSavedAssistChats(scope) : []), [scope, listVersion])
   const isCurrentHere = current.key !== null && current.scope === scope && current.modelRoute === modelRoute
+  const currentKey = isCurrentHere ? current.key : null
   const live = isCurrentHere ? sessionSummary(messages) : null
-  let sessions = stored.map((session) => (session.key === current.key && live ? {...session, summary: live} : session))
-  if (live && !sessions.some((session) => session.key === current.key)) {
-    sessions = [{key: current.key, modelRoute, path: null, summary: live, updatedAt: Date.now()}, ...sessions]
+  const sessions = stored
+    .filter((session) => session.summary !== null || session.key === currentKey)
+    .map((session) => (session.key === currentKey ? {...session, summary: live} : session))
+  if (currentKey !== null && !sessions.some((session) => session.key === currentKey)) {
+    // Not stored yet (a model's first chat before anything is in it).
+    sessions.unshift({
+      key: currentKey, modelRoute, path: currentModelPath, summary: live, updatedAt: Date.now(),
+      models: [{modelRoute, path: currentModelPath}], lastModelRoute: modelRoute,
+    })
   }
-  return {
-    sessions,
-    currentKey: isCurrentHere ? current.key : null,
-    modelRoute,
-    scope,
-    isUndoPending,
-    isCollapsed,
-    setIsCollapsed,
-  }
+  return {sessions, currentKey, modelRoute, scope, isUndoPending}
 }
 
 
 /**
- * A saved chat's model's name: the name the workspace's rows give its route
+ * A session's model's name: the name the workspace's rows give its route
  * (workspaceModelLabel, from the Open dialog's recents where it knows the
- * file's name), or, for a chat whose route isn't known yet, the last part of
- * the model's address.
+ * file's name), or, for a model whose route isn't known yet (a chat from
+ * before sessions, not shown since), the last part of the model's address.
  *
- * @param {object} session a saved chat's row
+ * @param {object} model `{modelRoute, path}`: one of a session's models, or a saved chat's row
  * @return {string}
  */
-export function sessionModelName(session) {
-  if (session.path) {
-    return workspaceModelLabel({path: session.path, label: ''})
+export function sessionModelName(model) {
+  if (model.path) {
+    return workspaceModelLabel({path: model.path, label: ''})
   }
   try {
-    const parts = new URL(session.modelRoute).pathname.split('/').filter(Boolean)
-    return decodeURIComponent(parts[parts.length - 1] ?? '') || session.modelRoute
+    const parts = new URL(model.modelRoute).pathname.split('/').filter(Boolean)
+    return decodeURIComponent(parts[parts.length - 1] ?? '') || model.modelRoute
   } catch {
-    const parts = String(session.modelRoute).split('/').filter(Boolean)
-    return parts[parts.length - 1] ?? String(session.modelRoute)
+    const parts = String(model.modelRoute).split('/').filter(Boolean)
+    return parts[parts.length - 1] ?? String(model.modelRoute)
   }
 }
