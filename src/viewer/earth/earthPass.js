@@ -2,11 +2,13 @@ import {Pass} from 'postprocessing'
 import {
   Color, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Uniform, WebGLRenderTarget,
 } from 'three'
-import {monthBlendOf, subsolarDirection} from './cesiumGuestView'
+import {localNoonMs, monthBlendOf, subsolarDirection} from './cesiumGuestView'
 
 
-// The sun's time step (EarthPass#render).
-const SUN_STEP_MS = 60000
+// The world origin's ECEF x and y: the translation column of a column-major
+// Matrix4's elements.
+const ECEF_X = 12
+const ECEF_Y = 13
 
 
 /**
@@ -117,18 +119,20 @@ export class EarthPass extends Pass {
    */
   render(renderer, inputBuffer) {
     const camera = this.cameraRef
-    // The sun to the minute: a new time each paint would be a new view each
-    // paint, and every guest frame asks for a paint (render on demand), so a
-    // still camera would never let the guest settle. A minute is a quarter of
-    // a degree of the sun's travel.
-    const now = Math.floor(Date.now() / SUN_STEP_MS) * SUN_STEP_MS
+    // The sun at the site's local noon today (cesiumGuestView.js#localNoonMs),
+    // not the clock's: by night the Earth under the model is black. It changes
+    // once a day, so a still camera's view stays the same and the guest
+    // settles (every guest frame asks for a paint under render on demand).
+    const worldToEcef = this.worldToEcef()
+    const siteLng = Math.atan2(worldToEcef.elements[ECEF_Y], worldToEcef.elements[ECEF_X])
+    const sunAt = localNoonMs(Date.now(), siteLng)
     camera.updateMatrixWorld()
     // Cesium sizes its frame in its page's pixels and ignores devicePixelRatio
     // (CesiumGuestAPI.md, "Size"): the CSS size, as the example host sends.
     const canvas = renderer.domElement
     const size = [canvas.clientWidth || this.frameTarget.width, canvas.clientHeight || this.frameTarget.height]
-    this.host.setCamera(camera, this.worldToEcef(), {
-      size, sunDirection: subsolarDirection(now), monthBlend: monthBlendOf(now),
+    this.host.setCamera(camera, worldToEcef, {
+      size, sunDirection: subsolarDirection(sunAt), monthBlend: monthBlendOf(sunAt),
     })
     // The frame alone, on transparent black, then composed under the model.
     const clearAlpha = renderer.getClearAlpha()

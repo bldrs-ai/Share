@@ -191,6 +191,30 @@ export function subsolarDirection(ms) {
 
 
 /**
+ * Mean solar noon at a longitude on the local day a time falls in: when the
+ * sun is highest there, to within the equation of time (a quarter hour at
+ * most, about 4 degrees of the sun's travel).
+ *
+ * The Earth under a model is lit at this time, not the clock's (EarthPass#render):
+ * a building is looked at by day whatever the hour, so the real clock left a
+ * European model on the night side every evening, the Earth black under it.
+ * The date still sets the sun's height, so the season shows.
+ *
+ * @param {number} ms Unix time, ms
+ * @param {number} lngRad East longitude, radians
+ * @return {number} Unix time of that local day's mean solar noon, ms
+ */
+export function localNoonMs(ms, lngRad) {
+  const offsetMs = (lngRad / (2 * Math.PI)) * DAY_MS
+  const localDayStart = Math.floor((ms + offsetMs) / DAY_MS) * DAY_MS
+  return localDayStart + (DAY_MS / 2) - offsetMs
+}
+
+
+const DAY_MS = 864e5
+
+
+/**
  * The two months a time falls between, and the later one's share, as
  * celestiary blends Earth's monthly imagery (monthly.js): each month's
  * imagery is its middle's.

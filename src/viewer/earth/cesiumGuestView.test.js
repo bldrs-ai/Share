@@ -2,7 +2,7 @@
 import {Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {
   WGS84_RADII, cesiumFov, ecefViewMatrix, heightOverEllipsoid, monthBlendOf, nearFarOf, projectionFor,
-  subsolarDirection, viewOf,
+  localNoonMs, subsolarDirection, viewOf,
 } from './cesiumGuestView'
 
 
@@ -102,5 +102,36 @@ describe('cesiumGuestView', () => {
     const early = monthBlendOf(Date.UTC(2026, 0, 1))
     expect([early.a, early.b]).toEqual([12, 1])
     expect(early.w).toBeGreaterThan(0.4)
+  })
+
+  describe('localNoonMs', () => {
+    // Sarnen, where index.ifc is placed: about 8.25 degrees east.
+    const SARNEN = 8.25 * (Math.PI / 180)
+
+    it('lights a site by day at night: noon of the same local day, the sun overhead its meridian', () => {
+      // 23:27 local in Sarnen, when the Earth under the model went black.
+      const night = Date.UTC(2026, 11, 7, 22, 27)
+      const noon = localNoonMs(night, SARNEN)
+      expect(new Date(noon).toISOString().slice(0, 10)).toBe('2026-12-07')
+      // The subsolar point is within the equation of time of the site's meridian.
+      const toSun = subsolarDirection(noon).map((x) => -x)
+      const sunLng = Math.atan2(toSun[1], toSun[0])
+      expect(Math.abs(sunLng - SARNEN)).toBeLessThan(5 * (Math.PI / 180))
+    })
+
+    it('keeps the local date across UTC midnight, east and west', () => {
+      // 00:30 local on the 8th, east of Greenwich, is still the 7th in UTC.
+      const early = Date.UTC(2026, 11, 7, 23, 58)
+      expect(new Date(localNoonMs(early, SARNEN)).toISOString().slice(0, 10)).toBe('2026-12-08')
+      // 20:00 local on the 7th in New York is the 8th in UTC.
+      const nyc = -74 * (Math.PI / 180)
+      expect(new Date(localNoonMs(Date.UTC(2026, 11, 8, 1), nyc)).toISOString().slice(0, 10)).toBe('2026-12-07')
+    })
+
+    it('is the same all local day long, so a still view settles', () => {
+      const a = localNoonMs(Date.UTC(2026, 11, 7, 8), SARNEN)
+      const b = localNoonMs(Date.UTC(2026, 11, 7, 20), SARNEN)
+      expect(a).toBe(b)
+    })
   })
 })
