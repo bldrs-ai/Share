@@ -137,10 +137,10 @@ describe('engine/engineSources', () => {
 
   it('a scan past its bound falls back with its own reason', async () => {
     const root = fakeDir({x: fakeDir({y: fakeDir({[NAME]: fakeEntry()})})})
-    await expect(findOpfsEntry(snapshot(), root, 2)).rejects.toThrow('OPFS scan limit (2 entries)')
+    await expect(findOpfsEntry(snapshot(), root, 2)).rejects.toThrow('storage scan limit (2 entries)')
     const {fallbackReason} = await openSourceStore({file: snapshot()},
       {getOpfsRoot: async () => root, canSyncHandle: () => true, maxOpfsEntries: 2})
-    expect(fallbackReason).toBe('OPFS lookup failed: Error: OPFS scan limit (2 entries)')
+    expect(fallbackReason).toBe('storage lookup failed: Error: storage scan limit (2 entries)')
   })
 
   it('opens a read-only sync access handle on that entry and reads through it', async () => {
@@ -189,7 +189,7 @@ describe('engine/engineSources', () => {
   it('uses the Blob store off OPFS, on the page, and with the kill switch, opening no handle', async () => {
     const getOpfsRoot = jest.fn(async () => fakeDir({}))
     expect((await openSourceStore({file: snapshot()}, {getOpfsRoot, canSyncHandle: () => true})).fallbackReason)
-      .toBe('not an OPFS file')
+      .toBe('not a file in this browser\'s storage')
     // On the page and under the kill switch the entry is still LOOKED UP —
     // its path keys the index sidecar a Blob-store open reopens from — but
     // no sync access handle is ever requested on it.
@@ -289,9 +289,9 @@ describe('engine/engineSources', () => {
 
   it('sourceIoLine says which store, how much, and why it fell back', () => {
     expect(sourceIoLine({kind: 'syncHandle', reads: 3, bytes: 2 * 1024 * 1024, ms: 1500}))
-      .toBe('Engine source I/O: OPFS sync access handle, 3 reads, 2.0 MB, 1.50s')
-    expect(sourceIoLine({kind: 'blob', fallbackReason: 'not an OPFS file', reads: 1, bytes: 0, ms: 0}))
-      .toBe('Engine source I/O: Blob store (not an OPFS file), 1 reads, 0.0 MB, 0.00s')
+      .toBe('Engine source I/O: sync access handle, 3 reads, 2.0 MB, 1.50s')
+    expect(sourceIoLine({kind: 'blob', fallbackReason: 'not a file in this browser\'s storage', reads: 1, bytes: 0, ms: 0}))
+      .toBe('Engine source I/O: Blob store (not a file in this browser\'s storage), 1 reads, 0.0 MB, 0.00s')
     expect(sourceIoLine({kind: 'resident'})).toBeUndefined()
     // Share#2092: whether the Blob store held the whole file for the load.
     expect(sourceIoLine({kind: 'blob', fallbackReason: 'read-only sync access handles unsupported', reads: 1,

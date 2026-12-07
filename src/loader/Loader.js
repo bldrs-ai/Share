@@ -57,6 +57,7 @@ import {glbChunksHaveRenderableGeometry} from './glbArtifactHealth'
 import {parseGlbJsonChunk} from './glbArtifactSize'
 import {beginGlbArtifactLoad, publishGlbArtifact} from './glbArtifactPublish'
 import {makeLoadContext} from './loadContext'
+import {SOURCE_KIND_GITHUB, SOURCE_KIND_UPLOAD} from './loadProgress'
 import {glbCacheKey} from './glbCacheKey'
 import {activeArtifactSpec, glbCompressionModeFromExtensions, isGlbBatchedActive} from './glbCompress'
 import {isBldrsGlbContainer, readGlbContainerHeader, readGlbContainerJsonPrefixes, unpackGlbContainer} from './glbContainer'
@@ -644,7 +645,7 @@ export async function load(source, ctx = makeLoadContext()) {
         }
         setOpfsFile(null)
         report?.line(
-          'Source: OPFS entry was truncated — evicted, re-fetching from network')
+          'Source: cached copy was truncated — evicted, re-fetching from network')
         // The catch below takes it to the direct fetch; the next load stores
         // a fresh entry.
         throw new EvictedOpfsSourceError(kindLabel)
@@ -660,13 +661,13 @@ export async function load(source, ctx = makeLoadContext()) {
       // combination above guarantees downloadModel resolved from OPFS
       // without a fetch when isCacheHit survived. downloadToOPFS
       // (local/external kinds) decides hit/miss inside the worker and
-      // doesn't surface it — no line rather than a guess.
+      // doesn't surface it — no line rather than a guess. A GLB cache hit
+      // rewrites the line with the artifact's size once modelInfo reports
+      // it (loadProgress.js#sourceLine; the words never name OPFS, #2508).
       if (isUploadedFile) {
-        report?.line('Source: OPFS cache (uploaded file)')
+        report?.source({kind: SOURCE_KIND_UPLOAD})
       } else if (kindLabel === 'github') {
-        report?.line(isCacheHit ?
-          'Source: OPFS cache HIT (GitHub content unchanged)' :
-          'Source: network download (GitHub), cached to OPFS')
+        report?.source({kind: SOURCE_KIND_GITHUB, isCacheHit})
       }
 
       // Disk handle of the *source* (IFC/STEP), captured before any GLB
@@ -803,7 +804,7 @@ export async function load(source, ctx = makeLoadContext()) {
         // hit for bytes that are about to come from the network.
         setOpfsFile(null)
         report?.line(
-          'Source: OPFS entry was a stale Git LFS pointer — evicted, re-fetching from network')
+          'Source: cached copy was a stale Git LFS pointer — evicted, re-fetching from network')
         modelData = undefined
         glbExportContext = null
         cameFromGlbCache = false

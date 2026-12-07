@@ -58,7 +58,7 @@ describeMobileAndDesktop('Engine worker: OPFS sync access handle', () => {
     // The worker is the default engine (engine-worker.md §7 step 9).
     await page.goto(`${MODEL}?feature=${WINDOWED}`)
     const line = await engineSourceLine(page)
-    expect(line).toMatch(/^Engine source I\/O: OPFS sync access handle, [1-9]\d* reads/)
+    expect(line).toMatch(/^Engine source I\/O: sync access handle, [1-9]\d* reads/)
     await engine.expectWorkerEngine()
   })
 
@@ -86,7 +86,7 @@ describeMobileAndDesktop('Engine worker: OPFS sync access handle', () => {
     const engine = watchEngineWorker(page)
     await page.goto(`/share/v/p/index.step?feature=${WINDOWED}`)
     const line = await engineSourceLine(page, STEP_TEST_TIMEOUT_MS)
-    expect(line).toMatch(/^Engine source I\/O: OPFS sync access handle, [1-9]\d* reads/)
+    expect(line).toMatch(/^Engine source I\/O: sync access handle, [1-9]\d* reads/)
     await engine.expectWorkerEngine()
   })
 

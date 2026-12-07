@@ -652,7 +652,7 @@ describe('engine/engineSources: both worker stores read synchronously (conway#75
     expect(opened.store.kind).toBe('syncHandle')
     const offOpfs = await openSourceStore({file: snapshot()}, {getOpfsRoot: async () => memoryDir(),
       canSyncHandle: () => true})
-    expect(offOpfs).toMatchObject({fallbackReason: 'not an OPFS file', entryPath: null})
+    expect(offOpfs).toMatchObject({fallbackReason: 'not a file in this browser\'s storage', entryPath: null})
   })
 })
 
