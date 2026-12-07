@@ -1,6 +1,8 @@
 # Layering: engine, model, loader, session, viewer, UI (open-205)
 
-**Status:** design, 2026-11-23. Nothing here is built. The owner decided
+**Status:** built. Every slice of §7 landed, and the track closed on
+2026-12-07 ([README.md](README.md)); the rest of this paragraph is how
+the design began. Design, 2026-11-23. The owner decided
 the six layers on 2026-11-23 (decision 8 on #2011,
 [in-app-model-switch.md](../../new/in-app-model-switch.md) §0); this doc turns that
 decision into a layer map, the seams between the layers, a lint rule that
