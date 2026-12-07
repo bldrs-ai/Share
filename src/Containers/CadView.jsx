@@ -79,7 +79,7 @@ import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
 import SelectionHashWriter from './SelectionHashWriter'
 import {readSelectionHash, resolveSelectionRefs, selectionFitsLink} from './selectionHash'
 import ShellSwitch from './Shell/ShellSwitch'
-import {searchSelectionIds} from './Shell/pathDropdownState'
+import {isPrefixSearch, searchSelectionIds} from './Shell/pathDropdownState'
 import ViewerContainer from './ViewerContainer'
 import {
   AUTH_SETTLE_GRACE_MS,
@@ -2598,13 +2598,21 @@ export default function CadView({
       query,
       rootElement: useStore.getState().rootElement,
       scopeKey,
+      // The new shell's search matches by prefix (#2532), and its list and
+      // filtered tree ask the same isPrefixSearch, so Enter and a link
+      // select what they showed. The old shell's stays exact, as before,
+      // until the owner flips it. Read from this URL, as the query is.
+      isPrefix: isPrefixSearch(window.location.search),
     })
     selectItemsInScene(resultIDs, false)
     setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
     // The store's, not this render's: a load's end and a return run from a
-    // render before the model's types went up.
+    // render before the model's types went up. A Set, not `includes`: a
+    // prefix search's one letter can match most of a model (#2532), and
+    // the list scan made this elements × hits.
+    const resultIdSet = new Set(resultIDs)
     const types = useStore.getState().elementTypesMap
-      .filter((t) => t.elements.filter((e) => resultIDs.includes(e.expressID)).length > 0)
+      .filter((t) => t.elements.some((e) => resultIdSet.has(e.expressID)))
       .map((t) => t.name)
     if (types.length > 0) {
       setDefaultExpandedTypes(types)

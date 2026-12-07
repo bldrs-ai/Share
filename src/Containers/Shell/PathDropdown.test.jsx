@@ -625,7 +625,7 @@ describe('PathDropdown', () => {
   it('says what to do before a search and when nothing matches', async () => {
     useStore.setState({isSearchBarVisible: true})
     await renderBar()
-    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Type a name, type or ID.')
+    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Type the start of a name or type, or an ID.')
     expect(screen.getByTestId('PathDropdown-Note')).not.toHaveTextContent('Enter')
     cleanup()
     useStore.setState({isSearchBarVisible: true})
