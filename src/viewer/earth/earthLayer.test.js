@@ -74,13 +74,13 @@ describe('viewer/earth/earthLayer', () => {
     expect(mockCreateHost).not.toHaveBeenCalled()
   })
 
-  it('composes before tone mapping, on open tiles, and comes out at dispose', () => {
+  it('composes before tone mapping, on the free tiles, and comes out at dispose', () => {
     const viewer = fakeViewer()
     const passes = viewer.postProcessor.getComposer.passes
     const layer = earthLayerFor(viewer, locatedModel())
     expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'EarthPass', 'tone'])
     const opts = mockCreateHost.mock.calls[0][0]
-    expect(opts.tiles).toBe('open')
+    expect(opts.tiles).toBe('free')
     // A guest frame asks for a paint: render on demand paints nothing else.
     opts.onFrame()
     expect(mockRequestPaint).toHaveBeenCalled()

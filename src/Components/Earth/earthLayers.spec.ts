@@ -12,7 +12,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  *
  * The guest page is celestiary's, at pmy.party: here a stand-in at the same
  * URL answers the two messages Share needs to keep the layer (portal-netgl's
- * `netgl:ready` and a v9 `cesium:status` with OpenStreetMap's credit) and
+ * `netgl:ready` and a v10 `cesium:status` with a free-tier credit) and
  * draws nothing. What the Earth looks like is checked on the deploy preview,
  * not here; this checks the user's control over it, asserted on the viewer's
  * own Earth state and its pass in the composer, not pixels. (The contact-shadow
@@ -23,8 +23,8 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
 
 // index.ifc's IfcSite is placed (Sarnen), so its load stamps an Earth frame.
 const MODEL = '/share/v/p/index.ifc'
-const GUEST = 'https://pmy.party/cesium-portal/v9/cesium-guest.html'
-const OSM_CREDIT = '© OpenStreetMap contributors'
+const GUEST = 'https://pmy.party/cesium-portal/v10/cesium-guest.html'
+const CREDIT = 'NASA Blue Marble'
 const TEST_TIMEOUT_MS = 60_000
 
 
@@ -46,8 +46,8 @@ async function openLocatedModel(page: Page, features = 'earth') {
     body: `<!doctype html><meta charset='utf-8'><script>
       const host = new URL(location.href).searchParams.get('host')
       parent.postMessage({type: 'netgl:ready'}, host)
-      parent.postMessage({type: 'cesium:status', guest: 9, tilesLoaded: true,
-        credits: [{text: ${JSON.stringify(OSM_CREDIT)}, href: 'https://www.openstreetmap.org/copyright'}]}, host)
+      parent.postMessage({type: 'cesium:status', guest: 10, tilesLoaded: true,
+        credits: [{text: ${JSON.stringify(CREDIT)}, href: 'https://visibleearth.nasa.gov/'}]}, host)
     </script>`,
   }))
   await page.goto(`${MODEL}?feature=${features}`)
@@ -77,7 +77,7 @@ describeMobileAndDesktop('View 310: Earth layers control', () => {
     await expect(button).toBeVisible()
     await expect.poll(() => earthOf(page)).toMatchObject({available: true, shown: true, isPassOn: true})
     // The credit is on the canvas while the map shows.
-    await expect(page.getByTestId('earth-credits')).toContainText(OSM_CREDIT)
+    await expect(page.getByTestId('earth-credits')).toContainText(CREDIT)
     const badgeDot = page.getByTestId('earth-layers-badge').locator('.MuiBadge-badge')
     await expect(badgeDot).not.toHaveClass(/MuiBadge-invisible/)
 
@@ -108,7 +108,7 @@ describeMobileAndDesktop('View 310: Earth layers control', () => {
     await openLocatedModel(page, 'earth,shell2')
     const button = page.getByTestId('TopBar2').getByTestId('control-button-layers')
     await expect(button).toBeVisible()
-    await expect(page.getByTestId('BottomBar2').getByTestId('earth-credits')).toContainText(OSM_CREDIT)
+    await expect(page.getByTestId('BottomBar2').getByTestId('earth-credits')).toContainText(CREDIT)
     await button.click()
     await page.getByTestId('earth-layer-switch').click()
     await expect.poll(() => earthOf(page)).toMatchObject({available: true, shown: false, isPassOn: false})

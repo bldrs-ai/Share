@@ -22,8 +22,11 @@ import {EarthPass} from './earthPass'
  * host: a hidden layer posts the guest no views, so it draws nothing and
  * fetches no tiles.
  *
- * Tiles are OpenStreetMap's (`tiles=open`) for everyone for now; ion's terrain
- * for signed-in users (`tiles=ion`) comes with the toggle.
+ * Tiles are the guest's free tier (`tiles=free`, celestiary/web#416) for
+ * everyone: the Blue Marble everywhere, USGS orthoimagery in the US and
+ * Mapterhorn's terrain, with no ion and no account, so no one is metered.
+ * ion's imagery and terrain for signed-in users (`tiles=ion`) is a later
+ * option.
  *
  * Nothing about the model leaves the page but its place: the guest gets the
  * camera in ECEF metres, never a file name, URL or path.
@@ -54,7 +57,7 @@ export class EarthLayer {
     this.inverseWorld = new Matrix4()
     this.host = createCesiumGuestHost({
       renderer,
-      tiles: 'open',
+      tiles: 'free',
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
       onCredits: (credits) => {

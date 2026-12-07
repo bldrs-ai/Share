@@ -121,7 +121,7 @@ inputs are turned off, its far plane is set from Share's, and its
 
 | Tier | Terrain and imagery | Why |
 |---|---|---|
-| Signed out | The ellipsoid (no terrain) and OSM raster imagery | No token and no per-session cost. tile.openstreetmap.org allows light use with a Referer and "© OpenStreetMap contributors" shown, not bulk or heavy production use, so a paid OSM raster host (Stadia, MapTiler) replaces it once traffic grows. |
+| Signed out | The guest's free tier (`tiles=free`, guest protocol 10, celestiary/web#416): the Blue Marble everywhere, USGS National Map orthoimagery in the US (levels 8–19), Mapterhorn terrain | No token, no account and no per-session cost, so no one is metered; public-domain and openly licensed sources whose credits the guest sends with its status. As built (#2528) every user gets this tier: the signed-in and Pro rows are later options. It replaced the first slice's OSM raster (`tiles=open`), whose tile policy allows only light use. |
 | Signed in | Cesium ion: World Terrain, OSM Buildings, imagery | One org token, restricted to Share's origins. On an over-quota or refused answer (401, 403 or 429 from the asset endpoint or the first tiles) the whole layer falls back to the signed-out stack, and doesn't retry. |
 | Pro | Google Photorealistic 3D Tiles, direct with Share's own Maps Platform key | Photoreal context. Falls back to the signed-in stack on a 429. |
 
@@ -143,9 +143,10 @@ the official pages (check the live pages before budgeting):
   page asks to be contacted when ion serves users outside the
   organization. Its usage statistics lag 10–24 hours, so Share counts
   Earth sessions itself.
-- **OpenStreetMap** tiles carry the OSMF tile policy above. Free terrain
-  beyond the ellipsoid (AWS Terrain Tiles) needs a custom Cesium terrain
-  provider, so it waits until there's a reason.
+- **OpenStreetMap** tiles carry the OSMF tile policy above, which is why
+  `tiles=free` replaced them. Its terrain is Mapterhorn's (Terrarium WebP),
+  which the guest decodes itself, so Share needs no terrain provider of its
+  own.
 
 ## 7. Testing
 

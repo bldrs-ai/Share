@@ -29,14 +29,15 @@ import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestVie
  * below). The guest's handshake was then dropped and the Earth failed after
  * NO_ANSWER_MS. celestiary made the same move (celestiary/web#417).
  */
-export const HOSTED_GUEST = 'https://pmy.party/cesium-portal/v9/cesium-guest.html'
+export const HOSTED_GUEST = 'https://pmy.party/cesium-portal/v10/cesium-guest.html'
 /** celestiary's data, which the guest's Earth is drawn from (the Blue Marble). */
 export const CELESTIARY_DATA = 'https://celestiary.org/'
 /**
- * The guest protocol this module needs: 9, Bldrs Share's origins as hosts and
- * `tiles` (8 added the day frame's `continues`).
+ * The guest protocol this module needs: 10, `tiles=free` (celestiary/web#416);
+ * 9 added Bldrs Share's origins as hosts and `tiles`, 8 the day frame's
+ * `continues`. The wire is unchanged from 9.
  */
-export const MIN_GUEST_VERSION = 9
+export const MIN_GUEST_VERSION = 10
 // A guest page that never answers: not allowed (it posts nothing to a host it
 // refuses), or down. celestiary's example host waits as long.
 const NO_ANSWER_MS = 45000
@@ -58,8 +59,9 @@ const VIEWS_KEPT = 64
  * @param {string} [opts.guestUrl] The guest page; HOSTED_GUEST by default
  * @param {string} [opts.body] 'earth' (the Moon and Mars need ion)
  * @param {string} [opts.data] celestiary's data base, on the guest's allow-list
- * @param {string} [opts.tiles] 'open' (OpenStreetMap, no ion) or 'ion' (Bldrs' own ion token): the
- *   guest's `tiles` (CesiumGuestAPI.md, "The URL")
+ * @param {string} [opts.tiles] 'free' (Blue Marble, USGS orthoimagery in the US and
+ *   Mapterhorn terrain; no ion, no account), 'open' (OpenStreetMap) or 'ion' (Bldrs' own
+ *   ion token): the guest's `tiles` (CesiumGuestAPI.md, "The URL")
  * @param {boolean} [opts.reproject] Correct late frames to the camera (default true)
  * @param {function(): void} [opts.onFrame] A frame is in: paint
  * @param {function(Array<object>): void} [opts.onCredits] The credits changed: [{text?, href?, img?}]
@@ -68,7 +70,7 @@ const VIEWS_KEPT = 64
  * @param {HTMLElement} [opts.container] Where the hidden iframe goes
  * @return {object} The host: {ready, setCamera, drain, depth, stats, status, credits, receiver, iframe, dispose}
  */
-export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body = 'earth', data = CELESTIARY_DATA, tiles = 'open',
+export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body = 'earth', data = CELESTIARY_DATA, tiles = 'free',
   reproject = true, onFrame = noop, onCredits = noop, onStatus = noop, onError = (e) => console.error(e),
   container = document.body}) {
   const page = new URL(guestUrl, location.href)
