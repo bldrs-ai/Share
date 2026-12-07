@@ -344,6 +344,8 @@ export class ShareViewer {
     }
     this._createGroundPlane()
     this.postProcessor = new CustomPostProcessor(renderer, scene, camera)
+    // Its buffers follow the canvas's size and pixel ratio from here on.
+    this.context.setFrameComposer?.(this.postProcessor.getComposer)
     // Drop AO, and freeze the contact shadow's map, while the camera moves,
     // before motion residency cuts any geometry (motionAO.js). Built with the
     // post processor, which owns AO.
@@ -1055,6 +1057,7 @@ export class ShareViewer {
       console.warn('highlighter.dispose failed:', e)
     }
     try {
+      this.context?.setFrameComposer?.(null)
       this.postProcessor?.dispose?.()
     } catch (e) {
       console.warn('postProcessor.dispose failed:', e)
