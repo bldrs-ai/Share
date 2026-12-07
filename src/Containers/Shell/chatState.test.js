@@ -10,6 +10,7 @@ import {
   chatFullSceneRight,
   modelChoiceLabel,
   replySummary,
+  sessionSummary,
 } from './chatState'
 
 
@@ -74,6 +75,34 @@ describe('chatState', () => {
     })
   })
 
+  describe('sessionSummary (Follow-up E)', () => {
+    it('is the chip\'s summary whenever the chat has a reply', () => {
+      const messages = [
+        {kind: 'user', text: 'Where is the roof?'},
+        {kind: 'assistant', text: '## **On top**, as usual'},
+        {kind: 'user', text: 'And the door?'},
+      ]
+      expect(sessionSummary(messages)).toBe(replySummary(messages))
+      expect(sessionSummary(messages)).toBe('On top, as usual')
+    })
+
+    it('is "You: " and the user\'s newest message before any reply, and nothing for an empty chat', () => {
+      expect(sessionSummary([{kind: 'user', text: '  first\n  line two'}, {kind: 'notice', text: 'Paused'}]))
+        .toBe('You: first')
+      expect(sessionSummary([{kind: 'user', text: 'one'}, {kind: 'error', text: 'x'}, {kind: 'user', text: 'two   words'}]))
+        .toBe('You: two words')
+      expect(sessionSummary([])).toBeNull()
+      expect(sessionSummary([{kind: 'notice', text: 'n'}, {kind: 'user', text: '   '}])).toBeNull()
+    })
+
+    it('cuts a long one at the limit, as the chip does', () => {
+      const limit = 12
+      const label = sessionSummary([{kind: 'user', text: 'a very long question indeed'}], limit)
+      expect(label).toHaveLength(limit)
+      expect(label.endsWith('…')).toBe(true)
+      expect(label.startsWith('You: ')).toBe(true)
+    })
+  })
 
   describe('chatFrameView (Follow-up D)', () => {
     const windowed = {isPinned: false, isMinimized: false, isFullScene: false, isBackingOn: false, isVeilOn: true}

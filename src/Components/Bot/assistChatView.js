@@ -7,9 +7,12 @@
  * on a desktop, the phone sheet's PanelHeader), outside BotChat's React tree:
  * BotChat is portalled into an element the shell moves between frames
  * (Shell/ChatPanel.jsx#ChatSession). So a hosted BotChat reads its settings
- * view from here instead of its own state, and takes New chat from here, and
- * the header's buttons write here. The old shell's BotChat doesn't read
- * either; nothing here is persisted or sent anywhere.
+ * view from here instead of its own state, and the header's Settings writes
+ * here. The old shell's BotChat doesn't read
+ * it; nothing here is persisted or sent anywhere. The header has no New chat
+ * (interface-shell.md "Follow-up E", #2494): under the new shell a new chat
+ * is a New session, from the Sessions drawer (assistForward.js
+ * `startNewAssistSession`).
  */
 
 
@@ -48,16 +51,3 @@ function createValue(initial) {
 /** Whether the hosted chat shows its settings (BotSettings) in place of the messages. */
 export const hostedSettingsView = createValue(false)
 
-
-/**
- * New chat asked for from the header: a count, so each press is one request
- * the mounted BotChat serves once (it clears its own input with it, which
- * nothing outside it can).
- */
-export const hostedNewChatRequests = createValue(0)
-
-
-/** Ask the mounted hosted BotChat for a new chat. */
-export function requestHostedNewChat() {
-  hostedNewChatRequests.set(hostedNewChatRequests.get() + 1)
-}

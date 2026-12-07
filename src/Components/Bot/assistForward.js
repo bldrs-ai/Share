@@ -1,13 +1,24 @@
 import {v4 as uuid} from 'uuid'
+import {sessionSummary} from '../../Containers/Shell/chatState'
 import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
-import {openAssistLog, sweepAssistLogs} from './assistLog'
-import {assistSessionKey} from './assistSessionKey'
+import {currentModelPathOf} from '../Workspace/useRecordOpenedModel'
+import {expiresAt, openAssistLog, sweepAssistLogs} from './assistLog'
+import {assistSessionKey, newAssistSessionId, parseAssistSessionKey} from './assistSessionKey'
+import {
+  activeAssistSession,
+  forgetAssistSession,
+  listAssistSessions,
+  noteAssistSession,
+  setActiveAssistSession,
+  sweepAssistSessions,
+} from './assistSessions'
 import {
   assistChat,
   assistConversationStore,
   assistInstance,
   initialAssistChat,
+  newAssistChat,
   showCreditsExhausted,
 } from './assistState'
 
@@ -47,6 +58,19 @@ import {
  * itself (assistState.js): a reply that resumes while the panel is closed
  * lands in the chat for when it's back.
  *
+ * Saved chats (the new shell's sessions, interface-shell.md "Follow-up E",
+ * #2494): a model can have several logs, one per saved chat, and its active
+ * one is what the chat shows when it is on screen (assistSessions.js keeps
+ * the index and the pointer). {@link startNewAssistSession},
+ * {@link switchAssistSession} and {@link deleteAssistSession} move the chat
+ * between them; everything keyed by the conversation follows (the log, its
+ * forwarding lock, the draft, the token count, a paused turn, which is sent
+ * only from its own chat). A switch while a reply streams does what the old
+ * New chat does then: the reply stops. The chat it was in keeps the turn as
+ * asked and stopped (`interrupted`, `stoppedBy: 'chat'`), as a switch to
+ * another model keeps it. The old shell never calls these: with the flag
+ * off a model has its one chat, as before.
+ *
  * What the log holds stays on the device: none of it is sent to analytics,
  * Sentry or the console (assistLog.js says what it holds and when it goes).
  */
@@ -74,11 +98,17 @@ const UNWIND_WAIT_MS = 15000
 export const SENT_ELSEWHERE_NOTICE = 'This message was sent from another tab.'
 /** Restored under a turn stopped by switching to another model in the app. */
 export const INTERRUPTED_NOTICE = 'Stopped when you switched models. Ask again to carry on.'
+/** Restored under a turn stopped by switching to another saved chat (the new shell's sessions). */
+export const SWITCHED_CHAT_NOTICE = 'Stopped when you switched chats. Ask again to carry on.'
 /** Restored under a turn whose reply a reload cut off. */
 export const CUT_OFF_NOTICE = 'The reply was cut off when the page reloaded. Ask again to carry on.'
 
 
 let session = {log: openAssistLog(null), modelRoute: null, scope: null}
+// One log object per key for the page, so a saved chat switched away from
+// and back to keeps what only this tab's memory holds when storage is
+// full or blocked (assistLog.js "Storage failing").
+const logs = new Map()
 let sender = null
 // The send in flight for each conversation: `{seq, log, done}`, the turn's
 // own log entry and log. The loop's store API carries no per-send token,
@@ -93,6 +123,69 @@ const forwarding = new Map()
 let timer = null
 let refusedAgain = 0
 let listening = false
+
+
+/**
+ * The chat on screen, for the new shell's Sessions drawer (which marks it
+ * and labels it live) and BotChat's draft: `{key, modelRoute, scope,
+ * switches}`, an external store for `useSyncExternalStore`. `key` is the
+ * saved chat's log key, null until a model's chat is attached. `switches`
+ * counts switches between saved chats (new, switch, delete), not model
+ * changes: BotChat swaps its input's text to the new chat's draft on one,
+ * and keeps what is typed across the other, as it always has.
+ */
+export const assistCurrentSession = (() => {
+  const listeners = new Set()
+  let value = {key: null, modelRoute: null, scope: null, switches: 0}
+  return {
+    get: () => value,
+    /** @param {object} next */
+    set: (next) => {
+      value = next
+      listeners.forEach((cb) => cb())
+    },
+    /**
+     * @param {Function} cb
+     * @return {Function} unsubscribe
+     */
+    subscribe: (cb) => {
+      listeners.add(cb)
+      return () => {
+        listeners.delete(cb)
+      }
+    },
+  }
+})()
+
+
+/**
+ * @param {?string} key a log key, or null for a memory-only log
+ * @return {object} the page's log object for it
+ */
+function openLog(key) {
+  if (key === null) {
+    return openAssistLog(null)
+  }
+  let log = logs.get(key)
+  if (!log) {
+    log = openAssistLog(key)
+    logs.set(key, log)
+  }
+  return log
+}
+
+
+/**
+ * @param {object} next the session: `{log, modelRoute, scope}`
+ * @param {object} [options]
+ * @param {boolean} [options.isSwitch] a switch between saved chats, not a model change
+ */
+function setSession(next, {isSwitch = false} = {}) {
+  session = next
+  const current = assistCurrentSession.get()
+  assistCurrentSession.set({key: next.log.key, modelRoute: next.modelRoute, scope: next.scope,
+    switches: current.switches + (isSwitch ? 1 : 0)})
+}
 
 
 /**
@@ -151,10 +244,11 @@ export function attachAssistSession({modelRoute, scope}) {
     return Promise.resolve()
   }
   const previous = session
-  session = {log: openAssistLog(assistSessionKey({modelRoute, scope})), modelRoute, scope}
   listen()
   if (previous.modelRoute === null) {
     sweepAssistLogs()
+    sweepAssistSessions()
+    setSession({log: openLog(activeAssistSession({scope, modelRoute})), modelRoute, scope})
     return restore({replace: false})
   }
   clearTimer()
@@ -162,9 +256,22 @@ export function attachAssistSession({modelRoute, scope}) {
     // Its tools would act on the model now loading, not the one it was asked about.
     assistInstance.current?.session?.abort()
     refusedAgain = 0
+    // The model's active saved chat (assistSessions.js): its first chat
+    // unless the new shell's Sessions drawer picked another.
+    setSession({log: openLog(activeAssistSession({scope, modelRoute})), modelRoute, scope})
     return restore({replace: true})
   }
   previous.log.clear()
+  noteRow(previous.log)
+  // The chat carries on in the new scope's active chat, begun afresh, as it
+  // always has; unless that one holds a saved chat of the account's, which
+  // the new shell lists: then in a new saved chat, so it isn't overwritten.
+  let key = activeAssistSession({scope, modelRoute})
+  if ((openLog(key).load()?.entries.length ?? 0) > 0) {
+    key = assistSessionKey({modelRoute, scope, sessionId: newAssistSessionId()})
+    setActiveAssistSession(key)
+  }
+  setSession({log: openLog(key), modelRoute, scope})
   const chat = assistChat.get()
   // The new log starts from here: the turns before the sign-in stay on
   // screen and in the page's history, but not on the device.
@@ -175,7 +282,173 @@ export function attachAssistSession({modelRoute, scope}) {
     // Signing in is the user's own action in this tab.
     void forward(seq, {text: paused.text, messageId: paused.messageId, manual: true})
   }
+  noteRow(session.log)
   return Promise.resolve()
+}
+
+
+/**
+ * New session (the new shell's Sessions drawer): an empty chat on the model
+ * on screen, as its new active saved chat. The chat that was open stays
+ * saved as its own session. A reply streaming in it stops, as the old New
+ * chat stops it; refused while an undo waits, as New chat is disabled then.
+ *
+ * When the chat isn't attached to that model yet (it hasn't been opened on
+ * this page), only the pointer moves: the chat shows the new one when it
+ * attaches (attachAssistSession reads the pointer).
+ *
+ * @param {object} inputs
+ * @param {?string} inputs.modelRoute the model on screen (modelIdentity), or null
+ * @param {?string} inputs.scope assistSessionKey.js assistScope
+ * @return {boolean} whether a new chat was started
+ */
+export function startNewAssistSession({modelRoute, scope}) {
+  if (!modelRoute || !scope || assistChat.get().undoPending) {
+    return false
+  }
+  const key = assistSessionKey({modelRoute, scope, sessionId: newAssistSessionId()})
+  setActiveAssistSession(key)
+  const log = openLog(key)
+  if (session.modelRoute === modelRoute && session.scope === scope) {
+    stopForSwitch()
+    setSession({log, modelRoute, scope}, {isSwitch: true})
+    // Aborts the reply in flight, and opens a fresh conversation on the
+    // assistant (assistState.js), as the old New chat does.
+    newAssistChat()
+  }
+  // Stored at once, empty, so the pointer names a log that exists (a model
+  // whose pointer names none shows its first chat) and a reload finds this.
+  log.begin(session.log.key === key ? assistChat.get().conversationId : initialAssistChat().conversationId)
+  return true
+}
+
+
+/**
+ * Show a saved chat (a row of the new shell's Sessions drawer). It becomes
+ * its model's active chat. On the model on screen, with the chat attached,
+ * it replaces the chat now; the one that was open stays saved. For another
+ * model, the caller opens that model in the app, and the chat shows this one
+ * when it attaches to it (attachAssistSession reads the pointer).
+ *
+ * @param {string} sessionKey the saved chat's log key
+ * @return {string} 'shown' (on screen now, or will be when the chat opens on
+ *   this model), 'otherModel' (open its model), or 'refused' (not a saved
+ *   chat's key, or an undo is running)
+ */
+export function switchAssistSession(sessionKey) {
+  const parsed = parseAssistSessionKey(sessionKey)
+  if (!parsed || assistChat.get().undoPending) {
+    return 'refused'
+  }
+  setActiveAssistSession(sessionKey)
+  const route = currentModelRoute()
+  if (parsed.modelRoute !== route) {
+    return 'otherModel'
+  }
+  if (session.log.key === sessionKey || session.modelRoute !== parsed.modelRoute || session.scope !== parsed.scope) {
+    // Already shown, or not attached here yet: the pointer is enough.
+    return 'shown'
+  }
+  stopForSwitch()
+  assistInstance.current?.session?.abort()
+  setSession({log: openLog(sessionKey), modelRoute: parsed.modelRoute, scope: parsed.scope}, {isSwitch: true})
+  void restore({replace: true})
+  return 'shown'
+}
+
+
+/**
+ * Delete a saved chat: its log, its row and, if it is its model's active
+ * one, the pointer. Deleting the chat on screen also starts a new empty one
+ * there, as the old New chat clears it in place.
+ *
+ * @param {string} sessionKey
+ * @return {boolean} whether it was deleted (not while an undo runs in it)
+ */
+export function deleteAssistSession(sessionKey) {
+  const parsed = parseAssistSessionKey(sessionKey)
+  if (!parsed) {
+    return false
+  }
+  if (session.log.key === sessionKey) {
+    if (assistChat.get().undoPending) {
+      return false
+    }
+    stopForSwitch()
+    session.log.clear()
+    forgetAssistSession(sessionKey)
+    return startNewAssistSession({modelRoute: session.modelRoute, scope: session.scope})
+  }
+  openLog(sessionKey).clear()
+  forgetAssistSession(sessionKey)
+  return true
+}
+
+
+/**
+ * The saved chats of a sign-in scope, newest first, for the Sessions
+ * drawer: the index's rows (assistSessions.js). Reads only, so it can run
+ * while the drawer renders; {@link adoptSavedAssistChats} writes the rows
+ * of logs that have none.
+ *
+ * @param {string} scope
+ * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt}`
+ */
+export function listSavedAssistChats(scope) {
+  return listAssistSessions({scope, adopt: () => undefined})
+}
+
+
+/**
+ * Write a row for every log of the scope that has none (assistSessions.js
+ * "The migration"): a chat saved before sessions existed becomes its
+ * model's first session. Run by the drawer once it is open, not while it
+ * renders, since the writes notify the index's readers.
+ *
+ * @param {string} scope
+ */
+export function adoptSavedAssistChats(scope) {
+  listAssistSessions({scope, adopt: (key) => noteRow(openLog(key))})
+}
+
+
+/**
+ * Before a switch between saved chats: no wait carries over (a paused turn
+ * is armed again only in its own chat), and a reply in flight, which the
+ * caller aborts, is recorded in its own chat as stopped by the switch.
+ */
+function stopForSwitch() {
+  clearTimer()
+  refusedAgain = 0
+  const context = forwarding.get(assistChat.get().conversationId)
+  if (context) {
+    context.stoppedBy = 'chat'
+  }
+}
+
+
+/**
+ * Write a saved chat's row in the index from its log: its label (the bld
+ * chip's summary of it, chatState.js#sessionSummary), its times, and, when
+ * its model is the one on screen, that model's route, to reopen it from the
+ * drawer. A log with no messages drops its row (an empty chat isn't listed).
+ *
+ * @param {object} log
+ */
+function noteRow(log) {
+  if (!log?.key) {
+    return
+  }
+  const record = log.load()
+  const summary = record ? sessionSummary(chatFromRecord(record).chat.messages) : null
+  const isOnScreen = session.log.key === log.key && session.modelRoute !== null &&
+    session.modelRoute === currentModelRoute()
+  noteAssistSession(log.key, {
+    summary,
+    updatedAt: record?.updatedAt ?? 0,
+    expiresAt: record ? expiresAt(record) : 0,
+    path: isOnScreen ? currentModelPathOf(window.location.pathname) : null,
+  })
 }
 
 
@@ -196,6 +469,7 @@ export function submitTurn(text) {
   }))
   session.log.ensure(assistChat.get().conversationId)
   const seq = session.log.appendTurn({text})
+  noteRow(session.log)
   return forward(seq, {text, messageId, turn, manual: true})
 }
 
@@ -225,6 +499,7 @@ export function cancelPausedTurn() {
   }
   clearTimer()
   session.log.cancel(paused.seq)
+  noteRow(session.log)
   assistChat.update((chat) => ({
     ...chat,
     paused: null,
@@ -234,18 +509,20 @@ export function cancelPausedTurn() {
 }
 
 
-/** New chat: the log of the old one goes, and so does any wait. */
+/** New chat (the old shell's): the log of the old one goes, and so does any wait. */
 export function forgetAssistConversation() {
   clearTimer()
   refusedAgain = 0
   session.log.clear()
+  noteRow(session.log)
 }
 
 
 /** For tests: forget the session and every timer, as a reload would. */
 export function resetAssistForward() {
   clearTimer()
-  session = {log: openAssistLog(null), modelRoute: null, scope: null}
+  logs.clear()
+  setSession({log: openAssistLog(null), modelRoute: null, scope: null})
   forwarding.clear()
   refusedAgain = 0
 }
@@ -346,19 +623,23 @@ async function forward(seq, {text, messageId, turn, ignoreNotBefore = false, man
       assistChat.update((c) => ({...c, paused: {seq: next, text, notBefore, tier, messageId, awaitingResume: false}}))
       arm()
     }
+    noteRow(log)
     return
   }
   refusedAgain = 0
   const shown = onScreen ? shownSince(messageId) : []
   if (shown.length === 0) {
-    // Stopped by a switch to another model (attachAssistSession aborts it),
-    // and its bubbles went with the chat: kept as interrupted, which a
-    // return to this model shows with its question, and never resends.
-    log.settle(seq, 'interrupted')
+    // Stopped by a switch to another model (attachAssistSession aborts it)
+    // or to another saved chat (stopForSwitch marks the context), and its
+    // bubbles went with the chat: kept as interrupted, which a return to
+    // this model or chat shows with its question, and never resends.
+    log.settle(seq, 'interrupted', {stoppedBy: context.stoppedBy ?? null})
+    noteRow(log)
     return
   }
   log.settle(seq, 'answered')
   log.appendShown(seq, shown)
+  noteRow(log)
 }
 
 
@@ -464,6 +745,9 @@ async function restore({replace}) {
     }
     arm()
   }
+  // Its row learns the route of the model it is shown on, so the drawer can
+  // reopen it (a chat saved before sessions existed has none yet).
+  noteRow(log)
 }
 
 
@@ -491,8 +775,11 @@ function chatFromRecord(record) {
         paused = {seq: entry.seq, text: entry.text, notBefore: entry.notBefore, tier: entry.tier, messageId,
           awaitingResume: false}
       } else {
-        bubbles.push({id: `turn-${entry.seq}-stopped`, kind: 'notice',
-          text: entry.state === 'interrupted' ? INTERRUPTED_NOTICE : CUT_OFF_NOTICE})
+        let notice = CUT_OFF_NOTICE
+        if (entry.state === 'interrupted') {
+          notice = entry.stoppedBy === 'chat' ? SWITCHED_CHAT_NOTICE : INTERRUPTED_NOTICE
+        }
+        bubbles.push({id: `turn-${entry.seq}-stopped`, kind: 'notice', text: notice})
       }
     }
   }
@@ -541,9 +828,12 @@ function routeIsCurrent(log) {
   if (log.key === null) {
     return true
   }
+  // The turn's own model and sign-in, and its own saved chat: a paused turn
+  // is sent only from the chat it was asked in.
+  const parsed = parseAssistSessionKey(log.key)
   const route = currentModelRoute()
-  return route !== null && session.scope !== null &&
-    assistSessionKey({modelRoute: route, scope: session.scope}) === log.key
+  return parsed !== null && route !== null && session.scope !== null &&
+    parsed.modelRoute === route && parsed.scope === session.scope && session.log.key === log.key
 }
 
 

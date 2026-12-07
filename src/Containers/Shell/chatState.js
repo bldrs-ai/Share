@@ -44,7 +44,49 @@ export function replySummary(messages, maxChars = BLD_SUMMARY_MAX_CHARS) {
   if (plain === '') {
     return null
   }
-  return plain.length > maxChars ? `${plain.slice(0, maxChars - 1).trimEnd()}…` : plain
+  return clip(plain, maxChars)
+}
+
+
+/** What a saved chat's label starts with while it has the user's words and no reply yet (the mocks' "You: "). */
+export const SESSION_SUMMARY_YOU = 'You: '
+
+
+/**
+ * A saved chat's label in the Sessions drawer (interface-shell.md §2.5,
+ * "Follow-up E"): the bld chip's summary of it ({@link replySummary}), the
+ * same function, so a row and the chip never say different things about a
+ * chat with a reply. Before any reply, the chip says "Ask bld", which is a
+ * prompt, not a label; the row says the user's own newest message instead,
+ * as the mocks' rows do: "You: " and its first line, whitespace collapsed,
+ * cut at `maxChars`. A chat with neither has no label, and isn't listed.
+ *
+ * @param {Array<object>} messages the chat's bubbles (assistChat's, or a saved log's)
+ * @param {number} [maxChars]
+ * @return {string|null}
+ */
+export function sessionSummary(messages, maxChars = BLD_SUMMARY_MAX_CHARS) {
+  const reply = replySummary(messages, maxChars)
+  if (reply !== null) {
+    return reply
+  }
+  const mine = [...(messages ?? [])].reverse()
+    .find((message) => message.kind === 'user' && typeof message.text === 'string' && message.text.trim() !== '')
+  if (!mine) {
+    return null
+  }
+  const firstLine = mine.text.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? ''
+  return clip(`${SESSION_SUMMARY_YOU}${firstLine.replace(/\s+/g, ' ')}`, maxChars)
+}
+
+
+/**
+ * @param {string} text
+ * @param {number} maxChars
+ * @return {string} it, or cut to `maxChars` with an ellipsis
+ */
+function clip(text, maxChars) {
+  return text.length > maxChars ? `${text.slice(0, maxChars - 1).trimEnd()}…` : text
 }
 
 

@@ -8,7 +8,9 @@
  * Keyed by the session BotChat attaches (assistForward.js
  * `attachAssistSession`: the model route and whose credits), so a draft
  * typed about one model is not offered on another, nor to whoever signs in
- * next. Page memory only: never stored, never sent, never reported. BotChat
+ * next; and by the saved chat on screen (the new shell's sessions,
+ * assistForward.js `assistCurrentSession`), so each saved chat has its own.
+ * Page memory only: never stored, never sent, never reported. BotChat
  * clears it on send and on New chat by setting it to ''.
  */
 
@@ -20,11 +22,13 @@ const drafts = new Map()
  * @param {object} session
  * @param {?string} session.modelRoute the model's identity, or null with no model
  * @param {string} session.scope from assistSessionKey.js `assistScope`
+ * @param {?string} [session.sessionKey] the saved chat on screen (its log
+ *   key), or null before the chat is attached to that model
  * @return {string} the draft's key
  */
-export function assistDraftKey({modelRoute, scope}) {
-  // JSON, so no route or scope can be read as another pair.
-  return JSON.stringify([scope, modelRoute ?? null])
+export function assistDraftKey({modelRoute, scope, sessionKey = null}) {
+  // JSON, so no route, scope or chat can be read as another.
+  return JSON.stringify([scope, modelRoute ?? null, sessionKey ?? null])
 }
 
 

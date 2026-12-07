@@ -698,7 +698,7 @@ function useViewCardReserve(frame, isFullScene, stackRight) {
 /**
  * The desktop chat's one header (Follow-up A, #2484: the mocks draw no
  * second one inside the chat): the title, then, floating, the opacity
- * slider and its switch (Follow-up D, #2493), New chat and Settings
+ * slider and its switch (Follow-up D, #2493), Settings
  * (chatHeaderActions.jsx), Full scene, Pin or Unpin and Minimize or Restore
  * in the mocks' order, and Close, which the mocks leave to the chip and
  * Escape but the build keeps in reach.

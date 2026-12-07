@@ -1,6 +1,7 @@
 import React from 'react'
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react'
 import BotChat from '../../Components/Bot/BotChat'
+import {assistCurrentSession, resetAssistForward, startNewAssistSession} from '../../Components/Bot/assistForward'
 import {assistChat, assistCredits, resetAssistChat} from '../../Components/Bot/assistState'
 import {noteAssistUsage, resetAssistUsage} from '../../Components/Bot/assistUsage'
 import {ASSIST_MODEL_CHOICE_KEY, resetAssistModelChoice} from '../../Components/Bot/assistModelChoice'
@@ -464,13 +465,14 @@ describe('ChatPanel', () => {
 
 
   describe('one header, as the mocks draw it (Follow-up A)', () => {
-    it('has New chat, Settings, Full scene, Pin, Minimize and Close in the frame\'s header, and no second one', async () => {
+    it('has Settings, Full scene, Pin, Minimize and Close in the frame\'s header, no New chat, and no second one', async () => {
       renderChat()
       act(() => openChat({focus: false}))
       await screen.findByRole('textbox', {name: 'Message the assistant'})
       const header = screen.getByTestId('ChatPanel-Header')
       const names = within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
-      expect(names).toEqual(['New chat', 'Chat settings', 'Full scene', 'Pin bld', 'Minimize bld', 'Close bld'])
+      // No New chat (Follow-up E): a new chat is New session in the Sessions drawer.
+      expect(names).toEqual(['Chat settings', 'Full scene', 'Pin bld', 'Minimize bld', 'Close bld'])
       expect(screen.queryByText('AI Assistant')).not.toBeInTheDocument()
       expect(within(screen.getByTestId('ChatPanel')).getAllByRole('heading')).toHaveLength(1)
     })
@@ -491,13 +493,13 @@ describe('ChatPanel', () => {
       expect(screen.queryByTestId('BotSettings')).not.toBeInTheDocument()
     })
 
-    it('has New chat and Settings in a phone sheet\'s header too', async () => {
+    it('has Settings and no New chat in a phone sheet\'s header too', async () => {
       resizeTo(PHONE_WIDTH)
       renderChat()
       act(() => openChat({focus: false}))
       await screen.findByRole('textbox', {name: 'Message the assistant'})
       const header = screen.getByTestId('PanelHeader-chat')
-      expect(within(header).getByRole('button', {name: 'New chat'})).toBeInTheDocument()
+      expect(within(header).queryByRole('button', {name: 'New chat'})).not.toBeInTheDocument()
       expect(within(header).getByRole('button', {name: 'Chat settings'})).toBeInTheDocument()
     })
 
@@ -521,7 +523,20 @@ describe('ChatPanel', () => {
   })
 
 
-  it('shows the chat\'s session tokens, and none for a new chat', async () => {
+  /**
+   * Start a New session on the model on screen, as the Sessions drawer's
+   * button does, once the chat has attached to it.
+   */
+  async function newSessionOnA() {
+    await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+    act(() => {
+      startNewAssistSession({modelRoute: '/a.ifc', scope: 'anonymous'})
+    })
+  }
+
+  it('shows the chat\'s session tokens, and none for a new session', async () => {
+    resetAssistForward()
+    act(() => useStore.setState({modelPath: {filepath: '/a.ifc'}}))
     renderChat()
     act(() => openChat({focus: false}))
     await screen.findByRole('textbox', {name: 'Message the assistant'})
@@ -529,7 +544,7 @@ describe('ChatPanel', () => {
     act(() => noteAssistUsage(assistChat.get().conversationId,
       {type: 'usage', inputTokens: 1200, outputTokens: 34, totalTokens: 1234}))
     expect(screen.getByTestId('ChatPanel-Tokens')).toHaveTextContent('1,234 tokens in this chat')
-    fireEvent.click(screen.getByTestId('ChatPanel-NewChat'))
+    await newSessionOnA()
     expect(screen.queryByTestId('ChatPanel-Tokens')).not.toBeInTheDocument()
   })
 
@@ -572,11 +587,16 @@ describe('ChatPanel', () => {
       await draftSurvives(() => act(() => useStore.getState().openPanel(PANEL_NOTES, true)), {isPhone: true})
     })
 
-    it('is gone after New chat', async () => {
+    it('is not in a New session, whose input starts empty', async () => {
+      resetAssistForward()
+      act(() => useStore.setState({modelPath: {filepath: '/a.ifc'}}))
       renderChat()
       act(() => openChat({focus: false}))
-      fireEvent.change(await screen.findByRole('textbox', {name: 'Message the assistant'}), {target: {value: DRAFT}})
-      fireEvent.click(screen.getByTestId('ChatPanel-NewChat'))
+      const input = await screen.findByRole('textbox', {name: 'Message the assistant'})
+      await waitFor(() => expect(assistCurrentSession.get().modelRoute).toBe('/a.ifc'))
+      fireEvent.change(input, {target: {value: DRAFT}})
+      await newSessionOnA()
+      expect(screen.getByRole('textbox', {name: 'Message the assistant'})).toHaveValue('')
       act(() => useStore.getState().setIsBotVisible(false))
       act(() => openChat({focus: false}))
       expect(await screen.findByRole('textbox', {name: 'Message the assistant'})).toHaveValue('')
@@ -830,7 +850,7 @@ describe('ChatPanel', () => {
       expect(within(panel()).queryByRole('slider')).not.toBeInTheDocument()
       expect(within(panel()).queryByRole('switch')).not.toBeInTheDocument()
       const names = within(screen.getByTestId('ChatPanel-Header')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
-      expect(names).toEqual(['New chat', 'Chat settings', 'Minimize bld', 'Unpin bld', 'Close bld'])
+      expect(names).toEqual(['Chat settings', 'Minimize bld', 'Unpin bld', 'Close bld'])
     })
 
     it('puts a backing behind a windowed chat by its switch, off by default, at the slider\'s opacity', async () => {

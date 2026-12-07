@@ -1,4 +1,4 @@
-import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import React, {ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useLocation} from 'react-router-dom'
 import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -7,23 +7,41 @@ import {
   Close as CloseIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
+  ChatBubbleOutline as ChatIcon,
   InsertDriveFileOutlined as InsertDriveFileOutlinedIcon,
   MoreVert as MoreVertIcon,
   Search as SearchIcon,
   ViewSidebar as ViewSidebarIcon,
 } from '@mui/icons-material'
+import {useAuth0} from '../../Auth0/Auth0Proxy'
+import {hostedSettingsView} from '../../Components/Bot/assistChatView'
+import {
+  adoptSavedAssistChats,
+  assistCurrentSession,
+  deleteAssistSession,
+  listSavedAssistChats,
+  startNewAssistSession,
+  switchAssistSession,
+} from '../../Components/Bot/assistForward'
+import {assistScope} from '../../Components/Bot/assistSessionKey'
+import {assistSessionList} from '../../Components/Bot/assistSessions'
+import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
-import {RECENTS_NEWEST_FIRST, groupByProject} from '../../Components/Workspace/groupByProject'
+import {RECENTS_NEWEST_FIRST, groupByProject, groupSessions} from '../../Components/Workspace/groupByProject'
 import NewProjectDialog from '../../Components/Workspace/NewProjectDialog'
 import {currentModelPathOf} from '../../Components/Workspace/useRecordOpenedModel'
 import useWorkspaceDrawerActions from '../../Components/Workspace/useWorkspaceDrawerActions'
 import workspaceModelLabel from '../../Components/Workspace/workspaceModelLabel'
+import useExistInFeature from '../../hooks/useExistInFeature'
+import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
 import BldrsMenu from './BldrsMenu'
 import ShellIconButton from './ShellIconButton'
 import {SESSIONS_DRAWER_ID, focusSessionsToggle} from './SessionsToggle'
+import {openChat} from './ChatPanel'
+import {sessionSummary} from './chatState'
 import {
   BAR_HEIGHT_PHONE,
   BAR_INSET,
@@ -43,11 +61,17 @@ import {
  * column on the left of a desktop, the whole screen on a phone. Drawn only
  * while open (the top bar's SessionsToggle, or its own collapse button).
  *
- * Until sessions exist as data (§4 (c)), it lists what ProjectsDrawer lists
+ * At its top, a "Sessions" group: the saved chats (Follow-up E, #2494; the
+ * owner: "for now sessions can just be saved chats"), newest first, each
+ * labelled with the bld chip's summary of it (chatState.js#sessionSummary)
+ * and its model's name, the one on screen marked current, with a menu to
+ * delete it (SessionsGroup below). New session, in the header, starts an
+ * empty chat on the model on screen. Under it, what ProjectsDrawer lists
  * (D8; Components/Workspace/groupByProject.js, the grouping seam the two
- * drawers share): project groups with their models, and the
- * models opened outside a project as Recents. Session rows, New session,
- * session marks and the current-session tag wait for #2193 / #1672.
+ * drawers share): project groups with their models, and the models opened
+ * outside a project as Recents, which stay how a model is opened without a
+ * chat. Session marks (working, input, unread), several models per session
+ * and the current-session tag wait for #2193 / #1672.
  *
  * - A row does what ProjectsDrawer's does, through the same hook
  *   (Components/Workspace/useWorkspaceDrawerActions.js): a model row opens
@@ -104,6 +128,7 @@ function OpenSessionsDrawer() {
   const removeWorkspaceModel = useStore((state) => state.removeWorkspaceModel)
   const removeUngroupedModel = useStore((state) => state.removeUngroupedModel)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
+  const setSnackMessage = useStore((state) => state.setSnackMessage)
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
   const isMobile = useIsMobile()
   const theme = useTheme()
@@ -112,6 +137,8 @@ function OpenSessionsDrawer() {
   const actions = useWorkspaceDrawerActions()
   const currentModelPath = currentModelPathOf(location.pathname)
   const collapseRef = useRef(null)
+  const isAssistOn = useExistInFeature('assist')
+  const saved = useSavedChats(isAssistOn)
 
   // Focus moves into the drawer when it opens, on both form factors: the
   // toggle comes after the drawer in the DOM, so with focus left on it Tab
@@ -135,6 +162,13 @@ function OpenSessionsDrawer() {
   })
   const rowHeight = isMobile ? TOUCH_TARGET : SESSIONS_ROW_HEIGHT
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
+  const sessionGroup = groupSessions({
+    sessions: saved.sessions,
+    labelOf: (session) => session.summary,
+    modelNameOf: sessionModelName,
+    isCollapsed: saved.isCollapsed,
+    query,
+  })
 
   const close = () => {
     setIsOpen(false)
@@ -158,6 +192,43 @@ function OpenSessionsDrawer() {
       close()
     }
     actions.addModel(projectId)
+  }
+  // New session: an empty chat on the model on screen, opened with its
+  // input focused (the mocks' "the chat open with the caret in its input");
+  // the chat that was open stays in the list. A phone's drawer closes, as
+  // on any pick that takes the user somewhere.
+  const newSession = () => {
+    if (!startNewAssistSession({modelRoute: saved.modelRoute, scope: saved.scope})) {
+      return
+    }
+    hostedSettingsView.set(false)
+    if (isMobile) {
+      close()
+    }
+    openChat({focus: true})
+  }
+  // A saved chat: shown in the bld chat, which opens. One about another
+  // model opens that model first, the way a model row does, and the chat
+  // shows it once that model's chat attaches (assistForward.js reads the
+  // pointer). A chat saved before its model's route was known (one from
+  // before sessions, not shown since) can't be reopened from here: say so.
+  const openSession = (session) => {
+    const result = switchAssistSession(session.key)
+    if (result === 'refused') {
+      return
+    }
+    if (result === 'otherModel') {
+      if (!session.path) {
+        setSnackMessage({text: `Open ${sessionModelName(session)} to see this chat`, autoDismiss: true})
+        return
+      }
+      actions.openModel(session.path)
+    }
+    hostedSettingsView.set(false)
+    if (isMobile) {
+      close()
+    }
+    openChat({focus: !isMobile})
   }
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
@@ -202,6 +273,17 @@ function OpenSessionsDrawer() {
         }}
       >
         <Typography variant='body1' sx={{fontWeight: 500, pl: 1, flexGrow: 1}} noWrap>Sessions</Typography>
+        {isAssistOn && (
+          <ShellIconButton
+            label='New session'
+            onClick={newSession}
+            disabled={!saved.modelRoute || !saved.scope || saved.isUndoPending}
+            size={isMobile ? TOUCH_TARGET : headerHeight - (2 * BAR_INSET)}
+            data-testid='SessionsDrawer-NewSession'
+          >
+            <AddIcon/>
+          </ShellIconButton>
+        )}
         <ShellIconButton
           ref={collapseRef}
           label='Collapse sessions'
@@ -223,6 +305,50 @@ function OpenSessionsDrawer() {
         />
       </Stack>
       <Box sx={{flexGrow: 1, minHeight: 0, overflowY: 'auto', px: 0.5}} data-testid='SessionsDrawer-List'>
+        {sessionGroup.rows.length > 0 && (
+          <Group
+            name='Sessions'
+            isExpanded={sessionGroup.isExpanded}
+            isSearching={groups.isSearching}
+            onToggle={() => saved.setIsCollapsed(!saved.isCollapsed)}
+            height={rowHeight}
+            buttonSize={buttonSize}
+            testId='SessionsDrawer-Sessions'
+          >
+            {sessionGroup.rows.map(({session, label, modelName}) => (
+              <DrawerRow
+                key={session.key}
+                label={label}
+                detail={modelName}
+                icon={<ChatIcon fontSize='small'/>}
+                onClick={() => openSession(session)}
+                isCurrent={session.key === saved.currentKey}
+                height={rowHeight}
+                indent
+                data-testid='SessionsDrawer-Session'
+                end={
+                  <RowMenu
+                    label={`Actions for ${label}`}
+                    buttonSize={buttonSize}
+                    items={(onClose) => [
+                      <MenuItem
+                        key='delete'
+                        onClick={() => {
+                          onClose()
+                          deleteAssistSession(session.key)
+                        }}
+                        sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
+                        data-testid='SessionsDrawer-SessionMenu-Delete'
+                      >
+                        <ListItemText>Delete session</ListItemText>
+                      </MenuItem>,
+                    ]}
+                  />
+                }
+              />
+            ))}
+          </Group>
+        )}
         {workspaceProjects.length === 0 && !groups.isSearching && (
           // Each project's More menu has New project, which leaves no way
           // to make the first one: this row is that way.
@@ -367,7 +493,8 @@ function OpenSessionsDrawer() {
             ))}
           </Group>
         )}
-        {groups.isSearching && groups.projects.length === 0 && groups.recents.models.length === 0 && (
+        {groups.isSearching && groups.projects.length === 0 && groups.recents.models.length === 0 &&
+          sessionGroup.rows.length === 0 && (
           <Typography variant='body2' color='text.secondary' sx={{px: 1.5, py: 1}}>
             No matches
           </Typography>
@@ -456,9 +583,10 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
  * @property {boolean} [indent] Under a group's header
  * @property {boolean} [isSecondary] An action row (New project, Add model)
  * @property {ReactElement} [end] Controls after the row's button
+ * @property {string} [detail] Beside the label, secondary: a saved chat's model name
  * @return {ReactElement}
  */
-function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = false, isSecondary = false, end, ...props}) {
+function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = false, isSecondary = false, end, detail, ...props}) {
   const theme = useTheme()
   return (
     <Stack
@@ -489,7 +617,28 @@ function DrawerRow({label, icon, onClick, height, isCurrent = false, indent = fa
         {...props}
       >
         {icon}
-        <Typography variant='body2' noWrap sx={{fontWeight: isCurrent ? theme.typography.fontWeightMedium : undefined}}>{label}</Typography>
+        <Typography
+          variant='body2'
+          noWrap
+          sx={{
+            fontWeight: isCurrent ? theme.typography.fontWeightMedium : undefined,
+            ...(detail ? {flex: '1 1 auto', minWidth: 0, textAlign: 'left'} : {}),
+          }}
+          data-testid='SessionsDrawer-RowLabel'
+        >
+          {label}
+        </Typography>
+        {detail && (
+          <Typography
+            variant='caption'
+            color='text.secondary'
+            noWrap
+            sx={{flex: '0 1 auto', maxWidth: '45%'}}
+            data-testid='SessionsDrawer-RowDetail'
+          >
+            {detail}
+          </Typography>
+        )}
       </ButtonBase>
       {end}
     </Stack>
@@ -539,4 +688,77 @@ function RowMenu({label, buttonSize, items, testId}) {
       </BarDropdown>
     </>
   )
+}
+
+
+/**
+ * The saved chats the Sessions group lists, for the sign-in scope the chat
+ * keeps them under (assistSessionKey.js `assistScope`), once Auth0 has
+ * settled: nothing while it hasn't, so a reload never lists another
+ * account's chats for a frame. The chat on screen is labelled live from the
+ * chat itself, so its row says what the bld chip says while a reply
+ * streams, and is listed as soon as it has a message.
+ *
+ * @param {boolean} isAssistOn the assistant is on (`shell2` implies it)
+ * @return {object} `{sessions, currentKey, modelRoute, scope, isUndoPending, isCollapsed, setIsCollapsed}`
+ */
+function useSavedChats(isAssistOn) {
+  const {isAuthenticated, isLoading, user} = useAuth0()
+  const scope = isAssistOn && !isLoading ? assistScope({isAuthenticated, userSub: user?.sub ?? null}) : null
+  const modelPath = useStore((state) => state.modelPath)
+  const modelRoute = modelPath ? modelIdentity(modelPath) : null
+  const isCollapsed = useStore((state) => state.isSavedChatsCollapsed)
+  const setIsCollapsed = useStore((state) => state.setIsSavedChatsCollapsed)
+  const listVersion = useSyncExternalStore(assistSessionList.subscribe, assistSessionList.get)
+  const current = useSyncExternalStore(assistCurrentSession.subscribe, assistCurrentSession.get)
+  const messages = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().messages)
+  const isUndoPending = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().undoPending)
+
+  useEffect(() => {
+    if (scope) {
+      adoptSavedAssistChats(scope)
+    }
+  }, [scope])
+
+  // listVersion: re-read when the index changes, here or in another tab.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stored = useMemo(() => (scope ? listSavedAssistChats(scope) : []), [scope, listVersion])
+  const isCurrentHere = current.key !== null && current.scope === scope && current.modelRoute === modelRoute
+  const live = isCurrentHere ? sessionSummary(messages) : null
+  let sessions = stored.map((session) => (session.key === current.key && live ? {...session, summary: live} : session))
+  if (live && !sessions.some((session) => session.key === current.key)) {
+    sessions = [{key: current.key, modelRoute, path: null, summary: live, updatedAt: Date.now()}, ...sessions]
+  }
+  return {
+    sessions,
+    currentKey: isCurrentHere ? current.key : null,
+    modelRoute,
+    scope,
+    isUndoPending,
+    isCollapsed,
+    setIsCollapsed,
+  }
+}
+
+
+/**
+ * A saved chat's model's name: the name the workspace's rows give its route
+ * (workspaceModelLabel, from the Open dialog's recents where it knows the
+ * file's name), or, for a chat whose route isn't known yet, the last part of
+ * the model's address.
+ *
+ * @param {object} session a saved chat's row
+ * @return {string}
+ */
+export function sessionModelName(session) {
+  if (session.path) {
+    return workspaceModelLabel({path: session.path, label: ''})
+  }
+  try {
+    const parts = new URL(session.modelRoute).pathname.split('/').filter(Boolean)
+    return decodeURIComponent(parts[parts.length - 1] ?? '') || session.modelRoute
+  } catch {
+    const parts = String(session.modelRoute).split('/').filter(Boolean)
+    return parts[parts.length - 1] ?? String(session.modelRoute)
+  }
 }

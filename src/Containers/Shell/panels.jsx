@@ -129,7 +129,7 @@ export const PANELS = {
   // the newest chat host and BotChat would move into the right-hand column
   // and back (chatHost.jsx).
   // Its header also has the chat's own buttons (`actions`; Follow-up A):
-  // the mocks draw one header, so New chat and Settings sit in it.
+  // the mocks draw one header, so Settings sits in it (no New chat: Follow-up E).
   [PANEL_CHAT]: {
     title: CHAT_TITLE,
     render: () => <ChatPanelBody/>,
