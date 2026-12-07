@@ -8,16 +8,19 @@ import BarDropdown from './BarDropdown'
  * An anchor that toggles a BarDropdown on click, as every bar menu uses it.
  *
  * @property {Function} onClose Spied on, then closes it
+ * @property {string} [keepOpenOn] BarDropdown's
  * @return {React.ReactElement}
  */
-function Harness({onClose}) {
+function Harness({onClose, keepOpenOn}) {
   const [anchorEl, setAnchorEl] = useState(null)
   const [open, setOpen] = useState(false)
   return (
     <>
       <button ref={setAnchorEl} onClick={() => setOpen(!open)}>Anchor</button>
       <button>Elsewhere</button>
+      <button data-beside=''><span>Beside</span></button>
       <BarDropdown
+        keepOpenOn={keepOpenOn}
         anchorEl={anchorEl}
         open={open}
         onClose={() => {
@@ -103,6 +106,17 @@ describe('BarDropdown', () => {
     fireEvent.pointerDown(screen.getByRole('button', {name: 'Elsewhere'}))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('takes no pointer down inside a `keepOpenOn` match as a click-away', async () => {
+    const onClose = jest.fn()
+    render(<ShareMock><Harness onClose={onClose} keepOpenOn='[data-beside]'/></ShareMock>)
+    fireEvent.click(screen.getByRole('button', {name: 'Anchor'}))
+    await armClickAway()
+    fireEvent.pointerDown(screen.getByText('Beside'))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.pointerDown(screen.getByRole('button', {name: 'Elsewhere'}))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('leaves its anchor\'s pointer down to the anchor, whose click toggles it shut', async () => {

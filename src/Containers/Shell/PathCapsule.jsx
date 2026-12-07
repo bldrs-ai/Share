@@ -23,6 +23,7 @@ import {
 } from './shellLayout'
 import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
 import {
+  PATH_CRUMB_ATTR,
   PATH_DROPDOWN_ID,
   PATH_SCOPE_ELEMENT,
   PATH_SCOPE_MODEL,
@@ -191,6 +192,7 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
               // M), and stays while its dropdown is open.
               [`&:hover .${CRUMB_SEARCH_CLASS}, &.Mui-focusVisible .${CRUMB_SEARCH_CLASS}`]: {opacity: 1},
             }}
+            {...{[PATH_CRUMB_ATTR]: kind}}
             data-testid={`TopBar2-PathButton-${crumb.key}`}
           >
             {label}

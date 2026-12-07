@@ -365,6 +365,9 @@ describe('PathDropdown', () => {
       await settle()
       fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
       await settle()
+      // A pointer down first, as a real press: the other crumb is not a
+      // click-away, so the dropdown stays open in its mode.
+      fireEvent.pointerDown(model)
       fireEvent.click(model)
       await settle()
       expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})

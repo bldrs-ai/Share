@@ -18,6 +18,7 @@ import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
 import {
+  PATH_CRUMB_ATTR,
   PATH_DROPDOWN_ID,
   PATH_MODE_LIST,
   PATH_MODE_TREE,
@@ -103,6 +104,7 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
       onClose={onClose}
       id={PATH_DROPDOWN_ID}
       label='Search and the model tree'
+      keepOpenOn={`[${PATH_CRUMB_ATTR}]`}
       sx={{
         width: isMobile ? `calc(100vw - ${2 * BAR_INSET}px)` : PATH_DROPDOWN_WIDTH,
         // The tree's virtualized list measures its box, so the tree gets the

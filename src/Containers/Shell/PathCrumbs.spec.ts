@@ -106,10 +106,15 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
       await expect(dropdown).toBeVisible()
       await expect(element).toHaveAttribute('aria-expanded', 'true')
       await expect.poll(() => treeRows(page)).toEqual(['Together'])
-      // The model switches to the whole model's tree.
+      // On the results, the model crumb switches scope with the dropdown
+      // kept open in its mode, where a reopen would be the phone's tree.
+      await dropdown.getByTestId('PathDropdown-ShowList').click()
       await model.click()
       await expect(model).toHaveAttribute('aria-expanded', 'true')
       await expect(element).toHaveAttribute('aria-expanded', 'false')
+      await expect(dropdown.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')
+      await expect(dropdown.getByRole('combobox')).toHaveAttribute('placeholder', 'Search in this model')
+      await dropdown.getByTestId('PathDropdown-ShowTree').click()
       await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveAttribute('aria-disabled', 'true')
       await expect.poll(async () => (await treeRows(page)).length).toBeGreaterThan(1)
       await model.click()
@@ -161,11 +166,18 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     await expect(results).toHaveCount(1)
     await expect(results).toHaveAttribute('data-express-id', `${TOGETHER_ID}`)
 
-    // The model crumb switches to the whole model, keeping the dropdown open.
+    // On the tree, the model crumb switches scope with the dropdown kept
+    // open in its mode, where a reopen would be a desktop's results.
+    await dropdown.getByTestId('PathDropdown-ShowTree').click()
+    await expect.poll(() => treeRows(page)).toEqual(['Together'])
     await model.click()
     await expect(dropdown).toBeVisible()
     await expect(model).toHaveAttribute('aria-expanded', 'true')
+    await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
     await expect(field).toHaveAttribute('placeholder', 'Search in this model')
+    await expect(dropdown.getByTestId('PathDropdown-Up')).toHaveAttribute('aria-disabled', 'true')
+    // The whole model's hits.
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
     await expect.poll(async () => await results.count()).toBeGreaterThan(1)
     expect(Math.abs((await boxOf(dropdown)).x - (await boxOf(model)).x)).toBeLessThanOrEqual(ANCHOR_TOLERANCE)
     // Its magnifier stays while its dropdown is open, the pointer elsewhere.

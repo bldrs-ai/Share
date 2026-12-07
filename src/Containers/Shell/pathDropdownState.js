@@ -43,6 +43,14 @@ export const PATH_MODE_LIST = 'list'
 export const PATH_MODE_TREE = 'tree'
 
 
+/**
+ * On each crumb's button (PathCapsule.jsx): a pointer down on another crumb is not a
+ * click-away for the dropdown (PathDropdown.jsx), so the crumb's own click
+ * switches the scope with the dropdown kept open, in its mode.
+ */
+export const PATH_CRUMB_ATTR = 'data-path-crumb'
+
+
 /** The model crumb's scope: the whole model */
 export const PATH_SCOPE_MODEL = 'model'
 
