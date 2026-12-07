@@ -124,7 +124,75 @@ import {
  */
 export default function SessionsDrawer() {
   const isOpen = useStore((state) => state.isSessionsDrawerOpen)
-  return isOpen ? <OpenSessionsDrawer/> : null
+  const isMobile = useIsMobile()
+  // A closing drawer stays drawn for the length of the tween, on a desktop
+  // only: a phone's is the whole screen and goes at once.
+  const isLingering = useLingering(isOpen, isMobile || !canTween() ? 0 : SESSIONS_TWEEN_MS)
+  const drawer = (isOpen || isLingering) ? <OpenSessionsDrawer/> : null
+  // On a desktop the column opens and closes by its width (§3.2's bar
+  // timing), so main and its bars slide over with it instead of jumping.
+  // The drawer inside keeps its full width, so its rows don't reflow while
+  // the clip moves. On a phone the same element is there but lays out
+  // nothing (`display: contents`): one tree on both form factors, so the
+  // drawer and its search field survive a resize across the breakpoint.
+  return (
+    <Box
+      sx={isMobile ? {display: 'contents'} : {
+        'height': '100%',
+        'width': isOpen ? SESSIONS_DRAWER_WIDTH : 0,
+        'overflow': 'hidden',
+        'transition': `width ${SESSIONS_TWEEN_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+        '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
+      }}
+      data-testid='SessionsDrawer-Clip'
+    >
+      {drawer}
+    </Box>
+  )
+}
+
+
+/** The drawer's open and close tween, the bars' own timing (§3.2). */
+const SESSIONS_TWEEN_MS = 280
+
+
+/**
+ * @return {boolean} whether a tween may run: not under reduced motion, and
+ *   not where the question can't be asked (no `matchMedia`), where a
+ *   drawer that lingered would only be a drawer that closes late
+ */
+function canTween() {
+  return typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+
+/**
+ * True for `ms` after `isOn` falls, so what it shows can tween out before
+ * it unmounts. With `ms` 0 it is never true: the fall is at once.
+ *
+ * @param {boolean} isOn
+ * @param {number} ms
+ * @return {boolean}
+ */
+function useLingering(isOn, ms) {
+  const [wasOn, setWasOn] = useState(isOn)
+  const [isLingering, setIsLingering] = useState(false)
+  // Derived during render, not in an effect: an effect would leave one
+  // commit between the fall and the linger, and the drawer would unmount
+  // and mount again in it.
+  if (isOn !== wasOn) {
+    setWasOn(isOn)
+    setIsLingering(!isOn && ms > 0)
+  }
+  useEffect(() => {
+    if (!isLingering) {
+      return undefined
+    }
+    const timer = setTimeout(() => setIsLingering(false), ms)
+    return () => clearTimeout(timer)
+  }, [isLingering, ms])
+  return isLingering && !isOn
 }
 
 

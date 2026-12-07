@@ -81,6 +81,8 @@ describeMobileAndDesktop('Landing (?feature=shell2)', ({isMobile}) => {
   test('a sample opens in the workspace', async ({page}) => {
     await openLanding(page)
     await page.getByTestId('Landing-Sample-Momentum').click()
+    // The veil closes over the canvas before the model is replaced.
+    await expect(page.getByTestId('Landing')).toHaveAttribute('data-stage', 'covering')
     await expect(page).toHaveURL(/\/share\/v\/gh\/Swiss-Property-AG\/Momentum-Public\/main\/Momentum\.ifc/)
     // The route and the chrome are the page's part and what is checked
     // here. The sample's own load is not: the test build's GitHub mock

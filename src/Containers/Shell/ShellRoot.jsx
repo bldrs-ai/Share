@@ -2,7 +2,7 @@ import React, {ReactElement, useState} from 'react'
 import {Box, Stack} from '@mui/material'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
-import {LANDING_LEAVING, LANDING_SHOWN} from '../../store/ShellSlice'
+import {LANDING_COVERING, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import AppsDrawer from './AppsDrawer'
 import BottomBar2 from './BottomBar2'
@@ -93,7 +93,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   // State, not a ref: the edge peek listens once main exists.
   const [mainEl, setMainEl] = useState(null)
   const landingStage = useStore((state) => state.landingStage)
-  const isLandingShown = landingStage === LANDING_SHOWN
+  const isLandingShown = landingStage === LANDING_SHOWN || landingStage === LANDING_COVERING
   return (
     <ViewHostsProvider>
       <ChatHostProvider>
@@ -104,19 +104,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
             sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
             data-testid='ShellRoot'
           >
-            <Box
-              sx={{
-                flex: '0 0 auto',
-                // The drawer comes in from the edge only as the landing
-                // page leaves (§2.9); any other open is at once, as before.
-                ...(landingStage === LANDING_LEAVING ? {
-                  'animation': 'landingDrawerIn 280ms cubic-bezier(0.4, 0, 0.2, 1)',
-                  '@keyframes landingDrawerIn': {from: {transform: 'translateX(-100%)'}},
-                  '@media (prefers-reduced-motion: reduce)': {animation: 'none'},
-                } : {}),
-              }}
-              data-testid='ShellRoot-SessionsSlot'
-            >
+            <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
               <SessionsDrawer/>
             </Box>
             <Box
@@ -133,7 +121,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
                 // (Capsule turns pointer-events back on for itself).
                 'opacity': isLandingShown ? 0 : 1,
                 'visibility': isLandingShown ? 'hidden' : 'visible',
-                'transition': 'opacity 300ms cubic-bezier(0.4, 0, 0.2, 1) 350ms',
+                'transition': 'opacity 500ms cubic-bezier(0.4, 0, 0.2, 1) 100ms',
                 '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
               }}
               data-testid='ShellRoot-Main'

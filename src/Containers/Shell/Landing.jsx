@@ -1,6 +1,6 @@
 import React, {ReactElement, useCallback, useEffect, useRef, useState} from 'react'
 import {useLocation, useNavigate} from 'react-router-dom'
-import {Badge, Box, Button, ButtonBase, Link, Stack, Typography} from '@mui/material'
+import {Badge, Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography} from '@mui/material'
 import {alpha, useTheme} from '@mui/material/styles'
 import {
   Add as AddIcon,
@@ -17,9 +17,9 @@ import {handleDragLeave, handleDragOverOrEnter, handleFileDrop} from '../../app/
 import {defaultModelPathname, navigateToModel} from '../../app/navigate'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useQuota from '../../hooks/useQuota'
-import {LANDING_LEAVING, LANDING_OFF, LANDING_SHOWN} from '../../store/ShellSlice'
+import {LANDING_COVERING, LANDING_LEAVING, LANDING_OFF, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
-import {startLandingSweep} from './landingSweep'
+import {DIVE_MS, startLandingSweep} from './landingSweep'
 import {useTypedDemo} from './landingTypedDemo'
 
 
@@ -31,13 +31,19 @@ import {useTypedDemo} from './landingTypedDemo'
  * chrome (ShellRoot), so leaving is a fade and not a load:
  *
  * - a sample, a dropped file or anything the Open dialog opens changes the
- *   route, and the route leaving the home model is what dismisses the page;
+ *   route, and the route leaving the home model is what dismisses the page.
+ *   The page's viewer is the workspace's (one viewer per page, open-t200),
+ *   so the swap of models happens in place: the veil closes over the canvas
+ *   (`covering`), stays closed while the next model loads, and lifts once
+ *   that model has put something on screen (`leaving`);
  * - a prompt sent from the box keeps the home model as the working model:
- *   the chat opens and the turn is sent as its own composer would send it.
+ *   the chat opens, the turn is sent as its own composer would send it, and
+ *   the veil lifts at once.
  *
- * While it leaves, the prompt box moves to where the bld chip is and the
- * Sessions drawer opens after it (a desktop only: the phone's drawer is
- * the whole screen and would hide the model that was just opened).
+ * As the veil closes the prompt box moves to where the bld chip is; as it
+ * lifts the shell's chrome fades in and the Sessions drawer opens (a
+ * desktop only: the phone's drawer is the whole screen and would hide the
+ * model that was just opened).
  *
  * @return {ReactElement|null}
  */
@@ -54,12 +60,28 @@ export default function Landing() {
 const TWEEN_MS = 520
 
 
-/** When the Sessions drawer opens, after the tween. */
-const DRAWER_DELAY_MS = 600
+/** The veil lifting off the model. */
+const REVEAL_MS = 700
 
 
-/** When the page is gone: the drawer has had time to come in. */
-const LEAVE_MS = 900
+/** When the Sessions drawer starts to open, once the veil is lifting. */
+const DRAWER_DELAY_MS = 150
+
+
+/** When the page is gone: the veil has lifted. */
+const LEAVE_MS = REVEAL_MS
+
+
+/** How long the closed veil waits before it shows that a model is loading. */
+const BUSY_DELAY_MS = 500
+
+
+/**
+ * The longest the veil stays closed over a load that reports nothing: the
+ * workspace, with its own load report, is a better place to wait than a
+ * blank page.
+ */
+const COVER_LIMIT_MS = 20000
 
 
 const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)'
@@ -149,6 +171,8 @@ function LandingPage({stage}) {
   const appPrefix = useStore((state) => state.appPrefix)
   const viewer = useStore((state) => state.viewer)
   const isModelReady = useStore((state) => state.isModelReady)
+  const isFirstMeshShown = useStore((state) => state.isFirstMeshShown)
+  const hasAlert = useStore((state) => state.alert !== null)
   const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
   const setAlert = useStore((state) => state.setAlert)
   const setIsDropQuotaDialogVisible = useStore((state) => state.setIsDropQuotaDialogVisible)
@@ -160,9 +184,18 @@ function LandingPage({stage}) {
   // The prompt box's move to the bld chip, measured as the page leaves.
   const [tween, setTween] = useState(null)
   const promptRef = useRef(null)
+  const sweepRef = useRef(null)
+  const sampleTimerRef = useRef(null)
+  // Whether the model being opened has been seen with nothing on screen
+  // yet: until then "ready" still describes the home model.
+  const hasSeenLoadRef = useRef(false)
+  const isCovering = stage === LANDING_COVERING
   const isLeaving = stage === LANDING_LEAVING
+  const isGoing = isCovering || isLeaving
 
-  const leave = useCallback(() => {
+  // Leave the page's own stage for `next`: straight to `leaving` when the
+  // model on screen stays, to `covering` when another is on its way.
+  const go = useCallback((next) => {
     if (useStore.getState().landingStage !== LANDING_SHOWN) {
       return
     }
@@ -178,7 +211,10 @@ function LandingPage({stage}) {
         sy: to.height / from.height,
       })
     }
-    setLandingStage(LANDING_LEAVING)
+    if (next === LANDING_COVERING) {
+      sweepRef.current?.dive()
+    }
+    setLandingStage(next)
   }, [setLandingStage])
 
   // First visits open About over the model. Here the page is the welcome,
@@ -191,12 +227,38 @@ function LandingPage({stage}) {
   // Any route to another model dismisses the page, whoever navigated: a
   // sample card, a drop, the Open dialog, a Recents row. Paths short of
   // `/v/` are the root's own forwards on the way to the home model.
+  const isHomeModel = location.pathname === defaultModelPathname(appPrefix)
+  const isOtherModel = location.pathname.startsWith(`${appPrefix}/v/`) && !isHomeModel
   useEffect(() => {
-    const isModelRoute = location.pathname.startsWith(`${appPrefix}/v/`)
-    if (isModelRoute && location.pathname !== defaultModelPathname(appPrefix)) {
-      leave()
+    if (isOtherModel) {
+      go(LANDING_COVERING)
     }
-  }, [location.pathname, appPrefix, leave])
+  }, [isOtherModel, go])
+
+  // The veil lifts once the model being opened has something to show: its
+  // first mesh for a progressive load, ready for the rest. An alert lifts
+  // it too (a failed load says so in a dialog, and the workspace behind it
+  // is where its Reset leads), and so does COVER_LIMIT_MS.
+  useEffect(() => {
+    if (!isCovering || !isOtherModel) {
+      return
+    }
+    const isShowing = isFirstMeshShown || isModelReady
+    if (!isShowing) {
+      hasSeenLoadRef.current = true
+    }
+    if ((hasSeenLoadRef.current && isShowing) || hasAlert) {
+      setLandingStage(LANDING_LEAVING)
+    }
+  }, [isCovering, isOtherModel, isFirstMeshShown, isModelReady, hasAlert, setLandingStage])
+  useEffect(() => {
+    if (!isCovering) {
+      return undefined
+    }
+    const timer = setTimeout(() => setLandingStage(LANDING_LEAVING), COVER_LIMIT_MS)
+    return () => clearTimeout(timer)
+  }, [isCovering, setLandingStage])
+  useEffect(() => () => clearTimeout(sampleTimerRef.current), [])
 
   useEffect(() => {
     if (!isLeaving) {
@@ -216,14 +278,20 @@ function LandingPage({stage}) {
     }
   }, [isLeaving, isMobile, setIsSessionsDrawerOpen, setLandingStage])
 
-  // The sweep runs over the home model only, once it is framed, and stops
-  // as the page leaves so the workspace opens on a still, normal view.
-  const isHomeModel = location.pathname === defaultModelPathname(appPrefix)
+  // The sweep runs over the home model only, once it is framed. It stops
+  // as the veil lifts on that model, easing back so the workspace opens on
+  // a still, normal view; or as the model is replaced, and then at once,
+  // under the closed veil, so the next model is framed from a clean camera.
   useEffect(() => {
     if (isLeaving || !isModelReady || !isHomeModel || !viewer || prefersReducedMotion()) {
       return undefined
     }
-    return startLandingSweep(viewer)
+    const sweep = startLandingSweep(viewer)
+    sweepRef.current = sweep
+    return () => {
+      sweepRef.current = null
+      sweep.stop(useStore.getState().landingStage === LANDING_COVERING)
+    }
   }, [isLeaving, isModelReady, isHomeModel, viewer])
 
   const onSample = (sample) => {
@@ -231,11 +299,20 @@ function LandingPage({stage}) {
     // As the Samples tab does (SampleModels.jsx): the record is not awaited,
     // so the open doesn't wait on the quota round-trip.
     record(model.path.split('#')[0])
-    navigateToModel({pathname: model.path}, navigate)
+    // The veil closes first, with the camera diving at the logo, and the
+    // model is replaced only once it is closed.
+    go(LANDING_COVERING)
+    const open = () => navigateToModel({pathname: model.path}, navigate)
+    if (prefersReducedMotion()) {
+      open()
+    } else {
+      clearTimeout(sampleTimerRef.current)
+      sampleTimerRef.current = setTimeout(open, DIVE_MS)
+    }
   }
 
   const onPrompt = (text) => {
-    leave()
+    go(LANDING_LEAVING)
     setIsBotVisible(true)
     void submitTurn(text)
   }
@@ -266,8 +343,8 @@ function LandingPage({stage}) {
   const shell = theme.palette.secondary
   const gridLine = shell.workspaceEdge
   const fade = {
-    'opacity': isLeaving ? 0 : 1,
-    'transform': isLeaving ? 'translateY(-12px)' : 'none',
+    'opacity': isGoing ? 0 : 1,
+    'transform': isGoing ? 'translateY(-12px)' : 'none',
     'transition': `opacity 250ms ${EASE}, transform 250ms ${EASE}`,
     '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
   }
@@ -299,7 +376,7 @@ function LandingPage({stage}) {
           'position': 'fixed',
           'inset': 0,
           'zIndex': -1,
-          'backgroundColor': alpha(theme.palette.background.default, 1 - MODEL_STRENGTH),
+          'backgroundColor': alpha(theme.palette.background.default, isCovering ? 1 : 1 - MODEL_STRENGTH),
           // The sheet grid, on its own layer so it can be fainter than the
           // edge token it is drawn in.
           '&::before': {
@@ -313,11 +390,29 @@ function LandingPage({stage}) {
             backgroundSize: `${GRID_PX}px ${GRID_PX}px`,
           },
           'opacity': isLeaving ? 0 : 1,
-          'transition': `opacity ${TWEEN_MS}ms ${EASE}`,
+          'transition': `opacity ${REVEAL_MS}ms ${EASE}, background-color ${DIVE_MS}ms ${EASE}`,
           '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
         }}
         data-testid='Landing-Veil'
       />
+      {isCovering && (
+        <Box
+          sx={{
+            'position': 'fixed',
+            'inset': 0,
+            'display': 'flex',
+            'alignItems': 'center',
+            'justifyContent': 'center',
+            'color': theme.palette.primary.sceneHighlight,
+            // Not for a model that is there within a moment.
+            'animation': `landingBusy 300ms ${EASE} ${BUSY_DELAY_MS}ms both`,
+            '@keyframes landingBusy': {from: {opacity: 0}},
+          }}
+          data-testid='Landing-Busy'
+        >
+          <CircularProgress color='inherit'/>
+        </Box>
+      )}
       <LandingTopBar isMobile={isMobile} sx={fade}/>
       <Stack
         alignItems='center'
@@ -335,7 +430,7 @@ function LandingPage({stage}) {
         <PromptBox
           boxRef={promptRef}
           isDragActive={isDragActive}
-          isLeaving={isLeaving}
+          isLeaving={isGoing}
           tween={tween}
           onPrompt={onPrompt}
         />

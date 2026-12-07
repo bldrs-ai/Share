@@ -81,8 +81,17 @@ export const LANDING_SHOWN = 'shown'
 
 
 /**
- * A model was opened or a prompt sent: the landing page fades while its
- * prompt box moves to the bld chip and the shell's chrome comes in.
+ * Another model is opening from the landing page: its veil closes over
+ * the canvas and stays closed until the new model has something to show,
+ * so the swap of models is never seen.
+ */
+export const LANDING_COVERING = 'covering'
+
+
+/**
+ * The workspace is coming in: the veil lifts off the model while the
+ * shell's chrome fades in. A prompt sent from the page comes straight
+ * here, since its model is already on screen.
  */
 export const LANDING_LEAVING = 'leaving'
 

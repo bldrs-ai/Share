@@ -49,6 +49,17 @@ const HALF_TURN_DEG = 180
 const DEG = Math.PI / HALF_TURN_DEG
 
 
+/**
+ * The dive as another model opens: the camera rushes in to this fraction
+ * of the framed distance while the veil closes over it.
+ */
+const DIVE_TO = 0.3
+
+
+/** The dive's length, in ms: the veil's own closing time. */
+export const DIVE_MS = 420
+
+
 const HALF = 0.5
 const MS_PER_S = 1000
 
@@ -91,13 +102,17 @@ export function sweepPose(elapsedMs, framedDistance, fovDeg) {
  * Start the sweep on a viewer whose model is framed.
  *
  * @param {object} viewer the page's viewer
- * @return {Function} stop: ends the sweep and eases the camera back to the
- *   model's framing with no offset, so the workspace opens on a normal view
+ * @return {{stop: Function, dive: Function}} `stop(isImmediate)` ends the
+ *   sweep and puts the camera back on the model's framing with no offset:
+ *   eased, so a workspace on this model opens on a normal view, or at once
+ *   when another model is about to be framed under the closed veil.
+ *   `dive()` turns the move in into a rush at the model, for the moment the
+ *   veil closes.
  */
 export function startLandingSweep(viewer) {
   const controls = viewer?.context?.getCameraControls?.()
   if (!controls) {
-    return noop
+    return {stop: noop, dive: noop}
   }
   // The end values, not the current ones: the load's own framing tween may
   // still be in flight when the model reports ready.
@@ -109,11 +124,18 @@ export function startLandingSweep(viewer) {
   let frame = 0
   let last = null
   let elapsed = 0
+  let dive = null
   const tick = (now) => {
     const dt = last === null ? 0 : now - last
     last = now
     elapsed += dt
-    const {distance, offsetY} = sweepPose(elapsed, framedDistance, fovDeg)
+    const pose = sweepPose(elapsed, framedDistance, fovDeg)
+    let {distance} = pose
+    if (dive !== null) {
+      const k = easeInOut((now - dive.at) / DIVE_MS)
+      distance = dive.from + (((framedDistance * DIVE_TO) - dive.from) * k)
+    }
+    const offsetY = pose.offsetY
     const move = () => {
       controls.dollyTo(distance, false)
       controls.setFocalOffset(0, offsetY, 0, false)
@@ -135,10 +157,17 @@ export function startLandingSweep(viewer) {
     frame = requestAnimationFrame(tick)
   }
   frame = requestAnimationFrame(tick)
-  return () => {
-    cancelAnimationFrame(frame)
-    controls.dollyTo(framedDistance, true)
-    controls.setFocalOffset(0, 0, 0, true)
-    requestPaint()
+  return {
+    stop: (isImmediate = false) => {
+      cancelAnimationFrame(frame)
+      controls.dollyTo(framedDistance, !isImmediate)
+      controls.setFocalOffset(0, 0, 0, !isImmediate)
+      requestPaint()
+    },
+    dive: () => {
+      if (dive === null) {
+        dive = {at: performance.now(), from: sweepPose(elapsed, framedDistance, fovDeg).distance}
+      }
+    },
   }
 }
