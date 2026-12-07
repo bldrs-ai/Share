@@ -247,6 +247,18 @@ describe('search/SearchIndex', () => {
       expect(index.search('d', {prefix: true})).toEqual([123])
     })
 
+    // Break-it: look the prefixes up before the exact keys, and the
+    // wallpaper (a name that starts with 'wall') comes before the wall (a
+    // type whose stem is 'wall').
+    it('lists an exact match in one table before a prefix match in another', () => {
+      const other = new SearchIndex()
+      other.indexElement(model, makeElt({expressID: 1, type: 'IFCPROJECT', children: [
+        makeElt({expressID: 61, type: 'IFCCOVERING', Name: {value: 'Wallpaper'}}),
+        makeElt({expressID: 60, type: 'IFCWALL'}),
+      ]}))
+      expect(other.search('wall', {prefix: true})).toEqual([60, 61])
+    })
+
     it('matches nothing on an empty query', () => {
       expect(index.search('', {prefix: true})).toEqual([])
     })
