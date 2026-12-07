@@ -204,7 +204,36 @@ Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 trian
      writes only while its run is current. A tree built for an edit's new
      geometry later is handed no callback and is not the load's.
 
-8. **Engine source lines** — an engine-worker load (engine-worker.md
+8. **Source line** — where the model's bytes came from
+   (`loadProgress.js#sourceLine`, written through `LoadReporter#source`).
+   It never says "OPFS" (#2508): the browser storage the copies live in is
+   "this browser's storage", "cache" or "cached copy" on every line a
+   person reads, while code, comments and these docs keep the API's name.
+   One line per load; a GLB cache hit, known only once the model line is
+   reported (a GitHub hit before the source line, every other kind after
+   its bytes are hashed), rewrites it in place with the cached GLB's size
+   (`LoadReporter#modelInfo`), so the model line names only the model, its
+   format and its size:
+
+   | Origin | First load or miss | GLB cache hit |
+   | --- | --- | --- |
+   | GitHub, read from this browser's copy | `Source: cache HIT (GitHub content unchanged)` | `Source: cached GLB 1.3 MB (GitHub content unchanged)` |
+   | GitHub, downloaded | `Source: network download (GitHub), cached in this browser` | `Source: cached GLB 1.3 MB (GitHub content unchanged)` |
+   | A local or Drive file (an upload) | `Source: this browser's storage (uploaded file)` | `Source: cached GLB 1.3 MB (uploaded file)` |
+   | A hosted model or a web link | none (the storage worker decides hit or miss and doesn't say) | `Source: cached GLB 1.3 MB` |
+
+   A GitHub hit always says the content is unchanged: the artifact is keyed
+   by the upstream sha the loader just read (`sourceCacheKey.js`). An
+   artifact that predates the source-size stamp has no source size, so its
+   model line reads `Model: Momentum.ifc — IFC (source size not recorded)`.
+   Before #2508 the model line carried the GLB, `Momentum.ifc — IFC, 5.6 MB
+   (cached GLB 1.3 MB)`, beside `Source: OPFS cache HIT (GitHub content
+   unchanged)`. A cached copy found unusable adds `Source: cached copy was
+   truncated — evicted, re-fetching from network` or `Source: cached copy
+   was a stale Git LFS pointer — evicted, re-fetching from network`. The
+   line names no file, so Sentry's copy is the same text.
+
+9. **Engine source lines** — an engine-worker load (engine-worker.md
    §5.6, §7) adds up to three lines after its stages, each a fact about how
    the engine read its source, never the file's name or path:
    - `Engine source: <buffered|windowed> (<why>)` — the source policy's
@@ -226,8 +255,12 @@ Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 trian
      buffered instead. Absent from a worker bundle older than the
      policy. MB here is MiB, as on the lines below.
    - `Engine source I/O: <store> …, N reads, M MB, Ts` — only after a
-     windowed open: the store it pages through (sync access handle, or the
-     Blob store and why) and its read counts (`sourceIoLine`).
+     windowed open: the store it pages through (`sync access handle`, or the
+     Blob store and why, e.g. `not a file in this browser's storage`) and
+     its read counts (`sourceIoLine`). Until #2508 these read `OPFS sync
+     access handle`, `not an OPFS file` and `OPFS lookup failed`; the
+     source-mode bench (`tools/bench/sourceModes/lib.mjs#storeKindOf`)
+     reads both.
    - `Engine index: …` — where the index came from (a sidecar, or the
      parse) and whether the parse saved one (`indexLine`). The size is
      followed by the sidecar's source digest, `sha256` (conway's native
@@ -259,7 +292,7 @@ Every format gets the format-independent core; richer formats add layers:
 | Convert / fixup stages | as they occur | as they occur | as they occur |
 
 A GLB cache hit is a GLB load from then on: `Reading model data` (the
-artifact out of OPFS, on a local or Drive source; a GitHub hit reads it
+artifact out of OPFS, named on the Source line as `cached GLB <size>`, on a local or Drive source; a GitHub hit reads it
 under `Buffering model bytes`), then `Parsing model data` (the container's
 inflate and GLTFLoader's parse), then `Applying model fixups` (hydrating the
 batched model). Before Share#2101 the parse had no line of its own, so its

@@ -767,7 +767,8 @@ export function sourceIoLine(source) {
   if (!source || source.kind === 'resident') {
     return undefined
   }
-  let via = 'OPFS sync access handle'
+  // The report names the handle, not OPFS: its readers are people (#2508).
+  let via = 'sync access handle'
   if (source.kind !== 'syncHandle') {
     const notes = []
     if (source.fallbackReason) {
