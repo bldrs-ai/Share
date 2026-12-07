@@ -58,6 +58,16 @@ async function expectWorkspace(page: Page, isMobile: boolean) {
 }
 
 
+/**
+ * @param page Playwright page
+ * @return Whether the first-visit cookie has been set
+ */
+async function hasVisitedCookie(page: Page): Promise<boolean> {
+  const cookies = await page.context().cookies()
+  return cookies.some((cookie) => cookie.name === 'isFirstTime')
+}
+
+
 describeMobileAndDesktop('Landing (?feature=shell2)', ({isMobile}) => {
   test.beforeEach(async ({page}) => {
     await homepageSetup(page)
@@ -123,6 +133,35 @@ describeMobileAndDesktop('Landing (?feature=shell2)', ({isMobile}) => {
       await expect(page.getByTestId('SessionsDrawer-Session')).toHaveCount(1)
     }
     await expect(page).toHaveURL(/\/share\/v\/p\/index\.ifc/)
+  })
+
+  // Every other test here is a returning visitor. A first-time one has no
+  // `isFirstTime` cookie, so the store starts with About open, and the page
+  // is where About must not open (§2.9, "Other rules"). When the page closed
+  // it after it had mounted open, the dialog's invisible root stayed over
+  // the whole screen and took every click.
+  test('a first visit can use the page: About does not open over it and waits for a model link', async ({page}) => {
+    await page.goto(`/${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await expect(page.getByTestId('Landing')).toBeVisible()
+    await expect(page.getByTestId('cadview-dropzone'))
+      .toHaveAttribute('data-model-ready', 'true', {timeout: MODEL_TIMEOUT_MS})
+    await expect(page.locator('.MuiDialog-root')).toHaveCount(0)
+    expect(page.url()).not.toContain('about:')
+    // A real pointer click: it times out if anything lies over the box.
+    const input = page.getByTestId('Landing-PromptInput')
+    await input.click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('Hello')
+    await expect(input).toHaveValue('Hello')
+    await input.fill('')
+    // About has not been seen, so the visit is still a first one.
+    expect(await hasVisitedCookie(page)).toBe(false)
+    await page.getByTestId('Landing-Sample-Momentum').click()
+    await expectWorkspace(page, isMobile)
+    // The next visit that opens on a model is greeted by About.
+    await page.goto(`/share/v/p/index.ifc${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByTestId('Landing')).toHaveCount(0)
   })
 
   test('a link to a model shows no landing page', async ({page}) => {
