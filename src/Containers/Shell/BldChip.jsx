@@ -59,8 +59,9 @@ export const BLD_USAGE_TITLE = 'AI credits'
  *   for, counted by nothing). The used-up state stays inside the chip: a
  *   full track in the theme's error colour (a low one in its warning
  *   colour), the words in the tooltip and the card. The model button's
- *   dropdown is BotSettings unchanged: the model choice (the Pro menu, or
- *   the free models switch) and the key, applied on its OK. Hosted with the
+ *   dropdown is BotSettings as the shell hosts it (`isHosted`, #2509:
+ *   controls first, background on linked pages): the model choice (the Pro
+ *   menu, or the free models switch) and the key, applied on its OK. Hosted with the
  *   chat's `isHosted`, BotChat leaves its own meter out on a desktop, so it
  *   is shown once. A phone's chip is the button alone; the sheet's BotChat
  *   keeps its meter.
@@ -263,6 +264,7 @@ function OpenChipTools() {
           modelChoice={modelChoice}
           onModelChoiceChange={assistModelChoice.set}
           isPro={isPro}
+          isHosted
           onClose={() => setIsSettingsOpen(false)}
         />
       </BarDropdown>
