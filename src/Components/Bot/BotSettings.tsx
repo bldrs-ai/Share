@@ -1,6 +1,6 @@
 import React, {ChangeEvent, ReactElement, useEffect, useState} from 'react'
 import {
-  Box, Button, FormControlLabel, InputBase, ListItemText, MenuItem, Switch, TextField, Typography,
+  Box, Button, FormControlLabel, InputBase, Link, ListItemText, MenuItem, Switch, TextField, Typography,
 } from '@mui/material'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
 import {DEFAULT_MODEL_CHOICE, loadAssistCatalogue} from './assistModelChoice'
@@ -22,12 +22,23 @@ import {DEFAULT_MODEL_CHOICE, loadAssistCatalogue} from './assistModelChoice'
  *
  * Both are applied on OK.
  *
+ * Hosted by the new shell (`isHosted`: the chat's gear and the bld chip's
+ * model button, design/new/interface-shell.md §8 "Polish: bld settings",
+ * #2509) the panel is controls first: the model choice, the free-models
+ * switch and the key, each with one short line, and the background (how
+ * prices and credits work, what is listed and why, free versus paid, what
+ * providers keep, how a key is kept) on two pages linked in a new tab: the
+ * pricing page and the assistant's models page
+ * (`marketing/src/app/help/assistant-models/page.tsx`). The one thing a
+ * person must read before acting, that free providers may log or train on
+ * prompts, stays beside the switch. The old shell's panel keeps its text.
+ *
  * @param props
  * @return The settings panel
  */
 export default function BotSettings({
   apiKey, onApiKeyChange, onClose, modelChoice = DEFAULT_MODEL_CHOICE, onModelChoiceChange, isPro = false,
-  loadCatalogue = loadAssistCatalogue,
+  loadCatalogue = loadAssistCatalogue, isHosted = false,
 }: BotSettingsProps): ReactElement {
   const [localApiKey, setLocalApiKey] = useState<string>(apiKey)
   const [isEditing, setIsEditing] = useState<boolean>(false)
@@ -45,6 +56,23 @@ export default function BotSettings({
     onApiKeyChange(localApiKey.trim())
     onModelChoiceChange?.({freeModels, model: model === '' ? null : model})
     onClose()
+  }
+
+  if (isHosted) {
+    return (
+      <HostedSettings
+        hasKey={hasKey}
+        showPicker={showPicker}
+        catalogue={catalogue}
+        model={model}
+        onModelChange={setModel}
+        freeModels={freeModels}
+        onFreeModelsChange={setFreeModels}
+        apiKey={localApiKey}
+        onApiKeyChange={setLocalApiKey}
+        onSave={handleSave}
+      />
+    )
   }
 
   return (
@@ -173,7 +201,7 @@ export const FREE_MODELS_DISCLOSURE =
  * @param props
  * @return the menu and its caption
  */
-function ModelMenu({catalogue, value, disabled, onChange}: ModelMenuProps): ReactElement {
+function ModelMenu({catalogue, value, disabled, onChange, isHosted = false}: ModelMenuProps): ReactElement {
   const models = (catalogue.value?.models ?? []).filter((m) => m.tiers.includes('pro') && m.id !== catalogue.value?.default)
   const known = value === '' || models.some((m) => m.id === value)
   return (
@@ -188,7 +216,9 @@ function ModelMenu({catalogue, value, disabled, onChange}: ModelMenuProps): Reac
         onChange={(event) => onChange(event.target.value)}
         SelectProps={{MenuProps: {PaperProps: {sx: {maxHeight: MENU_MAX_HEIGHT}}}}}
         inputProps={{'data-testid': 'BotSettings-ModelSelect'}}
-        helperText={disabled ? 'Free models are on, so this choice waits until you turn them off.' : undefined}
+        helperText={disabled ?
+          (isHosted ? HOSTED_TEXT.modelOff : 'Free models are on, so this choice waits until you turn them off.') :
+          undefined}
       >
         <MenuItem value=''>
           <ListItemText primary={`Default: ${DEFAULT_MODEL_LABEL}`} secondary='Bldrs&apos; pick, with two fallbacks'/>
@@ -204,10 +234,170 @@ function ModelMenu({catalogue, value, disabled, onChange}: ModelMenuProps): Reac
           </MenuItem>
         ))}
       </TextField>
-      <Typography variant='caption' sx={{color: 'text.secondary'}} data-testid='BotSettings-ModelNote'>
-        {catalogue.status === 'loading' ? 'Loading models…' : catalogueNote(catalogue.value)}
-      </Typography>
+      {isHosted ? (
+        // Hosted, the list's caption appears only when there is something to
+        // say: the prices' units are on each option, and why the list is
+        // what it is is on the models page.
+        (catalogue.status === 'loading' || !isLiveCatalogue(catalogue.value)) && (
+          <Typography variant='caption' sx={{color: 'text.secondary'}} data-testid='BotSettings-ModelNote'>
+            {catalogue.status === 'loading' ? 'Loading models…' : HOSTED_TEXT.catalogueFallback}
+          </Typography>
+        )
+      ) : (
+        <Typography variant='caption' sx={{color: 'text.secondary'}} data-testid='BotSettings-ModelNote'>
+          {catalogue.status === 'loading' ? 'Loading models…' : catalogueNote(catalogue.value)}
+        </Typography>
+      )}
     </>
+  )
+}
+
+
+/**
+ * @param value the relay's catalogue, or null when it couldn't be read
+ * @return whether it is the relay's live list
+ */
+function isLiveCatalogue(value: Catalogue | null): boolean {
+  return Boolean(value) && value?.source === 'live'
+}
+
+
+/** Where the hosted panel's background links go: same-origin pages, opened in a new tab. */
+export const PRICING_HREF = '/pricing/'
+export const ASSISTANT_MODELS_HREF = '/help/assistant-models/'
+
+
+/**
+ * The hosted panel's words (#2509): one short line per control, at most.
+ * What these leave out is on the pages the panel links to.
+ */
+export const HOSTED_TEXT = {
+  modelOff: 'Off while free models are on',
+  proHint: (label: string) => `${label}. Pro adds a choice of models.`,
+  byokNote: (label: string) => `Your key answers with ${label}. Clear it to choose.`,
+  freeWarning: 'Free providers may log or train on prompts: nothing sensitive.',
+  keyLabel: 'OpenRouter API key',
+  keyPlaceholder: 'Paste a key (optional)',
+  keyHelp: 'Optional. Kept in this tab until you reload.',
+  catalogueFallback: 'Full list unavailable, so standard models only.',
+  pricingLink: 'Pricing and credits',
+  modelsLink: 'About the models and keys',
+}
+
+
+/**
+ * The panel as the new shell hosts it: controls first (BotSettings, #2509).
+ * The model choice and the switch sit in one group, so a menu greyed out by
+ * the switch reads as its consequence without a sentence saying so.
+ *
+ * @param props
+ * @return the hosted panel
+ */
+function HostedSettings({
+  hasKey, showPicker, catalogue, model, onModelChange, freeModels, onFreeModelsChange, apiKey, onApiKeyChange,
+  onSave,
+}: HostedSettingsProps): ReactElement {
+  const [isEditing, setIsEditing] = useState<boolean>(false)
+  const help = {variant: 'caption', sx: {color: 'text.secondary'}} as const
+  const heading = {variant: 'subtitle2', sx: {fontWeight: 600}} as const
+  return (
+    <Box sx={{display: 'flex', flexDirection: 'column', gap: 2}} data-testid='BotSettings'>
+      <Box sx={{display: 'flex', flexDirection: 'column', gap: 1}} role='group' aria-labelledby='bot-model-heading'
+        data-testid='BotSettings-Model'
+      >
+        <Typography {...heading} component='h3' id='bot-model-heading'>Model</Typography>
+        {hasKey ? (
+          <Typography {...help} data-testid='BotSettings-ModelByokNote'>
+            {HOSTED_TEXT.byokNote(DEFAULT_MODEL_LABEL)}
+          </Typography>
+        ) : (
+          <>
+            {showPicker ? (
+              <ModelMenu catalogue={catalogue} value={model} disabled={freeModels} onChange={onModelChange} isHosted/>
+            ) : (
+              <Typography {...help} data-testid='BotSettings-ProHint'>
+                {HOSTED_TEXT.proHint(DEFAULT_MODEL_LABEL)}
+              </Typography>
+            )}
+            <Box sx={{display: 'flex', flexDirection: 'column'}}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size='small'
+                    checked={freeModels}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => onFreeModelsChange(event.target.checked)}
+                    inputProps={{
+                      'aria-describedby': 'bot-free-models-note',
+                      'data-testid': 'BotSettings-FreeModelsSwitch',
+                    }}
+                  />
+                }
+                label='Free models (experimental)'
+              />
+              <Typography {...help} id='bot-free-models-note' data-testid='BotSettings-FreeModelsWarning'>
+                {HOSTED_TEXT.freeWarning}
+              </Typography>
+            </Box>
+          </>
+        )}
+      </Box>
+      <Box sx={{display: 'flex', flexDirection: 'column', gap: 1}}>
+        <Typography {...heading} component='label' htmlFor='bot-openrouter-api-key'>
+          {HOSTED_TEXT.keyLabel}
+        </Typography>
+        <TextField
+          fullWidth
+          size='small'
+          type={isEditing ? 'text' : 'password'}
+          value={apiKey}
+          placeholder={HOSTED_TEXT.keyPlaceholder}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onApiKeyChange(event.target.value)}
+          onFocus={() => setIsEditing(true)}
+          onBlur={() => setIsEditing(false)}
+          helperText={HOSTED_TEXT.keyHelp}
+          FormHelperTextProps={{id: 'bot-openrouter-api-key-note', sx: {mx: 0}}}
+          inputProps={{
+            'data-testid': 'BotSettings-ApiKeyInput',
+            'id': 'bot-openrouter-api-key',
+            'aria-describedby': 'bot-openrouter-api-key-note',
+          }}
+        />
+      </Box>
+      <Box sx={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1}}>
+        <Box sx={{display: 'flex', flexDirection: 'column', gap: 0.5}} data-testid='BotSettings-Links'>
+          <BackgroundLink href={ASSISTANT_MODELS_HREF} testId='BotSettings-ModelsLink'>
+            {HOSTED_TEXT.modelsLink}
+          </BackgroundLink>
+          <BackgroundLink href={PRICING_HREF} testId='BotSettings-PricingLink'>
+            {HOSTED_TEXT.pricingLink}
+          </BackgroundLink>
+        </Box>
+        <Button variant='contained' onClick={onSave} data-testid='BotSettings-OkButton'>OK</Button>
+      </Box>
+    </Box>
+  )
+}
+
+
+/**
+ * A link to a background page, in a new tab: the chat and its model stay
+ * as they are. `noopener noreferrer`, as for any new-tab link.
+ *
+ * @param props
+ * @return the link
+ */
+function BackgroundLink({href, testId, children}: {href: string, testId: string, children: string}): ReactElement {
+  return (
+    <Link
+      href={href}
+      target='_blank'
+      rel='noopener noreferrer'
+      variant='caption'
+      underline='hover'
+      data-testid={testId}
+    >
+      {children}
+    </Link>
   )
 }
 
@@ -315,6 +505,21 @@ interface ModelMenuProps {
   value: string
   disabled: boolean
   onChange: (value: string) => void
+  /** Hosted by the new shell: the shorter words (HOSTED_TEXT). */
+  isHosted?: boolean
+}
+
+interface HostedSettingsProps {
+  hasKey: boolean
+  showPicker: boolean
+  catalogue: CatalogueState
+  model: string
+  onModelChange: (value: string) => void
+  freeModels: boolean
+  onFreeModelsChange: (value: boolean) => void
+  apiKey: string
+  onApiKeyChange: (value: string) => void
+  onSave: () => void
 }
 
 interface ModelChoice {
@@ -333,4 +538,6 @@ type BotSettingsProps = {
   isPro?: boolean
   /** For tests: the catalogue loader. */
   loadCatalogue?: () => Promise<Catalogue | null>
+  /** Hosted by the new shell: controls first, background on linked pages (#2509). */
+  isHosted?: boolean
 }

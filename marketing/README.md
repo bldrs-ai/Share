@@ -18,6 +18,8 @@ homepage IFC model at `/share/v/p/index.ifc` and must not be claimed here.
 | `/services` | `src/app/services/page.tsx` |
 | `/privacy` | `src/app/privacy/page.tsx` |
 | `/tos` | `src/app/tos/page.tsx` |
+| `/help/native-cad-files` | `src/app/help/native-cad-files/page.tsx` — linked from the viewer's native-CAD alert |
+| `/help/assistant-models` | `src/app/help/assistant-models/page.tsx` — linked from the assistant's settings (Share#2509) |
 | `/blog` | `src/app/blog/page.tsx` — auto-listed from `content/blog/*.mdx` |
 | `/blog/<slug>` | `src/app/blog/[slug]/page.tsx` |
 | `/sitemap.xml` | `src/app/sitemap.ts` |
