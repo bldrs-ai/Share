@@ -205,8 +205,17 @@ on 2026-12-06 and 12-07 the six shards' jobs averaged 12.1 min (10.5 to
 15.1), 13 of the 42 took 13 min or more, and one was cancelled at the
 15-minute limit with its tests passing. The plan was already balanced
 (every shard planned at 21.9 test-minutes on fresh timings), so the fix
-was a seventh shard, not a refresh: 18.8 planned test-minutes each, about
-a minute and a half less wall time per shard. When the shards approach
+was a seventh shard, not a refresh: 18.8 planned test-minutes each. The
+first two seven-shard runs (2026-12-07) averaged 10.7 min per shard job
+(9.5 to 12.9), about a minute and a half under six. Shard 1 was the
+slowest in both, at 12.9 and 12.6 min: on main's run its tests took 23.4
+test-minutes against the 18.8 planned, while the other six ran at or
+under their plan (17.5 to 18.2). The excess is in its paint-heavy tests
+(`hoverOverlay.spec.ts`, `debugPanels.spec.ts`), which ran up to 15 s
+longer each than their medians from the six-shard runs. They now share a
+machine; whether that is the cause was not established. If shard 1 stays
+there, refresh the timings from seven-shard runs (below) before adding a
+shard, so the plan sees those tests at their new cost. When the shards approach
 the limit again on a balanced plan, add another the same way (the matrix,
 the job name and `--of` in `test-flows.yml`). We
 once believed the org capped CI at 4 concurrent runners; that is not
