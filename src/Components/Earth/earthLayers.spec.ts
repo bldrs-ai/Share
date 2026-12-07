@@ -32,8 +32,9 @@ const TEST_TIMEOUT_MS = 60_000
  * Serve the stand-in guest page, then open the model with the Earth on.
  *
  * @param page
+ * @param features the `?feature=` list
  */
-async function openLocatedModel(page: Page) {
+async function openLocatedModel(page: Page, features = 'earth') {
   test.setTimeout(TEST_TIMEOUT_MS)
   await homepageSetup(page)
   await setIsReturningUser(page.context())
@@ -49,7 +50,7 @@ async function openLocatedModel(page: Page) {
         credits: [{text: ${JSON.stringify(OSM_CREDIT)}, href: 'https://www.openstreetmap.org/copyright'}]}, host)
     </script>`,
   }))
-  await page.goto(`${MODEL}?feature=earth`)
+  await page.goto(`${MODEL}?feature=${features}`)
   await waitForModelReady(page)
 }
 
@@ -99,6 +100,19 @@ describeMobileAndDesktop('View 310: Earth layers control', () => {
     await waitForModelReady(page)
     await expect(page.getByTestId('control-button-layers')).toBeVisible()
     await expect(page.getByTestId('earth-layers-badge').locator('.MuiBadge-badge')).toHaveClass(/MuiBadge-invisible/)
+  })
+
+  // The new shell (interface-200) hosts the same control and credits in its
+  // own bars (TopBar2, BottomBar2).
+  test('under the new shell, Layers and the credits are in its bars, and hide the map', async ({page}) => {
+    await openLocatedModel(page, 'earth,shell2')
+    const button = page.getByTestId('TopBar2').getByTestId('control-button-layers')
+    await expect(button).toBeVisible()
+    await expect(page.getByTestId('BottomBar2').getByTestId('earth-credits')).toContainText(OSM_CREDIT)
+    await button.click()
+    await page.getByTestId('earth-layer-switch').click()
+    await expect.poll(() => earthOf(page)).toMatchObject({available: true, shown: false, isPassOn: false})
+    await expect(page.getByTestId('earth-credits')).toHaveCount(0)
   })
 
   test('without the flag, no Layers button', async ({page}) => {

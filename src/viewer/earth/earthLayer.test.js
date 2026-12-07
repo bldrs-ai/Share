@@ -16,7 +16,7 @@ jest.mock('../three/renderDemand', () => ({
 }))
 // The guest page is a cross-origin iframe; its host is checked against
 // celestiary's example host in the browser, not here.
-const mockHost = {setCamera: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn()}
+const mockHost = {setCamera: jest.fn(), setPaused: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn()}
 const mockCreateHost = jest.fn(() => mockHost)
 jest.mock('./cesiumGuestHost', () => ({
   createCesiumGuestHost: (opts) => mockCreateHost(opts),
@@ -94,8 +94,11 @@ describe('viewer/earth/earthLayer', () => {
     const layer = earthLayerFor(fakeViewer(), locatedModel(), {shown: false, onCredits})
     expect(layer.shown).toBe(false)
     expect(layer.pass.enabled).toBe(false)
+    // Hidden from the start: the guest is sent no views.
+    expect(mockHost.setPaused).toHaveBeenLastCalledWith(true)
     layer.setShown(true)
     expect(layer.pass.enabled).toBe(true)
+    expect(mockHost.setPaused).toHaveBeenLastCalledWith(false)
     expect(mockRequestPaint).toHaveBeenCalled()
     const credits = [{text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright'}]
     mockCreateHost.mock.calls[0][0].onCredits(credits)

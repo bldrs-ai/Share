@@ -18,8 +18,9 @@ import {EarthPass} from './earthPass'
  * grounds it (ShareViewer#groundModel, at a load's end and at an attach of a
  * filled root), and loses it at detach. The layers control
  * (Components/Earth/EarthControl.jsx) hides and shows it through
- * ShareViewer#setEarthShown, which only switches the pass off: a hidden layer
- * posts the guest no views, so it draws nothing and fetches no tiles.
+ * ShareViewer#setEarthShown, which switches the pass off and pauses the
+ * host: a hidden layer posts the guest no views, so it draws nothing and
+ * fetches no tiles.
  *
  * Tiles are OpenStreetMap's (`tiles=open`) for everyone for now; ion's terrain
  * for signed-in users (`tiles=ion`) comes with the toggle.
@@ -67,6 +68,7 @@ export class EarthLayer {
     })
     this.pass = new EarthPass(this.host, viewer.context.getCamera(), () => this.worldToEcefNow())
     this.pass.enabled = shown
+    this.host.setPaused(!shown)
     this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
     requestPaint()
   }
@@ -79,13 +81,16 @@ export class EarthLayer {
 
 
   /**
-   * Draw the Earth or not. Hidden, the pass is skipped, so no views go to
-   * the guest: it keeps its page and tiles, and comes back at once.
+   * Draw the Earth or not. Hidden, the pass is skipped and the host paused
+   * (cesiumGuestHost.js `setPaused`), so no views go to the guest, even
+   * while its tiles load, and its frames ask for no paints: it goes idle,
+   * keeping its page and tiles, and comes back at once.
    *
    * @param {boolean} shown
    */
   setShown(shown) {
     this.pass.enabled = shown
+    this.host.setPaused(!shown)
     requestPaint()
   }
 

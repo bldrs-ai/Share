@@ -8,9 +8,11 @@ import useEarthState from './useEarthState'
  * tile policy (and every other provider's terms) asks for its attribution
  * on the map itself, not only behind a button.
  *
+ * @property {object} [sx] placement over the default's, for a bar whose
+ *   ends differ (BottomBar2 insets it)
  * @return {?ReactElement}
  */
-export default function EarthCredits() {
+export default function EarthCredits({sx = {}}) {
   const {state} = useEarthState()
   if (!state.available || !state.shown || state.credits.length === 0) {
     return null
@@ -21,12 +23,14 @@ export default function EarthCredits() {
       noWrap
       data-testid='earth-credits'
       title={state.credits.map((credit) => credit?.text).filter(Boolean).join(' · ')}
-      // Just above the bottom bar's right end (BottomBar.jsx is its
-      // positioned parent), on one line cut short: the bar's own controls
-      // keep their room and its height on a phone.
+      // Just above the bottom bar's right end (BottomBar.jsx, or the new
+      // shell's BottomBar2, is its positioned parent), on one line cut
+      // short: the bar's own controls keep their room and its height on a
+      // phone.
       sx={{
         position: 'absolute', right: 0, bottom: '100%',
         pointerEvents: 'auto', opacity: 0.8, display: 'block', maxWidth: {xs: '80vw', sm: '40vw'},
+        ...sx,
       }}
     >
       {state.credits.map((credit, i) => (

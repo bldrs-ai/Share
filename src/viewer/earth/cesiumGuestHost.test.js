@@ -1,14 +1,20 @@
+import {Matrix4, PerspectiveCamera} from 'three'
 import {createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
 
 
 // The receiver is portal-netgl's; here only the messages it hands on matter.
 let mockReceiverOpts = null
+let mockReceiver = null
 jest.mock('@pablo-mayrgundter/portal-netgl/core', () => ({
   iframeTransport: () => ({}),
   reprojection: () => null,
   makeNetGLHostReceiver: (opts) => {
     mockReceiverOpts = opts
-    return {ready: false, hasFrame: false, onFrame: () => {}, post: () => {}, drain: () => false, stop: () => {}}
+    mockReceiver = {ready: false, hasFrame: false, post: jest.fn(), drain: () => false, stop: () => {},
+      onFrame: (fn) => {
+        mockReceiver.frameListener = fn
+      }}
+    return mockReceiver
   },
 }))
 
@@ -17,8 +23,9 @@ jest.mock('@pablo-mayrgundter/portal-netgl/core', () => ({
 function makeHost() {
   const onError = jest.fn()
   const onStatus = jest.fn()
-  const host = createCesiumGuestHost({renderer: {getContext: () => ({})}, onError, onStatus})
-  return {host, onError, onStatus}
+  const onFrame = jest.fn()
+  const host = createCesiumGuestHost({renderer: {getContext: () => ({})}, onError, onStatus, onFrame})
+  return {host, onError, onStatus, onFrame}
 }
 
 
@@ -46,5 +53,27 @@ describe('viewer/earth/cesiumGuestHost', () => {
       expect(onStatus).not.toHaveBeenCalled()
       host.dispose()
     }
+  })
+
+  it('sends no views and asks for no paints while paused, even as the guest loads tiles', () => {
+    const {host, onFrame} = makeHost()
+    mockReceiver.ready = true
+    const camera = new PerspectiveCamera()
+    camera.updateMatrixWorld()
+    const side = 64
+    const view = {size: [side, side], sunDirection: [1, 0, 0]}
+    host.setCamera(camera, new Matrix4(), view)
+    expect(mockReceiver.post).toHaveBeenCalledTimes(1)
+    host.setPaused(true)
+    // The view's frame comes in; then a loading status, which would ask again.
+    mockReceiver.frameListener({viewId: 1})
+    mockReceiverOpts.onControl({type: 'cesium:status', guest: MIN_GUEST_VERSION, tilesLoaded: false})
+    host.setCamera(camera, new Matrix4(), view)
+    expect(onFrame).not.toHaveBeenCalled()
+    expect(mockReceiver.post).toHaveBeenCalledTimes(1)
+    // Resumed: the camera's view goes out again.
+    host.setPaused(false)
+    expect(mockReceiver.post).toHaveBeenCalledTimes(2)
+    host.dispose()
   })
 })

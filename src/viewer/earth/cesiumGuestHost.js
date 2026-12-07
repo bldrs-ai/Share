@@ -97,6 +97,8 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
   let status = null
   let credits = []
   let settleUntil = 0
+  // setPaused's: no views go out, and frames ask for no paints.
+  let paused = false
   let failed = false
   let drainedFrames = 0
   let resolveReady
@@ -160,6 +162,11 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
     if (end.viewId === waiting) {
       waiting = null
     }
+    // Paused (the layer hidden): the frame is kept, but nothing is painted
+    // for it and no view follows it, so the guest goes idle.
+    if (paused) {
+      return
+    }
     onFrame()
     post()
   })
@@ -187,7 +194,7 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
 
   /** Post the camera's view, if none is out and there's a reason to. */
   function post() {
-    if (failed || waiting !== null || !now || !receiver.ready) {
+    if (failed || paused || waiting !== null || !now || !receiver.ready) {
       return
     }
     const loading = status ? !status.tilesLoaded || performance.now() < settleUntil : true
@@ -265,6 +272,22 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
     /** @return {?object} The last day frame drained: the view and projection Cesium drew it with */
     get lastFrame() {
       return lastDay
+    },
+
+    /**
+     * Stop sending views (and asking for paints) while the host doesn't
+     * draw the guest, or start again. The guest renders and fetches tiles
+     * only for views it's sent, so a paused guest goes idle, its page and
+     * tiles kept for when it's resumed. Its status still comes in.
+     *
+     * @param {boolean} isPaused
+     */
+    setPaused(isPaused) {
+      paused = isPaused === true
+      if (!paused) {
+        nowPosted = false
+        post()
+      }
     },
 
     /**
