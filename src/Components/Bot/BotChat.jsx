@@ -659,6 +659,7 @@ export default function BotChat({isHosted = false}) {
           modelChoice={modelChoice}
           onModelChoiceChange={assistModelChoice.set}
           isPro={isPro}
+          isHosted={isHosted}
           onClose={() => setIsSettingsOpen(false)}
         />
       ) : (

@@ -406,6 +406,19 @@ picker. The UI can show the budget as a percentage or as abstract "credits"
      their own terms, rather than promise more than `deny` can. The choice
      is kept per browser in localStorage
      (`src/Components/Bot/assistModelChoice.js`).
+   - **The settings panel under the new shell (#2509).** The owner found
+     the panel all text. Under `?feature=shell2` (`BotSettings`'s
+     `isHosted`) it is controls first: the model choice, the switch with
+     one line beside it, "Free providers may log or train on prompts:
+     nothing sensitive." (the disclosure's clause a person must read before
+     turning it on, and the switch's accessible description), and the key,
+     each with at most one short line. The rest of the disclosure, how
+     credits are charged, the Pro menu's prices and filter, and how a key
+     is kept are on `/help/assistant-models` (the marketing site's
+     `help/assistant-models/page.tsx`), linked from the panel in a new tab
+     beside `/pricing`. The page describes how prices work and states no
+     amount. The old shell's panel keeps the full text
+     (`FREE_MODELS_DISCLOSURE`).
 3. **Overflow.** When the global anonymous spend breaker trips (§7), the
    relay degrades anonymous traffic to the free-models path instead of
    refusing it. An in-tray notice says why ("free assistant busy, switched
