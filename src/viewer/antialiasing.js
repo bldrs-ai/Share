@@ -1,4 +1,4 @@
-import {setTag} from '@sentry/react'
+import {captureException, setTag} from '@sentry/react'
 import {
   AntialiasMode,
   antialiasingOffReason,
@@ -13,6 +13,9 @@ import {requestPaint} from './three/renderDemand'
 export const MultisampleUnavailable = Object.freeze({
   // `MAX_SAMPLES` under 2 (or no renderer): nothing to multisample with.
   NO_SAMPLES: 'noSamples',
+  // The driver wouldn't complete a multisampled framebuffer in the
+  // composer's formats (multisampleRenderPass.js); reported to Sentry.
+  INCOMPLETE: 'incomplete',
 })
 
 
@@ -46,14 +49,21 @@ export class ViewerAntialiasing {
    * @param {Function} [deps.getHoverOverlay] `() => HoverOverlay|null`
    * @param {Function} [deps.paint] asks for a full paint (requestPaint)
    * @param {Function} [deps.tag] `(name, value)`: Sentry's setTag
+   * @param {Function} [deps.report] `(error, context)`: Sentry's captureException
    */
   constructor(postProcessor, {maxSamples = 0, getHoverOverlay = () => null, paint = requestPaint,
-    tag = setTag} = {}) {
+    tag = setTag, report = captureException} = {}) {
     this.postProcessor = postProcessor
     this.getHoverOverlay = getHoverOverlay
     this.paint = paint
     this.tag = tag
+    this.report = report
     this.samples = multisampleSamplesFor(maxSamples)
+    this.unavailable = this.samples > 0 ? null : MultisampleUnavailable.NO_SAMPLES
+    const renderPass = postProcessor?.getRenderPass?.()
+    if (renderPass) {
+      renderPass.onFailed = (error) => this.multisampleFailed_(error)
+    }
     this.setting = {multisample: AntialiasMode.OFF, post: AntialiasMode.OFF}
     this.isAtRest = true
     this.isMultisampleOn = false
@@ -70,7 +80,7 @@ export class ViewerAntialiasing {
    *   this device can multisample
    */
   multisampleUnavailable() {
-    return this.samples > 0 ? null : MultisampleUnavailable.NO_SAMPLES
+    return this.unavailable
   }
 
 
@@ -128,7 +138,7 @@ export class ViewerAntialiasing {
     if (this.isDisposed || !this.postProcessor) {
       return
     }
-    const wantsMultisample = this.setting.multisample !== AntialiasMode.OFF && this.samples > 0
+    const wantsMultisample = this.setting.multisample !== AntialiasMode.OFF && this.unavailable === null
     const multisampleOn = wantsMultisample && isMethodActive(this.setting.multisample, this.isAtRest)
     // Samples follow the mode, not the motion: an At rest target is kept
     // while the camera moves, so a motion cycle allocates nothing.
@@ -154,6 +164,32 @@ export class ViewerAntialiasing {
   }
 
 
+  /**
+   * A multisampled target failed its framebuffer check: the pass already
+   * draws without it. Off for this viewer, the menu row disabled with the
+   * reason, and one Sentry warning, since it means the target's formats
+   * need fixing for this driver.
+   *
+   * @param {Error} error
+   * @private
+   */
+  multisampleFailed_(error) {
+    this.unavailable = MultisampleUnavailable.INCOMPLETE
+    this.samples = 0
+    this.report_()
+    try {
+      this.report?.(error, {
+        level: 'warning',
+        fingerprint: ['antialiasing', 'multisample-incomplete'],
+        tags: {antialiasing_failure: 'multisample-incomplete'},
+      })
+    } catch {
+      // Reporting is best-effort.
+    }
+    this.apply_()
+  }
+
+
   /** @private */
   repaint_() {
     if (this.isDisposed) {
@@ -173,7 +209,7 @@ export class ViewerAntialiasing {
   report_() {
     const reason = antialiasingOffReason()
     const value = reason === null ?
-      `ms:${this.samples > 0 ? this.setting.multisample : 'unavailable'},post:${this.setting.post}` :
+      `ms:${this.unavailable === null ? this.setting.multisample : this.unavailable},post:${this.setting.post}` :
       `off:${reason}`
     try {
       this.tag?.('antialiasing', value)

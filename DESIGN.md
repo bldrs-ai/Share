@@ -156,7 +156,10 @@ multisampling off by default):
   hover overlay's cache blits (which a multisampled input would turn off),
   the Earth pass and Cesium guest host (which refuse one), AO, the outlines
   and the feedback screenshot. A device under 2 samples gets the row
-  disabled with its reason.
+  disabled with its reason; a target whose framebuffer the driver won't
+  complete (checked once, as the hover cache is) is given up for the
+  viewer, the row disabled, and one Sentry warning sent
+  (`antialiasing_failure: multisample-incomplete`).
 - *Edge smoothing* (`CustomPostProcessor#setEdgeSmoothingActive`): SMAA
   (postprocessing's, its lookup tables are data URLs in the package, so no
   fetch) in an `EffectPass` kept last, after tone mapping and the outlines

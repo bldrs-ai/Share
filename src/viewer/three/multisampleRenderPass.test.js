@@ -25,10 +25,13 @@ describe('MultisampleRenderPass (#2525)', () => {
   })
   afterEach(() => renderSpy.mockRestore())
 
-  /** @return {object} the pass, with a recording copy */
-  function build() {
+  /**
+   * @param {Function} [check] the framebuffer check; passes by default
+   * @return {object} the pass, with a recording copy
+   */
+  function build(check = () => {}) {
     const copy = jest.fn()
-    const pass = new MultisampleRenderPass(new Scene(), new Camera(), {copy})
+    const pass = new MultisampleRenderPass(new Scene(), new Camera(), {copy, check})
     return {pass, copy}
   }
 
@@ -106,5 +109,32 @@ describe('MultisampleRenderPass (#2525)', () => {
     pass.render({}, input, null, 0, false)
     expect(renderSpy.mock.calls[0][1]).toBe(input)
     expect(copy).not.toHaveBeenCalled()
+  })
+
+  it('gives up a target the driver won\'t complete, drawing as the RenderPass and saying so once', () => {
+    const error = new Error('incomplete')
+    const check = jest.fn(() => {
+      throw error
+    })
+    const {pass, copy} = build(check)
+    const onFailed = jest.fn()
+    pass.onFailed = onFailed
+    pass.setSamples(4)
+    pass.setActive(true)
+    const input = inputBuffer()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      pass.render({}, input, null, 0, false)
+      pass.render({}, input, null, 0, false)
+    } finally {
+      warn.mockRestore()
+    }
+    expect(onFailed).toHaveBeenCalledTimes(1)
+    expect(onFailed).toHaveBeenCalledWith(error)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(pass.isMultisampling()).toBe(false)
+    expect(pass.target).toBeNull()
+    expect(copy).not.toHaveBeenCalled()
+    expect(renderSpy.mock.calls.map((call) => call[1])).toEqual([input, input])
   })
 })

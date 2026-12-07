@@ -1,6 +1,6 @@
 import {RenderPass} from 'postprocessing'
 import {DepthTexture, NearestFilter, UnsignedShortType, WebGLRenderTarget} from 'three'
-import {blitColorAndDepth} from './hoverOverlay'
+import {blitColorAndDepth, checkCacheComplete} from './hoverOverlay'
 
 
 /**
@@ -34,6 +34,12 @@ import {blitColorAndDepth} from './hoverOverlay'
  * allocated between, so each switch costs nothing but the draw. It is freed
  * only when multisampling is turned off (`setSamples(0)`) or the pass is
  * disposed, and resized only when the composer is.
+ *
+ * **A target the driver won't complete is given up.** The first time a target
+ * is built its framebuffer is checked (as the hover overlay's cache is); if
+ * it is incomplete, the pass frees it, draws as the RenderPass from then on,
+ * and tells `onFailed`, which reports it (antialiasing.js). Without the check
+ * an incomplete target would draw nothing, every frame.
  */
 export class MultisampleRenderPass extends RenderPass {
   /**
@@ -42,10 +48,18 @@ export class MultisampleRenderPass extends RenderPass {
    * @param {object} [options]
    * @param {Function} [options.copy] `(renderer, source, destination)`:
    *   hoverOverlay.js#blitColorAndDepth; a test passes a stand-in
+   * @param {Function} [options.check] `(renderer, target)`, throws when the
+   *   target's framebuffer is incomplete: hoverOverlay.js#checkCacheComplete
    */
-  constructor(scene, camera, {copy = blitColorAndDepth} = {}) {
+  constructor(scene, camera, {copy = blitColorAndDepth, check = checkCacheComplete} = {}) {
     super(scene, camera)
     this.copy = copy
+    this.check = check
+    this.isChecked = false
+    // Set once a target failed its check: never multisample again.
+    this.failure = null
+    // `(error) => void`, once, when a target fails its check.
+    this.onFailed = null
     // Asked for; 0 is off. The target is built on the first active render.
     this.samples = 0
     // Whether this frame should be multisampled (the mode and the motion).
@@ -78,7 +92,7 @@ export class MultisampleRenderPass extends RenderPass {
 
   /** @return {boolean} whether the next render draws multisampled */
   isMultisampling() {
-    return this.active && this.samples > 0
+    return this.active && this.samples > 0 && this.failure === null
   }
 
 
@@ -95,6 +109,19 @@ export class MultisampleRenderPass extends RenderPass {
       return
     }
     const target = this.targetFor_(inputBuffer)
+    if (!this.isChecked) {
+      try {
+        this.check(renderer, target)
+        this.isChecked = true
+      } catch (error) {
+        this.failure = error
+        this.disposeTarget_()
+        console.warn('Multisampling unavailable, drawing without it:', error)
+        this.onFailed?.(error)
+        super.render(renderer, inputBuffer, outputBuffer, deltaTime, stencilTest)
+        return
+      }
+    }
     super.render(renderer, target, outputBuffer, deltaTime, stencilTest)
     // three resolved `target` at the end of that draw (colour, and depth with
     // `resolveDepthBuffer`), so its framebuffer holds one sample per pixel.
@@ -162,6 +189,7 @@ export class MultisampleRenderPass extends RenderPass {
 
   /** @private */
   disposeTarget_() {
+    this.isChecked = false
     if (this.target) {
       this.target.depthTexture?.dispose?.()
       this.target.dispose()

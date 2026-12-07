@@ -32,6 +32,10 @@ function fakePostProcessor() {
     getEdgePass() {
       return this.edge
     },
+    renderPass: {onFailed: null},
+    getRenderPass() {
+      return this.renderPass
+    },
     disposeEdgeSmoothing() {
       if (this.edge) {
         this.edge = null
@@ -51,8 +55,9 @@ function setup({maxSamples = 4} = {}) {
   const overlay = {invalidate: jest.fn()}
   const paint = jest.fn()
   const tag = jest.fn()
-  const aa = new ViewerAntialiasing(pp, {maxSamples, getHoverOverlay: () => overlay, paint, tag})
-  return {aa, pp, overlay, paint, tag}
+  const report = jest.fn()
+  const aa = new ViewerAntialiasing(pp, {maxSamples, getHoverOverlay: () => overlay, paint, tag, report})
+  return {aa, pp, overlay, paint, tag, report}
 }
 
 
@@ -133,7 +138,9 @@ describe('ViewerAntialiasing (#2525)', () => {
     const s = setup()
     s.aa.setSetting({multisample: 'rest', post: 'always'})
     expect(s.tag).toHaveBeenLastCalledWith('antialiasing', 'ms:rest,post:always')
-    expect(setup({maxSamples: 0}).aa.setSetting({multisample: 'always', post: 'off'})).toBeUndefined()
+    const none = setup({maxSamples: 0})
+    none.aa.setSetting({multisample: 'always', post: 'off'})
+    expect(none.tag).toHaveBeenLastCalledWith('antialiasing', 'ms:noSamples,post:off')
     mockFlags.kill = true
     s.aa.setSetting({multisample: 'off', post: 'off'})
     expect(s.tag).toHaveBeenLastCalledWith('antialiasing', 'off:disableAntialiasing')
@@ -145,5 +152,21 @@ describe('ViewerAntialiasing (#2525)', () => {
     s.aa.setSetting({multisample: 'always', post: 'always'})
     expect(s.pp.samples).toBe(0)
     expect(s.paint).not.toHaveBeenCalled()
+  })
+
+  it('turns multisampling off, and reports one warning, when a target fails its framebuffer check', () => {
+    const s = setup()
+    s.aa.setSetting({multisample: 'always', post: 'off'})
+    const error = new Error('incomplete')
+    s.pp.renderPass.onFailed(error)
+    expect(s.aa.multisampleUnavailable()).toBe(MultisampleUnavailable.INCOMPLETE)
+    expect(s.pp.samples).toBe(0)
+    expect(s.pp.msActive).toBe(false)
+    expect(s.report).toHaveBeenCalledTimes(1)
+    expect(s.report).toHaveBeenCalledWith(error, expect.objectContaining({
+      level: 'warning', fingerprint: ['antialiasing', 'multisample-incomplete']}))
+    expect(s.tag).toHaveBeenLastCalledWith('antialiasing', 'ms:incomplete,post:off')
+    // The setting itself is kept: another device may still multisample.
+    expect(s.aa.getSetting().multisample).toBe('always')
   })
 })
