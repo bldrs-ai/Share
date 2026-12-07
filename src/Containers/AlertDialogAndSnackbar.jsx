@@ -8,6 +8,7 @@ import {
 } from '@mui/icons-material'
 import {isHostedDemoModel} from '../privacy/analytics'
 import AlertDialog from '../Components/AlertDialog'
+import {LANDING_COVERING, LANDING_SHOWN} from '../store/ShellSlice'
 import useStore from '../store/useStore'
 import {assert} from '../utils/assert'
 import {navToDefault} from '../app/navigate'
@@ -102,6 +103,7 @@ export default function AlertAndSnackbar() {
   const appPrefix = useStore((state) => state.appPrefix)
 
   const snackMessage = useStore((state) => state.snackMessage)
+  const landingStage = useStore((state) => state.landingStage)
   const setSnackMessage = useStore((state) => state.setSnackMessage)
 
   // Live load-log surface (conway #301): while a load runs, the snackbar
@@ -292,9 +294,15 @@ export default function AlertAndSnackbar() {
   // The load view takes over the snackbar while a load is active or settling
   // — never auto-dismisses via MUI (grace runs its own timer) and stays open
   // regardless of snackMessage.
-  const snackOpen = showLoadView || isSnackOpen
-  const snackDuration = showLoadView ? null : duration
   const isErrorGrace = loadResult?.status === 'error'
+  // The new shell's landing page (Containers/Shell/Landing.jsx) covers a
+  // load with its own veil and spinner, so the load's progress line would
+  // only be noise over it: held closed while the page is up, and opened as
+  // usual once the page starts to leave if the load is still running. A
+  // failed load's line is not held: it is the user's only word of it.
+  const isUnderLanding = landingStage === LANDING_SHOWN || landingStage === LANDING_COVERING
+  const snackOpen = (showLoadView || isSnackOpen) && (!isUnderLanding || isErrorGrace)
+  const snackDuration = showLoadView ? null : duration
   // Live line: the padded stage line (bar padded to a fixed width so the row
   // doesn't reflow, metrics following). Grace success: "Loaded <name>",
   // preferring the page-title model name over the reporter's filename. Grace

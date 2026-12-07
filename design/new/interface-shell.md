@@ -147,6 +147,7 @@ Opening the bare root (`/`) under `?feature=shell2` shows a landing page over th
 
 - It is not the user's camera. Every move is made inside `RenderDemand#runFollowMove`, the load follow's seam, so motion residency and the motion AO drop do not take it for a gesture (a sweep that never rests would otherwise leave the model cut down for as long as the page shows), and no `controlstart` fires, so the live `#c:` link stays dormant.
 - Stopping eases the camera back to the model's own framing with no focal offset, so a prompt sent from the page opens the workspace on a normal view.
+- The load's progress line (the snackbar, `AlertDialogAndSnackbar.jsx`) is held closed while the page is shown or covering: the veil's spinner stands for the load. It opens as usual when the page starts to leave with the load still running, and a failed load's line is never held.
 - A prompt attaches the assistant to the home model's saved chat before its turn is submitted (`attachAssistSession`, then `submitTurn`), and waits for Auth0 to settle first: the chat panel, whose mount normally attaches, has not been mounted on a landing visit, and a turn submitted unattached is written to a memory-only log that the attach replaces.
 
 **Leaving.** The page's viewer is the workspace's (one viewer per page, `open-t200`), so nothing is torn down: the model is swapped in place under the veil. `landingStage` has two steps:

@@ -1,6 +1,7 @@
 import React from 'react'
 import {act, fireEvent, render, screen} from '@testing-library/react'
 import ShareMock from '../ShareMock'
+import {LANDING_COVERING, LANDING_LEAVING, LANDING_OFF} from '../store/ShellSlice'
 import useStore from '../store/useStore'
 import AlertAndSnackbar from './AlertDialogAndSnackbar'
 
@@ -70,6 +71,28 @@ describe('AlertAndSnackbar grace period', () => {
 
     fireEvent.click(screen.getByTestId('LoadStatusOk'))
     expect(useStore.getState().loadResult).toBe(null)
+  })
+
+  it('holds the load line closed under the landing page, and opens it as the page leaves', () => {
+    render(<ShareMock><AlertAndSnackbar/></ShareMock>)
+    act(() => {
+      useStore.getState().setLandingStage(LANDING_COVERING)
+      useStore.getState().setLoadResult({status: 'success', summaryLine: 'Loaded index.ifc'})
+    })
+    expect(screen.queryByTestId('LoadStatusLine')).toBeNull()
+    act(() => useStore.getState().setLandingStage(LANDING_LEAVING))
+    expect(screen.getByTestId('LoadStatusLine').textContent).toBe('Loaded index.ifc')
+    act(() => useStore.getState().setLandingStage(LANDING_OFF))
+  })
+
+  it('shows a failed load\'s line even under the landing page', () => {
+    render(<ShareMock><AlertAndSnackbar/></ShareMock>)
+    act(() => {
+      useStore.getState().setLandingStage(LANDING_COVERING)
+      useStore.getState().setLoadResult({status: 'error', summaryLine: 'Load failed: bad header'})
+    })
+    expect(screen.getByTestId('LoadStatusLine').textContent).toBe('Load failed: bad header')
+    act(() => useStore.getState().setLandingStage(LANDING_OFF))
   })
 
   it('expanding during grace cancels the auto-dismiss; OK then dismisses', () => {
