@@ -14,6 +14,7 @@ import {
   MENTION_REF_ATTR,
   endRange,
   insertionOf,
+  rangeText,
   insertFragment,
   insertMention,
   isRangeIn,
@@ -309,7 +310,7 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
       return
     }
     event.preventDefault()
-    event.clipboardData.setData('text/plain', serialize(range.cloneContents()))
+    event.clipboardData.setData('text/plain', rangeText(editor, range))
     if (isCut) {
       let isDone = false
       try {

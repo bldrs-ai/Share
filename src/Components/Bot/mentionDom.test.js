@@ -6,6 +6,7 @@ import {
   insertMention,
   insertionOf,
   isMentionNode,
+  rangeText,
   render,
   serialize,
 } from './mentionDom'
@@ -140,6 +141,47 @@ describe('Components/Bot/mentionDom', () => {
     expect(serialize(editor)).toBe('x [W](ref:e1)')
     expect(editor.lastChild.nodeName).toBe('BR')
     expect(isMentionNode(editor.lastChild.previousSibling)).toBe(true)
+  })
+
+  describe('rangeText (what a copy or cut takes)', () => {
+    /**
+     * @param {Node} startNode
+     * @param {number} startOffset
+     * @param {Node} endNode
+     * @param {number} endOffset
+     * @return {Range}
+     */
+    function span(startNode, startOffset, endNode, endOffset) {
+      const range = document.createRange()
+      range.setStart(startNode, startOffset)
+      range.setEnd(endNode, endOffset)
+      return range
+    }
+
+    it('keeps a line break at the end of a selection inside the text', () => {
+      render(editor, 'first\nsecond', makeChip)
+      // "first" and the <br> after it.
+      expect(rangeText(editor, span(editor.firstChild, 0, editor, 2))).toBe('first\n')
+    })
+
+    it('does not count the caret <br> of a select-all', () => {
+      render(editor, 'first\n', makeChip)
+      const all = document.createRange()
+      all.selectNodeContents(editor)
+      expect(rangeText(editor, all)).toBe('first\n')
+    })
+
+    it('adds no line break to a select-all that ends in a chip', () => {
+      render(editor, 'abc [W](ref:e1)', makeChip)
+      const all = document.createRange()
+      all.selectNodeContents(editor)
+      expect(rangeText(editor, all)).toBe('abc [W](ref:e1)')
+    })
+
+    it('leaves a selection that ends mid-text as it is', () => {
+      render(editor, 'first\nsecond', makeChip)
+      expect(rangeText(editor, span(editor.firstChild, 1, editor.lastChild, 3))).toBe('irst\nsec')
+    })
   })
 
   // The browser deletes a contenteditable=false node whole (Backspace,

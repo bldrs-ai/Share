@@ -59,6 +59,22 @@ function placeCaret(node, offset) {
 
 
 /**
+ * Select from the composer's start to a child boundary, as a drag would.
+ *
+ * @param {HTMLElement} editor
+ * @param {number} childIndex
+ */
+function selectFromStartTo(editor, childIndex) {
+  const range = document.createRange()
+  range.setStart(editor, 0)
+  range.setEnd(editor, childIndex)
+  const selection = document.getSelection()
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+
+/**
  * Type into the composer as the browser does: the text lands in the editor
  * and an input event follows.
  *
@@ -194,6 +210,32 @@ describe('BotChat, hosted: element mentions (#2498)', () => {
     act(() => composer().focus())
     fireEvent.paste(composer(), {clipboardData: {getData: () => 'x'}})
     expect(composer().value).toBe('see [Wall A](ref:e100)x')
+  })
+
+  // A selection that ends just after a line break takes the break with it,
+  // so a paste puts back what a cut took.
+  it('copies a line with its line break', () => {
+    renderHosted()
+    act(() => {
+      composer().value = 'first\nsecond'
+    })
+    selectFromStartTo(composer(), 2)
+    const setData = jest.fn()
+    fireEvent.copy(composer(), {clipboardData: {setData}})
+    expect(setData).toHaveBeenCalledWith('text/plain', 'first\n')
+    expect(composer().value).toBe('first\nsecond')
+  })
+
+  it('cuts a line with its line break, onto the clipboard', () => {
+    renderHosted()
+    act(() => {
+      composer().value = 'first\nsecond'
+    })
+    selectFromStartTo(composer(), 2)
+    const setData = jest.fn()
+    fireEvent.cut(composer(), {clipboardData: {setData}})
+    expect(setData).toHaveBeenCalledWith('text/plain', 'first\n')
+    expect(composer().value).toBe('second')
   })
 
   it('pastes plain text, with a pasted mention as a chip', () => {

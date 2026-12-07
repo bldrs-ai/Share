@@ -248,6 +248,24 @@ function charOf(node, fromEnd) {
 
 
 /**
+ * The message text of a piece of the editor: a selection being copied or
+ * cut, or the text either side of a caret. A `<br>` at the end of the piece
+ * is a real line break ("first\n" selected out of "first\nsecond"), unless
+ * it is the editor's own last `<br>`, the caret's, which the editor's text
+ * never counts (a select-all of "first\n" is "first\n", not "first\n\n").
+ *
+ * @param {Element} editor
+ * @param {Range} range inside the editor
+ * @return {string}
+ */
+export function rangeText(editor, range) {
+  const last = editor.lastChild
+  const hasCaretBreak = last?.nodeName === 'BR' && range.intersectsNode(last)
+  return serialize(range.cloneContents(), {keepTrailingBreak: !hasCaretBreak})
+}
+
+
+/**
  * @param {Element} editor
  * @param {Range} range
  * @return {{before: string, after: string}} the editor's text before the
@@ -263,8 +281,8 @@ function textAround(editor, range) {
   tail.selectNodeContents(editor)
   tail.setStart(range.endContainer, range.endOffset)
   return {
-    before: serialize(head.cloneContents(), {keepTrailingBreak: true}),
-    after: serialize(tail.cloneContents()),
+    before: rangeText(editor, head),
+    after: rangeText(editor, tail),
   }
 }
 
