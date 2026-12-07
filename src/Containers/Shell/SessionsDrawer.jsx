@@ -185,7 +185,7 @@ function OpenSessionsDrawer() {
     ...session,
     models: session.models.map((m) => (m.path ? m : {...m, path: workspacePathOf(workspaceEntries, m.modelRoute)})),
   }))
-  const groups = groupSessionsByProject({
+  const grouping = {
     sessions,
     projects: workspaceProjects,
     ungrouped: ungroupedModels,
@@ -196,8 +196,11 @@ function OpenSessionsDrawer() {
     modelNameOf,
     workspaceLabelOf: workspaceModelLabel,
     isRecentsCollapsed,
-    query,
-  })
+  }
+  const groups = groupSessionsByProject({...grouping, query})
+  // Where each session sits whatever the search shows: New places its
+  // session by the open one's, which a search may have filtered out.
+  const placed = query.trim() === '' ? groups : groupSessionsByProject(grouping)
   const rowHeight = isMobile ? TOUCH_TARGET : SESSIONS_ROW_HEIGHT
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   const menuItemSx = isMobile ? {minHeight: TOUCH_TARGET} : {}
@@ -223,14 +226,15 @@ function OpenSessionsDrawer() {
     actions.openModel(path)
     closeOnPhone()
   }
-  // Where the session on screen sits ('' for Recents), for New.
+  // Where the session on screen sits ('' for Recents), for New: read from
+  // the unsearched grouping, so a search that hides it changes nothing.
   const currentPlace = (() => {
     const isCurrent = (row) => row.kind === 'session' && row.session.key === saved.currentKey
-    const group = groups.projects.find((g) => g.rows.some(isCurrent))
+    const group = placed.projects.find((g) => g.rows.some(isCurrent))
     if (group) {
       return group.project.id
     }
-    return groups.recents.rows.some(isCurrent) ? '' : undefined
+    return placed.recents.rows.some(isCurrent) ? '' : undefined
   })()
   // New: an empty chat on the model on screen, opened with its input
   // focused (the mocks' "the chat open with the caret in its input"); the

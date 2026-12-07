@@ -469,14 +469,24 @@ export function moveAssistSession(sessionKey, projectId) {
 /**
  * The session on screen stays on the model coming on screen (it holds it,
  * or "Add model" joined it): no switch, so the chat, its draft, token count
- * and paused turn stay. A reply in flight was stopped by the caller: its
- * tools would act on this model with the last one's refs. The model joins
+ * and paused turn stay. A reply in flight is stopped (aborted by the caller,
+ * and marked stopped here): its tools would act on this model with the last
+ * one's refs. The model joins
  * the session's row if it wasn't one of its models.
  *
  * @param {string} modelRoute
  */
 function stayInSession(modelRoute) {
   const {log, scope} = session
+  // A send still in flight was asked about the model before: it never goes
+  // on against this one. A streaming reply's session was aborted above; a
+  // page's first send may still be waiting for the runtime to load, with no
+  // session to abort, so it is marked stopped as Stop marks it, and runTurn
+  // ends it with the stopped notice before it sends (BotChat.jsx). The
+  // chat's conversation is the same, so nothing else would stop it.
+  if (assistChat.get().streamingTurn !== null) {
+    assistChat.update((chat) => ({...chat, stoppedTurn: chat.streamingTurn}))
+  }
   setSession({log, modelRoute, scope})
   setActiveAssistSession(log.key, {modelRoute})
   log.ensure(assistChat.get().conversationId)

@@ -334,6 +334,25 @@ describe('SessionsDrawer: saved chats', () => {
     expect(rowsIn('Maple Street')).toEqual([])
   })
 
+  it('New lands with the session it was started from while a search hides that one', async () => {
+    const oak = {id: 'p2', name: 'Oak Lane', models: []}
+    useStore.setState({workspaceProjects: [MAPLE, oak], expandedProjectIds: ['p1', 'p2']})
+    const first = seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
+    renderDrawer()
+    await showModel(BOX_ID, ROUTE)
+    // Moved out of Maple Street, where its model is filed.
+    await chooseFromMenu('Roof is steel', 'Move to Oak Lane')
+    await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['Roof is steel', '1 model']]))
+    fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: 'nothing like it'}})
+    await waitFor(() => expect(screen.queryAllByTestId('SessionsDrawer-Session')).toHaveLength(0))
+    fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+    const created = assistCurrentSession.get().key
+    expect(created).not.toBe(first)
+    expect(readAssistSessionRow(created).projectId).toBe('p2')
+    fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: ''}})
+    await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['box.ifc', '1 model'], ['Roof is steel', '1 model']]))
+  })
+
   it('on a phone, New closes the drawer', async () => {
     resizeTo(PHONE_WIDTH)
     renderDrawer()
