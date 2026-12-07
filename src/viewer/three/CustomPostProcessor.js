@@ -3,7 +3,8 @@ import {
   EffectPass,
   NormalPass,
   OutlineEffect,
-  RenderPass,
+  SMAAEffect,
+  SMAAPreset,
   SSAOEffect,
   ToneMappingMode,
 } from 'postprocessing'
@@ -14,6 +15,7 @@ import {isLookOn} from '../../model/lookMode'
 import {LOOKS, DEFAULT_LOOK} from '../../model/looks'
 import {SceneToneMappingEffect} from './backgroundEffect'
 import {InPlacePass} from './inPlacePass'
+import {MultisampleRenderPass} from './multisampleRenderPass'
 import {patchOutlineForBatchedMeshes} from './outlineBatching'
 
 
@@ -79,6 +81,14 @@ export default class CustomPostProcessor {
   _n8aoStage = null
   _ssaoStage = null
   _toneMappingPass = null
+  // The scene pass (multisampleRenderPass.js): RenderPass's own render until
+  // multisampling is on (#2525).
+  _renderPass = null
+  // Edge smoothing (#2525): SMAA in an EffectPass kept LAST, after tone
+  // mapping and the outlines, built the first time the setting asks for it.
+  _edgeEffect = null
+  _edgePass = null
+  _edgeActive = false
   static _instance = null
 
   /**
@@ -121,7 +131,8 @@ export default class CustomPostProcessor {
       this._composer.outputBuffer.depthTexture.type = UnsignedShortType
       this._composer.stableDepthTexture.type = UnsignedShortType
     }
-    this._composer.addPass(new RenderPass(scene, camera))
+    this._renderPass = new MultisampleRenderPass(scene, camera)
+    this._composer.addPass(this._renderPass)
     this._scene = scene
     this._camera = camera
     // Ambient occlusion (§6e), with the look on. N8AO reconstructs normals
@@ -402,8 +413,168 @@ export default class CustomPostProcessor {
     // uncompilable mask shader. See outlineBatching.js for the failure mode.
     patchOutlineForBatchedMeshes(outlineEffect)
     const selectionOutlinePass = new EffectPass(this._camera, outlineEffect)
-    this._composer.addPass(selectionOutlinePass)
+    this._addBeforeEdgePass(selectionOutlinePass)
     return outlineEffect
+  }
+
+
+  /**
+   * Multisample the scene (#2525, multisampleRenderPass.js).
+   *
+   * @param {number} samples 0 is off, and frees the multisampled target
+   * @param {boolean} active whether the next frames draw multisampled (At
+   *   rest: false while the camera moves; the target is kept)
+   */
+  setMultisample(samples, active) {
+    this._renderPass?.setSamples(samples)
+    this._renderPass?.setActive(active)
+  }
+
+
+  /** @return {boolean} whether the next paint draws the scene multisampled */
+  isMultisampling() {
+    return this._renderPass?.isMultisampling() === true
+  }
+
+
+  /**
+   * Run edge smoothing (SMAA, #2525) on the next paints or not. The pass is
+   * built on the first `true` and kept: turning it off, at rest or for good,
+   * only disables it, so no motion cycle allocates.
+   *
+   * **Why the pass before it changes `renderToScreen`.** The composer draws to
+   * the canvas from its LAST pass only (`autoRenderToScreen`), and skips a
+   * disabled one, so a disabled last pass would leave the canvas undrawn.
+   * While smoothing is off the pass before it (an outline pass, or the tone
+   * mapping) draws to the canvas as it did before #2525; while on, that pass
+   * draws to the buffer and SMAA to the canvas. Flipping the flag costs a
+   * program lookup in three's cache, not a compile, after the first time.
+   *
+   * @param {boolean} active
+   * @param {Function} [onReady] called once when SMAA's lookup textures have
+   *   decoded (data URLs in the package, no network): until then the pass
+   *   draws the frame unsmoothed, so the caller paints again
+   * @return {boolean} whether the pass exists (false without a renderer)
+   */
+  setEdgeSmoothingActive(active, onReady = null) {
+    const on = active === true
+    if (on && this._edgePass === null) {
+      if (!this._composer?.renderer) {
+        return false
+      }
+      this._buildEdgePass(onReady)
+    }
+    if (this._edgePass === null) {
+      return false
+    }
+    this._edgeActive = on
+    this._edgePass.enabled = on
+    this._syncScreenPass()
+    return true
+  }
+
+
+  /**
+   * Take edge smoothing out and free its targets (the setting turned Off):
+   * the composer is then as it was before #2525, its last pass drawing to
+   * the canvas.
+   */
+  disposeEdgeSmoothing() {
+    if (this._edgePass === null) {
+      return
+    }
+    const pass = this._edgePass
+    const effect = this._edgeEffect
+    this._edgeActive = false
+    this._syncScreenPass()
+    // Spliced out rather than `composer.removePass`: that deletes the
+    // composer's depth textures when no remaining pass declares
+    // `needsDepthTexture`, and the hover overlay and the depth blits rely on
+    // the input buffer's 16-bit depth (constructor) whatever passes declare.
+    const passes = this._composer?.passes ?? []
+    const at = passes.indexOf(pass)
+    if (at >= 0) {
+      passes.splice(at, 1)
+    }
+    pass.renderToScreen = false
+    pass.dispose?.()
+    // Material#dispose leaves its textures: SMAA's two lookup tables.
+    effect?.weightsMaterial?.searchTexture?.dispose?.()
+    effect?.weightsMaterial?.areaTexture?.dispose?.()
+    this._edgePass = null
+    this._edgeEffect = null
+  }
+
+
+  /** @return {boolean} whether edge smoothing runs on the next paint */
+  isEdgeSmoothing() {
+    return this._edgePass?.enabled === true
+  }
+
+
+  /** @return {object|null} the edge smoothing pass, for tests and measurements */
+  getEdgePass() {
+    return this._edgePass
+  }
+
+
+  /** @return {object|null} the scene pass (MultisampleRenderPass) */
+  getRenderPass() {
+    return this._renderPass
+  }
+
+
+  /**
+   * @param {Function|null} onReady
+   * @private
+   */
+  _buildEdgePass(onReady) {
+    this._edgeEffect = new SMAAEffect({preset: SMAAPreset.HIGH})
+    if (onReady) {
+      this._edgeEffect.addEventListener?.('load', () => onReady())
+    }
+    this._edgePass = new EffectPass(this._camera, this._edgeEffect)
+    this._edgePass.name = 'EdgeSmoothing'
+    this._edgePass.enabled = false
+    this._composer.addPass(this._edgePass)
+  }
+
+
+  /**
+   * Add a pass to run before edge smoothing, which stays last.
+   *
+   * @param {object} pass
+   * @private
+   */
+  _addBeforeEdgePass(pass) {
+    const passes = this._composer.passes
+    const at = this._edgePass ? passes.indexOf(this._edgePass) : -1
+    if (at < 0) {
+      this._composer.addPass(pass)
+      return
+    }
+    // The pass that drew to the canvas while smoothing was off stops being
+    // the one before smoothing; the new one takes its place below.
+    passes[at - 1].renderToScreen = false
+    this._composer.addPass(pass, at)
+    this._syncScreenPass()
+  }
+
+
+  /**
+   * The canvas is drawn by edge smoothing while it runs, else by the pass
+   * before it. See setEdgeSmoothingActive.
+   *
+   * @private
+   */
+  _syncScreenPass() {
+    const passes = this._composer?.passes
+    const at = passes ? passes.indexOf(this._edgePass) : -1
+    if (at < 1) {
+      return
+    }
+    this._edgePass.renderToScreen = this._edgeActive
+    passes[at - 1].renderToScreen = !this._edgeActive
   }
 
 
@@ -414,6 +585,9 @@ export default class CustomPostProcessor {
    * re-creation (CadView rebuilds the viewer on each day/night theme toggle).
    */
   dispose() {
+    // SMAA's lookup tables sit on a material, which Material#dispose leaves.
+    this._edgeEffect?.weightsMaterial?.searchTexture?.dispose?.()
+    this._edgeEffect?.weightsMaterial?.areaTexture?.dispose?.()
     this._composer?.dispose?.()
     this._composer = null
     this._normalPass = null
@@ -424,5 +598,8 @@ export default class CustomPostProcessor {
     this._ssaoStage = null
     this._toneMappingEffect = null
     this._toneMappingPass = null
+    this._renderPass = null
+    this._edgeEffect = null
+    this._edgePass = null
   }
 }

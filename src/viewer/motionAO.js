@@ -78,6 +78,9 @@ export class MotionAO {
    *   moving or loading
    * @param {object} [deps.shadow] the contact shadow (ShareViewer:
    *   `setShadowLevel`, `isShadowShowing`), faded with AO
+   * @param {object} [deps.antialiasing] the viewer's ViewerAntialiasing
+   *   (antialiasing.js), told `setAtRest` on each change: At rest
+   *   antialiasing uses this seam rather than a timer of its own (#2525)
    */
   constructor(postProcessor, {
     controls = null,
@@ -87,6 +90,7 @@ export class MotionAO {
     paint = requestPaint,
     shadowMap = null,
     shadow = null,
+    antialiasing = null,
   } = {}) {
     this.postProcessor = postProcessor
     this.controls = controls
@@ -95,6 +99,7 @@ export class MotionAO {
     this.paint = paint
     this.shadowMap = shadowMap
     this.shadow = shadow
+    this.antialiasing = antialiasing
     this.moving = false
     this.loading = false
     // The fade in progress, `{from, to, start, ms}`, or null.
@@ -122,7 +127,7 @@ export class MotionAO {
     this.quietFrames_ = 0
     if (!this.moving) {
       this.moving = true
-      this.freezeShadow_()
+      this.motionChanged_()
       if (!this.loading) {
         this.startFade_(0, FADE_OUT_MS)
       }
@@ -141,7 +146,7 @@ export class MotionAO {
       } else if (!this.moving) {
         this.startFade_(1, FADE_IN_MS)
       }
-      this.freezeShadow_()
+      this.motionChanged_()
     }
     if (this.moving) {
       if (this.changedSinceFrame_) {
@@ -151,7 +156,7 @@ export class MotionAO {
       }
       if (this.now() - this.lastMoveMs_ >= REST_MS && this.quietFrames_ >= REST_FRAMES) {
         this.moving = false
-        this.freezeShadow_()
+        this.motionChanged_()
         if (!this.loading) {
           this.startFade_(1, FADE_IN_MS)
         }
@@ -167,6 +172,7 @@ export class MotionAO {
     this.moving = false
     this.fade_ = null
     this.setLevel_(1)
+    // The shadow only: the viewer's antialiasing goes with the viewer.
     this.freezeShadow_()
     try {
       this.controls?.removeEventListener?.('update', this.onUpdate_)
@@ -175,6 +181,18 @@ export class MotionAO {
     }
     this.stopFrame_?.()
     this.stopFrame_ = null
+  }
+
+
+  /**
+   * Moving or loading changed: freeze or thaw the shadow map, and switch the
+   * At rest antialiasing methods.
+   *
+   * @private
+   */
+  motionChanged_() {
+    this.freezeShadow_()
+    this.antialiasing?.setAtRest?.(!this.moving && !this.loading)
   }
 
 

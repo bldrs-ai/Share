@@ -324,6 +324,14 @@ export const flags = [
   // runs while the viewer paints on demand; hoverOverlayMode.js is the one
   // predicate. DESIGN.md §"Render loop & perf monitor", "Overlay paints".
   {name: 'disableHoverOverlay', isActive: false},
+  // OFF-switch for antialiasing (#2525; viewer/display/antialiasMode.js):
+  // with it on, multisampling and edge smoothing are both off whatever the
+  // device's setting, and the Display menu's Antialiasing controls are
+  // disabled and say why. The frame is then drawn as before #2525. Same
+  // inverted shape as the switches above: `?feature=disableAntialiasing` is
+  // the per-session way back (an A/B, or edges that look wrong), and
+  // `isActive: true` here is the PROD ROLLBACK, which no URL can override.
+  {name: 'disableAntialiasing', isActive: false},
   // Kill switch for the engine worker's OPFS sync access handle
   // (engine-worker.md §7 step 4): read the source through the Blob store
   // instead, as on the main thread. `?feature=` can only turn flags on, so
