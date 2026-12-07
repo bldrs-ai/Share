@@ -43,6 +43,8 @@ const BOX_TOLERANCE = 1
 const SESSION_PAD = {desktop: 8, phone: 12}
 const MODEL_PAD = {desktop: 22, phone: 40}
 const DRAG = 64
+// How often to re-read a box while waiting for the drawer to stop moving.
+const SETTLE_POLL_MS = 100
 const SESSIONS_WIDTH = 264
 const APPS_WIDTH = 280
 // shellLayout.js's BAR_INSET: the floating Apps drawer's gap to main's edge.
@@ -84,6 +86,16 @@ async function openSessions(page: Page): Promise<Locator> {
   await page.getByTestId('TopBar2-Sessions').getByRole('button', {name: 'Sessions'}).click()
   const drawer = page.getByTestId('SessionsDrawer')
   await expect(drawer).toBeVisible()
+  // A desktop's drawer opens by a 280ms width tween (interface-shell.md
+  // §2.5) that moves its rows: measure once its box has stopped changing.
+  let last = ''
+  await expect.poll(async () => {
+    const box = await drawer.boundingBox()
+    const now = JSON.stringify(box)
+    const isStill = now === last
+    last = now
+    return isStill
+  }, {intervals: [SETTLE_POLL_MS]}).toBe(true)
   return drawer
 }
 
