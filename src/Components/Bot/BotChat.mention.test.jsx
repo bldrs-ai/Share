@@ -43,6 +43,22 @@ function composer() {
 
 
 /**
+ * Put the document's caret in the composer, as a click there would.
+ *
+ * @param {Node} node
+ * @param {number} offset
+ */
+function placeCaret(node, offset) {
+  const range = document.createRange()
+  range.setStart(node, offset)
+  range.collapse(true)
+  const selection = document.getSelection()
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+
+/**
  * Type into the composer as the browser does: the text lands in the editor
  * and an input event follows.
  *
@@ -134,6 +150,50 @@ describe('BotChat, hosted: element mentions (#2498)', () => {
     typeAtEnd('two')
     expect(mockSubmitTurn).not.toHaveBeenCalled()
     expect(composer().value).toBe('one\ntwo')
+  })
+
+  // The fallback when the browser has no insertLineBreak command (jsdom).
+  it('makes Shift+Enter in the middle of a line one line break', () => {
+    renderHosted()
+    typeAtEnd('onetwo')
+    placeCaret(composer().firstChild, 'one'.length)
+    fireEvent.keyDown(composer(), {key: 'Enter', shiftKey: true})
+    expect(composer().value).toBe('one\ntwo')
+  })
+
+  it('pastes text that ends in a line break between two words as one line break', () => {
+    renderHosted()
+    typeAtEnd('leftright')
+    placeCaret(composer().firstChild, 'left'.length)
+    fireEvent.paste(composer(), {clipboardData: {getData: () => 'pasted\n'}})
+    expect(composer().value).toBe('leftpasted\nright')
+  })
+
+  it('pastes text that ends in a line break at the end, with the caret on the new line', () => {
+    renderHosted()
+    typeAtEnd('x')
+    placeCaret(composer().firstChild, 1)
+    fireEvent.paste(composer(), {clipboardData: {getData: () => 'a\n'}})
+    expect(composer().value).toBe('xa\n')
+    typeAtEnd('b')
+    expect(composer().value).toBe('xa\nb')
+  })
+
+  // Another chat's draft (or any value from outside) replaces the content:
+  // a focus from code then starts at its end, not where the old caret was.
+  it('puts the caret at the end of a new value when focused from code', () => {
+    renderHosted()
+    typeAtEnd('onetwo')
+    act(() => composer().focus())
+    placeCaret(composer().firstChild, 'one'.length)
+    act(() => document.dispatchEvent(new Event('selectionchange')))
+    act(() => composer().blur())
+    act(() => {
+      composer().value = 'see [Wall A](ref:e100)'
+    })
+    act(() => composer().focus())
+    fireEvent.paste(composer(), {clipboardData: {getData: () => 'x'}})
+    expect(composer().value).toBe('see [Wall A](ref:e100)x')
   })
 
   it('pastes plain text, with a pasted mention as a chip', () => {

@@ -13,7 +13,7 @@ import {
   MENTION_LABEL_ATTR,
   MENTION_REF_ATTR,
   endRange,
-  fragmentOf,
+  insertionOf,
   insertFragment,
   insertMention,
   isRangeIn,
@@ -205,6 +205,10 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
     if (value !== heldValue.current) {
       render(editor, value ?? '', makeChip)
       heldValue.current = value ?? ''
+      // The saved caret was in the old content: a live Range collapses to
+      // the start when that goes, and a focus from code would then put the
+      // caret at the start of the new value instead of its end.
+      savedRange.current = null
     }
   }, [value, makeChip])
 
@@ -219,6 +223,7 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
       get: () => serialize(editor),
       set: (text) => {
         render(editor, String(text ?? ''), makeChip)
+        savedRange.current = null
       },
     })
     editor.addEventListener('change', emit)
@@ -276,7 +281,7 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
           isDone = false
         }
         if (!isDone) {
-          insertFragment(editorRef.current, caretRange(), fragmentOf('\n', makeChip, doc))
+          insertFragment(editorRef.current, caretRange(), insertionOf('\n', makeChip, doc))
         }
         emit()
         return
@@ -292,12 +297,7 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
       return
     }
     const editor = editorRef.current
-    const fragment = fragmentOf(text, makeChip, editor.ownerDocument)
-    // fragmentOf's caret <br> is for a whole editor, not an insert.
-    if (fragment.lastChild?.nodeName === 'BR' && !text.endsWith('\n')) {
-      fragment.removeChild(fragment.lastChild)
-    }
-    insertFragment(editor, caretRange(), fragment)
+    insertFragment(editor, caretRange(), insertionOf(text, makeChip, editor.ownerDocument))
     emit()
   }
 
@@ -379,7 +379,7 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
     }
     const text = event.dataTransfer.getData('text/plain')
     if (text) {
-      insertFragment(editor, range, fragmentOf(text, makeChip, editor.ownerDocument))
+      insertFragment(editor, range, insertionOf(text, makeChip, editor.ownerDocument))
       emit()
     }
   }

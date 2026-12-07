@@ -1,4 +1,14 @@
-import {MENTION_LABEL_ATTR, MENTION_REF_ATTR, endRange, insertMention, isMentionNode, render, serialize} from './mentionDom'
+import {
+  MENTION_LABEL_ATTR,
+  MENTION_REF_ATTR,
+  endRange,
+  insertFragment,
+  insertMention,
+  insertionOf,
+  isMentionNode,
+  render,
+  serialize,
+} from './mentionDom'
 
 
 /**
@@ -84,6 +94,52 @@ describe('Components/Bot/mentionDom', () => {
     const range = document.getSelection().getRangeAt(0)
     expect(range.collapsed).toBe(true)
     expect(editor.contains(range.startContainer)).toBe(true)
+  })
+
+  // A restored draft that ends in a chip or a line break has a caret <br>
+  // after it; the end is before that <br>, so nothing lands after it (where
+  // it would read back as one more line break).
+  it('puts the end of a draft that ends in a chip before its caret <br>', () => {
+    render(editor, 'see [W](ref:e1)', makeChip)
+    insertFragment(editor, endRange(editor), insertionOf('x', makeChip))
+    expect(serialize(editor)).toBe('see [W](ref:e1)x')
+    insertMention(editor, endRange(editor), makeChip({label: 'D', ref: 'e2'}))
+    expect(serialize(editor)).not.toContain('\n')
+  })
+
+  it('keeps exactly one line break when typing goes on after a draft that ends in one', () => {
+    render(editor, 'one\n', makeChip)
+    insertFragment(editor, endRange(editor), insertionOf('two', makeChip))
+    expect(serialize(editor)).toBe('one\ntwo')
+  })
+
+  // An insert carries no caret <br> of its own: in the middle of text it
+  // would read back as a second line break.
+  it('inserts text that ends in a line break mid-line as one line break', () => {
+    render(editor, 'leftright', makeChip)
+    insertFragment(editor, caretAt(editor.firstChild, 'left'.length), insertionOf('pasted\n', makeChip))
+    expect(serialize(editor)).toBe('leftpasted\nright')
+  })
+
+  // At the very end the inserted line break would be the editor's last child
+  // and read back as nothing: a caret <br> goes after it.
+  it('keeps a line break inserted at the very end, with a caret <br> after it', () => {
+    render(editor, 'x', makeChip)
+    insertFragment(editor, endRange(editor), insertionOf('a\n', makeChip))
+    expect(serialize(editor)).toBe('xa\n')
+    expect(editor.lastChild.nodeName).toBe('BR')
+    expect(editor.lastChild.previousSibling.nodeName).toBe('BR')
+    // Typing at the end goes on on the new line.
+    insertFragment(editor, endRange(editor), insertionOf('b', makeChip))
+    expect(serialize(editor)).toBe('xa\nb')
+  })
+
+  it('gives a chip inserted at the very end a caret <br>', () => {
+    render(editor, 'x ', makeChip)
+    insertFragment(editor, endRange(editor), insertionOf('[W](ref:e1)', makeChip))
+    expect(serialize(editor)).toBe('x [W](ref:e1)')
+    expect(editor.lastChild.nodeName).toBe('BR')
+    expect(isMentionNode(editor.lastChild.previousSibling)).toBe(true)
   })
 
   // The browser deletes a contenteditable=false node whole (Backspace,

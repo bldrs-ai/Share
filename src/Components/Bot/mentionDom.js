@@ -44,9 +44,13 @@ export function isMentionNode(node) {
  * child so an empty last line can hold the caret.
  *
  * @param {Node} root the editor, or a DocumentFragment
+ * @param {object} [options]
+ * @param {boolean} [options.keepTrailingBreak] count a last `<br>` too: for
+ *   a piece that is not the end of the editor (an insert, the text before a
+ *   caret), where a last `<br>` is a real line break
  * @return {string}
  */
-export function serialize(root) {
+export function serialize(root, {keepTrailingBreak = false} = {}) {
   let out = ''
   const walk = (parent) => {
     const children = Array.from(parent.childNodes)
@@ -59,7 +63,7 @@ export function serialize(root) {
           ref: node.getAttribute(MENTION_REF_ATTR) ?? '',
         })
       } else if (node.nodeName === 'BR') {
-        const isTrailing = parent === root && index === children.length - 1
+        const isTrailing = !keepTrailingBreak && parent === root && index === children.length - 1
         if (!isTrailing) {
           out += '\n'
         }
@@ -96,12 +100,17 @@ function textNodes(doc, text) {
 
 
 /**
+ * Message text as nodes to insert at a caret: text, `<br>`s and chips, with
+ * no caret `<br>` at the end. That one belongs to the end of the editor only
+ * (fragmentOf); in the middle of text it would read back as a second line
+ * break. insertFragment adds it when an insert lands at the very end.
+ *
  * @param {string} text message text
  * @param {Function} makeChip `({label, ref}) => Element`
  * @param {Document} [doc]
- * @return {DocumentFragment} the text as editor content
+ * @return {DocumentFragment}
  */
-export function fragmentOf(text, makeChip, doc = document) {
+export function insertionOf(text, makeChip, doc = document) {
   const fragment = doc.createDocumentFragment()
   for (const segment of parseMentions(text)) {
     if (segment.type === 'mention') {
@@ -110,10 +119,30 @@ export function fragmentOf(text, makeChip, doc = document) {
       textNodes(doc, segment.text).forEach((node) => fragment.appendChild(node))
     }
   }
-  // A last line break, or a chip at the very end, needs a <br> after it for
-  // the caret to have somewhere to stand.
-  const last = fragment.lastChild
-  if (last && (last.nodeName === 'BR' || isMentionNode(last))) {
+  return fragment
+}
+
+
+/**
+ * @param {Node|null} node
+ * @return {boolean} the caret has nowhere to stand after it at the end of
+ *   the editor without a caret `<br>`: a line break or a chip
+ */
+function needsCaretBreak(node) {
+  return Boolean(node) && (node.nodeName === 'BR' || isMentionNode(node))
+}
+
+
+/**
+ * @param {string} text message text
+ * @param {Function} makeChip `({label, ref}) => Element`
+ * @param {Document} [doc]
+ * @return {DocumentFragment} the text as a whole editor's content: a last
+ *   line break, or a chip at the very end, gets a caret `<br>` after it
+ */
+export function fragmentOf(text, makeChip, doc = document) {
+  const fragment = insertionOf(text, makeChip, doc)
+  if (needsCaretBreak(fragment.lastChild)) {
     fragment.appendChild(doc.createElement('br'))
   }
   return fragment
@@ -139,10 +168,12 @@ export function render(editor, text, makeChip) {
 export function endRange(editor) {
   const range = editor.ownerDocument.createRange()
   range.selectNodeContents(editor)
-  // Before a trailing caret <br>, so what is inserted is not after it.
+  // Before a trailing caret <br>, so what is inserted is not after it (where
+  // the <br> would stop being the last child and read back as a line break).
+  // The end is what moves: collapse(false) collapses to it.
   const last = editor.lastChild
   if (last?.nodeName === 'BR' && last.previousSibling) {
-    range.setStartBefore(last)
+    range.setEndBefore(last)
   }
   range.collapse(false)
   return range
@@ -217,10 +248,40 @@ function charOf(node, fromEnd) {
 
 
 /**
+ * @param {Element} editor
+ * @param {Range} range
+ * @return {{before: string, after: string}} the editor's text before the
+ *   range and after it. A `<br>` just before the range is a real line break;
+ *   one at the editor's very end is still the caret's.
+ */
+function textAround(editor, range) {
+  const doc = editor.ownerDocument
+  const head = doc.createRange()
+  head.selectNodeContents(editor)
+  head.setEnd(range.startContainer, range.startOffset)
+  const tail = doc.createRange()
+  tail.selectNodeContents(editor)
+  tail.setStart(range.endContainer, range.endOffset)
+  return {
+    before: serialize(head.cloneContents(), {keepTrailingBreak: true}),
+    after: serialize(tail.cloneContents()),
+  }
+}
+
+
+/**
  * Insert nodes at a range, keeping the browser's undo history where it can:
  * through `execCommand('insertHTML')` when the editor is focused and the
  * command is there (every browser Share supports), else (jsdom) by Range.
  * Either way the caret ends just after what was inserted.
+ *
+ * The fragment is an insert (insertionOf): it carries no caret `<br>`. When
+ * it lands at the very end of the editor and ends in a line break, that
+ * break would be the editor's last child and read back as nothing, so a
+ * caret `<br>` is added after it; the same after a chip at the very end. The
+ * check is on what the editor reads back, so it holds whichever way the
+ * browser did the insert. The caret then goes to the end, after that line
+ * break or chip.
  *
  * @param {Element} editor
  * @param {Range} range where
@@ -228,6 +289,29 @@ function charOf(node, fromEnd) {
  * @return {void}
  */
 export function insertFragment(editor, range, fragment) {
+  const {before, after} = textAround(editor, range)
+  const expected = before + serialize(fragment, {keepTrailingBreak: true}) + after
+  insertNodes(editor, range, fragment)
+  const last = editor.lastChild
+  const isBreakLost = last?.nodeName === 'BR' && `${serialize(editor)}\n` === expected
+  if (isBreakLost || isMentionNode(last)) {
+    editor.appendChild(editor.ownerDocument.createElement('br'))
+    // The insert ended the editor, so the caret goes to the end: on the new
+    // line, after a chip. Chrome leaves it before a trailing <br> it inserted.
+    const selection = editor.ownerDocument.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(endRange(editor))
+  }
+}
+
+
+/**
+ * @param {Element} editor
+ * @param {Range} range
+ * @param {DocumentFragment} fragment
+ * @return {void}
+ */
+function insertNodes(editor, range, fragment) {
   const doc = editor.ownerDocument
   const selection = doc.getSelection()
   selection.removeAllRanges()
