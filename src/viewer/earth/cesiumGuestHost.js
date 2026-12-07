@@ -19,8 +19,17 @@ import {
 import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestView'
 
 
-/** The hosted guest, at the protocol this module speaks (design/CesiumGuestAPI.md, "Versions"). */
-export const HOSTED_GUEST = 'https://pablo-mayrgundter.github.io/cesium-portal/v9/cesium-guest.html'
+/**
+ * The hosted guest, at the protocol this module speaks (design/CesiumGuestAPI.md, "Versions").
+ *
+ * At its own address, never `pablo-mayrgundter.github.io/cesium-portal/`: that
+ * site took the `pmy.party` domain (2026-12) and answers 301 there, so a guest
+ * loaded from the old address runs on `https://pmy.party`, while the transport
+ * accepts messages only from the origin of the URL it was given (`page.origin`
+ * below). The guest's handshake was then dropped and the Earth failed after
+ * NO_ANSWER_MS. celestiary made the same move (celestiary/web#417).
+ */
+export const HOSTED_GUEST = 'https://pmy.party/cesium-portal/v9/cesium-guest.html'
 /** celestiary's data, which the guest's Earth is drawn from (the Blue Marble). */
 export const CELESTIARY_DATA = 'https://celestiary.org/'
 /**

@@ -10,7 +10,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  * Earth under it, the layers button shows after Properties' place with a blue
  * badge, and its pop-out says the map can be hidden and hides it.
  *
- * The guest page is celestiary's, on github.io: here a stand-in at the same
+ * The guest page is celestiary's, at pmy.party: here a stand-in at the same
  * URL answers the two messages Share needs to keep the layer (portal-netgl's
  * `netgl:ready` and a v9 `cesium:status` with OpenStreetMap's credit) and
  * draws nothing. What the Earth looks like is checked on the deploy preview,
@@ -23,7 +23,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
 
 // index.ifc's IfcSite is placed (Sarnen), so its load stamps an Earth frame.
 const MODEL = '/share/v/p/index.ifc'
-const GUEST = 'https://pablo-mayrgundter.github.io/cesium-portal/v9/cesium-guest.html'
+const GUEST = 'https://pmy.party/cesium-portal/v9/cesium-guest.html'
 const OSM_CREDIT = '© OpenStreetMap contributors'
 const TEST_TIMEOUT_MS = 60_000
 
