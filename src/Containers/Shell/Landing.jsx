@@ -180,7 +180,6 @@ function LandingPage({stage}) {
   const setIsDropQuotaDialogVisible = useStore((state) => state.setIsDropQuotaDialogVisible)
   const setLandingStage = useStore((state) => state.setLandingStage)
   const setIsSessionsDrawerOpen = useStore((state) => state.setIsSessionsDrawerOpen)
-  const setIsAboutVisible = useStore((state) => state.setIsAboutVisible)
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
   const modelPath = useStore((state) => state.modelPath)
   const {isAuthenticated, isLoading: isAuthLoading, user} = useAuth0()
@@ -220,13 +219,6 @@ function LandingPage({stage}) {
     }
     setLandingStage(next)
   }, [setLandingStage])
-
-  // First visits open About over the model. Here the page is the welcome,
-  // so About waits: the first-visit cookie is left unset and About greets
-  // the next visit that opens on a model.
-  useEffect(() => {
-    setIsAboutVisible(false)
-  }, [setIsAboutVisible])
 
   // Any route to another model dismisses the page, whoever navigated: a
   // sample card, a drop, the Open dialog, a Recents row. Paths short of

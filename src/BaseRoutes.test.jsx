@@ -14,6 +14,7 @@ import {HelmetThemeCtx} from './Share.fixture'
 import {reportAuthFailure} from './Auth0/reportAuthFailure'
 import BaseRoutes from './BaseRoutes'
 import {TIERS, getTier} from './quota/quota'
+import {LANDING_OFF, LANDING_SHOWN} from './store/ShellSlice'
 import useStore from './store/useStore'
 
 
@@ -100,6 +101,55 @@ describe('BaseRoutes - Route Navigation Testing', () => {
   })
 })
 
+
+describe('BaseRoutes - the bare root under the new shell', () => {
+  beforeEach(() => {
+    mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
+    // A first-time visitor: the store starts with About open (UISlice).
+    useStore.setState({isAboutVisible: true, landingStage: LANDING_OFF})
+  })
+
+  afterEach(() => {
+    useStore.setState({isAboutVisible: false, landingStage: LANDING_OFF})
+  })
+
+  /**
+   * @param {string} entry The URL the visit opens on
+   */
+  function renderAt(entry) {
+    render(
+      <MemoryRouter initialEntries={[entry]}>
+        <HelmetThemeCtx>
+          <BaseRoutes/>
+        </HelmetThemeCtx>
+      </MemoryRouter>,
+    )
+  }
+
+  // The order is the point: both are set in the effect that forwards to the
+  // app, so About is already closed when the shell mounts. Closing it after
+  // its dialog had mounted open left the dialog's root over the page.
+  it('shows the landing page and closes the first-visit About before the shell mounts', async () => {
+    renderAt('/?feature=shell2')
+    expect(useStore.getState().landingStage).toBe(LANDING_SHOWN)
+    expect(useStore.getState().isAboutVisible).toBe(false)
+    expect(await screen.findByTestId('mock-share-routes')).toBeInTheDocument()
+  })
+
+  it('without the flag, About stays open for the first visit and there is no landing page', async () => {
+    renderAt('/')
+    expect(await screen.findByTestId('mock-share-routes')).toBeInTheDocument()
+    expect(useStore.getState().landingStage).toBe(LANDING_OFF)
+    expect(useStore.getState().isAboutVisible).toBe(true)
+  })
+
+  it('a link to a model under the new shell keeps the first-visit About', async () => {
+    renderAt('/share/v/p/index.ifc?feature=shell2')
+    expect(await screen.findByTestId('mock-share-routes')).toBeInTheDocument()
+    expect(useStore.getState().landingStage).toBe(LANDING_OFF)
+    expect(useStore.getState().isAboutVisible).toBe(true)
+  })
+})
 
 describe('BaseRoutes - auth resolution', () => {
   beforeEach(() => {
