@@ -387,8 +387,11 @@ export const SESSIONS_ROW_HEIGHT = 28
  * (interface-shell.md "Follow-up O", #2520, has the table and each value's
  * token): `Main.dc.html` for a desktop, `Mobile.dc.html` for a phone, whose
  * rows are all TOUCH_TARGET tall. Sizes are px. The theme's type scale is
- * one 16px size, so the mocks' 13px, 14px and 12px text has no token: these
- * are the shell's own, here rather than in the drawer's `sx`.
+ * one 16px size, so the drawer's 15px, 14px and 12px text has no token:
+ * these are the shell's own, here rather than in the drawer's `sx`. A
+ * desktop's body and title are the owner's 15px (#2535, 2026-12-07: "sessions
+ * drawer 15px where it's currently 13px"), not the mock's 13px; the line
+ * height and row heights stay the mock's, which 15px text fits.
  *
  * Where the owner decided against the mock in Follow-up I (#2506) the
  * decision stands: session rows start at the list's edge (the phone mock
@@ -396,10 +399,11 @@ export const SESSIONS_ROW_HEIGHT = 28
  * the drawer resizes. Group headings take the mock's caret on the left.
  */
 const SESSIONS_METRICS_DESKTOP = Object.freeze({
-  // Text: the mock's body, 13px on 20px; the title medium weight.
-  textSize: 13,
+  // Text: the owner's 15px (#2535; the mock's was 13px), on the mock's 20px
+  // line; the title medium weight.
+  textSize: 15,
   lineHeight: 20,
-  titleSize: 13,
+  titleSize: 15,
   titleLineHeight: 20,
   // A group heading's and a count's text.
   smallTextSize: 12,

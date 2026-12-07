@@ -71,11 +71,12 @@ describe('shellLayout Sessions drawer metrics (Follow-up O, #2520)', () => {
     }
   })
 
-  it('takes the mocks\' smaller type on a desktop, under the theme\'s one 16px size', () => {
+  // A desktop's body and title: the owner's 15px (#2535), not the mock's 13px.
+  it('takes the drawer\'s smaller type on a desktop, under the theme\'s one 16px size', () => {
     const desktop = sessionsDrawerMetrics(false)
     const phone = sessionsDrawerMetrics(true)
     // eslint-disable-next-line no-magic-numbers
-    expect([desktop.textSize, desktop.titleSize, desktop.smallTextSize]).toEqual([13, 13, 12])
+    expect([desktop.textSize, desktop.titleSize, desktop.smallTextSize]).toEqual([15, 15, 12])
     // eslint-disable-next-line no-magic-numbers
     expect([phone.textSize, phone.titleSize, phone.smallTextSize]).toEqual([14, 16, 12])
     // A model's icon is no bigger than its name's line, so it weighs what the name does.
