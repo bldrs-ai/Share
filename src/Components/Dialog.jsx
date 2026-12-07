@@ -1,4 +1,4 @@
-import React, {ReactElement} from 'react'
+import React, {ReactElement, useRef} from 'react'
 import {Button, Dialog as MuiDialog, DialogActions, DialogContent, DialogTitle, Typography} from '@mui/material'
 import useStore from '../store/useStore'
 import {assertDefined, assertString} from '../utils/assert'
@@ -75,6 +75,27 @@ export default function Dialog({
   const onCloseClick = () => setIsDialogDisplayed(false)
   const dataTestIdSuffix = slugify(headerText)
   const isMobile = useIsMobile()
+  // Whether MUI's transition has started an enter that it has not yet
+  // reported exited. Only then will MUI's Modal unmount itself on a close.
+  //
+  // The Modal starts its `exited` state as `!open`, and its portal draws
+  // the transition one commit after the Modal mounts. A dialog that mounts
+  // open and is closed before that commit (a store flag cleared from an
+  // effect on mount: store changes render synchronously, so the close
+  // lands in the render that would have drawn the transition) mounts its
+  // transition already exited. No exit is ever reported, `exited` stays
+  // false, and the Modal's root stays in the page for good: full screen,
+  // invisible, on top, taking every click (#2539, where the landing page
+  // closed the first-visit About this way).
+  //
+  // So a closed dialog whose enter never started is not drawn at all.
+  // That changes nothing else: a closed MuiDialog draws nothing, and one
+  // that did enter still plays its exit, since the ref clears only when
+  // MUI reports it.
+  const hasEnteredRef = useRef(false)
+  if (!isDialogDisplayed && !hasEnteredRef.current) {
+    return null
+  }
   return (
     <MuiDialog
       open={isDialogDisplayed}
@@ -84,6 +105,14 @@ export default function Dialog({
       // There's a warning without this due to a bug in MUI Dialog. When the dialog
       // is closed, the transition animation is not played.
       closeAfterTransition={false}
+      TransitionProps={{
+        onEnter: () => {
+          hasEnteredRef.current = true
+        },
+        onExited: () => {
+          hasEnteredRef.current = false
+        },
+      }}
       PaperProps={{
         sx: {
           marginBottom: SNACKBAR_BAND,
