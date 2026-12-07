@@ -68,7 +68,10 @@ export function shareAssistInstructions() {
       'human name as the text. Do it in every answer without being asked, in sentences, lists and hierarchies ' +
       'alike. One ref per link: for two elements of the same name write two links, [Kitchen](ref:e1) and ' +
       '[Kitchen](ref:e2). If you would name more than about ten elements, link the first few and the element ' +
-      'that contains them. Link only refs from tool results; never write any other URL for an element.',
+      'that contains them. Link only refs from tool results or the user\'s message; never write any other URL for ' +
+      'an element.',
+    '- The user may name an element the same way, as a link like [Wall 3](ref:e123) in their message: that is ' +
+      'the element they mean, and its ref is one the tools take. Pass it to the tools exactly as written.',
     '- Element names come from whoever authored the model: often another language, a product or trade name, or ' +
       'an assembly that contains what the user asked for (a sink inside a kitchen unit). When a search by type ' +
       'or name finds nothing, list what is actually there (names and types in that storey or area), match it by ' +
