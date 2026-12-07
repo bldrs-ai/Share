@@ -13,11 +13,13 @@ import {EarthPass} from './earthPass'
  * page in a cross-origin iframe (cesiumGuestHost.js), its frames composed
  * behind the model (earthPass.js).
  *
- * v0 is behind `?feature=earth`, with no UI: a model whose load stamped an
- * Earth frame (`userData.earthFrame`, model/earthFrame.js) gets the Earth when
- * the viewer grounds it (ShareViewer#groundModel, at a load's end and at an
- * attach of a filled root), and loses it at detach. The layers toggle and the
- * Cesium app panel with the credits are the next slice.
+ * Behind `?feature=earth`: a model whose load stamped an Earth frame
+ * (`userData.earthFrame`, model/earthFrame.js) gets the Earth when the viewer
+ * grounds it (ShareViewer#groundModel, at a load's end and at an attach of a
+ * filled root), and loses it at detach. The layers control
+ * (Components/Earth/EarthControl.jsx) hides and shows it through
+ * ShareViewer#setEarthShown, which only switches the pass off: a hidden layer
+ * posts the guest no views, so it draws nothing and fetches no tiles.
  *
  * Tiles are OpenStreetMap's (`tiles=open`) for everyone for now; ion's terrain
  * for signed-in users (`tiles=ion`) comes with the toggle.
@@ -30,13 +32,19 @@ export class EarthLayer {
    * @param {object} viewer the ShareViewer
    * @param {object} model the model root carrying `userData.earthFrame`
    * @param {object} frame its valid Earth frame
-   * @param {Function} [onFailed] `(layer) => void`, once, when the guest
+   * @param {object} [opts]
+   * @param {Function} [opts.onFailed] `(layer) => void`, once, when the guest
    *   page fails (refused this origin, never answered, or errored): the
    *   viewer drops the layer and the model shows as without it
+   * @param {Function} [opts.onCredits] `(layer) => void` when the guest's
+   *   credits change (`layer.credits`)
+   * @param {boolean} [opts.shown] whether it draws from the start (default true)
    */
-  constructor(viewer, model, frame, onFailed = null) {
+  constructor(viewer, model, frame, {onFailed = null, onCredits = null, shown = true} = {}) {
     this.viewer = viewer
     this.model = model
+    // The guest's credits, [{text?, href?, img?}] (CesiumGuestAPI.md, "Credits").
+    this.credits = []
     const renderer = viewer.context.getRenderer()
     const postProcessor = viewer.postProcessor
     this.composer = postProcessor.getComposer
@@ -48,13 +56,36 @@ export class EarthLayer {
       tiles: 'open',
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
+      onCredits: (credits) => {
+        this.credits = credits
+        onCredits?.(this)
+      },
       onError: (e) => {
         console.warn('Earth layer:', e)
         onFailed?.(this)
       },
     })
     this.pass = new EarthPass(this.host, viewer.context.getCamera(), () => this.worldToEcefNow())
+    this.pass.enabled = shown
     this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
+    requestPaint()
+  }
+
+
+  /** @return {boolean} whether the Earth is drawn */
+  get shown() {
+    return this.pass.enabled
+  }
+
+
+  /**
+   * Draw the Earth or not. Hidden, the pass is skipped, so no views go to
+   * the guest: it keeps its page and tiles, and comes back at once.
+   *
+   * @param {boolean} shown
+   */
+  setShown(shown) {
+    this.pass.enabled = shown
     requestPaint()
   }
 
@@ -125,11 +156,12 @@ export function canShowEarth(viewer, model) {
 /**
  * @param {object} viewer
  * @param {object} model
+ * @param {object} [opts] EarthLayer's
  * @return {?EarthLayer} the layer, or null when {@link canShowEarth} says no
  */
-export function earthLayerFor(viewer, model, {onFailed} = {}) {
+export function earthLayerFor(viewer, model, opts = {}) {
   if (!canShowEarth(viewer, model)) {
     return null
   }
-  return new EarthLayer(viewer, model, validEarthFrame(model.userData[EARTH_FRAME_KEY]), onFailed)
+  return new EarthLayer(viewer, model, validEarthFrame(model.userData[EARTH_FRAME_KEY]), opts)
 }

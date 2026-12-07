@@ -253,6 +253,13 @@ export class ShareViewer {
   _earth = null
   // The model whose Earth guest failed, so it isn't asked again (_syncEarth).
   _earthFailedFor = null
+  // Whether the user wants the Earth drawn (the layers control). The viewer's,
+  // not a model's: hidden stays hidden for the next located model.
+  _earthShown = true
+  // The layers control's view of the Earth, replaced (never mutated) on each
+  // change so it can be a useSyncExternalStore snapshot (earthState).
+  _earthState = {available: false, shown: true, credits: []}
+  _earthListeners = new Set()
   _shadowEnabled = LOOKS[DEFAULT_LOOK].shadow === true
   // The shadow's set darkness (the Render panel's opacity), and the share of
   // it shown now: MotionAO fades the shadow on AO's tween (`setShadowLevel`).
@@ -602,11 +609,68 @@ export class ShareViewer {
     }
     this._earth = null
     try {
-      this._earth = model ? earthLayerFor(this, model, {onFailed: (layer) => this._dropFailedEarth(layer)}) : null
+      this._earth = model ? earthLayerFor(this, model, {
+        shown: this._earthShown,
+        onFailed: (layer) => this._dropFailedEarth(layer),
+        onCredits: (layer) => layer === this._earth && this._emitEarth(),
+      }) : null
     } catch (e) {
       console.warn('Earth layer unavailable:', e)
     }
     this._applyShadowLevel()
+    this._emitEarth()
+  }
+
+
+  /**
+   * The Earth as the layers control shows it: whether the grounded model has
+   * one, whether it's drawn, and the guest's credits. The same object until
+   * something changes.
+   *
+   * @return {{available: boolean, shown: boolean, credits: Array<object>}}
+   */
+  earthState() {
+    return this._earthState
+  }
+
+
+  /**
+   * @param {Function} listener called after each change of {@link earthState}
+   * @return {Function} unsubscribe
+   */
+  onEarthChange(listener) {
+    this._earthListeners.add(listener)
+    return () => this._earthListeners.delete(listener)
+  }
+
+
+  /**
+   * Draw the Earth under a located model, or not (the layers control). The
+   * ground plane comes back while it's hidden.
+   *
+   * @param {boolean} shown
+   */
+  setEarthShown(shown) {
+    this._earthShown = shown === true
+    this._earth?.setShown(this._earthShown)
+    this._applyShadowLevel()
+    requestPaint()
+    this._emitEarth()
+  }
+
+
+  /** @private */
+  _emitEarth() {
+    this._earthState = {
+      available: Boolean(this._earth),
+      shown: this._earthShown,
+      credits: this._earth?.credits ?? [],
+    }
+    // `?? []`: a viewer made without its field initialisers (the rebuild tests'
+    // prototype viewers) has no listeners.
+    for (const listener of this._earthListeners ?? []) {
+      listener()
+    }
   }
 
 
@@ -630,6 +694,7 @@ export class ShareViewer {
     this._earth = null
     this._applyShadowLevel()
     requestPaint()
+    this._emitEarth()
   }
 
 
@@ -702,8 +767,9 @@ export class ShareViewer {
       return
     }
     // Under the Earth layer the Earth is the ground: the plane would cover it
-    // round the model (viewer/earth/earthLayer.js).
-    ground.visible = this._earth === null && this._shadowEnabled && this._shadowLevel > 0
+    // round the model (viewer/earth/earthLayer.js). Hidden, the plane is back.
+    const isEarthDrawn = this._earth !== null && this._earthShown
+    ground.visible = !isEarthDrawn && this._shadowEnabled && this._shadowLevel > 0
     if (ground.material) {
       ground.material.opacity = this._shadowOpacity * this._shadowLevel
     }

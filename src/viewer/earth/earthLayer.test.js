@@ -89,6 +89,20 @@ describe('viewer/earth/earthLayer', () => {
     expect(mockHost.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('starts hidden when asked, hides and shows by its pass, and hands on the guest\'s credits', () => {
+    const onCredits = jest.fn()
+    const layer = earthLayerFor(fakeViewer(), locatedModel(), {shown: false, onCredits})
+    expect(layer.shown).toBe(false)
+    expect(layer.pass.enabled).toBe(false)
+    layer.setShown(true)
+    expect(layer.pass.enabled).toBe(true)
+    expect(mockRequestPaint).toHaveBeenCalled()
+    const credits = [{text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright'}]
+    mockCreateHost.mock.calls[0][0].onCredits(credits)
+    expect(layer.credits).toBe(credits)
+    expect(onCredits).toHaveBeenCalledWith(layer)
+  })
+
   it('tells the viewer once the guest page fails, so it can drop the layer', () => {
     const onFailed = jest.fn()
     const layer = earthLayerFor(fakeViewer(), locatedModel(), {onFailed})
