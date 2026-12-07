@@ -1,4 +1,4 @@
-import {Page, expect, test} from '@playwright/test'
+import {Locator, Page, expect, test} from '@playwright/test'
 import {SCRIPT} from '../../assist/openrouterSse.fixture'
 import type {MockAiRelay} from '../../__mocks__/api-handlers-openrouter'
 import {DESKTOP_VIEWPORT, MOBILE_VIEWPORT, describeMobileAndDesktop} from '../../tests/e2e/formFactor'
@@ -41,9 +41,35 @@ const TALL_REPLIES = 5
 // How far from its end, in px, the list may stop and still count as at its
 // end (subpixel heights round).
 const SCROLL_END_SLACK = 2
-// Where on the full-scene veil to click: its top-left corner, clear of the
-// chat drawn in the middle.
+// Where on the full-scene veil to click: near its left edge, half way
+// down, in the empty message list that spans the scene (Follow-up D), which
+// takes no pointer of its own.
 const VEIL_CLICK_INSET = 10
+const VEIL_CLICK_HEIGHT_SHARE = 0.5
+// The chat's floor in full scene (shellLayout.js CHAT_FULL_SCENE_MIN_WIDTH)
+// is far below this; a full-scene composer spans the scene less a few small
+// insets (the column's and BotChat's own), well under this many px.
+const FULL_SCENE_INSET_SLACK = 40
+// A wheel step over a bubble, in px.
+const WHEEL_STEP = 200
+// The chat's narrowest (ShellSlice.js CHAT_WIDTH_MIN), the width from which
+// its header draws the opacity slider (shellLayout.js
+// CHAT_SLIDER_MIN_CHAT_WIDTH) and a keyboard resize step (RESIZE_STEP),
+// mirrored, as the other Shell specs do.
+const CHAT_WIDTH_MIN = 304
+const CHAT_SLIDER_MIN_CHAT_WIDTH = 352
+const RESIZE_STEP = 16
+// Enough Left presses on the resize handle to reach the floor from 440px.
+const PRESSES_TO_FLOOR = 20
+// Where on the scrollbar to press, from the list's top, and how far to drag.
+const THUMB_OFFSET = 20
+const THUMB_DRAG = 120
+// A desktop window just wide enough to stay a desktop (utils/constants.js
+// MOBILE_WIDTH is 500), so that an open Notes panel leaves the full-scene
+// chat less than its 320px floor.
+const NARROW_DESKTOP = {width: 600, height: 800}
+// Subpixel slack for "inside the frame".
+const BOX_SLACK = 0.5
 
 
 // The relay's figures for the used-up state (micro-USD, as on the wire; the
@@ -113,6 +139,85 @@ async function send(page: Page, isMobile: boolean, text: string) {
     await page.getByTestId('BotChat-SendButton').click()
   } else {
     await chatInput(page).press('Enter')
+  }
+}
+
+
+/**
+ * @param page
+ * @return the opacity the floating chat's header is drawn at, settled
+ */
+function headerOpacity(page: Page) {
+  return page.getByTestId('ChatPanel-HeaderGroup')
+}
+
+
+/**
+ * Move the pointer off the chat and take focus out of it, onto the page,
+ * as a user who has finished with it does.
+ *
+ * @param page
+ */
+async function leaveTheChat(page: Page) {
+  const viewport = page.viewportSize()
+  await page.mouse.move((viewport?.width ?? 0) - 1, (viewport?.height ?? 0) / 2)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+}
+
+
+/**
+ * @param page
+ * @return what is under a point in the chat's message list left of a user
+ *   bubble in view, half way down it: inside the chat's frame, or not
+ */
+async function isFrameAtGapBesideBubble(page: Page): Promise<boolean> {
+  const point = await page.getByTestId('BotChat-Messages').evaluate((list) => {
+    const view = list.getBoundingClientRect()
+    const mine = Array.from(list.querySelectorAll('[data-author="user"] [data-testid="HostedMessage-Bubble"]'))
+      .map((el) => el.getBoundingClientRect())
+      .find((box) => box.top >= view.top && box.bottom <= view.bottom && box.left - view.left > 1)
+    return mine ? {x: (view.left + mine.left) / 2, y: mine.top + (mine.height / 2)} : null
+  })
+  if (!point) {
+    throw new Error('no user bubble in view to look beside')
+  }
+  return page.evaluate(({x, y}) => {
+    const hit = document.elementFromPoint(x, y)
+    // A point that isn't over the list at all would prove nothing.
+    if (!hit) {
+      throw new Error('nothing under the point')
+    }
+    return Boolean(hit.closest('[data-testid="ChatPanel"]'))
+  }, point)
+}
+
+
+/**
+ * Fail unless every button and switch in the chat's header is inside `box`
+ * across its width.
+ *
+ * @param page
+ * @param frame the frame (or the full-scene column)
+ * @param name what the check is of, for its messages
+ */
+async function expectHeaderInside(page: Page, frame: Locator, name: string) {
+  const box = await frame.boundingBox()
+  if (!box) {
+    throw new Error(`${name}: no frame`)
+  }
+  const header = page.getByTestId('ChatPanel-Header')
+  const controls = header.locator('button, [role="switch"], [role="slider"]')
+  const count = await controls.count()
+  expect(count, `${name}: some controls`).toBeGreaterThan(0)
+  for (let i = 0; i < count; i++) {
+    const control = controls.nth(i)
+    const label = (await control.getAttribute('aria-label')) ?? `control ${i}`
+    const at = await control.boundingBox()
+    expect(at, `${name}: ${label} drawn`).toBeTruthy()
+    if (at) {
+      expect(at.x, `${name}: ${label} starts inside`).toBeGreaterThanOrEqual(box.x - BOX_SLACK)
+      expect(at.x + at.width, `${name}: ${label} ends inside`).toBeLessThanOrEqual(box.x + box.width + BOX_SLACK)
+    }
   }
 }
 
@@ -234,8 +339,10 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       const panel = chatFrame(page, false)
       await panel.getByRole('button', {name: 'Full scene'}).click()
       await expect(panel).toHaveAttribute('data-full-scene', 'true')
-      // The veil's corner, beside the chat in the middle.
-      await page.getByTestId('ChatPanel-Veil').click({position: {x: VEIL_CLICK_INSET, y: VEIL_CLICK_INSET}})
+      // The veil beside the bubbles: the list across it takes no pointer.
+      const veil = page.getByTestId('ChatPanel-Veil')
+      const veilBox = await veil.boundingBox()
+      await veil.click({position: {x: VEIL_CLICK_INSET, y: (veilBox?.height ?? 0) * VEIL_CLICK_HEIGHT_SHARE}})
       expect(await page.evaluate(() => document.activeElement === document.body), 'focus on body').toBe(true)
       await page.keyboard.press('Escape')
       await expect(panel).toHaveAttribute('data-full-scene', 'false')
@@ -268,7 +375,7 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
       await panel.getByRole('button', {name: 'Full scene'}).click()
       await expect(panel).toHaveAttribute('data-full-scene', 'true')
       await expect(page.getByTestId('ChatPanel-Veil')).toBeVisible()
-      await expect(panel.getByRole('slider', {name: 'Veil opacity'})).toBeVisible()
+      await expect(panel.getByRole('slider', {name: 'Opacity'})).toBeVisible()
 
       // One Escape leaves full scene; the next closes the chat.
       await chatInput(page).press('Escape')
@@ -355,6 +462,230 @@ describeMobileAndDesktop('ChatPanel (?feature=shell2)', (ff) => {
           await page.getByTestId('BotChat-StopButton').click()
           await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
         }
+      }
+    })
+  }
+
+
+  // Follow-up D (#2493): the frame. A phone's chat is the bld sheet, not
+  // floating: framed, with no opacity control.
+  if (ff.isMobile) {
+    test('a phone\'s chat is the framed bld sheet, with no opacity control', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.getByTestId('BldChip-Button').tap()
+      const sheet = chatFrame(page, true)
+      await expect(sheet).toBeVisible()
+      await expect(sheet.getByTestId('PanelHeader-chat')).toBeVisible()
+      await expect(sheet).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(page.getByRole('switch', {name: 'Opacity on'})).toHaveCount(0)
+      await expect(page.getByRole('slider', {name: 'Opacity'})).toHaveCount(0)
+      await expect(page.getByTestId('ChatPanel')).toHaveCount(0)
+    })
+  } else {
+    test('floating is frameless: header on hover or focus, model between bubbles, backing by switch; pinned is framed', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.locator('body').press('/')
+      const panel = chatFrame(page, false)
+      await expect(panel).toBeVisible()
+      for (let i = 0; i < TALL_REPLIES; i++) {
+        await send(page, false, SCRIPT.markdownPrompt)
+        await expect(page.getByTestId('BotChat-Reply')).toHaveCount(i + 1)
+        await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+      }
+      // Focus is in the input: the header is drawn.
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '1')
+
+      // Left alone: no panel behind it, no header, and a point between the
+      // bubbles is the model's.
+      await leaveTheChat(page)
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '0')
+      await expect(page.getByTestId('ChatPanel-Glass')).toHaveCSS('opacity', '0')
+      await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(page.getByTestId('ChatPanel-Backing')).toHaveCount(0)
+      expect(await isFrameAtGapBesideBubble(page), 'the gap beside a bubble reaches the model').toBe(false)
+
+      // A wheel over a bubble still scrolls the list it is in.
+      const messages = page.getByTestId('BotChat-Messages')
+      await messages.evaluate((el) => {
+        el.scrollTop = 0
+      })
+      await page.getByTestId('HostedMessage-Bubble').first().hover()
+      // The pointer over a bubble draws the header.
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '1')
+      await expect(page.getByTestId('ChatPanel-Glass')).toHaveCSS('opacity', '1')
+      await page.mouse.wheel(0, WHEEL_STEP)
+      await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+
+      // Tab from the input reaches the header's controls, which stay drawn.
+      await leaveTheChat(page)
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '0')
+      await page.getByRole('slider', {name: 'Opacity'}).focus()
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '1')
+
+      // The switch puts paper behind the chat, drawn with the header gone.
+      await page.getByRole('switch', {name: 'Opacity on'}).click()
+      await leaveTheChat(page)
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '0')
+      const backing = page.getByTestId('ChatPanel-Backing')
+      await expect(backing).toBeVisible()
+      await expect(backing).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await isFrameAtGapBesideBubble(page), 'the backing takes the gap').toBe(true)
+
+      // Pinned: a framed column, its header always drawn, no opacity control.
+      await panel.hover()
+      await panel.getByRole('button', {name: 'Pin bld'}).click()
+      await leaveTheChat(page)
+      await expect(panel).toHaveAttribute('data-framed', 'true')
+      await expect(headerOpacity(page)).toHaveCSS('opacity', '1')
+      await expect(panel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(panel.getByRole('switch', {name: 'Opacity on'})).toHaveCount(0)
+      const column = await panel.boundingBox()
+      const main = await page.getByTestId('ShellRoot-Main').boundingBox()
+      expect(column && main).toBeTruthy()
+      if (column && main) {
+        expect(Math.abs(column.x - main.x)).toBeLessThanOrEqual(1)
+      }
+    })
+
+
+    // Playwright's headless Chromium hides scrollbars (--hide-scrollbars),
+    // so this test launches one that keeps them, as a desktop browser's
+    // classic scrollbars are, with the project's own launch options.
+    test('the message list\'s scrollbar takes a press and a drag, and the space between bubbles stays the model\'s',
+      async ({browser: projectBrowser, launchOptions, baseURL}) => {
+        const browser = await projectBrowser.browserType().launch({...launchOptions, ignoreDefaultArgs: ['--hide-scrollbars']})
+        try {
+          const context = await browser.newContext({baseURL, viewport: DESKTOP_VIEWPORT, deviceScaleFactor: 1})
+          const page = await context.newPage()
+          await homepageSetup(page)
+          await setIsReturningUser(context)
+          await visitHomepageWaitForModel(page, SHELL2)
+          await expectShell2(page)
+          await page.locator('body').press('/')
+          const panel = chatFrame(page, false)
+          for (let i = 0; i < TALL_REPLIES; i++) {
+            await send(page, false, SCRIPT.markdownPrompt)
+            await expect(page.getByTestId('BotChat-Reply')).toHaveCount(i + 1)
+            await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+          }
+          const messages = page.getByTestId('BotChat-Messages')
+          const gutter = await messages.evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth)
+          expect(gutter, 'a scrollbar with a width to press').toBeGreaterThan(0)
+          await messages.evaluate((el) => {
+            el.scrollTop = 0
+          })
+          const list = await messages.boundingBox()
+          expect(list).toBeTruthy()
+          if (!list) {
+            return
+          }
+          // Press the thumb at the list's top and drag it down.
+          const x = list.x + list.width - (gutter / 2)
+          const y = list.y + THUMB_OFFSET
+          await page.mouse.move(x, y)
+          await expect(panel).toHaveAttribute('data-scrollbar-reach', 'true')
+          await page.mouse.down()
+          await page.mouse.move(x, y + THUMB_DRAG, {steps: 5})
+          await page.mouse.up()
+          await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+
+          // Off the scrollbar, the list gives the pointer back.
+          await leaveTheChat(page)
+          await expect(panel).toHaveAttribute('data-scrollbar-reach', 'false')
+          expect(await isFrameAtGapBesideBubble(page), 'the gap beside a bubble reaches the model').toBe(false)
+        } finally {
+          await browser.close()
+        }
+      })
+
+
+    test('the floating header keeps its controls inside the frame at the chat\'s narrowest; the slider gives way first', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.locator('body').press('/')
+      const panel = chatFrame(page, false)
+      const handle = page.getByTestId('ResizeHandle-bld')
+      for (let i = 0; i < PRESSES_TO_FLOOR; i++) {
+        await handle.press('ArrowLeft')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_WIDTH_MIN}`)
+      // Focus is in the frame, so its header is drawn.
+      const switch_ = page.getByRole('switch', {name: 'Opacity on'})
+      const slider = page.getByRole('slider', {name: 'Opacity'})
+      await expect(switch_).toBeVisible()
+      await expect(slider).toHaveCount(0)
+      await expectHeaderInside(page, panel, 'windowed at the floor')
+
+      // One step below the slider's width it is still dropped; at it, drawn.
+      const stepsToSlider = (CHAT_SLIDER_MIN_CHAT_WIDTH - CHAT_WIDTH_MIN) / RESIZE_STEP
+      for (let i = 0; i < stepsToSlider - 1; i++) {
+        await handle.press('ArrowRight')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_SLIDER_MIN_CHAT_WIDTH - RESIZE_STEP}`)
+      await expect(slider).toHaveCount(0)
+      await expectHeaderInside(page, panel, 'windowed below the slider')
+      await handle.press('ArrowRight')
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_SLIDER_MIN_CHAT_WIDTH}`)
+      await expect(slider).toBeVisible()
+      await expect(switch_).toBeVisible()
+      await expectHeaderInside(page, panel, 'windowed at the slider')
+
+      // Pinned at the floor.
+      for (let i = 0; i < stepsToSlider; i++) {
+        await handle.press('ArrowLeft')
+      }
+      await expect(handle).toHaveAttribute('aria-valuenow', `${CHAT_WIDTH_MIN}`)
+      await panel.getByRole('button', {name: 'Pin bld'}).click()
+      await expect(panel).toHaveAttribute('data-framed', 'true')
+      await expectHeaderInside(page, panel, 'pinned at the floor')
+      await panel.getByRole('button', {name: 'Unpin bld'}).click()
+
+      // Full scene at its floor: a narrow desktop with Notes open.
+      await page.setViewportSize(NARROW_DESKTOP)
+      await panel.getByRole('button', {name: 'Full scene'}).click()
+      await page.getByTestId('TopBar2-Notes').click()
+      await expect(page.getByRole('region', {name: 'Notes'})).toBeVisible()
+      await expect(slider).toBeVisible()
+      await expectHeaderInside(page, page.getByTestId('ChatPanel-Column'), 'full scene at its floor')
+    })
+
+
+    test('full scene veils and spans the scene, and shares it side by side with Notes', async ({page}) => {
+      await visitHomepageWaitForModel(page, SHELL2)
+      await expectShell2(page)
+      await page.locator('body').press('/')
+      const panel = chatFrame(page, false)
+      await panel.getByRole('button', {name: 'Full scene'}).click()
+      await expect(panel).toHaveAttribute('data-full-scene', 'true')
+      await expect(page.getByTestId('ChatPanel-Veil')).toBeVisible()
+      await expect(page.getByRole('switch', {name: 'Opacity on'})).toHaveAttribute('aria-checked', 'true')
+
+      const composer = page.getByTestId('BotChat-Composer')
+      const main = await page.getByTestId('ShellRoot-Main').boundingBox()
+      const wide = await composer.boundingBox()
+      expect(main && wide).toBeTruthy()
+      if (main && wide) {
+        expect(wide.x - main.x).toBeLessThanOrEqual(FULL_SCENE_INSET_SLACK)
+        expect((main.x + main.width) - (wide.x + wide.width)).toBeLessThanOrEqual(FULL_SCENE_INSET_SLACK)
+      }
+
+      // Notes opens on the right: the chat ends at its left edge.
+      await page.getByTestId('TopBar2-Notes').click()
+      const notes = page.getByRole('region', {name: 'Notes'})
+      await expect(notes).toBeVisible()
+      await expect.poll(async () => {
+        const box = await composer.boundingBox()
+        const notesBox = await notes.boundingBox()
+        return (box && notesBox) ? notesBox.x - (box.x + box.width) : -1
+      }).toBeGreaterThanOrEqual(0)
+      const narrow = await composer.boundingBox()
+      const notesBox = await notes.boundingBox()
+      expect(narrow && notesBox).toBeTruthy()
+      if (narrow && notesBox) {
+        // Beside it, using the space left of it, not still a narrow column.
+        expect(notesBox.x - (narrow.x + narrow.width)).toBeLessThanOrEqual(FULL_SCENE_INSET_SLACK)
       }
     })
   }

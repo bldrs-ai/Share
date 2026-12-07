@@ -159,9 +159,11 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
  * @property {string} [edge] 'left' (the right-hand stack's) or 'right'
  * @property {number} [defaultWidth] The width while `panelWidths` has none
  *   for `column` yet
+ * @property {number} [minWidth] The narrowest the store lets `column` be,
+ *   for assistive tech (the chat's is CHAT_WIDTH_MIN)
  * @return {ReactElement}
  */
-export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left', defaultWidth}) {
+export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left', defaultWidth, minWidth = PANEL_WIDTH_MIN}) {
   const theme = useTheme()
   const width = useStore((state) => state.panelWidths[column] ?? defaultWidth)
   // +1 where moving the handle right widens the panel (a right edge).
@@ -203,7 +205,7 @@ export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left',
       tabIndex={0}
       aria-orientation='vertical'
       aria-valuenow={width}
-      aria-valuemin={PANEL_WIDTH_MIN}
+      aria-valuemin={minWidth}
       aria-valuemax={PANEL_WIDTH_MAX}
       aria-label={`Resize ${title}`}
       title='Drag, or press Left or Right, to resize'
