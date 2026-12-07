@@ -1,6 +1,6 @@
 # `open-t200`: In-app model lifecycle
 
-> **Snapshot, 2026-11-24.** Status, progress and open decisions live in the track issue, [#2315](https://github.com/bldrs-ai/Share/issues/2315). This page changes only when the track's work items do ([tracks rubric](../tracks-rubric.md) §"Docs in the repo").
+> **Snapshot, 2026-12-07: closed.** Every work item below landed and the track issue, [#2315](https://github.com/bldrs-ai/Share/issues/2315), is closed; it holds the record of each landing. This page changes only when the track's work items do ([tracks rubric](../tracks-rubric.md) §"Docs in the repo").
 
 **Primary:** `open` (`open-205` In-app model switching, #2011; story #2265, leave a model loading and come back to it). **Also serves:** `open-200` (the workspace's models and sessions, #1657), `open-210` (several models in one view, #2192, #2024). **Related track:** `view-t100` (#2300), which owns the engine worker and rendering; this track owns who holds an engine and a scene, and for how long.
 
@@ -23,7 +23,7 @@ Keeping a model alive in the background, listing open models in the workspace, a
 
 ## Work items
 
-The sub-issues of #2315, in order: the slices of [layering.md](layering.md) §7, which has what each builds, removes and tests.
+The sub-issues of #2315, all closed. First the slices of [layering.md](layering.md) §7, in order (that section has what each builds, removes and tests), then the three bugs the slices turned up.
 
 | Work item | What becomes possible | Evidence |
 |---|---|---|
@@ -40,17 +40,21 @@ The sub-issues of #2315, in order: the slices of [layering.md](layering.md) §7,
 | [#2326](https://github.com/bldrs-ai/Share/issues/2326) 3a: session state, the store as its projection, `load(source, ctx)` | A session off screen writes its own state. | The headless test loads an IFC and a STEP under Node. |
 | [#2327](https://github.com/bldrs-ai/Share/issues/2327) 3b: cap N under `?feature=workspace` | Leave a model loading and come back to it finished. | Background finish and selection restore, desktop and mobile. |
 | [#2328](https://github.com/bldrs-ai/Share/issues/2328) 4: eviction that keeps the session, and rehydrate | Under memory pressure a background model loses its engine and keeps its scene. | The eviction E2E. |
+| [#2360](https://github.com/bldrs-ai/Share/issues/2360) a link with another `?view=` opens in-app | No page reload for a `?view=` link. | Landed with V (#2359). |
+| [#2453](https://github.com/bldrs-ai/Share/issues/2453) a search stays with its model | A search in one model doesn't carry into the next one opened under `workspace`. | `routes/pageQuery.test.ts` (#2454). |
+| [#2455](https://github.com/bldrs-ai/Share/issues/2455) a removed model reopens at the defaults | Removing a model's last drawer entry closes its session (by model key, `routes/modelKeyOfPath.ts`), and the next open is a GLB cache hit at the defaults; the home model on screen reopens fresh. | The drawer-removal E2Es in `session/backgroundSessions.spec.ts`, desktop and mobile. |
 
-**Sequencing (2026-11-24).** Create's #2346 merged first, the same day. Then M1 and M2, which the owner holds until the other sessions' work settles. Then the Conversational CAD work (`search-320` slice 2, #1704, the TopBar and drawer stories) starts on the new paths.
+**How it went.** M1 and M2 landed on 2026-11-24 (#2357, #2358). The other slices followed, ending with 4 (#2448), and #2455's fix (#2456) closed the track on 2026-12-04. The issue was closed on 2026-12-07.
 
-Planned, with no issue yet (lines on #2315 until picked up):
+**Not done when the track closed.** These were never filed under it, and each needs an owner elsewhere if it is still wanted:
 
-- the ProjectsDrawer showing each session's state and closing one (`open-205` Phase 1b step 3);
-- budget tuning with the bench: several engines loading at once, the scene's bytes per model, a real phone.
+- **Each session's state in the drawer.** Closing a model landed with #2456: Remove closes it. Showing each session's state did not. The drawer is now `interface-200`'s Sessions drawer (#2520 and its siblings).
+- **Budget tuning with the bench:** several engines loading at once, the scene's bytes per model, a real phone.
+- **`RouteParams.title`** (`routes/routes.ts`) is set but never read.
 
 ## Not moved here yet
 
-- **Existing issues keep their parents.** #2031 (`EngineHost`, which the slices implement), #2019 (sessions), #2023 (the memory E2E), #2030 (no blocking calls) and #2250 (the CadView split) stay under `open-205` and its stories. Which of them move here is a reconciliation ([tracks rubric](../tracks-rubric.md) §"Reconciling a track"), and a follow-up.
+- **Existing issues kept their parents.** #2031 (`EngineHost`, which the slices implement), #2019 (sessions), #2023 (the memory E2E), #2030 (no blocking calls) and #2250 (the CadView split) stay under `open-205` and its stories. Which of them move here is a reconciliation ([tracks rubric](../tracks-rubric.md) §"Reconciling a track"), and a follow-up.
 - **The engine docs stay in `design/new/`.** Moving [engine-worker.md](../../new/engine-worker.md) and [in-app-model-switch.md](../../new/in-app-model-switch.md) here is a follow-up, with `view-t100`'s share of the first to settle.
 
 ## Design and code
@@ -59,8 +63,8 @@ Planned, with no issue yet (lines on #2315 until picked up):
 - [engine-worker.md](../../new/engine-worker.md): §5.2–§5.5, what `EngineHost` does inside (cap, cost, admission, eviction, rehydrate, Reported Conditions); §5.2a, one viewer for the page; §7 step 8, the engine side of slices 3b and 4.
 - [in-app-model-switch.md](../../new/in-app-model-switch.md): §0, the owner's decision log (decisions 6–11 are this track's); §4.9, sessions as built; §4.10, the CadView split plan.
 - [workspace-sessions.md](../../new/workspace-sessions.md): the user's document, the `WorkspaceSession`, which sits in the session layer with `src/workspace/`; what a bare "session" means (§2).
-- Code at [`3b623a3f`](https://github.com/bldrs-ai/Share/tree/3b623a3fc7140cdf0aa15907ccc6700c88fc6741):
-  - [`src/engine/`](https://github.com/bldrs-ai/Share/tree/3b623a3fc7140cdf0aa15907ccc6700c88fc6741/src/engine): the worker, its client (`EngineSession.js`, to be `WorkerEngine`), sources and sidecars;
-  - [`src/Containers/modelSession.js`](https://github.com/bldrs-ai/Share/blob/3b623a3fc7140cdf0aa15907ccc6700c88fc6741/src/Containers/modelSession.js): `ModelSession`, `LoadJob`, `ModelSessionHost`;
-  - [`src/loader/Loader.js`](https://github.com/bldrs-ai/Share/blob/3b623a3fc7140cdf0aa15907ccc6700c88fc6741/src/loader/Loader.js): `load()`, which becomes `load(source, ctx)`;
-  - [`src/viewer/`](https://github.com/bldrs-ai/Share/tree/3b623a3fc7140cdf0aa15907ccc6700c88fc6741/src/viewer): the viewer, and the model representation that moves to `src/model/`.
+- Code at [`805c1b8e`](https://github.com/bldrs-ai/Share/tree/805c1b8ef3ddade50613105d9eb60a027e24e0b2), as the track left it:
+  - [`src/engine/`](https://github.com/bldrs-ai/Share/tree/805c1b8ef3ddade50613105d9eb60a027e24e0b2/src/engine): `EngineHost`, the `Engine` interface, `WorkerEngine` and `ConwayEngine`;
+  - [`src/session/`](https://github.com/bldrs-ai/Share/tree/805c1b8ef3ddade50613105d9eb60a027e24e0b2/src/session): `ModelSession`, `LoadJob` and `ModelSessionHost` (`modelSession.js`), the per-model state and the headless test;
+  - [`src/loader/Loader.js`](https://github.com/bldrs-ai/Share/blob/805c1b8ef3ddade50613105d9eb60a027e24e0b2/src/loader/Loader.js): `load(source, ctx)`;
+  - [`src/model/`](https://github.com/bldrs-ai/Share/tree/805c1b8ef3ddade50613105d9eb60a027e24e0b2/src/model) and [`src/viewer/`](https://github.com/bldrs-ai/Share/tree/805c1b8ef3ddade50613105d9eb60a027e24e0b2/src/viewer): the model representation, and the one viewer for the page.
