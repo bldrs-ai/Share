@@ -354,8 +354,10 @@ describeMobileAndDesktop('TopBar2 (?feature=shell2)', (ff) => {
     expect(share?.width).toBeCloseTo(size, 0)
   })
 
-  // Follow-up A, task 4: Notes are issues.
-  test('Notes shows an issue\'s icon', async ({page}) => {
+  // Follow-up J (#2507): Notes is a capsule of its own, just left of the
+  // Profile and Share capsule, with the placemark icon (the owner reversed
+  // Follow-up A's issue icon), and opens Notes.
+  test('Notes shows the placemark icon, in a capsule of its own, and opens Notes', async ({page}) => {
     await routeVersionFixture(page)
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await page.goto(`${githubPath}${SHELL2}`)
@@ -364,12 +366,23 @@ describeMobileAndDesktop('TopBar2 (?feature=shell2)', (ff) => {
     if (ff.isMobile) {
       await page.getByRole('button', {name: 'More'}).click()
       const notes = page.getByRole('menu', {name: 'More'}).getByRole('menuitem', {name: 'Notes'})
-      await expect(notes.getByTestId('AdjustOutlinedIcon')).toBeVisible()
-      await expect(notes.getByTestId('ChatOutlinedIcon')).toHaveCount(0)
+      await expect(notes.getByTestId('PlaceIcon')).toBeVisible()
+      await expect(notes.getByTestId('AdjustOutlinedIcon')).toHaveCount(0)
+      await notes.click()
+      await expect(page.getByTestId('PanelSheet')).toHaveAttribute('data-panel', 'notes')
     } else {
       const notes = page.getByTestId('TopBar2-Notes')
-      await expect(notes.getByTestId('AdjustOutlinedIcon')).toBeVisible()
-      await expect(notes.getByTestId('ChatOutlinedIcon')).toHaveCount(0)
+      await expect(notes.getByTestId('PlaceIcon')).toBeVisible()
+      await expect(notes.getByTestId('AdjustOutlinedIcon')).toHaveCount(0)
+      // Outside the Profile and Share capsule, one gap to its left.
+      await expect(page.getByTestId('TopBar2-Actions').getByTestId('TopBar2-Notes')).toHaveCount(0)
+      const capsule = await boxOf(page, 'TopBar2-NotesCapsule')
+      const actions = await boxOf(page, 'TopBar2-Actions')
+      expect(Math.abs((capsule.x + capsule.width + BAR_INSET) - actions.x)).toBeLessThanOrEqual(BOX_TOLERANCE)
+      await notes.click()
+      await expect(page.getByRole('region', {name: 'Notes'})).toBeVisible()
+      await expect(notes).toHaveAttribute('aria-pressed', 'true')
     }
+    await expect(page).toHaveURL(NOTES_HASH)
   })
 })

@@ -401,7 +401,7 @@ export async function writeSidecar(entryPath, file, sidecar, getOpfsRoot, FileHa
   try {
     const dir = await sidecarDir(getOpfsRoot, true)
     if (!dir) {
-      return {saved: false, writer, error: 'no OPFS root'}
+      return {saved: false, writer, error: 'no storage root'}
     }
     const name = await sidecarKey(entryPath)
     const bytes = envelope(entryPath, file, sidecar)
