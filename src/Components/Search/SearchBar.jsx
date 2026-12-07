@@ -29,7 +29,8 @@ import {SEARCH_BAR_PLACEHOLDER_TEXT} from './component'
  *   that render the bar in response to an explicit "open search".
  * @property {boolean} [isClearable] Draw Autocomplete's own clear button.
  *   A host with a clear control of its own (the new shell's path dropdown)
- *   turns it off and clears through the ref's `clear()`.
+ *   turns it off and clears through the ref's `clear()`; the ref's
+ *   `focus()` focuses the field.
  * @property {Function} [onTextChange] Called with the field's text as it
  *   changes, for a host whose controls depend on it
  * @return {ReactElement}
@@ -59,6 +60,7 @@ const SearchBar = forwardRef(function SearchBar({
       setInputText('')
       searchInputRef.current?.focus()
     },
+    focus: () => searchInputRef.current?.focus(),
   }), [])
 
   useEffect(() => {

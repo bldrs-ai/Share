@@ -148,6 +148,9 @@ export function pathScopeOf(state) {
       return {kind: PATH_SCOPE_ELEMENT, key: scope.key}
     }
   }
+  // The same node the element crumb would root at (selectionRootKey: the
+  // last anchor, the one the crumb names), so a link's tree and the crumb
+  // agree on where "the selection" is.
   return {kind: PATH_SCOPE_MODEL, key: selectionRootKey(state)}
 }
 
@@ -167,6 +170,8 @@ export function togglePathScope(state, kind, isMobile) {
     setPathMode(state, null)
     return
   }
+  // The element the crumb names: the selected occurrence, else the last
+  // anchor (selectionRootKey; CadView's `selectedElement` is the last).
   const key = kind === PATH_SCOPE_ELEMENT ? selectionRootKey(state) : null
   state.setPathScope({kind, key, tree: state.rootElement})
   if (mode === null) {

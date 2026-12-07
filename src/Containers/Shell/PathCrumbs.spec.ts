@@ -18,6 +18,9 @@ import {homepageSetup, openLinkCold, returningUserVisitsHomepageWaitForModel} fr
  * - One X: it clears the text, then closes.
  * - No outline on the focused search input; a focused button keeps its ring.
  * - Properties is there only while an element is selected.
+ * - After a shift-click the element crumb, and its scope, are the last
+ *   pick's; a switch of crumb takes focus into the dropdown, so Escape
+ *   closes it (review of #2517).
  *
  * Every test checks the new shell is mounted first.
  */
@@ -27,7 +30,8 @@ const HOME_MODEL = '/share/v/p/index.ifc'
 // 'Together' (IfcBuildingElementProxy, 396) in the home model, as
 // PathDropdown.spec.ts selects it.
 const TOGETHER_ID = 396
-const TOGETHER_PATH = `${HOME_MODEL}/89/112/139/154/${TOGETHER_ID}`
+const STOREY_ID = 154
+const TOGETHER_PATH = `${HOME_MODEL}/89/112/139/${STOREY_ID}/${TOGETHER_ID}`
 const TOUCH_TARGET = 44
 // How far a dropdown's left edge may sit from the crumb it hangs from.
 const ANCHOR_TOLERANCE = 12
@@ -185,6 +189,66 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     await expect.poll(() => opacityOf(modelSearch)).toBe(1)
     await model.click()
     await expect(dropdown).toHaveCount(0)
+  })
+
+
+  // Follow-up M review (#2517): the element crumb names the last pick, so
+  // its scope roots there; a switch of crumb takes focus into the dropdown.
+  test('after a shift-click the element crumb roots at the last pick; a switch takes focus, Escape closes', async ({page}) => {
+    await openOnTogether(page)
+    const model = page.getByTestId('TopBar2-PathButton-model')
+    const element = page.getByTestId('TopBar2-PathButton-element')
+    const dropdown = page.getByTestId('PathDropdown')
+    const showTree = async () => {
+      if (!ff.isMobile) {
+        await dropdown.getByTestId('PathDropdown-ShowTree').click()
+      }
+    }
+    // Together, then its storey added with a shift-click in the tree.
+    await element.click()
+    await showTree()
+    await expect.poll(() => treeRows(page)).toEqual(['Together'])
+    await dropdown.getByTestId('PathDropdown-Up').click()
+    const storeyRow = dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${STOREY_ID}"]`)
+    const storeyName = await storeyRow.getAttribute('data-node-label')
+    await storeyRow.getByTestId('NavTreeNodeLabel').click({modifiers: ['Shift']})
+    await page.keyboard.press('Escape')
+    await expect(dropdown).toHaveCount(0)
+    // The crumb names the storey, the last pick, as Properties does...
+    await expect(page.getByTestId('TopBar2-Crumb-element')).toHaveText(storeyName ?? '')
+    // ...and its scope is rooted there, not at Together.
+    await element.click()
+    await showTree()
+    await expect.poll(async () => (await treeRows(page))[0]).toBe(storeyName)
+    await expect(dropdown.locator('[data-testid="NavTreeNode"]').first()).toHaveAttribute('data-express-id', `${STOREY_ID}`)
+
+    if (!ff.isMobile) {
+      // On the results, a switch of crumb puts focus in the field, as a
+      // fresh open does, so typing reaches it.
+      await dropdown.getByTestId('PathDropdown-ShowList').click()
+      await model.click()
+      await expect(model).toHaveAttribute('aria-expanded', 'true')
+      const field = dropdown.getByRole('combobox')
+      await expect(field).toBeFocused()
+      await page.keyboard.type('xyz')
+      await expect(field).toHaveValue('xyz')
+      // Typing opened the field's own popup, which takes the first Escape
+      // (the ladder PathDropdown.test.jsx checks); the next is the dropdown's.
+      await page.keyboard.press('Escape')
+      await expect(dropdown).toBeVisible()
+    } else {
+      // A phone's switch puts focus on the dropdown, not in the field.
+      await model.click()
+      await expect(model).toHaveAttribute('aria-expanded', 'true')
+      await expect.poll(async () => await page.evaluate(() => {
+        const active = document.activeElement
+        return Boolean(active?.closest('[data-testid="PathDropdown"]')) && active?.tagName !== 'INPUT'
+      })).toBe(true)
+    }
+    // Escape closes it, and focus is back on the open scope's crumb.
+    await page.keyboard.press('Escape')
+    await expect(dropdown).toHaveCount(0)
+    await expect(model).toBeFocused()
   })
 
 

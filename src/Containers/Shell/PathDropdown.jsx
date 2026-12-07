@@ -161,6 +161,23 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
     setUserRoot(null)
   }, [chosenScope])
   const searchBarRef = useRef(null)
+  // Where focus goes, in one place for a fresh open, a switch of scope and
+  // a switch of mode (Follow-up M review): a desktop's results put it in
+  // the field; otherwise, if it is outside the dropdown (on the crumb just
+  // used, after a switch of scope), on the dropdown itself, so Escape,
+  // which the dropdown handles, closes it. A phone never focuses the field
+  // by itself: its keyboard would cover the tree (§2.2). Focus already
+  // inside (the switch button just pressed) stays where it is.
+  useEffect(() => {
+    if (!isMobile && !isTree && searchBarRef.current) {
+      searchBarRef.current.focus()
+      return
+    }
+    const paper = document.getElementById(PATH_DROPDOWN_ID)
+    if (paper && !paper.contains(document.activeElement)) {
+      paper.focus({preventScroll: true})
+    }
+  }, [chosenScope, isTree, isMobile])
   const [searchText, setSearchText] = useState('')
   const isElementScope = scopeKind === PATH_SCOPE_ELEMENT
   const setRootKey = useCallback((key) => setUserRoot({key, tree: rootElement}), [rootElement])
@@ -266,13 +283,11 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
             }}
           >
             {isSearchEnabled && (
-              // A phone never focuses the field by itself: its keyboard would
-              // cover the tree (§2.2). A desktop focuses it on the results.
+              // Focus is the effect's above, not SearchBar's `takeFocus`.
               <SearchBar
                 ref={searchBarRef}
                 fullWidth
                 placeholder={isElementScope ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
-                takeFocus={!isMobile && !isTree}
                 isClearable={false}
                 onTextChange={setSearchText}
               />

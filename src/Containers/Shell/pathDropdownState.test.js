@@ -125,6 +125,20 @@ describe('Shell/pathDropdownState', () => {
       expect(pathDropdownMode(state)).toBe(PATH_MODE_TREE)
     })
 
+    it('roots the element\'s scope at the element the crumb names: the last pick', () => {
+      // A, then B with a shift-click: the crumb, like Properties, names B.
+      const state = store({selectedAnchorIds: ['154', '396'], selectedElements: ['154', '396']})
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
+      // A link's tree follows the same element.
+      const link = store({selectedAnchorIds: ['154', '396'], isNavTreeVisible: true})
+      expect(pathScopeOf(link)).toEqual({kind: PATH_SCOPE_MODEL, key: '396'})
+      // A STEP occurrence still wins.
+      const step = store({selectedOccurrencePath: [11, 20], selectedAnchorIds: ['5', '20']})
+      togglePathScope(step, PATH_SCOPE_ELEMENT, false)
+      expect(pathScopeOf(step)).toEqual({kind: PATH_SCOPE_ELEMENT, key: 'o:11/20'})
+    })
+
     it('keeps the element it was opened on while the selection moves', () => {
       const state = store({selectedAnchorIds: ['396']})
       togglePathScope(state, PATH_SCOPE_ELEMENT, false)
