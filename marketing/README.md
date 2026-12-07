@@ -20,7 +20,7 @@ homepage IFC model at `/share/v/p/index.ifc` and must not be claimed here.
 | `/tos` | `src/app/tos/page.tsx` |
 | `/help/native-cad-files` | `src/app/help/native-cad-files/page.tsx` — linked from the viewer's native-CAD alert |
 | `/help/assistant-models` | `src/app/help/assistant-models/page.tsx` — linked from the assistant's settings (Share#2509) |
-| `/blog` | `src/app/blog/page.tsx` — auto-listed from `content/blog/*.mdx` |
+| `/blog` | `src/app/blog/page.tsx` — News: auto-listed from `content/blog/*.mdx`, major updates pinned |
 | `/blog/<slug>` | `src/app/blog/[slug]/page.tsx` |
 | `/sitemap.xml` | `src/app/sitemap.ts` |
 | `/robots.txt` | `src/app/robots.ts` |
@@ -55,15 +55,31 @@ needed to serve the result.
    date: "2026-05-01"
    description: "One-sentence summary — used for meta description, OG, RSS."
    author: "Name"
-   category: "ai-update" | "company" | "tech"
+   category: "ai-update" | "company" | "tech" | "feature" | "performance"
    tags: ["tag1", "tag2"]
    ogImage: "/blog/post-slug-og.png"   # optional, defaults to /og-default.png
+   update: "major" | "minor"           # optional, defaults to minor; see SOCIAL.md
+   social:
+     hook: "One line for social"        # optional; posts without one stay off the calendar
    ---
    ```
 3. Write the body in MDX. Headings, lists, code blocks, links all map to the
    site's MUI typography automatically (see `src/components/MdxContent.tsx`).
 4. `bun run build` picks it up — no code changes needed. The route, sitemap, and
    RSS feed all update.
+
+Back-dated posts are fine: date a post by when its work shipped. The index
+sorts by `date`. Major updates are pinned above the rest, and
+[SOCIAL.md](SOCIAL.md) says when each post goes out on social.
+
+The News pages (`/blog`, `/blog/<slug>`) use `src/components/news/NewsShell.tsx`,
+drawn to match the new app shell's landing page (`?feature=shell2`,
+`design/new/interface-shell.md` §2.9), with colours from
+`theme.palette.shell` (`src/lib/theme.ts`, mirrored from the SPA's
+`src/theme/Palette.js`). The rest of the site keeps `PageShell` for now.
+
+MDX has no GFM plugin here: write lists, not Markdown tables, and keep a
+bare `<` or `{` out of the text.
 
 The filename's `-` slug (minus `.mdx`) is the URL slug. Frontmatter `slug` is
 ignored to keep filenames and routes in sync.

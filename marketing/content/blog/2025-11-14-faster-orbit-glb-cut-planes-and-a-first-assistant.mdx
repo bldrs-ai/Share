@@ -1,0 +1,38 @@
+---
+title: "Fall 2025: a faster orbit, GLB cut planes, linked accounts and a first AI assistant"
+date: "2025-11-14"
+description: "Rotating a big model got about 15× more responsive, cut planes came to GLB, accounts gained secure linking, and a first AI assistant prototype landed behind a flag."
+author: "Bldrs Team"
+category: "feature"
+tags: ["performance", "glb", "cut-planes", "ai", "accounts"]
+update: "minor"
+social:
+  hook: "Rotating a 420 MB model in the browser: from 3+ seconds per drag update to about 200 ms. Plus GLB cut planes, linked accounts, and the first Bldrs AI prototype."
+---
+
+Since our February tech talk, most of the year's work went into the plumbing a real product needs, plus a few things you can see right away.
+
+## Rotating big models without the stutter
+
+Hover highlighting used to run its pick on every mouse move, even while you were dragging the scene around. Now the hover is paused while the scene rotates, and hover picks are capped at 30 per second. On a 420 MB model, a drag went from **3 seconds or more per update to about 200 ms**. Nothing to turn on: it's how the viewer works now.
+
+## Cut planes on GLB
+
+Section cuts used to work only on IFC. They now work on GLB models too, with the same controls.
+
+## Accounts, linked
+
+Sign-in moved to Auth0 with secure account linking, so one Bldrs account can hold more than one identity. We also shipped a first-time onboarding overlay that points out the main controls and the drag-and-drop target, and the Open and Save flows can now pick a **Git branch**.
+
+## Out-of-memory, handled
+
+Opening several large models in a row on a phone could run the tab out of memory. Each model now starts from a clean page. If memory does run out, you get a clear alert with a Refresh button instead of a frozen tab.
+
+## A first AI assistant (preview)
+
+Behind `?feature=bot` there's now a chat card that can talk about the model you have open and drive selection in the viewer. It works with your own OpenRouter key, and it fits in the side drawer on a phone. It's a prototype. We wanted to see how talking to a model *feels* before designing the real thing ([that came a year later](/blog/2026-11-23-an-assistant-that-reads-your-model)).
+
+## Also
+
+- Molecules: the PDB loader infers bonds out to about 4.5 Å (it was 3.5 Å), so DNA models that used to show no bonds now draw them, and all 118 elements are recognized.
+- Our end-to-end tests moved from Cypress to Playwright, which made the CI runs that gate every change faster and more reliable.

@@ -1,0 +1,35 @@
+---
+title: "An assistant that reads your model"
+date: "2026-11-23"
+description: "The rebuilt Bldrs assistant answers questions from the model's own data: quantities, measurements and spatial structure. It needs no API key, and your model never leaves your device."
+author: "Bldrs Team"
+category: "ai-update"
+tags: ["ai", "assistant", "agents", "mcp", "privacy"]
+update: "major"
+social:
+  hook: "Ask your model questions. The rebuilt Bldrs assistant reads quantities, measurements and the spatial tree. No API key needed, and your model never leaves your device."
+---
+
+A year ago we put a chat card in Share to see what talking to a model would feel like. This month we rebuilt the assistant properly. It is still behind a flag (`?feature=assist`) while we tune it, and we'd love you to try it.
+
+## What it can do
+
+The assistant works through **tools**, the same kind of tool registry an MCP server exposes, and it can take up to eight steps for one question.
+
+- **Read the model**: names, types, properties and the spatial structure. Ask *"what's on level 2?"* and it walks the tree.
+- **Quantities and measurements**: *"total surface area of the slabs"* is answered from the IFC quantity sets, or from the mesh when there are none, and the answer says which it used.
+- **Drive the view**: select, hide, isolate and focus elements, and make a link to the view. Every view change can be undone, and anything beyond reading or viewing asks you first.
+
+Replies render as Markdown, tables included. A turn's tool steps collapse into one task chip. **Element chips** in a reply select and frame that element when clicked, and copy as a deep link.
+
+## No key needed
+
+The assistant answers through our hosted relay, so you need no API key and no account. Signing in gives you more credits, and Share Pro substantially more. A meter shows how much you have left, as a percentage. Pro users can pick from about 180 tool-capable models, every one of them zero-retention. Anyone can opt in to experimental free models. If you'd rather use your own OpenRouter key, you can.
+
+## What leaves your device
+
+Your **model never does**: no file bytes, no cache, no geometry. The conversation and the tools' results do go to the model provider: names, types, properties, counts, bounding boxes, and a screenshot only if you attach one. Every request asks the provider not to collect data, and the system instructions live on our server, not in the page.
+
+## Tell us how it did
+
+Every reply has thumbs up and down, with an optional note and an optional screenshot. They go straight to the team, and they're how the assistant gets better.

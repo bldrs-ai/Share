@@ -1,0 +1,42 @@
+---
+title: "Instanced rendering, and STEP selection that picks the one part you clicked"
+date: "2026-07-03"
+description: "Shared geometry is now drawn once with BatchedMesh, saving up to 60% of vertices, and STEP assemblies select a single occurrence instead of every copy of a part."
+author: "Bldrs Team"
+category: "performance"
+tags: ["performance", "rendering", "batchedmesh", "step", "selection"]
+update: "minor"
+social:
+  hook: "One click, one nut. STEP assemblies now select the exact occurrence you clicked, and repeated geometry is drawn once: up to 60% fewer vertices on real models."
+---
+
+Buildings and machines repeat themselves: the same window, bolt or chair placed hundreds of times. This month Share learned to draw those repeats once.
+
+## Draw shared geometry once
+
+We first measured how much geometry real models share:
+
+- **Snowdon** (Revit): 60% fewer vertices, about 38 MB of GPU memory saved
+- **Arty Z7** (STEP): 26% fewer, about 10 MB saved
+- **Schependomlaan**: 34% fewer, about 2.5 MB saved
+
+Plain GPU instancing would have turned Snowdon's single draw call into about 10,000. Instead Share now uses three.js's **BatchedMesh**: shared shapes are uploaded once and every placement is still drawn in about one call. Glass stays transparent because opaque and transparent parts go in separate batches. A batched model can also be written to the GLB cache, so a reopen keeps the savings.
+
+## STEP: one nut, not every nut
+
+In a STEP assembly a part is defined once and placed many times. Selection used to key on the part, so clicking one nut highlighted every nut in the machine. Each placement is now identified by its **occurrence path**, its route through the assembly tree. As a result:
+
+- picking in the 3D view selects that one occurrence;
+- the model tree expands to it without collapsing the branches you had open;
+- a shared link brings back exactly that occurrence;
+- assembly rows highlight their whole sub-tree.
+
+On the Arty Z7 board, 116 of 116 leaf parts used to pick nothing. All 116 now resolve.
+
+## Better framing
+
+Auto-framing now fits the model's true bounding sphere with a margin, so the model fills about two thirds of the view. Zoom limits now scale with the model's size, so a stadium and a screw both get sensible limits. The old fixed limit stopped large models from fitting on screen.
+
+## A peek at the new look
+
+Behind `?feature=look` is a first pass at physically based materials, image-based light and filmic tone mapping. Try it on a building and tell us what you think.

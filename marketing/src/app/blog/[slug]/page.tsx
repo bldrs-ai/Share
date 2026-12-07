@@ -1,9 +1,11 @@
 import type {Metadata} from 'next'
 import {notFound} from 'next/navigation'
-import {Chip, Stack, Typography} from '@mui/material'
-import PageShell from '@/components/PageShell'
+import Link from 'next/link'
+import {Box, Link as MuiLink, Typography} from '@mui/material'
+import NewsShell from '@/components/news/NewsShell'
+import {PostMeta, PostNav} from '@/components/news/NewsCards'
 import MdxContent from '@/components/MdxContent'
-import {getBlogPost, listBlogPosts} from '@/lib/blog'
+import {getBlogPost, getBlogPostWithNeighbours, listBlogPosts, toSummary} from '@/lib/blog'
 import {OG_IMAGE, SITE_NAME, SITE_URL} from '@/lib/site'
 
 
@@ -53,25 +55,13 @@ export async function generateMetadata({
 }
 
 
-function formatDate(iso: string): string {
-  // timeZone: 'UTC' keeps the rendered date deterministic across build
-  // machines (date-only ISO strings parse as UTC midnight). See blog/page.tsx.
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  })
-}
-
-
 export default async function BlogPostPage({
   params,
 }: {
   params: Promise<{slug: string}>
 }) {
   const {slug} = await params
-  const post = await getBlogPost(slug)
+  const {post, newer, older} = await getBlogPostWithNeighbours(slug)
   if (!post) {
     notFound()
   }
@@ -93,7 +83,7 @@ export default async function BlogPostPage({
   }
 
   return (
-    <PageShell>
+    <NewsShell>
       {/* JSON-LD as a plain inline <script> — see about/page.tsx for rationale. */}
       <script
         type="application/ld+json"
@@ -101,28 +91,38 @@ export default async function BlogPostPage({
         dangerouslySetInnerHTML={{__html: JSON.stringify(jsonLd)}}
       />
 
-      <Stack direction="row" spacing={2} alignItems="center" sx={{mb: 2}}>
-        <Typography variant="body2" sx={{opacity: 0.65}}>
-          {formatDate(post.date)}
+      <Box component="article">
+        <MuiLink
+          component={Link}
+          href="/blog"
+          underline="hover"
+          sx={{display: 'inline-block', mb: 3, fontSize: 14, color: 'text.secondary'}}
+        >
+          ← All news
+        </MuiLink>
+        <PostMeta post={toSummary(post)} author={post.author}/>
+        <Typography
+          component="h1"
+          sx={{
+            fontSize: {xs: 30, sm: 40},
+            fontWeight: 500,
+            lineHeight: 1.15,
+            letterSpacing: '-0.015em',
+            mt: 1.5,
+            mb: 2,
+          }}
+        >
+          {post.title}
         </Typography>
-        <Chip
-          label={post.category}
-          size="small"
-          color={post.category === 'company' ? 'primary' : 'secondary'}
-          variant="outlined"
-        />
-        {post.author && (
-          <Typography variant="body2" sx={{opacity: 0.65}}>
-            by {post.author}
-          </Typography>
-        )}
-      </Stack>
+        <Typography sx={{fontSize: {xs: 17, sm: 19}, lineHeight: 1.5, color: 'text.secondary', mb: 4}}>
+          {post.description}
+        </Typography>
+        <Box sx={{borderTop: 1, borderColor: 'divider', pt: 1}}>
+          <MdxContent source={post.body}/>
+        </Box>
+      </Box>
 
-      <Typography variant="h1" component="h1" sx={{mb: 4}}>
-        {post.title}
-      </Typography>
-
-      <MdxContent source={post.body}/>
-    </PageShell>
+      <PostNav newer={newer && toSummary(newer)} older={older && toSummary(older)}/>
+    </NewsShell>
   )
 }

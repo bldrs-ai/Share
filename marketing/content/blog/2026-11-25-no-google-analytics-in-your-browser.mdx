@@ -1,0 +1,23 @@
+---
+title: "No Google Analytics in your browser"
+date: "2026-11-25"
+description: "Share no longer loads third-party analytics. We count model loads and visits with cookieless, first-party reports that carry categories, not names."
+author: "Bldrs Team"
+category: "company"
+tags: ["privacy", "analytics", "company"]
+update: "minor"
+social:
+  hook: "There's no Google Analytics in Bldrs Share anymore. We count loads with cookieless, first-party reports that carry categories, never file names. Your models stay on your device."
+---
+
+We want to know whether Share works for people: which formats open, how long loads take, where they fail. We don't need to know who you are or what your model is called. Today the product reflects that.
+
+## What changed
+
+- **No Google Analytics script runs in Share.** There's no consent prompt because there's nothing to consent to. Old `_ga` cookies are deleted.
+- **Model loads are counted with a cookieless, first-party report.** It goes through our own server and carries only categories: format, a size bucket, source kind, outcome and timings. No file names, paths or URLs. Its session id lives in page memory only and is never stored.
+- **Page visits are counted the same way.** We record the kind of page and the referrer class, with the country added on our server. Never the path, query, referrer or IP address.
+- **Signed-in usage** is recorded against your account with no paths, under a keyed hash. The Profile menu's *Use my usage to improve Bldrs* switch turns it off and deletes what we stored.
+
+Our About dialog says it plainly: **your models stay on your device.** Share parses everything in your browser. The GLB cache is in your browser. The assistant never sends your model.
+
