@@ -9,6 +9,7 @@ import ViewCardBody from './ViewCardBody'
 import {appsMode, appsOverlayWidth} from './appsState'
 import {PANELS, isPanelOn} from './panels'
 import {BAR_BOTTOM, BAR_HANG_ATTR} from './presentModeState'
+import {useViewMenuEdge} from './viewMenuEdge'
 import {
   BAR_INSET,
   PANEL_BUTTON_DESKTOP,
@@ -34,6 +35,9 @@ import {
  * back on for itself. A phone shows the same body as a sheet instead
  * (panels.jsx), which this draws nothing for.
  *
+ * While it is open its edge is published for the ViewCube, which moves to
+ * its left and back when it closes (Follow-up U; viewMenuEdge.js).
+ *
  * In Present mode (slice 9) the card stays open where it is while the bar
  * under it hides: it is placed by the bar's height, and the bar moves by a
  * transform, not a reflow. It hangs from the bottom bar (BAR_HANG_ATTR), so
@@ -50,6 +54,8 @@ export default function ViewCard({returnFocusEl}) {
   const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id)))
   const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)))
   const [card, setCard] = useState(null)
+  // The ViewCube moves left of the open card (Follow-up U, #2535).
+  useViewMenuEdge(card)
 
   // Focus moves into the card as it opens, so Escape reaches it after a
   // menu pick too (the menu closing on a pick leaves focus nowhere).

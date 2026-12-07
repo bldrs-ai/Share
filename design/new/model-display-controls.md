@@ -298,7 +298,7 @@ New prefix `d` (free — see §1 table), following the `cp:` convention
 
 term      := global | scoped
 global    := color=auto|src | wire=0|1|edges | res=<pct>[.<metric>]
-           | grid=0|1             (on is the default: grid=0 is written)
+           | grid=0|1             (off is the default since #2535: grid=1 is written)
            | hide=<refs> | show=<refs> | iso=<refs>
 refs      := scopeRef[+scopeRef]*
 scoped    := <scopeRef>=<flags>
@@ -404,21 +404,31 @@ one NRRD".
 ### 6.3b The model's grid — the `grid` axis (Share#2421)
 
 An IFC model's `IfcGrid` axes, drawn as lines, behind the Display menu's
-**Grid** switch. **On by default.** The owner chose it on #2424's preview:
-the grid is how a reader orients themself in a structural model, and it
-never moves the camera, since grids don't feed framing. It is a model-scope
-boolean axis, `grid` (`viewer/display/gridMode.js`), in `APPEARANCE_AXES`.
-Only the non-default is written, `#d:grid=0` once the user turns it off.
-`grid=1` still reads, from links written in the few hours it was off by
-default.
+**Grid** switch. **Off by default** (the owner, #2535, 2026-12-07: "IfcGrid
+should be off by default (when it's present)"). It was on from #2424's
+preview until then, chosen because the grid is how a reader orients
+themself in a structural model; it never moves the camera, since grids
+don't feed framing. It is a model-scope boolean axis, `grid`
+(`viewer/display/gridMode.js`), in `APPEARANCE_AXES`. Only the non-default
+is written, `#d:grid=1` once the user turns it on. `grid=0`, which links
+carried while on was the default, still reads, as off. **A link with no
+grid term opens with the grid off**, so a link made while the grid was on
+by default, which never wrote a term for it, now opens without the lines
+its sender saw. The term is read as the store's model changes
+(`ResidencyControl`'s per-model effect, §6.5's named exception for `#d:`'s
+model axes), so a cold link, a load and a return to a kept model get the
+same grid; `ResidencyControl.test.jsx` ("gives a load and a return the same
+grid") and `viewTermsSeam.test.js` hold it.
 
 - **Where the lines come from.** Conway's `IfcAPI.GetGridAxes` (conway#828),
   through the model's engine (`engine.gridAxes()`, an `Op.GRID_AXES` request
   on a worker; `capabilities.gridAxes`, no protocol bump). It is not part
   of the load's stream, so no mesh output (FlatMesh, picking BVH, GLB
   export, regression digests) ever carries a grid axis.
-- **When it is read.** The grid is on by default, so every IFC load reads
-  its axes once. The read waits until the model is ready (`isModelReady`)
+- **When it is read.** Every IFC load reads its axes once, the grid off or
+  on: the read is what says whether the model has a grid, and so whether
+  the Display menu offers its switch. The lines themselves are built only
+  while the grid is on (`useGridOverlay`). The read waits until the model is ready (`isModelReady`)
   and the page is idle (`requestIdleCallback`, at most 2 s; a timeout
   without it). It can never hold up the model, and a slow or failed read
   only means the grid comes later or not at all. Opening the Display menu
@@ -449,13 +459,15 @@ default.
   it in an effect cleanup. The same happens on a viewer change, so an in-app
   switch takes it out too (tested).
 - **When the switch shows.** The switch shows only for a model whose engine
-  has at least one axis to draw. While the read is out, the section holds
+  has at least one axis to draw. It is the Display menu's first row (#2535;
+  in the new shell's Display card the View cube switch is above it, so it
+  is second there). While the read is out, the section holds
   its place with the switch disabled, so the open menu doesn't grow under
   the pointer.
 - **A model with no grid** (a gridless IFC, any STEP) gets no switch once
   its read has answered. Nothing is drawn, and the axis resolves to its
   default whatever the stack says (`gridMode.js#modelOffersGrid`). It
-  neither lights the Display button nor writes a term: a `#d:grid=0` link
+  neither lights the Display button nor writes a term: a `#d:grid=1` link
   there is dropped at the next write.
 - **GLB cache hit: no switch.** A cache hit has no engine (the
   artifact carries the tree and properties, not a grid), so there is
@@ -463,10 +475,9 @@ default.
   disabled one: without the engine it can't tell whether the model has a
   grid at all, and a disabled switch on every cached IFC and STEP model
   would be noise. Nothing is drawn, and `resolvedAppearance` keeps `grid` at
-  its default, so no term is written. **With the grid on by default this
-  gap is visible: a model shows its grid on first open and loses it on a
-  re-open, which is usually a cache hit.** Carrying the axes in the
-  artifact is #2426.
+  its default, so no term is written. A `grid=1` link opened on a cache hit
+  draws no grid: the term is dropped at the next write. Carrying the axes
+  in the artifact is #2426.
 - **Appearance.** The lines use the theme's mid-grey (`palette.grey[500]`)
   at 0.8 opacity. They are kept out of tone mapping, so that grey is stable
   under every look. It reads on the Day and Night canvas alike and leaves
@@ -573,6 +584,14 @@ the sender saw (the workspace's link-recipient direction,
 [`../reqs/workspace.md`](../reqs/workspace.md) §"Decisions so far", 2026-12-03). A seam test runs the same
 terms through a load and a resume and compares the result. A term added to
 the load then cannot silently miss a return.
+
+`#d:`'s model axes (colour, shading, residency, volume, and the grid) are
+read by one reader, `ResidencyControl`'s effect on the store's model, which
+every path runs: a load sets a new model, a return sets the kept one back.
+The grid's term flipped with its default in #2535 (`grid=1` written, no
+term is off); `viewTermsSeam.test.js` holds that nothing else reads the
+model axes, and `ResidencyControl.test.jsx` runs `grid=1`, `grid=0` and no
+term through a load and a return and compares the grid drawn.
 
 
 ## 7. Epic + stories

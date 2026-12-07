@@ -97,11 +97,12 @@ function triples(positions) {
 describe('viewer/display/gridMode', () => {
   beforeEach(() => requestPaint.mockClear())
 
-  it('is on by default: only an explicit false hides the grid', () => {
-    expect(gridOrDefault(undefined)).toBe(true)
-    expect(gridOrDefault('0')).toBe(true)
-    expect(gridOrDefault(true)).toBe(true)
+  // #2535: off by default.
+  it('is off by default: only an explicit true shows the grid', () => {
+    expect(gridOrDefault(undefined)).toBe(false)
+    expect(gridOrDefault('1')).toBe(false)
     expect(gridOrDefault(false)).toBe(false)
+    expect(gridOrDefault(true)).toBe(true)
   })
 
   describe('gridLinePositions', () => {

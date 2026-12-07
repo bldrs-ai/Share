@@ -197,3 +197,35 @@ describe('CadView: a return from rest gets the attach\'s kept view', () => {
     expect(calls(bodyOf('putKeptStateOnModel'), name)).toBe(true)
   })
 })
+
+
+/**
+ * `#d:`'s model axes (colour, shading, residency, volume, and the grid,
+ * whose term flipped to `grid=1` with its default in #2535) are the step's
+ * named exception (applyViewTerms' doc): ResidencyControl reads them as the
+ * store's model changes, one read for a cold link, a load and a return to a
+ * kept model, whose store model is set back to the kept object and so
+ * remounts it (ResidencyControl.test.jsx, "gives a load and a return the
+ * same grid"). Read anywhere else, one path could show a grid another
+ * doesn't.
+ */
+describe('CadView: #d:\'s model axes have one reader, keyed on the model', () => {
+  const RESIDENCY = fs.readFileSync(
+    path.join(__dirname, '../Components/Residency/ResidencyControl.jsx'), 'utf8')
+
+  // Break-it: call readModelDisplayHash from resumeSession (a resume-only
+  // patch for the grid).
+  it('CadView never reads them', () => {
+    expect(SOURCE).not.toMatch(/\breadModelDisplayHash\(/)
+  })
+
+  // Break-it: key the read's effect on anything but the model (it would
+  // miss a return to a kept model, or run on every render).
+  it('ResidencyControl reads them in one effect on [model]', () => {
+    expect(RESIDENCY.match(/\breadModelDisplayHash\(/g)).toHaveLength(1)
+    const at = RESIDENCY.indexOf('readModelDisplayHash(window.location)')
+    const effectEnd = RESIDENCY.indexOf('}, [model])', at)
+    expect(effectEnd).toBeGreaterThan(at)
+    expect(RESIDENCY.lastIndexOf('useEffect(', at)).toBeGreaterThan(RESIDENCY.lastIndexOf('}, [', at))
+  })
+})

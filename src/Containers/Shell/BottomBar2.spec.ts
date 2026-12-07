@@ -323,21 +323,21 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     await openLinkCold(page, `${GRID_MODEL}${SHELL2}`)
     await waitForModelReady(page)
     await expectShell2(page)
-    // On by default, drawn with no card ever opened: the Display menu's
-    // effects run under the new shell.
-    await expect.poll(() => gridPoints(page)).toBe(GRID_POINTS)
+    // Off by default since #2535: nothing drawn with no card ever opened.
+    expect(await gridPoints(page)).toBeNull()
 
     const menu = await openVision(page)
     await menu.getByTestId('VisionMenu-Display').click()
     const card = page.getByRole('region', {name: 'Display'})
     await expect(card).toBeVisible()
     const toggle = card.getByTestId('grid-toggle').locator('input')
-    await expect(toggle).toBeChecked()
-    await toggle.uncheck()
-    await expect.poll(() => gridPoints(page)).toBeNull()
-    await expect.poll(() => displayToken(page), {timeout: LINK_TIMEOUT_MS}).toBe('d:grid=0')
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).not.toBeChecked()
     await toggle.check()
     await expect.poll(() => gridPoints(page)).toBe(GRID_POINTS)
+    await expect.poll(() => displayToken(page), {timeout: LINK_TIMEOUT_MS}).toBe('d:grid=1')
+    await toggle.uncheck()
+    await expect.poll(() => gridPoints(page)).toBeNull()
     await expect.poll(async () => (await barState(page)).viewCard).toBe('display')
   })
 
@@ -357,6 +357,7 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
   })
 
 
+  // A link written while the grid was on by default (before #2535).
   test('a cold #d:grid=0 link opens with no grid drawn and the Display switch off', async ({page}) => {
     await setupVirtualPathIntercept(page, GRID_MODEL, '')
     await openLinkCold(page, `${GRID_MODEL}${SHELL2}#d:grid=0`)
