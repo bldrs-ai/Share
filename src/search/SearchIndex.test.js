@@ -177,6 +177,104 @@ describe('search/SearchIndex', () => {
   })
 
 
+  // The new shell's path search (#2532): `search(query, {prefix: true})`.
+  describe('prefix option', () => {
+    /** @return {object} a small model: two walls, a door, a storey */
+    function buildModel() {
+      return makeElt({expressID: 1, type: 'IFCBUILDINGSTOREY', Name: {value: 'Level 1'}, children: [
+        makeElt({expressID: 10, type: 'IFCWALL', Name: {value: 'Exterior Concrete Wall'},
+          GlobalId: {value: '2aBcDeFgHiJkLmNoPqRsTu'}}),
+        makeElt({expressID: 12, type: 'IFCWALLSTANDARDCASE', Name: {value: 'Wall'},
+          LongName: {value: 'Partition Wall'}}),
+        makeElt({expressID: 123, type: 'IFCDOOR', Name: {value: 'Door'},
+          Description: {value: 'Fire rated'}}),
+      ]})
+    }
+
+    beforeEach(() => {
+      index.indexElement(model, buildModel())
+    })
+
+    const sorted = (ids) => [...ids].sort((a, b) => a - b)
+
+    it('is off by default: every old caller stays exact', () => {
+      expect(index.search('Ext')).toEqual([])
+      expect(index.search('Ext', {})).toEqual([])
+      expect(index.search('Ext', {prefix: false})).toEqual([])
+      expect(index.search('wall')).toEqual([10, 12])
+    })
+
+    it('matches the start of a full name and of each word of it, without regard to case', () => {
+      expect(index.search('Ext', {prefix: true})).toEqual([10])
+      expect(index.search('exterior conc', {prefix: true})).toEqual([10])
+      expect(index.search('CONC', {prefix: true})).toEqual([10])
+      expect(index.search('lev', {prefix: true})).toEqual([1])
+    })
+
+    it('matches the start of the reified name and its words', () => {
+      expect(index.search('Parti', {prefix: true})).toEqual([12])
+    })
+
+    it('matches the start of a type, with and without its IFC prefix', () => {
+      expect(index.search('IFCDO', {prefix: true})).toEqual([123])
+      expect(index.search('do', {prefix: true})).toEqual([123])
+      expect(sorted(index.search('ifc', {prefix: true}))).toEqual([1, 10, 12, 123])
+      expect(sorted(index.search('wallst', {prefix: true}))).toEqual([12])
+    })
+
+    it('matches the start of a GlobalId and of a description word', () => {
+      expect(index.search('2aBcD', {prefix: true})).toEqual([10])
+      expect(index.search('2abcd', {prefix: true})).toEqual([10])
+      expect(index.search('fir', {prefix: true})).toEqual([123])
+    })
+
+    it('keeps the element id exact: a number\'s start is noise', () => {
+      expect(index.search('12', {prefix: true})).toEqual([12])
+      expect(index.search('123', {prefix: true})).toEqual([123])
+      expect(index.search('1', {prefix: true})).toEqual([1])
+    })
+
+    it('puts the exact matches first, then the prefix matches in key order, each once', () => {
+      // 'wall' is a whole word of 10's and 12's names, and the type
+      // IFCWALL's stem: exact. IFCWALLSTANDARDCASE's stem only starts with it.
+      const ids = index.search('wall', {prefix: true})
+      expect(ids).toEqual([10, 12])
+      // 'w': nothing is exact; the keys in order are 'wall' (10, 12) then
+      // 'wallstandardcase' (12 again, once).
+      expect(index.search('w', {prefix: true})).toEqual([10, 12])
+      // 'door' is exact for 123 and the start of nothing else; 'd' puts
+      // 'door' (123) first by key order.
+      expect(index.search('d', {prefix: true})).toEqual([123])
+    })
+
+    // Break-it: look the prefixes up before the exact keys, and the
+    // wallpaper (a name that starts with 'wall') comes before the wall (a
+    // type whose stem is 'wall').
+    it('lists an exact match in one table before a prefix match in another', () => {
+      const other = new SearchIndex()
+      other.indexElement(model, makeElt({expressID: 1, type: 'IFCPROJECT', children: [
+        makeElt({expressID: 61, type: 'IFCCOVERING', Name: {value: 'Wallpaper'}}),
+        makeElt({expressID: 60, type: 'IFCWALL'}),
+      ]}))
+      expect(other.search('wall', {prefix: true})).toEqual([60, 61])
+    })
+
+    it('matches nothing on an empty query', () => {
+      expect(index.search('', {prefix: true})).toEqual([])
+    })
+
+    it('answers from the index as it is now, after a clear and after more elements', () => {
+      expect(index.search('Ext', {prefix: true})).toEqual([10])
+      index.clearIndex()
+      expect(index.search('Ext', {prefix: true})).toEqual([])
+      index.indexElement(model, makeElt({expressID: 40, type: 'IFCSLAB', Name: {value: 'Extension'}}))
+      expect(index.search('Ext', {prefix: true})).toEqual([40])
+      index.indexElement(model, makeElt({expressID: 41, type: 'IFCSLAB', Name: {value: 'Extra'}}))
+      expect(index.search('Ext', {prefix: true})).toEqual([40, 41])
+    })
+  })
+
+
   describe('getGlobalIdByExpressId / getExpressIdByGlobalId', () => {
     it('round-trips between GlobalId and expressID', () => {
       const elt = makeElt({

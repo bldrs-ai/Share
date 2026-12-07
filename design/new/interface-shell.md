@@ -60,6 +60,7 @@ Opening a crumb (§2.1) drops one panel under it, on that crumb's **scope** (Fol
 - **Tree mode:** Structure / Type tabs at the top, then an "Up to parent" row while the tree is rooted below the model's root (none at the root, Follow-up Q), then the tree as a listbox rooted at the scope: the model's root, or the element. Typing filters it as the mocks do: the matches under its root and the nodes down to them, opened; in the Type tab the types holding a match, with only the matches.
 - **The tree is an outline you scroll through** (Follow-up T): it opens expanded, in document order (each node, then its children, down to the leaves), with at least two windows of rows built, and the rest is built a page at a time as it is scrolled to, from the first row to the last without a caret. The scrollbar is the whole tree's. A node the user collapses stays collapsed for that model (across a scroll, a close and reopen, and a return to a kept model), and a selection inside it opens its ancestors, as before. Far above and below the viewport, built rows are dropped once a very generous allotment is held, and built again on return. A filtered tree opens whole, so every match shows; its carets are its own until the query changes. The Type tab follows the same rule.
 - **List mode:** search results in the scope, live as the text is typed (Follow-up Q): the whole model's, or those under the element, with a count line ("7 matches. Enter selects them all.").
+- **Matching is by prefix** (Follow-up S): a name, each word of it, the type (with or without `Ifc`), a GlobalId and a description word match from their first letters, without regard to case, so "tog" finds the Togethers; an element id matches only whole. Exact matches are listed first. The old shell's search stays exact until the owner flips it.
 - **Enter in the field** selects every match in the scope, the ones the list and the filtered tree show (one rule, `pathDropdownState.js#searchSelectionIds`; Follow-up N), and writes the search to the URL: `?q=<text>`, and in an element's scope `&in=<element>`, which the one restore step applies (§3.5).
 - Keys: Up/Down move, Enter accepts, Left/Right collapse/expand, Escape closes. Both form factors open in tree mode (Follow-up Q); a desktop focuses the field, live in the tree too, and a phone focuses nothing (the keyboard would cover the tree).
 - Accepting a row closes the dropdown (the mocks' `acceptSug`); slice 5 lets a shift-click add to the selection and stay open. Size: 320px wide, at most 420px tall (the mocks), a phone's full width.
@@ -214,7 +215,7 @@ No literal colours in the shell. A value the theme doesn't settle is a question 
 
 Every panel and dialog that has a hash prefix today keeps it, through `hooks/useHashState.js` (as `ControlButtonWithHashState` in `Components/Buttons.jsx` does): `about`, `apps`, `bot`, `c` (camera), `cp` (cut planes), `help`, `i` (notes), `ic` (comment), `login`, `m` (placemark), `n` (nav tree), `open`, `p` (properties), `s` (search), `share`, `v` (versions). A link made in the old shell opens the same thing in the new one and the reverse.
 
-The shell adds one term to the one restore step (CLAUDE.md; `model-display-controls.md` §6.5): a search's scope, `&in=<element>` beside `?q=` (Follow-up N), read where the query is read (`CadView#applySearchQuery`), so a cold link, a load and a return select the same. Whether a bar is hidden, which panel is pinned and how wide are per-page chrome state, not view terms: they are not in links and not per model. A link recipient, signed out or without a workspace, sees the same model view with the shell's default chrome.
+The shell adds one term to the one restore step (CLAUDE.md; `model-display-controls.md` §6.5): a search's scope, `&in=<element>` beside `?q=` (Follow-up N), read where the query is read (`CadView#applySearchQuery`), so a cold link, a load and a return select the same. How the query matches is not a term: `applySearchQuery` matches by prefix when the link is opened under `shell2` and exactly otherwise (Follow-up S, `pathDropdownState.js#isPrefixSearch`), so a `?q=tog` link selects the Togethers in the new shell and nothing in the old. Whether a bar is hidden, which panel is pinned and how wide are per-page chrome state, not view terms: they are not in links and not per model. A link recipient, signed out or without a workspace, sees the same model view with the shell's default chrome.
 
 
 ## 4. What is real: (a) / (b) / (c)
@@ -1153,7 +1154,7 @@ The owner also asked whether the element crumb disappears with the tree open (18
 - **No border round the switch** (`PathDropdown.jsx`, `PathDropdown-ShowAs`). The group's outline and its buttons' square corners are gone. The two buttons sit 2px apart on a desktop and touch on a phone. A keyboard-focused button keeps its `Mui-focusVisible` ring.
 - **Structure first.** `openingPathMode` opens the tree whenever the tree is enabled, on a desktop too, and the list only when it is not. A desktop focuses the field in either mode, so typing goes straight in. A phone focuses the dropdown, which keeps the on-screen keyboard down, as before.
 - **Live results, as in the mock.** Typing filters in both crumbs' scopes and in both modes, without Enter. The query is `useDeferredValue(text.trim())`, and matching is `searchHits` with the open scope's key: the user's tree root if they moved it, else the tree's root in tree mode, else the element crumb's scope. That is the rule Follow-up N's Enter uses.
-  - In the list, a note above it reads "N matches. Enter selects them all." ("1 match. Enter selects it."). An empty field shows "Type a name, type or ID.", which replaces "…then press Enter". No match shows "No matches for "q"", plus "in this element" in a scope.
+  - In the list, a note above it reads "N matches. Enter selects them all." ("1 match. Enter selects it."). An empty field shows "Type a name, type or ID." (since Follow-up S, "Type the start of a name or type, or an ID."), which replaces "…then press Enter". No match shows "No matches for "q"", plus "in this element" in a scope.
   - In the tree, the tree is pruned to the hits and their ancestors (`treeFilter`), with every kept ancestor expanded. The Types tab gets the hits under their type names. No match shows the same note. Clearing the text brings back the tree as it was, with its expansion. The mock does the same: the tree is filtered, and it does not switch to the list.
   - Nothing is written to the URL while typing. `q` is written only on Enter, so nothing typed reaches analytics or Sentry, and no new events were added.
 - **Enter** selects the hits the list counts: the open scope's hits, or the model's from the model crumb (Follow-up N). It does so in either mode, and the selection writes the link.
@@ -1164,7 +1165,7 @@ The owner also asked whether the element crumb disappears with the tree open (18
 
 - "Up to parent" is hidden only at the model's root. The mock also hides it one level below, where the parent would be the model. The owner said "for the root", and the row is the only way up from an element-rooted tree.
 - The match count is a note above the list. In the mock, the first row reads "q" and the count, and Enter takes that row. The note says the same without being a row the arrows can land on.
-- Matching stays exact-token (`SearchIndex.search`: name tokens, type, GlobalId, expressID), so results appear as each whole token is typed, not by prefix. The old shell's search uses the same index, and prefix matching belongs to #1658.
+- Matching stays exact-token (`SearchIndex.search`: name tokens, type, GlobalId, expressID), so results appear as each whole token is typed, not by prefix. The old shell's search uses the same index, and prefix matching belongs to #1658. (Overruled by Follow-up S: the new shell matches by prefix.)
 - A desktop focuses the field on the tree as well, since the field is how the tree is filtered.
 
 **Cost of a keystroke.** Measured in Playwright on a production build on this machine, on Momentum (5.9 MB, the largest model in the repo), typing "buildingelementproxy" from the model crumb. Each key's input event was timed through two animation frames and a 50 ms settle:
@@ -1235,6 +1236,53 @@ At the bottom of the synthetic tree 95,200 rows were held and the top's pages dr
 **Tests:** unit: `pagedTree.test.js` (against the old flatten as the reference: expanded in document order; two windows held after the first `ensure`; paging down and up row for row; nothing dropped below the allotment; dropping at the top and at the bottom past a small one and rebuilding; a collapse and re-open surviving a page-out; counts after a walk of 60 carets matching a full recount; an id in both lists open; a far row's index without building the rows before it, its parent's index, and none under a closed ancestor; the filtered tree; STEP repeated ids and occurrence selection; transient and "more" rows; the Type tab; scene-graph sort). `NavTreePanel.paged.test.jsx` (not hosted is the old expansion; hosted without `isPaged` is the old tree; expanded, list height the whole tree's, two windows asked for; a collapse in the store and across a remount; a selection's ancestor opened by CadView; a far selection scrolled to under a small allotment; ArrowLeft to a parent a hundred rows up, Left/Right close and open; the Type tab). `modelProjection.test.js` (collapses are per model). `PathDropdown.test.jsx` follows the expanded default, and the filter test now also checks the filtered view's own carets.
 
 E2E `PathTreePaging.spec.ts`, desktop and phone, on Momentum: a fresh open is expanded (no closed row drawn), the list as tall as the whole tree and more than two windows, two windows held; scrolling reaches the last row and the first again; a collapsed storey stays collapsed across a scroll to the end and back and a close and reopen; a cold `#sel:` link's last element is scrolled to from the model crumb. `PathSearch.spec.ts` counts the filtered tree's matches over all its rows, by scrolling, rather than the rows a phone's viewport draws.
+
+### Follow-up S: the path search matches by prefix (#2532)
+
+The owner: "pls switch to prefix match". This overrules Follow-up Q's "Matching stays exact-token". Flag off is unchanged. (The same message's tree expansion and paging is #2533.)
+
+**As built:**
+
+- **The rule, in the index** (`search/SearchIndex.js#search(query, {prefix})`). Off by default, so every other caller (the old shell, the widget API, ref resolution, the assistant's tools) is unchanged. With it, the query also matches every key that starts with it, without regard to case, in the keys the index already holds: the full name, each word of it, the reified name and its words, the type with and without `IFC`, a GlobalId, a description word. The element id stays exact: a number's start is noise ("1" would match 1, 12, 1234…). The `:` query rewrite is untouched.
+- **Order.** The exact matches first, as without the option, then the prefix matches in key order (names, then types, then GlobalIds and description words), each element once.
+- **No scan per keystroke.** Each table gets a sorted list of its lower-cased keys, built on the first prefix search and found by binary search. Any write to the index drops the lists (`indexElementByString`, `clearIndex`). CadView clears and rebuilds the one store index for each load and each return to a kept model (`buildSearchIndex`), so a list from another model can never answer.
+- **One rule.** `pathDropdownState.js#isPrefixSearch` (the page is in the new shell, `isShell2On`) decides for the list and filtered tree (`PathDropdown` passes `isPrefix` to `searchHits`) and for Enter and links (`CadView#applySearchQuery` passes it to `searchSelectionIds`, read from the URL it reads the query from). So a `?q=tog` link opened cold under `shell2` selects what the list showed, with or without `&in=`, and the same link without `shell2` selects as before.
+- **Cost.** One letter can match most of a model: every type starts with `Ifc`.
+  - A hit's `key` and prettified `type` are getters (`SearchHit`), made only for the rows the list draws (at most `PATH_RESULTS_MAX`).
+  - Each element's type name comes from a map cached per `elementTypesMap`, not a walk over every element per keystroke.
+  - An id seen once in the tree keeps its node without an array.
+  - `treeFilter` prunes with a loop rather than three arrays per node.
+  - `applySearchQuery` finds the hit types with a Set; `includes` made it elements × hits.
+- **Copy.** The empty list's hint is "Type the start of a name or type, or an ID.". The `#1658` comment in `PathDropdown.jsx` no longer leaves prefix matching to it.
+
+**Measured** (the PR has the full tables): a synthetic index of 200,000 elements in a unit benchmark, and Momentum, the largest model in the repo, on a production build.
+
+**Decisions the owner might overrule:**
+
+- Ids stay exact.
+- Exact matches first, then key order, not by relevance or tree order.
+- A multi-word query matches as one string: from the start of the full name ("exterior conc"), not each word anywhere.
+- GlobalIds and description words match without regard to case under the option; the exact lookup stays case-sensitive.
+- The old shell stays exact.
+
+**Found, not changed:**
+
+- `applySearchQuery` still sends the query as `search_term` in a `gtagEvent('search')`. It reaches nobody while browser GA is off (#2354), but it is typed text.
+- The tree's own cost with a broad filter (every node opened) is `NavTreePanel`'s; since Follow-up T it builds only the rows near the viewport.
+- The first prefix search after a load pays for sorting the keys (see the PR).
+
+**Tests:**
+
+- `SearchIndex.test.js`: the rule per field, ids exact, case, exact first and key order, empty query, the lists rebuilt after a clear and after more elements, default off.
+- `pathDropdownState.test.js`: the option passed from the list and from Enter; list ids = Enter's with and without a scope; off unless asked; `isPrefixSearch` on in the new shell only.
+- `viewTermsSeam.test.js`: `applySearchQuery` passes `isPrefixSearch`'s answer, CadView asks it nowhere else, and the dropdown's list asks the same.
+- E2E `PathSearch.spec.ts`, desktop and phone:
+  - "tog" filters the tree to the 7 Togethers (counted over every row, the tree being paged) and lists them live; an exact match would show the no-match note.
+  - Enter selects exactly them, and the cold link the same.
+  - In one Together's scope it finds that one, and its link the same.
+  - Without `shell2`, `?q=tog` selects nothing while `?q=together` selects all 7.
+
+Each new assertion was seen red with its rule broken.
 
 ### Follow-up U: the view menu: the cube beside it, View cube and Grid first, Grid off, Neutral/Flat moved in (#2535)
 

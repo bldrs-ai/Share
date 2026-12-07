@@ -2,6 +2,7 @@ import {reifyName} from '@bldrs-ai/ifclib'
 import {findTreePath, selectionRootKey, treeNodeKey} from '../../Components/NavTree/treeRoot'
 import {prettyType} from '../../utils/ifc'
 import {occurrencePathKey} from '../../utils/occurrencePaths'
+import {isShell2On} from '../../utils/shell2Mode'
 
 
 /**
@@ -186,6 +187,23 @@ export function togglePathScope(state, kind, isMobile) {
 
 
 /**
+ * Whether a search on this page matches by prefix (#2532,
+ * SearchIndex#search's `prefix`). The new shell's does, as the owner asked;
+ * the old shell's stays exact, as it is on main, until the owner flips it
+ * (its SearchBar, and a `?q=` link opened without `shell2`). One answer for
+ * the path dropdown's list and filtered tree and for
+ * CadView#applySearchQuery's Enter and links, so they cannot disagree.
+ *
+ * @param {string} [search] The query string; `window.location.search` when
+ *   omitted
+ * @return {boolean}
+ */
+export function isPrefixSearch(search) {
+  return isShell2On(search)
+}
+
+
+/**
  * The search's results, for the list (§2.2): the same `searchIndex.search`
  * CadView#applySearchQuery selects from, through searchSelectionIds, so the
  * list holds exactly what a search's Enter in the same scope selects, with
@@ -208,26 +226,39 @@ export function togglePathScope(state, kind, isMobile) {
  *   treeRoot.js key; pathScopeOf): only hits under it, itself included,
  *   are kept, and an id the tree doesn't hold is dropped. Null (the model's
  *   scope) keeps every hit.
- * @return {Array<object>} `{key, id, node, type}` per hit, in the index's
+ * @param {boolean} [args.isPrefix] Match keys that start with the query
+ *   (SearchIndex#search's `prefix`; the new shell's search, #2532). The
+ *   list, the filtered tree and Enter (searchSelectionIds, through
+ *   CadView#applySearchQuery) must all pass the same, or Enter selects
+ *   something other than what was shown.
+ * @return {Array<object>} `{key, id, node, type}` per hit (key and type
+ *   read through getters, SearchHit), in the index's
  *   order and, for an id with several nodes, the tree's; `key` is unique
  */
-export function searchHits({searchIndex, query, rootElement, elementTypesMap, scopeKey = null}) {
+export function searchHits({searchIndex, query, rootElement, elementTypesMap, scopeKey = null, isPrefix = false}) {
   const trimmed = typeof query === 'string' ? query.trim() : ''
   if (trimmed === '' || !searchIndex) {
     return []
   }
-  const ids = searchIndex.search(trimmed)
+  const ids = searchIndex.search(trimmed, {prefix: isPrefix})
   if (ids.length === 0) {
     return []
   }
   const wanted = new Set(ids)
+  // An id's node, or its nodes in display order when the tree repeats it
+  // (STEP): an array only then, as one per hit was a large part of a broad
+  // prefix query's cost (#2532).
   const nodes = new Map()
   const visit = (node) => {
     if (wanted.has(node.expressID)) {
-      if (!nodes.has(node.expressID)) {
-        nodes.set(node.expressID, [])
+      const seen = nodes.get(node.expressID)
+      if (seen === undefined) {
+        nodes.set(node.expressID, node)
+      } else if (Array.isArray(seen)) {
+        seen.push(node)
+      } else {
+        nodes.set(node.expressID, [seen, node])
       }
-      nodes.get(node.expressID).push(node)
     }
     if (Array.isArray(node.children)) {
       for (const child of node.children) {
@@ -246,35 +277,85 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap, sc
   } else if (rootElement) {
     visit(rootElement)
   }
-  const types = new Map()
-  for (const type of (elementTypesMap ?? [])) {
-    for (const elt of type.elements) {
-      if (wanted.has(elt.expressID)) {
-        types.set(elt.expressID, type.name)
-      }
-    }
-  }
+  const types = typeNamesById(elementTypesMap)
   const hits = []
-  for (const id of new Set(ids)) {
-    const typeOf = (node) => {
-      const typeName = types.get(id) ?? node?.type ?? ''
-      return typeName ? prettyType(typeName) : ''
-    }
+  for (const id of wanted) {
     const found = nodes.get(id)
-    if (!found) {
+    if (found === undefined) {
       if (scopeKey !== null) {
         continue
       }
-      hits.push({key: `#${id}`, id, node: null, type: typeOf(null)})
-      continue
-    }
-    for (const node of found) {
-      // A path key alone isn't unique: an ephemeral solid row shares its
-      // part's occurrence path (treeRoot.js#findTreePath), so the id joins it.
-      hits.push({key: `${treeNodeKey(node)}|${id}`, id, node, type: typeOf(node)})
+      hits.push(new SearchHit(id, null, types))
+    } else if (Array.isArray(found)) {
+      for (const node of found) {
+        hits.push(new SearchHit(id, node, types))
+      }
+    } else {
+      hits.push(new SearchHit(id, found, types))
     }
   }
   return hits
+}
+
+
+/**
+ * One hit: `id` and `node` held, `key` and `type` worked out when read. A
+ * prefix search's one letter can match most of a model (#2532) and the
+ * list draws at most PATH_RESULTS_MAX of the hits, so their keys and
+ * prettified types are made only for the rows drawn; made for every hit,
+ * they were most of a broad keystroke's cost on a large model.
+ */
+class SearchHit {
+  /**
+   * @param {number} id The element's id
+   * @param {object|null} node Its tree node, or null for one the tree doesn't hold
+   * @param {Map<number, string>} types typeNamesById's
+   */
+  constructor(id, node, types) {
+    this.id = id
+    this.node = node
+    this.types = types
+  }
+
+  /** @return {string} Unique among the hits */
+  get key() {
+    // A path key alone isn't unique: an ephemeral solid row shares its
+    // part's occurrence path (treeRoot.js#findTreePath), so the id joins it.
+    return this.node === null ? `#${this.id}` : `${treeNodeKey(this.node)}|${this.id}`
+  }
+
+  /** @return {string} The element's type, prettified, or '' */
+  get type() {
+    const typeName = this.types.get(this.id) ?? this.node?.type ?? ''
+    return typeName ? prettyType(typeName) : ''
+  }
+}
+
+
+// Per store `elementTypesMap` (replaced, not changed in place, when a model
+// loads), so a keystroke doesn't walk every element of every type.
+const typeNamesCache = new WeakMap()
+
+
+/**
+ * @param {Array|null} elementTypesMap Store `elementTypesMap`
+ * @return {Map<number, string>} each element's type name, by id
+ */
+function typeNamesById(elementTypesMap) {
+  if (!Array.isArray(elementTypesMap)) {
+    return new Map()
+  }
+  let types = typeNamesCache.get(elementTypesMap)
+  if (types === undefined) {
+    types = new Map()
+    for (const type of elementTypesMap) {
+      for (const elt of type.elements) {
+        types.set(elt.expressID, type.name)
+      }
+    }
+    typeNamesCache.set(elementTypesMap, types)
+  }
+  return types
 }
 
 
@@ -300,13 +381,15 @@ export function searchHits({searchIndex, query, rootElement, elementTypesMap, sc
  * @param {object|null} args.rootElement The spatial tree
  * @param {string|null} [args.scopeKey] The element scope's key, or null for
  *   the whole model
+ * @param {boolean} [args.isPrefix] As for searchHits: the new shell's
+ *   prefix match (#2532), off for the old shell
  * @return {Array<number>} the ids to select
  */
-export function searchSelectionIds({searchIndex, query, rootElement, scopeKey = null}) {
+export function searchSelectionIds({searchIndex, query, rootElement, scopeKey = null, isPrefix = false}) {
   if (scopeKey === null) {
-    return searchIndex.search(query)
+    return searchIndex.search(query, {prefix: isPrefix})
   }
-  const hits = searchHits({searchIndex, query, rootElement, elementTypesMap: [], scopeKey})
+  const hits = searchHits({searchIndex, query, rootElement, elementTypesMap: [], scopeKey, isPrefix})
   return [...new Set(hits.map((hit) => hit.id))]
 }
 
@@ -340,11 +423,21 @@ export function treeFilter({hits, treeRoot, elementTypesMap}) {
   }
   const hitNodes = new Set(hits.map((hit) => hit.node).filter(Boolean))
   const expandedIds = new Set()
+  // A loop, not filter/map/filter: three arrays per node, most of them
+  // leaves, were most of a broad prefix query's cost (#2532).
   const prune = (node) => {
-    const children = Array.isArray(node.children) ?
-      node.children.filter((child) => child && child.expressID !== undefined).map(prune).filter(Boolean) :
-      []
-    if (!hitNodes.has(node) && children.length === 0) {
+    const children = []
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        if (child && child.expressID !== undefined) {
+          const kept = prune(child)
+          if (kept !== null) {
+            children.push(kept)
+          }
+        }
+      }
+    }
+    if (children.length === 0 && !hitNodes.has(node)) {
       return null
     }
     if (children.length > 0) {
