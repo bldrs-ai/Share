@@ -27,6 +27,8 @@ import BlogRoutes from './pages/blog/BlogRoutes'
 import {initializeOctoKitAuthenticated, initializeOctoKitUnauthenticated} from './net/github/OctokitExport'
 import {trackSubscriptionFromToken} from './app/subscriptionTracking'
 import useStore from './store/useStore'
+import {LANDING_SHOWN} from './store/ShellSlice'
+import {isShell2On} from './utils/shell2Mode'
 import {viewerCounts} from './viewer/viewerCounts'
 import {getEngineHost} from './engine/EngineHost'
 import {getModelSessionHost} from './session/modelSession'
@@ -239,6 +241,12 @@ export default function BaseRoutes({testElt = null}) {
     if (location.pathname === installPrefix || location.pathname === basePath) {
       const fwdPath = `${appPrefix}`
       debug().log('BaseRoutes#useEffect[], forwarding to: ', fwdPath)
+      // The bare root is the only way in to the new shell's landing page
+      // (interface-shell.md §2.9): a link to a model, the home model
+      // included, opens the workspace as before.
+      if (isShell2On(location.search)) {
+        useStore.getState().setLandingStage(LANDING_SHOWN)
+      }
       navWith(navigate, fwdPath)
     }
 

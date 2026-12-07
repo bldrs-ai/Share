@@ -126,8 +126,10 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
       // drawer is open (Follow-up J, #2507).
       expect(Math.abs((drawerBox?.width ?? 0) - DRAWER_WIDTH)).toBeLessThanOrEqual(BOX_TOLERANCE)
       await expect(page.getByTestId('TopBar2-Sessions')).toHaveCount(0)
-      const capsule = await page.getByTestId('TopBar2-Path').boundingBox()
-      expect(capsule?.x ?? 0).toBeGreaterThanOrEqual(DRAWER_WIDTH)
+      // Polled: the column opens by a tween of its width, and the top bar
+      // slides over with it (interface-shell.md §2.5).
+      await expect.poll(async () => (await page.getByTestId('TopBar2-Path').boundingBox())?.x ?? 0)
+        .toBeGreaterThanOrEqual(DRAWER_WIDTH)
     }
     // The model on screen, recorded under Recents by ShellMounts' recorder,
     // is the open session, named after it.

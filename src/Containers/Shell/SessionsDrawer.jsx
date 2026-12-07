@@ -1,4 +1,4 @@
-import React, {ReactElement, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import React, {ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useLocation} from 'react-router-dom'
 import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
@@ -135,7 +135,97 @@ import {
  */
 export default function SessionsDrawer() {
   const isOpen = useStore((state) => state.isSessionsDrawerOpen)
-  return isOpen ? <OpenSessionsDrawer/> : null
+  const isMobile = useIsMobile()
+  // A closing drawer stays drawn for the length of the tween, on a desktop
+  // only: a phone's is the whole screen and goes at once.
+  const isTweening = useTweening(isOpen, isMobile || !canTween() ? 0 : SESSIONS_TWEEN_MS)
+  const isLingering = isTweening && !isOpen
+  // The drawer's own width, which its right edge resizes (Follow-up I).
+  const width = useStore(sessionsDrawerWidthOf)
+  const drawer = (isOpen || isLingering) ? <OpenSessionsDrawer/> : null
+  // A lingering drawer is on its way out: it gives up focus as the close
+  // commits and takes none back (`inert`). The top bar's Sessions button
+  // returns in that same commit and takes focus only when nothing else
+  // holds it (topBarButtons.js#useFocusOnReturn), so focus left on the
+  // drawer's collapse button for the tween would never reach it. A layout
+  // effect, so it runs before that hook's effect does.
+  const clipRef = useRef(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (isLingering && active instanceof HTMLElement && clipRef.current?.contains(active)) {
+      active.blur()
+    }
+  }, [isLingering])
+  // On a desktop the column opens and closes by its width (§3.2's bar
+  // timing), so main and its bars slide over with it instead of jumping.
+  // The drawer inside keeps its full width, so its rows don't reflow while
+  // the clip moves. On a phone the same element is there but lays out
+  // nothing (`display: contents`): one tree on both form factors, so the
+  // drawer and its search field survive a resize across the breakpoint.
+  return (
+    <Box
+      sx={isMobile ? {display: 'contents'} : {
+        'height': '100%',
+        'width': isOpen ? width : 0,
+        // Clipped and eased only for the length of an open or a close. At
+        // rest the column must follow a resize drag at once, and must not
+        // clip the drawer's resize handle, which straddles its right edge.
+        'overflow': isTweening ? 'hidden' : 'visible',
+        'transition': isTweening ? `width ${SESSIONS_TWEEN_MS}ms cubic-bezier(0.4, 0, 0.2, 1)` : 'none',
+        '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
+      }}
+      data-testid='SessionsDrawer-Clip'
+      ref={clipRef}
+      inert={isLingering ? '' : undefined}
+    >
+      {drawer}
+    </Box>
+  )
+}
+
+
+/** The drawer's open and close tween, the bars' own timing (§3.2). */
+const SESSIONS_TWEEN_MS = 280
+
+
+/**
+ * @return {boolean} whether a tween may run: not under reduced motion, and
+ *   not where the question can't be asked (no `matchMedia`), where a
+ *   drawer that lingered would only be a drawer that closes late
+ */
+function canTween() {
+  return typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+
+/**
+ * True for `ms` after `isOn` changes, either way: the length of the tween
+ * the change starts. With `ms` 0 it is never true: the change is at once.
+ *
+ * @param {boolean} isOn
+ * @param {number} ms
+ * @return {boolean}
+ */
+function useTweening(isOn, ms) {
+  const [wasOn, setWasOn] = useState(isOn)
+  const [isTweening, setIsTweening] = useState(false)
+  // Derived during render, not in an effect: an effect would leave one
+  // commit between a close and the linger, and the drawer would unmount
+  // and mount again in it.
+  if (isOn !== wasOn) {
+    setWasOn(isOn)
+    setIsTweening(ms > 0)
+  }
+  useEffect(() => {
+    if (!isTweening) {
+      return undefined
+    }
+    const timer = setTimeout(() => setIsTweening(false), ms)
+    return () => clearTimeout(timer)
+    // `isOn` too: a change made mid-tween starts the time over.
+  }, [isTweening, isOn, ms])
+  return isTweening
 }
 
 

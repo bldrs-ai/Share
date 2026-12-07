@@ -86,6 +86,34 @@ export const CHAT_WIDTH_MIN = 264
 export const CHAT_VEIL_OPACITY_DEFAULT = 0.85
 
 
+/**
+ * The landing page's stages (design/new/interface-shell.md §2.9). It is
+ * off unless the page was opened at the bare root under `?feature=shell2`
+ * (BaseRoutes marks it), so a link to a model never shows it.
+ */
+export const LANDING_OFF = 'off'
+
+
+/** The landing page is over the canvas; the shell's chrome is hidden. */
+export const LANDING_SHOWN = 'shown'
+
+
+/**
+ * Another model is opening from the landing page: its veil closes over
+ * the canvas and stays closed until the new model has something to show,
+ * so the swap of models is never seen.
+ */
+export const LANDING_COVERING = 'covering'
+
+
+/**
+ * The workspace is coming in: the veil lifts off the model while the
+ * shell's chrome fades in. A prompt sent from the page comes straight
+ * here, since its model is already on screen.
+ */
+export const LANDING_LEAVING = 'leaving'
+
+
 /** A phone sheet at 46% of the height. */
 export const SHEET_HALF = 'half'
 
@@ -155,6 +183,7 @@ export default function createShellSlice(set) {
     // crosses the phone breakpoint, keeps them. Project groups' collapse is
     // WorkspaceSlice's `expandedProjectIds`, shared with ProjectsDrawer.
     isSessionsDrawerOpen: false,
+    landingStage: LANDING_OFF,
     sessionsQuery: '',
     isRecentsCollapsed: false,
     // The Bldrs menu's Shortcuts dialog (D7). Here rather than in the menu,
@@ -276,6 +305,7 @@ export default function createShellSlice(set) {
     setViewCard: (card) => set(() => ({viewCard: card})),
 
     setIsSessionsDrawerOpen: (is) => set(() => ({isSessionsDrawerOpen: is})),
+    setLandingStage: (stage) => set(() => ({landingStage: stage})),
     setSessionsQuery: (query) => set(() => ({sessionsQuery: query})),
     setIsRecentsCollapsed: (is) => set(() => ({isRecentsCollapsed: is})),
     setIsShortcutsVisible: (is) => set(() => ({isShortcutsVisible: is})),
