@@ -132,3 +132,98 @@ export const ESCAPE_CLOSE = 'close'
 export function chatEscapeStep({isFullScene, isMobile}) {
   return (isFullScene && !isMobile) ? ESCAPE_LEAVE_FULL_SCENE : ESCAPE_CLOSE
 }
+
+
+/** No backing behind the chat: frameless, the model shows between the bubbles. */
+export const CHAT_BACKING_NONE = 'none'
+
+
+/** The windowed chat's backing: paper at the slider's opacity inside the frame's bounds. */
+export const CHAT_BACKING_FRAME = 'frame'
+
+
+/** The full-scene veil: paper at the slider's opacity over the whole scene. */
+export const CHAT_BACKING_VEIL = 'veil'
+
+
+/**
+ * How the desktop chat's frame is drawn (design/new/interface-shell.md
+ * §2.6, Follow-up D, #2493), from its layout and what the user is doing.
+ *
+ * - Pinned: a framed panel, as the panel host's pinned ones: an opaque
+ *   column, its header always drawn, no glass and no opacity control.
+ * - Floating in a window: frameless. The bubbles and the composer sit over
+ *   the model on their own fills; the glass frame and its header are drawn
+ *   only while the pointer is over the chat, focus is inside it, a resize
+ *   drag is under way or BotChat's settings view is open (its menus portal
+ *   out of the chat, so focus alone would drop the header under them).
+ *   Minimized, the header is all there is, and a screen with no hover
+ *   (`@media (hover: none)`) can't reveal it, so both keep it drawn. The
+ *   backing behind the messages is the user's switch, off by default.
+ * - Full scene: the header is always drawn, as before; the veil is the
+ *   switch, on by default.
+ *
+ * @param {object} args
+ * @param {boolean} args.isPinned
+ * @param {boolean} args.isMinimized
+ * @param {boolean} args.isFullScene wins over pinned, as the frame's placement does
+ * @param {boolean} args.isBackingOn the windowed switch (ShellSlice `isChatBackingOn`)
+ * @param {boolean} args.isVeilOn the full-scene switch (ShellSlice `isChatVeilOn`)
+ * @param {boolean} [args.isHovered]
+ * @param {boolean} [args.hasFocus]
+ * @param {boolean} [args.isDragging]
+ * @param {boolean} [args.isSettingsOpen]
+ * @param {boolean} [args.canHover] false where `(hover: none)` matches
+ * @return {{isFramed: boolean, isHeaderShown: boolean, isGlassShown: boolean,
+ *   hasOpacityControl: boolean, backing: string}}
+ */
+export function chatFrameView({
+  isPinned, isMinimized, isFullScene, isBackingOn, isVeilOn,
+  isHovered = false, hasFocus = false, isDragging = false, isSettingsOpen = false, canHover = true,
+}) {
+  if (isFullScene) {
+    return {
+      isFramed: false, isHeaderShown: true, isGlassShown: false, hasOpacityControl: true,
+      backing: isVeilOn ? CHAT_BACKING_VEIL : CHAT_BACKING_NONE,
+    }
+  }
+  if (isPinned) {
+    return {isFramed: true, isHeaderShown: true, isGlassShown: false, hasOpacityControl: false, backing: CHAT_BACKING_NONE}
+  }
+  const isHeaderShown = isMinimized || !canHover || isHovered || hasFocus || isDragging || isSettingsOpen
+  return {
+    isFramed: false, isHeaderShown, isGlassShown: isHeaderShown, hasOpacityControl: true,
+    backing: isBackingOn ? CHAT_BACKING_FRAME : CHAT_BACKING_NONE,
+  }
+}
+
+
+/**
+ * How far from the scene's right edge the full-scene chat ends (Follow-up
+ * D): left of whatever else is open on the right, so the chat and a panel
+ * sit side by side. The right-hand stack's width comes from the store
+ * (ShellSlice `panelWidths`), a floating panel's margins included; a
+ * floating Apps drawer's from appsState.js; the Cut/Display card, which is
+ * as wide as its content, is measured by the caller (`cardReserve`). A
+ * pinned Apps column already ends the scene, so it needs nothing here.
+ *
+ * @param {object} args
+ * @param {Array<string>} args.shown the open right-hand panels the desktop host draws
+ * @param {Array<string>} args.pinned ShellSlice `pinnedPanels`
+ * @param {number} args.panelWidth the stack's one width
+ * @param {number} args.panelMargin a floating panel's margin on each side
+ * @param {number} args.appsWidth appsState.js#appsOverlayWidth
+ * @param {number} [args.cardReserve] the card's left edge from the scene's right, plus a gap
+ * @return {number} px
+ */
+export function chatFullSceneRight({shown, pinned, panelWidth, panelMargin, appsWidth, cardReserve = 0}) {
+  const hasFloating = shown.some((id) => !pinned.includes(id))
+  const hasPinned = shown.some((id) => pinned.includes(id))
+  let stack = 0
+  if (hasFloating) {
+    stack = panelWidth + (2 * panelMargin)
+  } else if (hasPinned) {
+    stack = panelWidth
+  }
+  return Math.max(appsWidth + stack, cardReserve)
+}
