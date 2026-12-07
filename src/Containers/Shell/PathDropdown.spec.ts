@@ -10,8 +10,8 @@ import {homepageSetup, openLinkCold, returningUserVisitsHomepageWaitForModel, se
  *
  * - Search a name, pick a hit: it is selected, as a search and a tree
  *   click select in the old shell.
- * - The tree is rooted at the selection; "Up to parent" steps out, and a
- *   row picked there is selected.
+ * - The element crumb's tree is rooted at the selection; "Up to parent"
+ *   steps out, and a row picked there is selected.
  * - A phone opens the tree with nothing focused that would bring up the
  *   keyboard.
  * - `#s:` and `#n:` keep their meaning: a link opens the results or the
@@ -96,7 +96,7 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
   test('search a name and select a hit', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await expectShell2(page)
-    await page.getByTestId('TopBar2-PathButton').click()
+    await page.getByTestId('TopBar2-PathButton-model').click()
     const dropdown = page.getByTestId('PathDropdown')
     await expect(dropdown).toBeVisible()
     if (ff.isMobile) {
@@ -135,7 +135,7 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
     await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
     await expectShell2(page)
     await expect(page.getByTestId('TopBar2-Crumb-element')).toHaveText('Together')
-    await page.getByTestId('TopBar2-PathButton').click()
+    await page.getByTestId('TopBar2-PathButton-element').click()
     const dropdown = page.getByTestId('PathDropdown')
     if (!ff.isMobile) {
       await dropdown.getByTestId('PathDropdown-ShowTree').click()
@@ -194,7 +194,7 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
   test('the path opens where the form factor says, without the keyboard on a phone', async ({page}) => {
     await returningUserVisitsHomepageWaitForModel(page, SHELL2)
     await expectShell2(page)
-    await page.getByTestId('TopBar2-PathButton').click()
+    await page.getByTestId('TopBar2-PathButton-model').click()
     const dropdown = page.getByTestId('PathDropdown')
     await expect(dropdown).toBeVisible()
     const focusedTag = await page.evaluate(() => document.activeElement?.tagName)
@@ -205,7 +205,7 @@ describeMobileAndDesktop('PathDropdown (?feature=shell2)', (ff) => {
       // The tree's rows are touch targets too.
       const rowBox = await dropdown.getByTestId('NavTreeNode').first().boundingBox()
       expect(rowBox?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
-      const box = await page.getByTestId('TopBar2-PathButton').boundingBox()
+      const box = await page.getByTestId('TopBar2-PathButton-model').boundingBox()
       expect(box?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
     } else {
       await expect(dropdown.getByTestId('PathDropdown-ShowList')).toHaveAttribute('aria-pressed', 'true')

@@ -36,6 +36,9 @@ import {useIsMobile} from '../Hooks'
 import useStore from '../../store/useStore'
 import useAppsRail from '../Apps/useAppsRail'
 import {ROW_PITCH} from '../../Containers/layoutConstants'
+import {appsMode, appsViewCubeInset} from '../../Containers/Shell/appsState'
+import {appsDrawerWidthOf} from '../../Containers/Shell/shellLayout'
+import useShell2 from '../../Containers/Shell/useShell2'
 import debug from '../../utils/debug'
 import {noteUserCamera} from '../../viewer/three/renderDemand'
 
@@ -74,6 +77,10 @@ export default function ViewCube() {
   const isAppsVisible = useStore((state) => state.isAppsVisible)
   const rightDrawerWidth = useStore((state) => state.rightDrawerWidth)
   const appsDrawerWidth = useStore((state) => state.appsDrawerWidth)
+  const isShell2 = useShell2()
+  // The new shell's Apps drawer is resizable (interface-shell.md "Follow-up
+  // I"), so its share is its real width, not the old drawer's.
+  const shell2AppsInset = useStore((state) => appsViewCubeInset(appsMode(state, false), appsDrawerWidthOf(state)))
   const {isVisible: isAppsRailVisible} = useAppsRail()
   // On mobile the drawers are bottom sheets, so they don't push the widget aside.
   const isMobile = useIsMobile()
@@ -399,7 +406,8 @@ export default function ViewCube() {
   // visibility predicate as NotesAndPropertiesDrawer's isDrawerVisible.
   const isRightDrawerVisible = isNotesVisible || isPropertiesVisible || (isBotEnabled && isBotVisible)
   const drawerInset = isMobile ? 0 :
-    (isRightDrawerVisible ? rightDrawerWidth : 0) + (isAppsVisible ? appsDrawerWidth : 0) +
+    (isRightDrawerVisible ? rightDrawerWidth : 0) +
+    (isShell2 ? shell2AppsInset : (isAppsVisible ? appsDrawerWidth : 0)) +
     // The workspace Apps bar (#1993) is a ROW_PITCH column on the right
     // border; this widget is positioned against the full-width viewer
     // container at zIndex 100, so without this it covers the bar's cells.

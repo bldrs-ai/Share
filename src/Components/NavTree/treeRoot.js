@@ -79,9 +79,17 @@ export function findTreePath(tree, key) {
 
 /**
  * The key of the node the tree roots at for the current selection: the
- * selected STEP occurrence, else the first element the user picked (the
+ * selected STEP occurrence, else the last element the user picked (the
  * anchors, not the descendants a container's selection adds for the scene;
  * NavTreeSlice#setSelectedAnchorIds), else nothing (the model's root).
+ *
+ * The last, not the first: it is the element the new shell's element crumb
+ * names and Properties shows (CadView resolves `selectedElement` from the
+ * last anchor, "Properties follow the last clicked element"), so after a
+ * shift-click "Search in B" roots at B, not at the A picked before it
+ * (Follow-up M review, #2517). Its callers are the new shell's path
+ * dropdown (Containers/Shell/pathDropdownState.js) only; the old shell's
+ * NavTree doesn't root at the selection.
  *
  * @param {object} state Store state
  * @return {string|null}
@@ -93,5 +101,5 @@ export function selectionRootKey(state) {
   }
   const anchors = state.selectedAnchorIds
   const ids = (anchors && anchors.length > 0) ? anchors : state.selectedElements
-  return (ids && ids.length > 0) ? String(ids[0]) : null
+  return (ids && ids.length > 0) ? String(ids[ids.length - 1]) : null
 }

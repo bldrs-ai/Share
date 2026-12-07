@@ -3,13 +3,17 @@
 import {
   PATH_MODE_LIST,
   PATH_MODE_TREE,
+  PATH_SCOPE_ELEMENT,
+  PATH_SCOPE_MODEL,
   hitLabel,
   hitSelection,
   openingPathMode,
   pathDropdownMode,
+  pathScopeOf,
   pathTreeRoot,
   searchHits,
   setPathMode,
+  togglePathScope,
 } from './pathDropdownState'
 
 
@@ -50,6 +54,115 @@ describe('Shell/pathDropdownState', () => {
     setPathMode(state, null)
     expect(state.setIsNavTreeVisible).toHaveBeenLastCalledWith(false)
     expect(state.setIsSearchBarVisible).toHaveBeenLastCalledWith(false)
+  })
+
+  it('forgets the scope as it closes', () => {
+    const state = {setIsNavTreeVisible: jest.fn(), setIsSearchBarVisible: jest.fn(), setPathScope: jest.fn()}
+    setPathMode(state, PATH_MODE_LIST)
+    expect(state.setPathScope).not.toHaveBeenCalled()
+    setPathMode(state, null)
+    expect(state.setPathScope).toHaveBeenLastCalledWith(null)
+  })
+
+  // Follow-up M (#2515): each crumb opens the dropdown on its own scope.
+  describe('scope', () => {
+    const tree = {expressID: 1}
+
+    /**
+     * A store-shaped object whose setters write to it, so the rules run
+     * against what they set.
+     *
+     * @param {object} fields
+     * @return {object}
+     */
+    function store(fields) {
+      const state = {
+        ...ON,
+        isNavTreeVisible: false,
+        isSearchBarVisible: false,
+        rootElement: tree,
+        pathScope: null,
+        selectedOccurrencePath: null,
+        selectedAnchorIds: [],
+        selectedElements: [],
+        ...fields,
+      }
+      state.setIsNavTreeVisible = (is) => {
+        state.isNavTreeVisible = is
+      }
+      state.setIsSearchBarVisible = (is) => {
+        state.isSearchBarVisible = is
+      }
+      state.setPathScope = (scope) => {
+        state.pathScope = scope
+      }
+      return state
+    }
+
+    it('is the model\'s without a crumb\'s choice, its tree starting at the selection', () => {
+      expect(pathScopeOf(store({}))).toEqual({kind: PATH_SCOPE_MODEL, key: null})
+      expect(pathScopeOf(store({selectedAnchorIds: ['396']}))).toEqual({kind: PATH_SCOPE_MODEL, key: '396'})
+    })
+
+    it('opens on the crumb used, switches on the other, and closes on the same again', () => {
+      const state = store({selectedAnchorIds: ['396']})
+      togglePathScope(state, PATH_SCOPE_MODEL, false)
+      expect(pathDropdownMode(state)).toBe(PATH_MODE_LIST)
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_MODEL, key: null})
+      // The other crumb switches scope, keeping the mode.
+      setPathMode(state, PATH_MODE_TREE)
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      expect(pathDropdownMode(state)).toBe(PATH_MODE_TREE)
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      expect(pathDropdownMode(state)).toBeNull()
+      expect(state.pathScope).toBeNull()
+    })
+
+    it('opens a phone on the tree', () => {
+      const state = store({})
+      togglePathScope(state, PATH_SCOPE_MODEL, true)
+      expect(pathDropdownMode(state)).toBe(PATH_MODE_TREE)
+    })
+
+    it('roots the element\'s scope at the element the crumb names: the last pick', () => {
+      // A, then B with a shift-click: the crumb, like Properties, names B.
+      const state = store({selectedAnchorIds: ['154', '396'], selectedElements: ['154', '396']})
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
+      // A link's tree follows the same element.
+      const link = store({selectedAnchorIds: ['154', '396'], isNavTreeVisible: true})
+      expect(pathScopeOf(link)).toEqual({kind: PATH_SCOPE_MODEL, key: '396'})
+      // A STEP occurrence still wins.
+      const step = store({selectedOccurrencePath: [11, 20], selectedAnchorIds: ['5', '20']})
+      togglePathScope(step, PATH_SCOPE_ELEMENT, false)
+      expect(pathScopeOf(step)).toEqual({kind: PATH_SCOPE_ELEMENT, key: 'o:11/20'})
+    })
+
+    it('keeps the element it was opened on while the selection moves', () => {
+      const state = store({selectedAnchorIds: ['396']})
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      // A search's Enter selects its matches.
+      state.selectedAnchorIds = ['400', '401']
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
+    })
+
+    it('takes a link\'s dropdown as the model crumb\'s', () => {
+      const state = store({selectedAnchorIds: ['396'], isNavTreeVisible: true})
+      togglePathScope(state, PATH_SCOPE_ELEMENT, false)
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_ELEMENT, key: '396'})
+      const other = store({selectedAnchorIds: ['396'], isNavTreeVisible: true})
+      togglePathScope(other, PATH_SCOPE_MODEL, false)
+      expect(pathDropdownMode(other)).toBeNull()
+    })
+
+    it('drops a scope from another tree, or one left set while closed', () => {
+      const state = store({selectedAnchorIds: ['7'], isSearchBarVisible: true,
+        pathScope: {kind: PATH_SCOPE_ELEMENT, key: '396', tree: {expressID: 2}}})
+      expect(pathScopeOf(state)).toEqual({kind: PATH_SCOPE_MODEL, key: '7'})
+      const closed = store({pathScope: {kind: PATH_SCOPE_ELEMENT, key: '396', tree}})
+      expect(pathScopeOf(closed)).toEqual({kind: PATH_SCOPE_MODEL, key: null})
+    })
   })
 
   describe('searchHits', () => {
@@ -110,6 +223,17 @@ describe('Shell/pathDropdownState', () => {
       expect(hitLabel(hit, model)).toBe('#7')
     })
 
+    it('keeps only the hits under the element in its scope, dropping ids the tree doesn\'t hold', () => {
+      const searchIndex = {search: () => [154, 396, 7]}
+      const inElement = searchHits({searchIndex, query: 'x', rootElement, elementTypesMap, scopeKey: '396'})
+      expect(inElement.map((hit) => hit.id)).toEqual([396])
+      const inStorey = searchHits({searchIndex, query: 'x', rootElement, elementTypesMap, scopeKey: '154'})
+      expect(inStorey.map((hit) => hit.id)).toEqual([154, 396])
+      expect(searchHits({searchIndex, query: 'x', rootElement, elementTypesMap, scopeKey: '999'})).toEqual([])
+      expect(searchHits({searchIndex, query: 'x', rootElement, elementTypesMap}).map((hit) => hit.id))
+        .toEqual([154, 396, 7])
+    })
+
     it('selects hits by the picked anchors, else the selected elements', () => {
       const hit = {id: 396, node: together}
       expect(hitSelection({selectedAnchorIds: ['396'], selectedElements: []})(hit)).toBe(true)
@@ -121,17 +245,17 @@ describe('Shell/pathDropdownState', () => {
   describe('pathTreeRoot', () => {
     const tree = {expressID: 1}
 
-    it('follows the selection until the user chooses a root', () => {
-      expect(pathTreeRoot({userRoot: null, rootElement: tree, selectionKey: null})).toBeNull()
+    it('is the scope\'s root until the user chooses a root', () => {
+      expect(pathTreeRoot({userRoot: null, rootElement: tree, scopeKey: null})).toBeNull()
       // A cold link's selection lands after the tree opened.
-      expect(pathTreeRoot({userRoot: null, rootElement: tree, selectionKey: '396'})).toBe('396')
-      expect(pathTreeRoot({userRoot: {key: '154', tree}, rootElement: tree, selectionKey: '396'})).toBe('154')
+      expect(pathTreeRoot({userRoot: null, rootElement: tree, scopeKey: '396'})).toBe('396')
+      expect(pathTreeRoot({userRoot: {key: '154', tree}, rootElement: tree, scopeKey: '396'})).toBe('154')
       // Up to the model's root is a choice too.
-      expect(pathTreeRoot({userRoot: {key: null, tree}, rootElement: tree, selectionKey: '396'})).toBeNull()
+      expect(pathTreeRoot({userRoot: {key: null, tree}, rootElement: tree, scopeKey: '396'})).toBeNull()
     })
 
-    it('follows the selection again on another model', () => {
-      expect(pathTreeRoot({userRoot: {key: '154', tree}, rootElement: {expressID: 2}, selectionKey: '7'})).toBe('7')
+    it('is the scope\'s root again on another model', () => {
+      expect(pathTreeRoot({userRoot: {key: '154', tree}, rootElement: {expressID: 2}, scopeKey: '7'})).toBe('7')
     })
   })
 })

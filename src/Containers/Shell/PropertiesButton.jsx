@@ -26,10 +26,6 @@ export const PROPERTIES_DROPDOWN_MAX_HEIGHT = 420
 const PROPERTIES_DROPDOWN_ID = 'PropertiesDropdown'
 
 
-/** What the button says while nothing is selected (the mocks' hint) */
-export const MSG_SELECT_FIRST = 'Properties. Select an element first'
-
-
 /**
  * The top bar's Properties button (design/new/interface-shell.md §2.1,
  * §2.4, Slice 3). It flips `isPropertiesVisible`, as PropertiesControl
@@ -42,10 +38,12 @@ export const MSG_SELECT_FIRST = 'Properties. Select an element first'
  * - Phone: the button sits after the crumbs in the path capsule and
  *   Properties is a sheet (the host's phone tenant).
  *
- * Disabled (§3.1) while nothing is selected and Properties is closed:
- * there is nothing to show yet, as PropertiesControl is hidden then. It
- * stays focusable (`aria-disabled`, not `disabled`) so its hint is still
- * read. An open Properties (a cold `#p:` link) can always be closed.
+ * Drawn only while an element is selected (TopBar2, PathCapsule;
+ * Follow-up M, #2515), as PropertiesControl is hidden then. Clearing the
+ * selection takes the button away but leaves `isPropertiesVisible` as it
+ * was: a pinned Properties stays in the panel host (empty, with its own
+ * header), and an open dropdown, which hangs from the button, is drawn
+ * again under it with the next selection, as it stayed open before.
  *
  * @property {number} size The button's size: the capsule's height
  * @return {ReactElement}
@@ -55,7 +53,6 @@ export default function PropertiesButton({size}) {
   const theme = useTheme()
   const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
   const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
-  const isElementSelected = useStore((state) => state.selectedElement !== null)
   const isPinned = useStore((state) =>
     state.openPanels.includes(PANEL_PROPERTIES) && state.pinnedPanels.includes(PANEL_PROPERTIES))
   const isMinimized = useStore((state) => state.minimizedPanels.includes(PANEL_PROPERTIES))
@@ -64,18 +61,13 @@ export default function PropertiesButton({size}) {
   // render that has the button to hang from.
   const [anchorEl, setAnchorEl] = useState(null)
 
-  const isDisabled = !isElementSelected && !isPropertiesVisible
   const isPinnedHere = !isMobile && isPinned
   const isDropdownOpen = !isMobile && isPropertiesVisible && !isPinned
 
   // Pinned, a click minimizes or restores the pinned panel, but the name
   // stays 'Properties': the panel's own header has the Minimize and Restore
   // buttons by those names.
-  const label = isDisabled ? MSG_SELECT_FIRST : 'Properties'
   const onClick = () => {
-    if (isDisabled) {
-      return
-    }
     if (isPinnedHere) {
       toggleMinimized(PANEL_PROPERTIES)
     } else {
@@ -93,15 +85,13 @@ export default function PropertiesButton({size}) {
     <>
       <ShellIconButton
         ref={setAnchorEl}
-        label={label}
+        label='Properties'
         isActive={isPropertiesVisible && !isMinimized}
-        aria-disabled={isDisabled}
         aria-expanded={isMobile || isPinnedHere ? undefined : isDropdownOpen}
         aria-haspopup={isMobile || isPinnedHere ? undefined : 'dialog'}
         aria-controls={isDropdownOpen ? PROPERTIES_DROPDOWN_ID : undefined}
         onClick={onClick}
         size={size}
-        sx={isDisabled ? {opacity: theme.palette.action.disabledOpacity} : {}}
         data-testid='TopBar2-Properties'
       >
         <PropertiesIcon className='icon-share'/>

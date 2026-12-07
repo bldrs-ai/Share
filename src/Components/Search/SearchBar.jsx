@@ -1,4 +1,4 @@
-import React, {ReactElement, useRef, useEffect, useState} from 'react'
+import React, {ReactElement, forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react'
 import {useLocation, useNavigate, useSearchParams} from 'react-router-dom'
 import {Autocomplete, TextField} from '@mui/material'
 import {Close as CloseIcon} from '@mui/icons-material'
@@ -27,16 +27,24 @@ import {SEARCH_BAR_PLACEHOLDER_TEXT} from './component'
  *   anchored search) use it to put it away again.
  * @property {boolean} [takeFocus] Focus the input on mount, for hosts
  *   that render the bar in response to an explicit "open search".
+ * @property {boolean} [isClearable] Draw Autocomplete's own clear button.
+ *   A host with a clear control of its own (the new shell's path dropdown)
+ *   turns it off and clears through the ref's `clear()`; the ref's
+ *   `focus()` focuses the field.
+ * @property {Function} [onTextChange] Called with the field's text as it
+ *   changes, for a host whose controls depend on it
  * @return {ReactElement}
  */
-export default function SearchBar({
+const SearchBar = forwardRef(function SearchBar({
   placeholder = SEARCH_BAR_PLACEHOLDER_TEXT,
   isGitHubSearch = false,
   onSuccess = null,
   fullWidth = false,
   onCancel = null,
   takeFocus = false,
-}) {
+  isClearable = true,
+  onTextChange = null,
+}, ref) {
   assertDefined(placeholder, isGitHubSearch)
   const location = useLocation()
   const navigate = useNavigate()
@@ -44,6 +52,22 @@ export default function SearchBar({
   const [inputText, setInputText] = useState('')
   const [error, setError] = useState('')
   const searchInputRef = useRef(null)
+
+  // The host's clear: what Autocomplete's own clear button does (the text
+  // only; the URL's query stays), and focus back in the field.
+  useImperativeHandle(ref, () => ({
+    clear: () => {
+      setInputText('')
+      searchInputRef.current?.focus()
+    },
+    focus: () => searchInputRef.current?.focus(),
+  }), [])
+
+  useEffect(() => {
+    if (onTextChange) {
+      onTextChange(inputText)
+    }
+  }, [inputText, onTextChange])
 
 
   useEffect(() => {
@@ -162,6 +186,7 @@ export default function SearchBar({
         onChange={(_, newValue) => setInputText(newValue || '')}
         onInputChange={(_, newInputValue) => setInputText(newInputValue || '')}
         clearIcon={<CloseIcon className='icon-share'/>}
+        disableClearable={!isClearable}
         inputValue={inputText}
         renderInput={(params) => (
           <TextField
@@ -204,7 +229,10 @@ export default function SearchBar({
       />
     </form>
   )
-}
+})
+
+
+export default SearchBar
 
 
 // Long enough for MUI's portal'd popup to hand focus back to the input

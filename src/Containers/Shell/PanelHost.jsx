@@ -148,8 +148,10 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
  * focusing it and pressing Left, widens by RESIZE_STEP and Right narrows.
  * The chat (slice 7, ChatPanel.jsx) puts one on its right edge for its own
  * column (`column`, `edge: 'right'`), where the keys and the drag run the
- * other way. A focusable separator (a `div`: a button can't carry the role)
- * that reports its width to assistive tech; ShellSlice clamps the width.
+ * other way. The Sessions drawer (right edge) and the Apps drawer (left
+ * edge) put one on theirs for their own widths (Follow-up I, #2506). A
+ * focusable separator (a `div`: a button can't carry the role) that
+ * reports its width to assistive tech; ShellSlice clamps the width.
  *
  * Only the keys it handles are taken, on its own element (no global
  * listener, §3.4); every other key goes on as before.
@@ -161,14 +163,24 @@ function HostedPanel({id, width, isPinned, isMinimized, isLastPinned = false}) {
  *   for `column` yet
  * @property {number} [minWidth] The narrowest the store lets `column` be,
  *   for assistive tech (the chat's is CHAT_WIDTH_MIN)
+ * @property {number} [maxWidth] The widest `column` may be
+ * @property {boolean} [hasOwnLimits] Clamp to `minWidth` and `maxWidth`
+ *   rather than the store's panel clamp: the Sessions and Apps drawers'
+ *   handles (Follow-up I, #2506), whose limits are shellLayout.js's
+ * @property {object} [sx] More style, merged last (the Apps drawer raises
+ *   its handle over the app frame laid over its body, AppFrames.jsx)
  * @return {ReactElement}
  */
-export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left', defaultWidth, minWidth = PANEL_WIDTH_MIN}) {
+export function ResizeHandle({
+  title, column = PANEL_COLUMN_RIGHT, edge = 'left', defaultWidth, minWidth = PANEL_WIDTH_MIN,
+  maxWidth = PANEL_WIDTH_MAX, hasOwnLimits = false, sx,
+}) {
   const theme = useTheme()
   const width = useStore((state) => state.panelWidths[column] ?? defaultWidth)
   // +1 where moving the handle right widens the panel (a right edge).
   const sign = edge === 'right' ? 1 : -1
-  const setPanelWidth = useStore((state) => state.setPanelWidth)
+  const setPanelWidthInStore = useStore((state) => state.setPanelWidth)
+  const setPanelWidth = (id, px) => setPanelWidthInStore(id, px, hasOwnLimits ? {min: minWidth, max: maxWidth} : undefined)
   // The drag's start, while the pointer is down.
   const drag = useRef(null)
 
@@ -206,7 +218,7 @@ export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left',
       aria-orientation='vertical'
       aria-valuenow={width}
       aria-valuemin={minWidth}
-      aria-valuemax={PANEL_WIDTH_MAX}
+      aria-valuemax={maxWidth}
       aria-label={`Resize ${title}`}
       title='Drag, or press Left or Right, to resize'
       onPointerDown={onPointerDown}
@@ -229,6 +241,7 @@ export function ResizeHandle({title, column = PANEL_COLUMN_RIGHT, edge = 'left',
           outline: `2px solid ${theme.palette.accent.main}`,
           outlineOffset: '-2px',
         },
+        ...sx,
       }}
       data-testid={`ResizeHandle-${title}`}
     />

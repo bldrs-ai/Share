@@ -6,10 +6,12 @@ import {
   Add as AddIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
-  // A model's icon: the one this drawer's model rows had, and ProjectsDrawer's.
-  InsertDriveFileOutlined as ModelIcon,
   MoreVert as MoreVertIcon,
   Search as SearchIcon,
+  // A model's icon (Follow-up I, #2506): the box the mocks draw for a model
+  // (their view-in-ar hexagon), the glyph the chat's element chips use
+  // (Components/Bot/RefChip.jsx), rather than a document.
+  ViewInArOutlined as ModelIcon,
   ViewSidebar as ViewSidebarIcon,
 } from '@mui/icons-material'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
@@ -39,6 +41,7 @@ import workspaceModelLabel from '../../Components/Workspace/workspaceModelLabel'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
+import {PANEL_COLUMN_SESSIONS} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
@@ -46,6 +49,7 @@ import BldrsMenu from './BldrsMenu'
 import ShellIconButton from './ShellIconButton'
 import {SESSIONS_DRAWER_ID, focusSessionsToggle} from './SessionsToggle'
 import {openChat} from './ChatPanel'
+import {ResizeHandle} from './PanelHost'
 import {sessionSummary} from './chatState'
 import {
   BAR_HEIGHT_PHONE,
@@ -53,19 +57,22 @@ import {
   DRAWER_MENU_WIDTH,
   PANEL_BUTTON_DESKTOP,
   SESSIONS_DRAWER_WIDTH,
+  SESSIONS_DRAWER_WIDTH_MAX,
+  SESSIONS_DRAWER_WIDTH_MIN,
   SESSIONS_ROW_HEIGHT,
   SESSIONS_ROW_INDENT,
   SESSIONS_SEARCH_PAD,
   TOP_BAR_HEIGHT_DESKTOP,
   TOUCH_TARGET,
+  sessionsDrawerWidthOf,
 } from './shellLayout'
 
 
 /**
  * The Sessions drawer (design/new/interface-shell.md §2.5, "Follow-up F",
- * #2497): a 264px column on the left of a desktop, the whole screen on a
- * phone. Drawn only while open (the top bar's SessionsToggle, or its own
- * collapse button).
+ * #2497): a column on the left of a desktop (264px until its right edge is
+ * dragged, Follow-up I, #2506), the whole screen on a phone. Drawn only
+ * while open (the top bar's SessionsToggle, or its own collapse button).
  *
  * Sessions are what it lists (the owner, 2026-12-07: "sessions are primary,
  * can be grouped into projects, and models are indented/owned by a
@@ -79,11 +86,15 @@ import {
  * - A session row has no icon (sessions are primary; models carry one): its
  *   label (the bld chip's summary of its chat, chatState.js#sessionSummary,
  *   or, with no messages yet, its first model's name) and its model count
- *   with a small model icon. The open one is marked current.
+ *   with a small model icon. The open one is marked current. Group headers
+ *   and session rows start at New's and Search's left edge (Follow-up I).
  * - Under the open session only, its models, indented, each with the model
- *   icon, the one on screen marked; then "Add model", which joins the next
- *   model opened to this session (assistForward.js#armAssistSessionJoin):
- *   the chat stays, and the view moves to it in-app.
+ *   icon, subdued (light, italic, the secondary text colour: a part of the
+ *   session, not a thing to pick); the one on screen is marked and is not a
+ *   button, another one is a button that shows it. Then "Add model", which
+ *   joins the next model opened to this session
+ *   (assistForward.js#armAssistSessionJoin): the chat stays, and the view
+ *   moves to it in-app.
  * - A workspace model no listed session holds (opened with no chat, or its
  *   chats deleted) is listed where the workspace keeps it, as a session of
  *   one model named after it, so every model stays reachable.
@@ -233,6 +244,7 @@ function OpenSessionsDrawer() {
   const setSnackMessage = useStore((state) => state.setSnackMessage)
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
   const isMobile = useIsMobile()
+  const width = useStore(sessionsDrawerWidthOf)
   const theme = useTheme()
   const location = useLocation()
   const removeEntries = useRemoveWorkspaceEntries()
@@ -469,7 +481,6 @@ function OpenSessionsDrawer() {
           onClick={() => (row.kind === 'session' ? openSession(row.session) : openModel(row.model.path))}
           isCurrent={isCurrent}
           height={rowHeight}
-          indent={1}
           detail={<ModelCount count={count}/>}
           data-testid='SessionsDrawer-Session'
           data-model-only={row.kind === 'model' ? 'true' : undefined}
@@ -511,26 +522,32 @@ function OpenSessionsDrawer() {
             />
           }
         />
-        {isOpenSession && row.models.map((model) => (
-          <DrawerRow
-            key={model.modelRoute ?? model.path}
-            label={modelNameOf(model)}
-            icon={<ModelIcon fontSize='small'/>}
-            onClick={() => showSessionModel(model)}
-            isCurrent={model.modelRoute === saved.modelRoute}
-            isMarkOnly
-            height={rowHeight}
-            indent={2}
-            data-testid='SessionsDrawer-SessionModel'
-          />
-        ))}
+        {isOpenSession && row.models.map((model) => {
+          // The model on screen is marked and is not a button: there is
+          // nothing to do with it here (showSessionModel would return).
+          const isOnScreen = model.modelRoute === saved.modelRoute
+          return (
+            <DrawerRow
+              key={model.modelRoute ?? model.path}
+              label={modelNameOf(model)}
+              icon={<ModelIcon fontSize='small'/>}
+              onClick={isOnScreen ? undefined : () => showSessionModel(model)}
+              isCurrent={isOnScreen}
+              isMarkOnly
+              isSubdued
+              height={rowHeight}
+              indent={1}
+              data-testid='SessionsDrawer-SessionModel'
+            />
+          )
+        })}
         {isOpenSession && isOpenEnabled && !groups.isSearching && (
           <DrawerRow
             label='Add model'
             icon={<AddIcon fontSize='small'/>}
             onClick={addModel}
             height={rowHeight}
-            indent={2}
+            indent={1}
             isSecondary
             data-testid='SessionsDrawer-AddModel'
           />
@@ -553,7 +570,7 @@ function OpenSessionsDrawer() {
         position: isMobile ? 'fixed' : 'relative',
         ...(isMobile ?
           {inset: 0, width: '100vw', zIndex: theme.zIndex.drawer} :
-          {width: SESSIONS_DRAWER_WIDTH, height: '100%'}),
+          {width, height: '100%'}),
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -574,7 +591,17 @@ function OpenSessionsDrawer() {
           borderBottom: `1px solid ${shell.workspaceEdge}`,
         }}
       >
-        <Typography variant='body1' sx={{fontWeight: 500, pl: 1, flexGrow: 1}} noWrap>Sessions</Typography>
+        {/* The theme's text colour, inherited from ShellRoot (Follow-up I):
+            the header's paper is dark in the night theme. */}
+        <Typography
+          variant='body1'
+          component='h2'
+          sx={{fontWeight: 500, pl: 1, flexGrow: 1}}
+          noWrap
+          data-testid='SessionsDrawer-Title'
+        >
+          Sessions
+        </Typography>
         <ShellIconButton
           ref={collapseRef}
           label='Collapse sessions'
@@ -668,7 +695,7 @@ function OpenSessionsDrawer() {
                 variant='body2'
                 color='text.secondary'
                 noWrap
-                sx={{height: rowHeight, lineHeight: `${rowHeight}px`, ml: `${SESSIONS_ROW_INDENT}px`, px: 1}}
+                sx={{height: rowHeight, lineHeight: `${rowHeight}px`, px: 1}}
                 data-testid='SessionsDrawer-ProjectEmpty'
               >
                 No sessions yet.
@@ -714,6 +741,20 @@ function OpenSessionsDrawer() {
         <BldrsMenu isMobile={isMobile}/>
       </Stack>
       <NewProjectDialog isOpen={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)}/>
+      {!isMobile && (
+        // Its right edge resizes it, as the chat's does (Follow-up I): the
+        // drawer is a column in ShellRoot's row, so main and its bars start
+        // right of whatever width it is dragged to. A phone's is the screen.
+        <ResizeHandle
+          title='Sessions'
+          column={PANEL_COLUMN_SESSIONS}
+          edge='right'
+          defaultWidth={SESSIONS_DRAWER_WIDTH}
+          minWidth={SESSIONS_DRAWER_WIDTH_MIN}
+          maxWidth={SESSIONS_DRAWER_WIDTH_MAX}
+          hasOwnLimits
+        />
+      )}
     </Box>
   )
 }
@@ -747,8 +788,11 @@ function ModelCount({count}) {
 
 
 /**
- * A group: its header (the collapse button, which is the uppercase label,
- * and a More menu when it has one) and, while expanded, its rows. While a
+ * A group: its header (the collapse button, which is the uppercase label
+ * with its chevron at the right, and a More menu when it has one) and, while
+ * expanded, its rows. The label starts at New's and Search's left edge, as
+ * the session rows under it do (Follow-up I, #2506): the chevron sits after
+ * it, beside the menu, so it adds no indent. While a
  * search is on every group shown is expanded (groupByProject.js), so
  * the collapse button is disabled then rather than doing nothing.
  *
@@ -782,13 +826,22 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
             'gap': 0.5,
             'px': 1,
             'borderRadius': `${theme.shape.borderRadius}px`,
+            'color': 'text.secondary',
             '&:hover': {backgroundColor: theme.palette.action.hover},
             '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
           }}
           data-testid={`${testId}-Toggle`}
         >
+          <Typography
+            variant='overline'
+            color='text.secondary'
+            noWrap
+            sx={{flex: '1 1 auto', minWidth: 0, textAlign: 'left'}}
+            data-testid='SessionsDrawer-GroupLabel'
+          >
+            {name}
+          </Typography>
           {isExpanded ? <ExpandLessIcon fontSize='small'/> : <ExpandMoreIcon fontSize='small'/>}
-          <Typography variant='overline' color='text.secondary' noWrap>{name}</Typography>
         </ButtonBase>
         {menu && <RowMenu label={`More for ${name}`} buttonSize={buttonSize} items={menu} testId={`${testId}-More`}/>}
       </Stack>
@@ -800,76 +853,105 @@ function Group({name, isExpanded, isSearching, onToggle, height, buttonSize, tes
 
 /**
  * One row: a button that does the row's action (show a session, a model,
- * add one), and beside it, not inside it, the row's own controls.
+ * add one), and beside it, not inside it, the row's own controls. A row
+ * with no action (the model on screen, under its session) is the same
+ * layout without the button: no hover, no pointer, not in the tab order.
  *
  * @property {string} label What the row says
  * @property {ReactElement} [icon] Before the label; a session row has none
- * @property {Function} onClick The row's action
+ * @property {Function} [onClick] The row's action; none for a row that is
+ *   only a mark
  * @property {number} height The row's height
  * @property {boolean} [isCurrent] The session open, or the model on screen:
  *   the selected wash, medium weight and `aria-current`
  * @property {boolean} [isMarkOnly] Marked current by weight and
  *   `aria-current` only, not the wash: a model under the open session, whose
  *   row already has it
- * @property {number} [indent] Levels under a group's header: 1 a session, 2 its models
+ * @property {number} [indent] Levels in from New's and Search's edge: 0 a
+ *   session, 1 its models and Add model
  * @property {boolean} [isSecondary] An action row (New project, Add model)
+ * @property {boolean} [isSubdued] A part of a session (its models): light,
+ *   italic, the secondary text colour, whether current or not
  * @property {ReactElement} [end] Controls after the row's button
  * @property {ReactElement} [detail] At the right, inside the button: a session's model count
  * @return {ReactElement}
  */
 function DrawerRow({
-  label, icon, onClick, height, isCurrent = false, isMarkOnly = false, indent = 0, isSecondary = false, end, detail,
-  ...props
+  label, icon, onClick, height, isCurrent = false, isMarkOnly = false, indent = 0, isSecondary = false,
+  isSubdued = false, end, detail, ...props
 }) {
   const theme = useTheme()
   const isWashed = isCurrent && !isMarkOnly
+  let fontWeight
+  if (isSubdued) {
+    fontWeight = theme.typography.fontWeightLight
+  } else if (isCurrent) {
+    fontWeight = theme.typography.fontWeightMedium
+  }
+  const content = (
+    <>
+      {icon}
+      <Typography
+        variant='body2'
+        noWrap
+        sx={{
+          fontWeight,
+          fontStyle: isSubdued ? 'italic' : undefined,
+          flex: '1 1 auto',
+          minWidth: 0,
+          textAlign: 'left',
+        }}
+        data-testid='SessionsDrawer-RowLabel'
+      >
+        {label}
+      </Typography>
+      {detail}
+    </>
+  )
+  const layout = {
+    flexGrow: 1,
+    minWidth: 0,
+    height: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 1,
+    px: 1,
+    borderRadius: `${theme.shape.borderRadius}px`,
+    color: (isSecondary || isSubdued) ? 'text.secondary' : 'text.primary',
+  }
   return (
     <Stack
       direction='row'
       alignItems='center'
       sx={{
         height,
-        // A session sits under its group's header by the mocks' indent; its
-        // models one indent further.
+        // A session starts at New's and Search's edge, as its group's
+        // header does (Follow-up I); its models one indent in.
         pl: `${SESSIONS_ROW_INDENT * indent}px`,
         borderRadius: `${theme.shape.borderRadius}px`,
         backgroundColor: isWashed ? theme.palette.secondary.selected : 'transparent',
       }}
     >
-      <ButtonBase
-        onClick={onClick}
-        aria-current={isCurrent ? 'page' : undefined}
-        sx={{
-          'flexGrow': 1,
-          'minWidth': 0,
-          'height': '100%',
-          'justifyContent': 'flex-start',
-          'gap': 1,
-          'px': 1,
-          'borderRadius': `${theme.shape.borderRadius}px`,
-          'color': isSecondary ? 'text.secondary' : 'text.primary',
-          '&:hover': {backgroundColor: isWashed ? 'transparent' : theme.palette.action.hover},
-          '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
-          '&.Mui-disabled': {color: 'text.disabled'},
-        }}
-        {...props}
-      >
-        {icon}
-        <Typography
-          variant='body2'
-          noWrap
+      {onClick ? (
+        <ButtonBase
+          onClick={onClick}
+          aria-current={isCurrent ? 'page' : undefined}
           sx={{
-            fontWeight: isCurrent ? theme.typography.fontWeightMedium : undefined,
-            flex: '1 1 auto',
-            minWidth: 0,
-            textAlign: 'left',
+            ...layout,
+            '&:hover': {backgroundColor: isWashed ? 'transparent' : theme.palette.action.hover},
+            '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
+            '&.Mui-disabled': {color: 'text.disabled'},
           }}
-          data-testid='SessionsDrawer-RowLabel'
+          {...props}
         >
-          {label}
-        </Typography>
-        {detail}
-      </ButtonBase>
+          {content}
+        </ButtonBase>
+      ) : (
+        <Box aria-current={isCurrent ? 'page' : undefined} sx={{...layout, cursor: 'default'}} {...props}>
+          {content}
+        </Box>
+      )}
       {end}
     </Stack>
   )

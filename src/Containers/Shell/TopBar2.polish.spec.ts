@@ -125,15 +125,18 @@ async function pathPads(page: Page, isMobile: boolean) {
     const style = getComputedStyle(cap)
     const box = cap.getBoundingClientRect()
     const first = mobile ?
-      cap.querySelector('[data-testid^="TopBar2-Crumb-"]') :
+      cap.querySelector('[data-testid="TopBar2-Crumb-model"]') :
       cap.querySelector('[data-testid="TopBar2-Source"]')
-    const search = cap.querySelector('[data-testid="SearchIcon"]')
-    if (!first || !search) {
+    // The last crumb's magnifier (Follow-up M: one per crumb on a desktop,
+    // none on a phone, whose path ends at Properties).
+    const searches = cap.querySelectorAll('[data-testid^="TopBar2-CrumbSearch-"]')
+    const search = searches.length > 0 ? searches[searches.length - 1] : null
+    if (!first || (!mobile && !search)) {
       return {left: NaN, right: NaN}
     }
     return {
       left: first.getBoundingClientRect().left - (box.left + px(style.borderLeftWidth)),
-      right: (box.right - px(style.borderRightWidth)) - search.getBoundingClientRect().right,
+      right: search ? (box.right - px(style.borderRightWidth)) - search.getBoundingClientRect().right : NaN,
     }
   }, isMobile)
 }
