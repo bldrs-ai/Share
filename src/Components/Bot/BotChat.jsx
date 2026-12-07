@@ -100,12 +100,13 @@ export const TURN_FAILED_MESSAGE = 'Something went wrong showing this reply. Try
 const BUBBLE_TEST_IDS = {error: 'BotChat-Error', assistant: 'BotChat-Reply', notice: 'BotChat-Notice'}
 
 /**
- * A rated reply's thumbs (ReplyFeedback.jsx) are hidden until the reply is
- * hovered or focused (focus-within, so a keyboard user tabbing in reveals
- * them), and always shown where there is no hover: a touch screen, or while
- * a rating stands or its note is open (`data-always-shown`). Opacity, not
- * display, so the hidden thumbs still take focus and the layout doesn't
- * jump when they appear.
+ * The old shell's: a rated reply's thumbs (ReplyFeedback.jsx) are hidden
+ * until the reply is hovered or focused (focus-within, so a keyboard user
+ * tabbing in reveals them), and always shown where there is no hover: a
+ * touch screen, or while a rating stands or its note is open
+ * (`data-always-shown`). Opacity, not display, so the hidden thumbs still
+ * take focus and the layout doesn't jump when they appear. The new shell
+ * draws them in the reply's bubble instead (HostedMessage.jsx `footer`).
  */
 const REPLY_GROUP_SX = {
   'display': 'flex',
@@ -412,13 +413,17 @@ export default function BotChat({isHosted = false}) {
   const ratable = ratableReplyIds(messages, streamingTurn)
   const bubble = (message, index) => {
     if (isHosted) {
-      const hosted = <HostedMessage key={message.id ?? index} message={message} testId={BUBBLE_TEST_IDS[message.kind]}/>
-      return ratable.has(message.id) ? (
-        <Box key={message.id} data-testid='BotChat-ReplyGroup' sx={REPLY_GROUP_SX}>
-          {hosted}
-          <ReplyFeedback message={message} alwaysShown={isMobile}/>
-        </Box>
-      ) : hosted
+      // The new shell draws a rated reply's thumbs inside its bubble, always
+      // shown, with no row of their own under it (#2501; interface-shell.md
+      // "Follow-up H"), so REPLY_GROUP_SX's hover reveal is the old shell's.
+      return (
+        <HostedMessage
+          key={message.id ?? index}
+          message={message}
+          testId={BUBBLE_TEST_IDS[message.kind]}
+          footer={ratable.has(message.id) ? <ReplyFeedback message={message} alwaysShown/> : null}
+        />
+      )
     }
     const isUser = message.kind === 'user'
     const fg = isUser ? userText : botText

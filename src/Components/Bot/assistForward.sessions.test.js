@@ -233,6 +233,17 @@ describe('Bot/assistForward: saved chats', () => {
     expect(shown(tab)).toEqual([['user', 'old question'], ['assistant', 'old answer']])
   })
 
+  // Follow-up H (#2501): a row written before the label read links as text
+  // holds their markup, cut by the ellipsis; it is read as text, not rewritten.
+  it('reads a label stored with a link\'s markup as its text', async () => {
+    const tab = page()
+    await goTo(tab, A)
+    const key = assistSessionKey({modelRoute: B, scope: SCOPE})
+    tab.sessions.noteAssistSession(key, {summary: '[Together](ref:e…', updatedAt: START, expiresAt: START + 3600000})
+    expect(tab.forward.listSavedAssistChats(SCOPE)).toMatchObject([{key, summary: 'Together…'}])
+    expect(tab.sessions.readAssistSessionRow(key).summary).toBe('[Together](ref:e…')
+  })
+
   it('deletes a saved chat; deleting the open one leaves an empty chat on its model', async () => {
     const tab = page()
     await goTo(tab, A)

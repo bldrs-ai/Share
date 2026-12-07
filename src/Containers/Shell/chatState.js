@@ -1,3 +1,4 @@
+import {parseMentions} from '../../Components/Bot/chatMentions'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
 import {BLD_SUMMARY_MAX_CHARS} from './shellLayout'
 
@@ -13,12 +14,64 @@ import {BLD_SUMMARY_MAX_CHARS} from './shellLayout'
 export const CHAT_TITLE = 'bld'
 
 
+// Any other inline Markdown link or image on one line, `[text](url)` or
+// `![alt](url)`; the target may hold one level of parentheses, as a
+// Wikipedia URL does. Element ref links are read by chatMentions.js first.
+const MARKDOWN_LINK = /!?\[([^\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g
+
+
+/**
+ * A line as a reader of the chat sees its links (#2501): an element chip
+ * (`[Wand-036](ref:g…)`, the assistant's ref links and the user's mentions,
+ * parsed by chatMentions.js#parseMentions, the parser the user's bubble
+ * draws its chips from) as its label, any other Markdown link as its text,
+ * an image as its alt text. Everything else is left as written.
+ *
+ * @param {string} text
+ * @return {string}
+ */
+export function linksAsText(text) {
+  return parseMentions(text)
+    .map((segment) => (segment.type === 'mention' ? segment.label : segment.text))
+    .join('')
+    .replace(MARKDOWN_LINK, (whole, label) => label)
+}
+
+
+// A label stored before #2501 could end in a link the ellipsis cut: in its
+// target, `[Together](ref:e…`, or in its text, `[Toget…`.
+const CUT_LINK_TARGET = /!?\[([^\]\n]*)\]\([^)\n]*…$/
+const CUT_LINK_TEXT = /!?\[([^\]\n]*…)$/
+
+
+/**
+ * A saved chat's label as stored in its index row (assistSessions.js
+ * `summary`), read as text. A row written since #2501 already is
+ * ({@link sessionSummary}); one written before it can hold a link's markup,
+ * whole or cut by the ellipsis, and is not rewritten until its chat
+ * changes, so the drawer reads every stored label through this.
+ *
+ * @param {string} label
+ * @return {string}
+ */
+export function storedSessionLabel(label) {
+  if (typeof label !== 'string') {
+    return label
+  }
+  return linksAsText(label)
+    .replace(CUT_LINK_TARGET, (whole, text) => `${text}…`)
+    .replace(CUT_LINK_TEXT, (whole, text) => text)
+}
+
+
 /**
  * What the bld chip says about the last reply: the first line of the
- * newest assistant bubble that has text, with its Markdown line marks
- * (heading `#`, quote `>`, list `-`/`*`/`+`/`1.`) and inline emphasis and
- * code ticks taken off, whitespace collapsed, cut at `maxChars` with an
- * ellipsis. While a reply streams it is the reply so far.
+ * newest assistant bubble that has text, with its links read as their text
+ * ({@link linksAsText}), its Markdown line marks (heading `#`, quote `>`,
+ * list `-`/`*`/`+`/`1.`) and inline emphasis and code ticks taken off,
+ * whitespace collapsed, cut at `maxChars` with an ellipsis. Markup goes
+ * first and the cut after, so a label is never cut inside a link. While a
+ * reply streams it is the reply so far.
  *
  * Not a summary the model wrote: nothing asks for one (no extra request, no
  * spend); the chat holds only the bubbles, so the chip shows the reply's
@@ -36,7 +89,8 @@ export function replySummary(messages, maxChars = BLD_SUMMARY_MAX_CHARS) {
     return null
   }
   const firstLine = reply.text.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? ''
-  const plain = firstLine
+  // Links before emphasis: a URL or a ref can hold `_` and `~`.
+  const plain = linksAsText(firstLine)
     .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, '')
     .replace(/[*_`~]+/g, '')
     .replace(/\s+/g, ' ')
@@ -58,8 +112,10 @@ export const SESSION_SUMMARY_YOU = 'You: '
  * same function, so a row and the chip never say different things about a
  * chat with a reply. Before any reply, the chip says "Ask bld", which is a
  * prompt, not a label; the row says the user's own newest message instead,
- * as the mocks' rows do: "You: " and its first line, whitespace collapsed,
- * cut at `maxChars`. A chat with neither has no label, and isn't listed.
+ * as the mocks' rows do: "You: " and its first line, its element mentions
+ * and links read as their text ({@link linksAsText}), whitespace
+ * collapsed, cut at `maxChars`. A chat with neither has no label, and
+ * isn't listed.
  *
  * @param {Array<object>} messages the chat's bubbles (assistChat's, or a saved log's)
  * @param {number} [maxChars]
@@ -76,7 +132,7 @@ export function sessionSummary(messages, maxChars = BLD_SUMMARY_MAX_CHARS) {
     return null
   }
   const firstLine = mine.text.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? ''
-  return clip(`${SESSION_SUMMARY_YOU}${firstLine.replace(/\s+/g, ' ')}`, maxChars)
+  return clip(`${SESSION_SUMMARY_YOU}${linksAsText(firstLine).replace(/\s+/g, ' ').trim()}`, maxChars)
 }
 
 

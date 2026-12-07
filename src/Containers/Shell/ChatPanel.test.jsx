@@ -24,7 +24,14 @@ import PanelSheet from './PanelSheet'
 import {ChatMounts} from './ShellMounts'
 import {ChatHostProvider} from './chatHost'
 import {PANEL_NOTES, PANEL_PROPERTIES} from './panels'
-import {CHAT_SLIDER_MIN_CHAT_WIDTH, CHAT_VEIL_SLIDER_STEP, RESIZE_STEP} from './shellLayout'
+import {
+  BAR_INSET,
+  CHAT_SLIDER_MIN_CHAT_WIDTH,
+  CHAT_VEIL_SLIDER_STEP,
+  RESIZE_STEP,
+  barHeights,
+  chatFloatHeight,
+} from './shellLayout'
 
 
 // Signed out unless a test says otherwise; settled, so BotChat attaches its
@@ -521,6 +528,39 @@ describe('ChatPanel', () => {
       expect(rows.map((row) => getComputedStyle(row).justifyContent)).toEqual(['flex-end', 'flex-start'])
       expect(within(rows[1]).getByTestId('BotChat-Reply')).toHaveTextContent('On top.')
     })
+
+    // Follow-up H (#2501): a rated reply's thumbs are in its bubble, always
+    // shown, with no group under it; the old shell keeps its hover group.
+    it('draws a rated reply\'s thumbs inside its bubble, always shown, and leaves the old shell\'s group', async () => {
+      const messages = [
+        {id: 'u1', kind: 'user', text: 'Where is the roof?'},
+        {id: 'a1', kind: 'assistant', text: 'On top.', live: false, turn: 't1'},
+        {id: 'e1', kind: 'error', text: 'Something went wrong.'},
+      ]
+      renderChat()
+      act(() => openChat({focus: false}))
+      await screen.findByRole('textbox', {name: 'Message the assistant'})
+      act(() => assistChat.update((chat) => ({...chat, messages})))
+      const bubbles = screen.getAllByTestId('HostedMessage-Bubble')
+      expect(bubbles).toHaveLength(3)
+      const thumbs = within(bubbles[1]).getByTestId('BotChat-Feedback')
+      expect(within(thumbs).getByRole('button', {name: 'Good reply'})).toBeInTheDocument()
+      expect(within(thumbs).getByRole('button', {name: 'Bad reply'})).toBeInTheDocument()
+      expect(thumbs).toHaveAttribute('data-always-shown', 'true')
+      expect(getComputedStyle(thumbs).opacity).not.toBe('0')
+      // Only the reply: not the user's bubble, not an error.
+      expect(screen.getAllByTestId('BotChat-Feedback')).toHaveLength(1)
+      expect(screen.queryByTestId('BotChat-ReplyGroup')).not.toBeInTheDocument()
+
+      cleanup()
+      act(() => assistChat.update((chat) => ({...chat, messages})))
+      render(<ShareMock><BotChat/></ShareMock>)
+      const group = screen.getByTestId('BotChat-ReplyGroup')
+      expect(within(group).getByTestId('BotChat-Reply')).toHaveTextContent('On top.')
+      expect(within(group).getByTestId('BotChat-Feedback')).toHaveAttribute('data-always-shown', 'false')
+      expect(getComputedStyle(within(group).getByTestId('BotChat-Feedback')).opacity).toBe('0')
+      expect(screen.queryByTestId('HostedMessage-Bubble')).not.toBeInTheDocument()
+    })
   })
 
 
@@ -801,6 +841,17 @@ describe('ChatPanel', () => {
       expect(isHeaderShown()).toBe(true)
       act(() => document.activeElement.blur())
       expect(isHeaderShown()).toBe(false)
+    })
+
+    // Follow-up H (#2501): the whole space between the bars, not a fixed
+    // 560px; minimized, its header. The browser spec checks the boxes.
+    it('floating, is as tall as the space between the bars by default, and its header minimized', async () => {
+      const bars = barHeights(false)
+      expect(chatFloatHeight(bars)).toBe(`calc(100% - ${bars.top + bars.bottom + (2 * BAR_INSET)}px)`)
+      await openWithAReply()
+      expect(panel()).toHaveStyle({height: chatFloatHeight(bars), bottom: `${bars.bottom + BAR_INSET}px`})
+      fireEvent.click(within(panel()).getByRole('button', {name: 'Minimize bld'}))
+      expect(panel()).toHaveStyle({height: 'auto'})
     })
 
     it('keeps the header while the settings view is open, whose menus portal out of it', async () => {

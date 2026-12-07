@@ -35,7 +35,6 @@ import {
 import {PANELS, isPanelOn} from './panels'
 import {
   BAR_INSET,
-  CHAT_FLOAT_HEIGHT,
   CHAT_FULL_SCENE_MIN_WIDTH,
   CHAT_GLASS_ALPHA,
   CHAT_GLASS_BLUR,
@@ -51,6 +50,7 @@ import {
   PANEL_HEADER_HEIGHT_DESKTOP,
   PANEL_HEADER_PAD_END,
   barHeights,
+  chatFloatHeight,
 } from './shellLayout'
 
 
@@ -292,7 +292,8 @@ export default function ChatPanel() {
  * One element in every state, so pinning, minimizing, full-scene and
  * resizing only restyle it and never remount the body BotChat sits in
  * (design/new/interface-shell.md §2.6; Follow-up D, #2493, for the frame):
- * - Floating: above the bottom bar's left end, CHAT_FLOAT_HEIGHT tall, and
+ * - Floating: above the bottom bar's left end, the full height between
+ *   the bars (shellLayout.js#chatFloatHeight; Follow-up H, #2501), and
  *   frameless: no panel behind it, the bubbles and the composer over the
  *   model on their own fills. The glass frame and its header are drawn
  *   while the pointer is over the chat or focus is inside it
@@ -396,9 +397,16 @@ function DesktopChat() {
   } else {
     placement = {
       left: BAR_INSET, bottom: bars.bottom + BAR_INSET, width,
-      height: isMinimized ? 'auto' : CHAT_FLOAT_HEIGHT,
-      maxHeight: `calc(100% - ${bars.top + bars.bottom + (2 * BAR_INSET)}px)`,
+      // Full height between the bars by default (#2501); minimized, its header.
+      height: isMinimized ? 'auto' : chatFloatHeight(bars),
+      maxHeight: chatFloatHeight(bars),
       borderRadius: radius,
+      // At full height a short chat sits by the composer, as a chat does,
+      // and the space above it is the model's: a spacer before the list's
+      // first item takes the free space, and none once the list overflows
+      // (not `justify-content: flex-end`, which would put an overflowing
+      // list's top out of scroll reach).
+      [`& ${SCROLLER_SELECTOR}::before`]: {content: '""', flex: '1 1 auto'},
     }
   }
   const surfaceShadow = `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}, ${theme.shadows[FLOAT_ELEVATION]}`
