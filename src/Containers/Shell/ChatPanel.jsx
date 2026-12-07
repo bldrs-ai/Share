@@ -49,6 +49,7 @@ import {
   PANEL_HEADER_GAP,
   PANEL_HEADER_HEIGHT_DESKTOP,
   PANEL_HEADER_PAD_END,
+  appsDrawerWidthOf,
   barHeights,
   chatFloatHeight,
 } from './shellLayout'
@@ -343,7 +344,7 @@ function DesktopChat() {
     pinned: state.pinnedPanels,
     panelWidth: state.panelWidths[PANEL_COLUMN_RIGHT],
     panelMargin,
-    appsWidth: appsOverlayWidth(appsMode(state, false)),
+    appsWidth: appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)),
   }))
   const cardReserve = useViewCardReserve(paper, isFullScene, stackRight)
   // Framed (chatFrameView) is pinned and not in full scene.

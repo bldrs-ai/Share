@@ -9,7 +9,14 @@ import ViewCardBody from './ViewCardBody'
 import {appsMode, appsOverlayWidth} from './appsState'
 import {PANELS, isPanelOn} from './panels'
 import {BAR_BOTTOM, BAR_HANG_ATTR} from './presentModeState'
-import {BAR_INSET, PANEL_BUTTON_DESKTOP, PANEL_HEADER_PAD_END, PANEL_HEADER_HEIGHT_DESKTOP, barHeights} from './shellLayout'
+import {
+  BAR_INSET,
+  PANEL_BUTTON_DESKTOP,
+  PANEL_HEADER_PAD_END,
+  PANEL_HEADER_HEIGHT_DESKTOP,
+  appsDrawerWidthOf,
+  barHeights,
+} from './shellLayout'
 
 
 /**
@@ -41,7 +48,7 @@ export default function ViewCard({returnFocusEl}) {
   const setViewCard = useStore((state) => state.setViewCard)
   const panelWidth = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
   const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id)))
-  const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false)))
+  const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)))
   const [card, setCard] = useState(null)
 
   // Focus moves into the card as it opens, so Escape reaches it after a

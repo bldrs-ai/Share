@@ -7,9 +7,11 @@ import createShellSlice, {
   PANEL_WIDTH_MIN,
   CHAT_WIDTH_MIN,
   PANEL_COLUMN_CHAT,
+  PANEL_COLUMN_SESSIONS,
   SHEET_FULL,
   SHEET_HALF,
   clampPanelWidth,
+  clampWidth,
 } from './ShellSlice'
 
 
@@ -47,6 +49,26 @@ describe('store/ShellSlice', () => {
       expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(560)
       store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, 320)
       expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(320)
+    })
+
+    it('clampWidth keeps a width inside the limits it is given, and rounds it', () => {
+      expect(clampWidth(199, 200, 480)).toBe(200)
+      expect(clampWidth(481, 200, 480)).toBe(480)
+      expect(clampWidth(300.4, 200, 480)).toBe(300)
+    })
+
+    it('setPanelWidth clamps to a column\'s own limits when given them (the drawers, Follow-up I)', () => {
+      const store = makeStore()
+      const limits = {min: 200, max: 480}
+      store.getState().setPanelWidth(PANEL_COLUMN_SESSIONS, 190, limits)
+      expect(store.getState().panelWidths[PANEL_COLUMN_SESSIONS]).toBe(200)
+      store.getState().setPanelWidth(PANEL_COLUMN_SESSIONS, 520, limits)
+      expect(store.getState().panelWidths[PANEL_COLUMN_SESSIONS]).toBe(480)
+      // Not the panels' 180–560: 190 and 520 would pass those.
+      store.getState().setPanelWidth(PANEL_COLUMN_SESSIONS, 300, limits)
+      expect(store.getState().panelWidths[PANEL_COLUMN_SESSIONS]).toBe(300)
+      // The right-hand stack's width is left alone.
+      expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(PANEL_WIDTH_DEFAULT)
     })
   })
 

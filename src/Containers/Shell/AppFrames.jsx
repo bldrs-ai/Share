@@ -1,5 +1,6 @@
 import React, {ReactElement, useLayoutEffect, useRef, useState} from 'react'
 import {Box} from '@mui/material'
+import {useTheme} from '@mui/material/styles'
 import AppIFrame from '../../Components/Apps/AppIFrame'
 import useStore from '../../store/useStore'
 import {useAppFrameHost} from './appFrameHost'
@@ -29,7 +30,10 @@ import {useAppFrameHost} from './appFrameHost'
  * Each frame is today's AppIFrame, unchanged: its message channel (opened on
  * the frame's load, AppsMessagesHandler.js), its `src` and its lack of a
  * sandbox attribute are as the old shell has them (Track apps-t300 owns
- * changing those).
+ * changing those). What the shell owns around it is drawn as a shell
+ * surface (Follow-up I, #2506): the wrapper's hairline and radius, and the
+ * iframe's own browser border taken off. The app's document inside is the
+ * app's, styled by the app.
  *
  * @return {ReactElement}
  */
@@ -57,6 +61,7 @@ export default function AppFrames() {
  * @return {ReactElement}
  */
 function AppFrame({app, rect}) {
+  const theme = useTheme()
   // A hidden frame keeps the size it was last shown at, so hiding it doesn't
   // resize the app's document (a `resize` inside it) for nothing.
   const lastRect = useRef(null)
@@ -68,14 +73,18 @@ function AppFrame({app, rect}) {
   return (
     <Box
       sx={{
-        position: 'fixed',
-        left: place.left,
-        top: place.top,
-        width: place.width,
-        height: place.height,
-        overflow: 'hidden',
-        visibility: isShown ? 'visible' : 'hidden',
-        pointerEvents: isShown ? 'auto' : 'none',
+        'position': 'fixed',
+        'left': place.left,
+        'top': place.top,
+        'width': place.width,
+        'height': place.height,
+        'overflow': 'hidden',
+        'boxSizing': 'border-box',
+        'border': `1px solid ${theme.palette.secondary.workspaceBorder}`,
+        'borderRadius': `${theme.shape.borderRadius}px`,
+        'visibility': isShown ? 'visible' : 'hidden',
+        'pointerEvents': isShown ? 'auto' : 'none',
+        '& iframe': {border: 0, display: 'block'},
       }}
       data-testid={`AppFrame-${app.appName}`}
       data-shown={isShown}

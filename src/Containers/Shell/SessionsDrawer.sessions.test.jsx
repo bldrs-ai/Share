@@ -383,6 +383,18 @@ describe('SessionsDrawer: saved chats', () => {
     const marked = screen.getAllByTestId('SessionsDrawer-SessionModel')
       .map((row) => row.getAttribute('aria-current'))
     expect(marked).toEqual([null, 'page'])
+    // Follow-up I (#2506): both subdued, a part of the session (light,
+    // italic, the secondary colour); the one on screen only a mark, the
+    // other a button that shows it.
+    const [other, onScreen] = screen.getAllByTestId('SessionsDrawer-SessionModel')
+    for (const row of [other, onScreen]) {
+      const label = within(row).getByTestId('SessionsDrawer-RowLabel')
+      expect(getComputedStyle(label).fontStyle).toBe('italic')
+      expect(getComputedStyle(label).fontWeight).toBe('300')
+      expect(getComputedStyle(row).color).toBe(getComputedStyle(screen.getByTestId('SessionsDrawer-AddModel')).color)
+    }
+    expect(other.tagName).toBe('BUTTON')
+    expect(onScreen.tagName).not.toBe('BUTTON')
 
     // The first model, clicked: opened in-app, with this session kept on it.
     fireEvent.click(screen.getAllByTestId('SessionsDrawer-SessionModel')[0])

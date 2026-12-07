@@ -249,6 +249,10 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
       await expect(model.locator('svg')).toHaveCount(1)
     }
     await expect(models.nth(1)).toHaveAttribute('aria-current', 'page')
+    // The model on screen is only marked; the other one is a button that
+    // shows it (Follow-up I).
+    expect(await models.nth(1).evaluate((el) => el.tagName)).not.toBe('BUTTON')
+    expect(await models.first().evaluate((el) => el.tagName)).toBe('BUTTON')
     // Not listed on its own.
     await expect(sessionRow(drawer, 'caffeine.pdb')).toHaveCount(0)
     // The same chat, on the new model.

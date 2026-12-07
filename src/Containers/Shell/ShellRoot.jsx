@@ -16,7 +16,7 @@ import {ViewHostsProvider} from './viewHosts'
 import {ChatHostProvider} from './chatHost'
 import {AppFrameHostProvider} from './appFrameHost'
 import {appsMode, appsOverlayWidth, appsSlotWidth} from './appsState'
-import {barHeights} from './shellLayout'
+import {appsDrawerWidthOf, barHeights} from './shellLayout'
 
 
 /**
@@ -84,6 +84,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
   const bars = barHeights(isMobile)
   const isAssistOn = useExistInFeature('assist')
   const appsLayout = useStore((state) => appsMode(state, isMobile))
+  const appsWidth = useStore(appsDrawerWidthOf)
   // State, not a ref: the edge peek listens once main exists.
   const [mainEl, setMainEl] = useState(null)
   return (
@@ -93,7 +94,18 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
           <Stack
             direction='row'
             alignItems='stretch'
-            sx={{width: '100%', height: isMobile ? `${vh}px` : '100vh', overflow: 'hidden'}}
+            sx={{
+              width: '100%',
+              height: isMobile ? `${vh}px` : '100vh',
+              overflow: 'hidden',
+              // The theme's text colour, for everything in the shell that
+              // inherits one (the Sessions drawer's title, Follow-up I,
+              // #2506). The page's own is the day theme's whatever the
+              // theme: BaseRoutes puts CssBaseline outside ThemeProvider,
+              // so body gets MUI's default palette. Set here rather than
+              // there so the old shell, under the same body, is unchanged.
+              color: 'text.primary',
+            }}
             data-testid='ShellRoot'
           >
             <Box sx={{flex: '0 0 auto'}} data-testid='ShellRoot-SessionsSlot'>
@@ -111,7 +123,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
                   position: 'absolute',
                   top: bars.top,
                   bottom: bars.bottom,
-                  right: appsOverlayWidth(appsLayout),
+                  right: appsOverlayWidth(appsLayout, appsWidth),
                   ...(isMobile ? {left: 0} : {}),
                 }}
                 data-testid='ShellRoot-PanelSlot'
@@ -123,7 +135,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
             </Box>
             {!isMobile && (
               <Box
-                sx={{position: 'relative', flex: '0 0 auto', width: appsSlotWidth(appsLayout)}}
+                sx={{position: 'relative', flex: '0 0 auto', width: appsSlotWidth(appsLayout, appsWidth)}}
                 data-testid='ShellRoot-AppsSlot'
               >
                 <AppsDrawer/>
