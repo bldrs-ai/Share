@@ -1,11 +1,16 @@
 import React, {ReactElement} from 'react'
-import {AdjustOutlined as IssueIcon} from '@mui/icons-material'
+import {Place as PlacemarkIcon} from '@mui/icons-material'
 import useStore from '../../store/useStore'
 import ShellIconButton from './ShellIconButton'
 
 
-/** The new shell's glyph for Notes: an issue's (GitHub's open-issue ring and dot) */
-export const NotesIcon = IssueIcon
+/**
+ * The new shell's glyph for Notes: the placemark, the pin a note puts on the
+ * model (MUI's Place, which the old shell's note card, the hosted Notes
+ * panel's placemark chip and the scene's marker texture all draw;
+ * NoteFooter.jsx, Infrastructure/PlaceMark.js)
+ */
+export const NotesIcon = PlacemarkIcon
 
 
 /**
@@ -21,10 +26,11 @@ export const NotesIcon = IssueIcon
  * live in the button the way ControlButtonWithHashState keeps it in the
  * old one.
  *
- * Its icon is an issue's (Follow-up A, #2484): Notes are GitHub issues, and
- * the speech bubble it had read as the chat. NotesIcon is the one glyph for
- * Notes in the new shell, so a phone's More menu row shows the same. The
- * old shell's NotesControl keeps its own.
+ * Its icon is the placemark (Follow-up J, #2507: the owner reversed
+ * Follow-up A's issue icon, #2484). NotesIcon is the one glyph for Notes in
+ * the new shell, so a phone's More menu row shows the same. The old shell's
+ * NotesControl keeps its own. On a desktop it is a capsule of its own,
+ * before the Profile and Share capsule (TopBar2).
  *
  * @property {number} size The button's size: the capsule's height
  * @return {ReactElement}

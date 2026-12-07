@@ -5,17 +5,17 @@ import {useIsMobile} from '../../Components/Hooks'
 import ProfileControl from '../../Components/Profile/ProfileControl'
 import ShareControl from '../../Components/Share/ShareControl'
 import useStore from '../../store/useStore'
-import AppsButton from './AppsButton'
-import Capsule from './Capsule'
+import AppsButton, {APPS_BUTTON_ID} from './AppsButton'
+import Capsule, {capsuleControlSx} from './Capsule'
 import MoreMenu from './MoreMenu'
 import NotesButton from './NotesButton'
 import PathCapsule from './PathCapsule'
 import PathDropdown from './PathDropdown'
 import PropertiesButton from './PropertiesButton'
-import SessionsToggle from './SessionsToggle'
-import {APPS_COLLAPSED, appsMode} from './appsState'
+import SessionsToggle, {SESSIONS_TOGGLE_ID} from './SessionsToggle'
 import {BAR_TOP, BarEdgeContext, barHideProps, useIsBarHidden} from './presentModeState'
 import {BAR_INSET, PATH_GROUP_BASIS, barHeights, shellIconSize} from './shellLayout'
+import {isSessionsToggleShown, isTopBarAppsButtonShown, useFocusOnReturn} from './topBarButtons'
 
 
 /**
@@ -34,10 +34,15 @@ import {BAR_INSET, PATH_GROUP_BASIS, barHeights, shellIconSize} from './shellLay
  * phone the path capsule itself stretches (PathCapsule), to the same end.
  *
  * - Desktop: `[Sessions][Path][Properties] … [Notes][Profile][Share][Apps]`.
- *   Apps is there while Apps is enabled (`isAppsEnabled`, its kill switch),
- *   except while the pinned drawer is collapsed: the app bar on the right
- *   edge holds the button then (AppsDrawer.jsx#AppBar).
- *   Properties is a capsule of its own after the path, as in the mocks.
+ *   Sessions and Apps are drawn only while their drawers are closed
+ *   (Follow-up J, #2507; topBarButtons.js): an open drawer's header has its
+ *   own collapse or close, and a collapsed Apps column's app bar holds the
+ *   Apps button. Sessions' capsule goes with its button, and either button
+ *   takes focus back as it returns if the drawer took focus with it
+ *   (topBarButtons.js#useFocusOnReturn). Apps is there only while Apps is
+ *   enabled (`isAppsEnabled`, its kill switch).
+ *   Properties is a capsule of its own after the path, as in the mocks, and
+ *   so is Notes, before the Profile and Share capsule (Follow-up J).
  * - Phone: `[Sessions][Path, then Properties][Share][Profile][More]`, with
  *   Notes and Apps in More. The Mobile board drops Profile, but its menu holds what
  *   has no other home yet (Count my visits, which must stay there,
@@ -75,8 +80,13 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const isLoginEnabled = useStore((state) => state.isLoginEnabled)
   const isShareEnabled = useStore((state) => state.isShareEnabled)
-  const isAppsButtonShown = useStore((state) => (
-    !isMobile && state.isAppsEnabled && appsMode(state, false) !== APPS_COLLAPSED))
+  const isSessionsShown = useStore((state) => isSessionsToggleShown(state, isMobile))
+  const isAppsButtonShown = useStore((state) => isTopBarAppsButtonShown(state, isMobile))
+  useFocusOnReturn(isSessionsShown, SESSIONS_TOGGLE_ID)
+  useFocusOnReturn(isAppsButtonShown, APPS_BUTTON_ID)
+  // No empty capsule: a desktop's right capsule can lose all three (a phone's
+  // always has More's place; MoreMenu decides whether it is drawn).
+  const hasActions = isMobile || isLoginEnabled || isShareEnabled || isAppsButtonShown
   const height = barHeights(isMobile).top
   const capsuleHeight = height - (2 * BAR_INSET)
   // State, not a ref: a cold `#s:` or `#n:` link opens the dropdown on the
@@ -106,9 +116,11 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
         {...hide.attrs}
         data-testid='TopBar2'
       >
-        <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-Sessions'>
-          <SessionsToggle size={capsuleHeight}/>
-        </Capsule>
+        {isSessionsShown && (
+          <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-Sessions'>
+            <SessionsToggle size={capsuleHeight}/>
+          </Capsule>
+        )}
         {isMobile ?
           <PathCapsule height={capsuleHeight} isPropertiesShown={isPropertiesEnabled} crumbsRef={setPathAnchor}/> :
           <Box
@@ -119,28 +131,38 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
               gap: `${BAR_INSET}px`,
               minWidth: 0,
               flex: `1 1 ${PATH_GROUP_BASIS}px`,
+              // A size container, so a crumb's cap is a share of the path's
+              // room (shellLayout.js#PATH_CRUMB_MAX_WIDTH_DESKTOP), which
+              // doesn't depend on the crumbs.
+              containerType: 'inline-size',
             }}
             data-testid='TopBar2-PathGroup'
           >
             <PathCapsule height={capsuleHeight} crumbsRef={setPathAnchor}/>
             {isPropertiesEnabled && (
-              <Capsule height={capsuleHeight}>
+              <Capsule height={capsuleHeight} data-testid='TopBar2-PropertiesCapsule'>
                 <PropertiesButton size={capsuleHeight}/>
               </Capsule>
             )}
           </Box>}
-        <Capsule
-          height={capsuleHeight}
-          sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
-          data-testid='TopBar2-Actions'
-        >
-          {(isNotesEnabled && !isMobile) && <NotesButton size={capsuleHeight}/>}
-          {(isLoginEnabled && !isMobile) && <ProfileControl/>}
-          {isShareEnabled && <ShareControl/>}
-          {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
-          {(isLoginEnabled && isMobile) && <ProfileControl/>}
-          {isMobile && <MoreMenu/>}
-        </Capsule>
+        {(isNotesEnabled && !isMobile) && (
+          <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-NotesCapsule'>
+            <NotesButton size={capsuleHeight}/>
+          </Capsule>
+        )}
+        {hasActions && (
+          <Capsule
+            height={capsuleHeight}
+            sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
+            data-testid='TopBar2-Actions'
+          >
+            {(isLoginEnabled && !isMobile) && <ProfileControl/>}
+            {isShareEnabled && <ShareControl/>}
+            {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
+            {(isLoginEnabled && isMobile) && <ProfileControl/>}
+            {isMobile && <MoreMenu/>}
+          </Capsule>
+        )}
         <PathDropdown
           anchorEl={pathAnchor}
           pathPrefix={pathPrefix}
@@ -159,7 +181,9 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
  * shell's own buttons do. Their accent focus ring matches ShellIconButton's
  * (§3.4), and so do their icons' size and ink (Follow-up A): the glyph of
  * the bar's group in `action.active`, over `.icon-share`'s 40px and full
- * contrast. Layout only; the controls are unchanged.
+ * contrast. Layout only; the controls are unchanged. They are capsule
+ * controls (Capsule.jsx#capsuleControlSx, Follow-up J), so their selected
+ * fill sits inside the hairline as a ShellIconButton's wash does.
  *
  * @param {number} size The capsule's height
  * @param {object} theme The MUI theme
@@ -170,8 +194,8 @@ function hostedButtonSx(size, theme) {
     '& .MuiToggleButton-root': {
       width: size,
       height: size,
-      margin: 0,
       padding: 0,
+      ...capsuleControlSx(theme),
     },
     '& .MuiToggleButton-root svg': {
       width: shellIconSize(size),
