@@ -30,6 +30,9 @@ export default {
   // The §6e look (src/model/lookMode.js) is on by default; only the
   // Playwright build makes it opt-in (vars.playwright.js).
   LOOK_IS_OPT_IN: false,
+  // Antialiasing's default (viewer/display/antialiasMode.js) applies; only
+  // the Playwright build makes it opt-in (vars.playwright.js).
+  ANTIALIASING_IS_OPT_IN: false,
 
   // API_KEYS
   GOOGLE_API_KEY: null,

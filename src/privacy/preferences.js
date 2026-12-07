@@ -38,3 +38,26 @@ export function setRenderMode(value) {
   assertDefined(value)
   Cookies.set(COOKIE_NAME_RENDER_MODE, value, {expires: Expires.DAYS})
 }
+
+
+const COOKIE_NAME_ANTIALIASING = 'preferences.antialiasing'
+
+
+/**
+ * Persisted antialiasing setting (viewer/display/antialiasMode.js), as that
+ * module encodes it. A device preference beside the theme and the render
+ * mode: never in a link (`#d:`), so a link recipient sees their own.
+ * Undefined until the user picks one; antialiasMode.js reads the default then.
+ *
+ * @return {string|undefined}
+ */
+export function getAntialiasing() {
+  return Cookies.get(COOKIE_NAME_ANTIALIASING)
+}
+
+
+/** @param {string} value antialiasMode.js#encodeAntialiasing's string */
+export function setAntialiasing(value) {
+  assertDefined(value)
+  Cookies.set(COOKIE_NAME_ANTIALIASING, value, {expires: Expires.DAYS})
+}
