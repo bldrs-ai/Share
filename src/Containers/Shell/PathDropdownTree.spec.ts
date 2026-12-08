@@ -76,16 +76,26 @@ describeMobileAndDesktop('Path dropdown tree, as the mocks (?feature=shell2)', (
       await dropdown.getByTestId('PathDropdown-ShowTree').click()
     }
 
-    // One field, one row: switch (tree first, Follow-up M), input, the X,
-    // inside it, left to right.
+    // One row, left to right: the field, holding the switch (tree first,
+    // Follow-up M) and the input, then the X beside it.
     const field = await boxOf(dropdown.getByTestId('PathDropdown-Field'))
     expect(field.height).toBeCloseTo(FIELD_HEIGHT[size], 0)
+    const close = await boxOf(dropdown.getByTestId('PathDropdown-Close'))
     const parts = [
       await boxOf(dropdown.getByTestId('PathDropdown-ShowTree')),
       await boxOf(dropdown.getByTestId('PathDropdown-ShowList')),
       await boxOf(dropdown.getByRole('combobox')),
-      await boxOf(dropdown.getByTestId('PathDropdown-Close')),
+      close,
     ]
+    // The X, and on a desktop the Pin before it, are outside the field's
+    // box (the owner, 2026-12-08, #2552); the switch and the input inside.
+    expect(close.x).toBeGreaterThanOrEqual(field.x + field.width - BOX_TOLERANCE)
+    expect(parts[2].x + parts[2].width).toBeLessThanOrEqual(field.x + field.width + BOX_TOLERANCE)
+    if (!ff.isMobile) {
+      const pin = await boxOf(dropdown.getByTestId('PathDropdown-Pin'))
+      expect(pin.x).toBeGreaterThanOrEqual(field.x + field.width - BOX_TOLERANCE)
+      expect(pin.x + pin.width).toBeLessThanOrEqual(close.x + BOX_TOLERANCE)
+    }
     for (const part of parts) {
       expect(part.y).toBeGreaterThanOrEqual(field.y - BOX_TOLERANCE)
       expect(part.y + part.height).toBeLessThanOrEqual(field.y + field.height + BOX_TOLERANCE)

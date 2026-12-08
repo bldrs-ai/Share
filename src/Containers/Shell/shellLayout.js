@@ -344,6 +344,16 @@ export const PATH_TREE_PAD = 4
 
 
 /**
+ * The least a panel in a split column is drawn (Follow-up X, #2552): its
+ * header and a few rows. Sized for the tallest header stack the splits
+ * hold, the pinned tree's (its panel header, the Structure / Type tabs,
+ * three of the tree's rows and the inset under them); Properties, Notes
+ * and the chat show their header and a few lines in the same height.
+ */
+export const PANEL_SPLIT_MIN_HEIGHT = PANEL_HEADER_HEIGHT_DESKTOP + PATH_TAB_HEIGHT + (3 * PATH_ROW_HEIGHT) + PATH_TREE_PAD
+
+
+/**
  * The most search results the list draws at once. A search for a type
  * (`IfcWall`, say) can match thousands of elements, which a plain list
  * can't draw quickly; the rest are named by a line under it.
@@ -493,11 +503,17 @@ export const DRAWER_MENU_WIDTH = 220
  * bar, so its top lands one inset under the top bar. There is no stored
  * height: the chat resizes only in width.
  *
+ * Under a pinned tree (Follow-up X, #2552) the chat fits below it:
+ * `top` is how far down the left column the tree reaches
+ * (panelSplit.js#leftColumnLayout), and the frame's top lands one inset
+ * under that instead.
+ *
  * @param {{top: number, bottom: number}} bars barHeights' for a desktop
+ * @param {number} [top] px of the left column above the chat, 0 for none
  * @return {string} a CSS length, against the shell's scene
  */
-export function chatFloatHeight(bars) {
-  return `calc(100% - ${bars.top + bars.bottom + (2 * BAR_INSET)}px)`
+export function chatFloatHeight(bars, top = 0) {
+  return `calc(100% - ${bars.top + top + bars.bottom + (2 * BAR_INSET)}px)`
 }
 
 

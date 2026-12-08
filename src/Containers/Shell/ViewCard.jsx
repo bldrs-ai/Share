@@ -7,7 +7,7 @@ import useStore from '../../store/useStore'
 import ShellIconButton from './ShellIconButton'
 import ViewCardBody from './ViewCardBody'
 import {appsMode, appsOverlayWidth} from './appsState'
-import {PANELS, isPanelOn} from './panels'
+import {PANELS, isLeftColumnPanel, isPanelOn} from './panels'
 import {BAR_BOTTOM, BAR_HANG_ATTR} from './presentModeState'
 import {useViewMenuEdge} from './viewMenuEdge'
 import {
@@ -51,7 +51,8 @@ export default function ViewCard({returnFocusEl}) {
   const viewCard = useStore((state) => state.viewCard)
   const setViewCard = useStore((state) => state.setViewCard)
   const panelWidth = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
-  const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id)))
+  // The pinned tree is the left column's, not in the stack (Follow-up X).
+  const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id) && !isLeftColumnPanel(id)))
   const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)))
   const [card, setCard] = useState(null)
   // The ViewCube moves left of the open card (Follow-up U, #2535).
