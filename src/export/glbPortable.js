@@ -1036,11 +1036,10 @@ function pushNode(nodes, node) {
  * opposite order from #1843's phrasing) and falls back to a prettified type
  * name. That fallback is shared by every unnamed element of a type, so the
  * expressID is appended to it — the `<Kind> #<id>` convention
- * `utils/geometryLabels.js` already uses for anonymous geometry. There is no
- * GlobalId to use instead: `BLDRS_spatial_tree` does not carry one
- * (`engine/bldrsSpatialTree.js#serializeNode`), and the only place it lives
- * is `BLDRS_element_properties`, whose whole design is to inflate lazily per
- * block rather than open the entire pset closure.
+ * `utils/geometryLabels.js` already uses for anonymous geometry. The
+ * GlobalId is not used instead: `BLDRS_spatial_tree` carries it only since
+ * artifact schema 0.27.0 (`engine/bldrsSpatialTree.js#serializeNode`, #2347),
+ * and a 22-character id is no label a person would recognize in another tool.
  *
  * Every name here comes out of `reifyName`, including the fallback — nothing
  * is re-derived. `hasAuthoredName` answers only WHICH of its branches ran,
