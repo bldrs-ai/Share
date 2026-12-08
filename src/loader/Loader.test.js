@@ -604,6 +604,25 @@ describe('Loader', () => {
     }
   })
 
+  // #2550: IfcSite is IFC's; a STEP report has no Location line at all.
+  it.each([
+    ['step', 'step/a-gear.step', 0],
+    ['ifc', 'ifc/index.ifc', 1],
+  ])('writes the load report\'s Location line for IFC only: %s', async (type, testPath, locationLines) => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {})
+    mockViewer.IFC.type = type
+    const report = new LoadReporter({fileInfo: testPath})
+    const restoreArrayBuffer = testPathToContent(testPath)
+    try {
+      await loadForTest(testPathToUrl(testPath), mockViewer, jest.fn(), true, jest.fn(), '', {report})
+      expect(report.lines.filter((line) => line.startsWith('Location:'))).toHaveLength(locationLines)
+    } finally {
+      restoreArrayBuffer()
+      report.end()
+      infoSpy.mockRestore()
+    }
+  })
+
   it('refuses a hosted zip of several models, which a link can\'t choose between', async () => {
     const ifc = new Uint8Array(Buffer.from(readTestDataFile('ifc/index.ifc')))
     const restoreArrayBuffer = setupMockBlobWithContent(Buffer.from(zipSync({'a.ifc': ifc, 'b.ifc': ifc})))

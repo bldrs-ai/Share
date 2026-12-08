@@ -208,7 +208,8 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     expect(secondary).not.toBe(primary)
     await expect(modelLabel).toHaveCSS('color', secondary)
     // The session row's count uses the same box.
-    await expect(session.getByTestId('SessionsDrawer-CountIcon')).toHaveCount(1)
+    // Beside the row's button since Follow-up W (#2547): the count is a button.
+    await expect(session.locator('..').getByTestId('SessionsDrawer-CountIcon')).toHaveCount(1)
     await expect(drawer.locator('svg[data-testid="InsertDriveFileOutlinedIcon"]')).toHaveCount(0)
   })
 

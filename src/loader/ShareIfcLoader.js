@@ -766,8 +766,13 @@ export default class ShareIfcLoader {
       // inverse, and how it composes with `userData.coordinationOffset`.
       stampAppliedCoordination(ifcModel, reads, modelID)
       // Where the file says it is on Earth (Share#2412), after the frame
-      // above so its unit scale is final.
-      await stampEarthFrame(ifcModel, reads, modelID, report)
+      // above so its unit scale is final. IFC only: IfcSite is IFC's, and
+      // STEP (AP203/214/242) has no geolocation to read, so a STEP report
+      // has no Location line rather than one that says "no IfcSite
+      // location" (#2550). The difference is data, the schema's.
+      if (engineFormatOf(this.type) === 'ifc') {
+        await stampEarthFrame(ifcModel, reads, modelID, report)
+      }
 
       // The fallback builds above await a recapture.
       throwIfLoadAborted(signal)

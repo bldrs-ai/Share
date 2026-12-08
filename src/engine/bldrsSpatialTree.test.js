@@ -132,6 +132,27 @@ describe('engine/bldrsSpatialTree', () => {
       expect(captured.rawHandle).toBeUndefined()
     })
 
+    it('keeps each IFC node\'s GlobalId as {value}, and nothing else of it (#2347)', async () => {
+      const mgr = {
+        getSpatialStructure: () => ({
+          expressID: 1,
+          type: 'IFCPROJECT',
+          // Conway's value objects can carry more than `value`.
+          GlobalId: {value: '3hm2qpxcLC2QR6PjoCX$Ma', type: 1},
+          children: [
+            // A malformed id is left out rather than stored as-is, and a node
+            // with none (STEP) gains no field.
+            {expressID: 2, type: 'IFCSITE', GlobalId: {value: 7}, children: []},
+            {expressID: 3, type: 'IFCWALL', children: []},
+          ],
+        }),
+      }
+      const captured = await captureBldrsSpatialTree(mgr, 0)
+      expect(captured.GlobalId).toEqual({value: '3hm2qpxcLC2QR6PjoCX$Ma'})
+      expect('GlobalId' in captured.children[0]).toBe(false)
+      expect('GlobalId' in captured.children[1]).toBe(false)
+    })
+
     it('keeps each STEP node\'s owner list, and drops an empty one (#1901)', async () => {
       // Conway's multi-root shape (twoRootShells.step): the synthetic wrapper
       // lists no owner, each part lists the product_definition_shape its rows

@@ -1,4 +1,27 @@
+import {
+  copySelected,
+  deleteSelected,
+  editToolsState,
+  pasteCopied,
+  redoEdit,
+  undoEdit,
+} from '../Components/Edit/editActions'
+import {isFeatureEnabled} from '../FeatureFlags'
 import {setKeydownListeners} from './shortcutKeys'
+
+
+jest.mock('../Components/Edit/editActions', () => ({
+  copySelected: jest.fn(),
+  deleteSelected: jest.fn(),
+  editToolsState: jest.fn(),
+  pasteCopied: jest.fn(),
+  redoEdit: jest.fn(),
+  undoEdit: jest.fn(),
+}))
+jest.mock('../FeatureFlags', () => ({
+  ...jest.requireActual('../FeatureFlags'),
+  isFeatureEnabled: jest.fn(() => false),
+}))
 
 
 describe('app/shortcutKeys', () => {
@@ -121,5 +144,79 @@ describe('app/shortcutKeys', () => {
     expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
     expect(viewer.isolator.hideSelectedElements).not.toHaveBeenCalled()
     expect(selectItemsInScene).not.toHaveBeenCalled()
+  })
+
+  describe('the edit keys (?feature=edit)', () => {
+    const editable = {isEditable: true, hasSelection: true}
+
+    /**
+     * @param {string} code
+     * @param {object} [modifiers] e.g. `{ctrlKey: true}`
+     * @return {KeyboardEvent} the dispatched event
+     */
+    function dispatchChord(code, modifiers = {}) {
+      const event = new KeyboardEvent('keydown', {code, bubbles: true, cancelable: true, ...modifiers})
+      canvas.dispatchEvent(event)
+      return event
+    }
+
+    beforeEach(() => {
+      jest.clearAllMocks()
+      isFeatureEnabled.mockImplementation((name) => name === 'edit')
+      editToolsState.mockReturnValue(editable)
+    })
+
+    afterEach(() => {
+      isFeatureEnabled.mockImplementation(() => false)
+    })
+
+    it('Delete and Backspace delete the selection, not a cut plane', () => {
+      const event = dispatchChord('Delete')
+      dispatchChord('Backspace')
+      expect(deleteSelected).toHaveBeenCalledTimes(2)
+      expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('Delete with nothing selected still deletes the cut plane', () => {
+      editToolsState.mockReturnValue({isEditable: true, hasSelection: false})
+      dispatchChord('Delete')
+      expect(deleteSelected).not.toHaveBeenCalled()
+      expect(viewer.clipper.deletePlane).toHaveBeenCalledTimes(1)
+    })
+
+    it('Ctrl or Cmd with Z, Shift+Z, Y, C and V undo, redo, copy and paste', () => {
+      dispatchChord('KeyZ', {ctrlKey: true})
+      expect(undoEdit).toHaveBeenCalledTimes(1)
+      dispatchChord('KeyZ', {metaKey: true, shiftKey: true})
+      dispatchChord('KeyY', {ctrlKey: true})
+      expect(redoEdit).toHaveBeenCalledTimes(2)
+      dispatchChord('KeyC', {metaKey: true})
+      expect(copySelected).toHaveBeenCalledTimes(1)
+      dispatchChord('KeyV', {ctrlKey: true})
+      expect(pasteCopied).toHaveBeenCalledTimes(1)
+      expect(undoEdit).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the view keys alone: a bare H hides, a Ctrl+H is nobody\'s', () => {
+      dispatchChord('KeyH')
+      expect(viewer.isolator.hideSelectedElements).toHaveBeenCalledTimes(1)
+      const event = dispatchChord('KeyB', {ctrlKey: true})
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('handles nothing for a model with no edit context, or with the flag off', () => {
+      editToolsState.mockReturnValue({isEditable: false, hasSelection: false})
+      dispatchChord('Delete')
+      dispatchChord('KeyZ', {ctrlKey: true})
+      expect(viewer.clipper.deletePlane).toHaveBeenCalledTimes(1)
+      expect(undoEdit).not.toHaveBeenCalled()
+
+      editToolsState.mockReturnValue(editable)
+      isFeatureEnabled.mockImplementation(() => false)
+      dispatchChord('Delete')
+      expect(deleteSelected).not.toHaveBeenCalled()
+      expect(viewer.clipper.deletePlane).toHaveBeenCalledTimes(2)
+    })
   })
 })

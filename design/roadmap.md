@@ -217,7 +217,7 @@ User works with an AI agent on their models, collaborates with teammates in the 
 
 User changes the model, not just the view of it, by hand or through the agent. Built as an op log over the immutable source (`create-t300`), so it does not wait for an engine write path. Plan: `design/new/model-edit.md`.
 
-**Status:** **In flight:** the model-edit substrate (`create-300`). L0, the mutation-safe batches (<a href="https://github.com/bldrs-ai/Share/issues/1915" target="_blank" rel="noopener noreferrer">#1915</a>), is closed; the op log and undo/redo (<a href="https://github.com/bldrs-ai/Share/issues/1916" target="_blank" rel="noopener noreferrer">#1916</a>), apply backends and persistence remain. Behind `?feature=edit`.
+**Status:** **In flight:** the model-edit substrate (`create-300`). L0, the mutation-safe batches (<a href="https://github.com/bldrs-ai/Share/issues/1915" target="_blank" rel="noopener noreferrer">#1915</a>), and L1, the op log and undo/redo (<a href="https://github.com/bldrs-ai/Share/issues/1916" target="_blank" rel="noopener noreferrer">#1916</a>), are closed, and the cached artifact carries GlobalId for edit refs (<a href="https://github.com/bldrs-ai/Share/issues/2347" target="_blank" rel="noopener noreferrer">#2347</a>); the apply backends (<a href="https://github.com/bldrs-ai/Share/issues/1917" target="_blank" rel="noopener noreferrer">#1917</a>) and persistence (<a href="https://github.com/bldrs-ai/Share/issues/1918" target="_blank" rel="noopener noreferrer">#1918</a>) remain. Behind `?feature=edit`.
 
 | Verb | ID | Name | Status | Phase | Tracks | Issue |
 |---|---|---|---|---|---|---|

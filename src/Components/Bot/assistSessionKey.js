@@ -56,6 +56,32 @@ const SESSION_ID_RE = /^s-[0-9a-f-]+$/
 
 
 /**
+ * The key of a session with no model yet (the new shell's New,
+ * interface-shell.md "Follow-up Z", #2551). Not a log key and never a
+ * storage key: such a session lives in page memory only
+ * (assistEmptySessions.js) until its first model joins, and is then keyed by
+ * that model like every other session ({@link assistSessionKey}). Its own
+ * prefix, so neither the log sweep nor the index can take one for theirs.
+ */
+export const ASSIST_EMPTY_SESSION_PREFIX = 'bldrs.assist.empty|'
+
+
+/** @return {string} a new key for a session with no model, {@link ASSIST_EMPTY_SESSION_PREFIX}'s */
+export function newEmptyAssistSessionKey() {
+  return `${ASSIST_EMPTY_SESSION_PREFIX}e-${uuid()}`
+}
+
+
+/**
+ * @param {*} key
+ * @return {boolean} whether it names a session with no model ({@link newEmptyAssistSessionKey})
+ */
+export function isEmptyAssistSessionKey(key) {
+  return typeof key === 'string' && key.startsWith(ASSIST_EMPTY_SESSION_PREFIX)
+}
+
+
+/**
  * @return {string} the id of a new saved chat, for {@link assistSessionKey}'s `sessionId`
  */
 export function newAssistSessionId() {

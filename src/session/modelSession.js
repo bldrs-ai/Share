@@ -47,7 +47,7 @@
 // own; the engine host owns the engines themselves.
 import {EvictReason, EvictTier, LeaseState} from '../engine/EngineHost'
 import {SourceModeReason} from '../engine/sourcePolicy'
-import {isSessionEvictionOn} from '../utils/backgroundSessionsMode'
+import {isSessionEvictionOn, isSwapKeepOn} from '../utils/backgroundSessionsMode'
 import {LoadAbortedError, isAborted} from '../utils/loadAbort'
 import {sizeClass} from '../utils/sizeClass'
 import {createModelRoot} from '../model/loadEvents'
@@ -582,6 +582,9 @@ export class ModelSession {
     // When the session was last made active (`ModelSessionHost#activate_`):
     // the scene count's LRU, as `lastForegroundAt` is the engine host's.
     this.lastForegroundAt = 0
+    // Its place in the order sessions came to the front, for the host's
+    // `isKeptForSwap`; 0 before it first does.
+    this.foregroundOrder = 0
     // Set by the host when it makes a kept session active again: how the
     // view's next run shows it (a `ReturnKind`, `takeReturn`).
     this.pendingReturn = null
@@ -864,16 +867,21 @@ export class ModelSession {
    * not meet an engine already let go. The conditions are read again when
    * it runs: a return in between keeps the session as it is.
    *
+   * Not the model the user was on just before this one, though
+   * (`ModelSessionHost#isKeptForSwap`): it stays live so going back to it
+   * resumes in place. When a third model comes to the front, the model that
+   * stopped being the previous one is asked again (`activate_`) and rests.
+   *
    * @private
    */
   scheduleRest_() {
-    if (this.isRestScheduled_ || !this.mayRest_()) {
+    if (this.isRestScheduled_ || !this.mayRest_() || this.host.isKeptForSwap(this)) {
       return
     }
     this.isRestScheduled_ = true
     this.host.whenForegroundSettled_(() => {
       this.isRestScheduled_ = false
-      if (this.mayRest_()) {
+      if (this.mayRest_() && !this.host.isKeptForSwap(this)) {
         this.rest_()
       }
     })
@@ -1808,6 +1816,8 @@ export class ModelSessionHost {
     /** @type {Set<Function>} `subscribe`'s */
     this.listeners = new Set()
     this.now = options.now ?? (() => Date.now())
+    /** How many times a session has come to the front (`activate_`). */
+    this.foregroundCount_ = 0
     // `(fn) => void`: run `fn` once the page is idle (a background rest,
     // `whenForegroundSettled_`); tests inject their own.
     this.whenIdle = options.whenIdle ?? whenPageIdle
@@ -2013,9 +2023,47 @@ export class ModelSessionHost {
   activate_(session) {
     this.active = session
     session.lastForegroundAt = this.now()
+    // A count, not the clock: two activations in one millisecond must still
+    // say which came last (`isKeptForSwap`).
+    session.foregroundOrder = ++this.foregroundCount_
     session.syncLeases_()
     this.projection?.bind(session)
+    // A third model on screen: the one that was kept for a swap back
+    // (`isKeptForSwap`) is not the previous model any more, so it may rest
+    // now. The rest still waits for this model's load (`scheduleRest_`).
+    for (const held of this.held.values()) {
+      if (held !== session) {
+        held.scheduleRest_()
+      }
+    }
     this.notify_()
+  }
+
+  /**
+   * Whether `session` is the model the user was on just before the one on
+   * screen: the held background session brought to the front most recently.
+   * It does not rest (`ModelSession#scheduleRest_`), so comparing two models
+   * back and forth is a resume each way rather than a GLB cache-hit reload
+   * (Share#2451: ~3.8 s on PSB). Only resting waits on this. The engine
+   * host's budget may still take its engine, which keeps the scene
+   * (`onEngineEvicted_`), and the scene count still bounds the scenes kept
+   * (`holdSceneCount_`), so it costs no memory the two limits don't
+   * already allow. `disableSwapKeep` turns it off (utils/backgroundSessionsMode.js).
+   *
+   * @param {ModelSession} session
+   * @return {boolean}
+   */
+  isKeptForSwap(session) {
+    if (!isSwapKeepOn() || session === this.active || session.isClosed || !this.held.has(session.id)) {
+      return false
+    }
+    for (const other of this.held.values()) {
+      if (other !== session && other !== this.active && !other.isClosed &&
+        other.foregroundOrder > session.foregroundOrder) {
+        return false
+      }
+    }
+    return session.foregroundOrder > 0
   }
 
   /**

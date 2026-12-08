@@ -9,8 +9,8 @@ import {clearOpfs, homepageSetup, setIsReturningUser} from '../../tests/e2e/util
  * interface-200 polish (#2508; design/new/load-log-format.md "The Source
  * line"): on a GLB cache hit the load report's first line names only the
  * model, its format and its size, and the cached GLB's size is on the Source
- * line, `Source: cached GLB 1.3 MB (GitHub content unchanged)`. No line a
- * person can read says "OPFS".
+ * line, `Source: browser cache, GLB 1.3 MB; saved <date> (GitHub content
+ * unchanged)` since #2550. No line a person can read says "OPFS".
  *
  * The same model is opened twice: the first load parses it and writes the
  * cache, the second is the hit. Both read the store's report lines, the text
@@ -25,8 +25,8 @@ const FLAGS = '?feature=shell2,glbVerbose'
 const TEST_TIMEOUT_MS = 120_000
 const CACHE_TIMEOUT_MS = 30_000
 const MODEL_LINE = /^Model: grid-axes\.ifc — IFC, \d+\.\d MB$/
-const HIT_SOURCE_LINE = /^Source: cached GLB \d+\.\d MB \(GitHub content unchanged\)$/
-const MISS_SOURCE_LINE = 'Source: network download (GitHub), cached in this browser'
+const HIT_SOURCE_LINE = /^Source: browser cache, GLB \d+\.\d MB; saved [^()]+ \(GitHub content unchanged\)$/
+const MISS_SOURCE_LINE = 'Source: network download (GitHub); cached in this browser'
 
 
 /** @return the load's report lines, as the store holds them */

@@ -283,17 +283,18 @@ export const PATH_DROPDOWN_WIDTH = 320
 
 
 /**
- * The path dropdown's tallest (the mocks' 420px). The tree takes it all,
- * since its virtualized list needs a definite height to measure; results
- * shrink to fit.
+ * The path dropdown's tallest (the mocks' 420px). Both modes fit their
+ * content up to it: results by their own height, the tree by its row count
+ * (Follow-up V, #2543; PathDropdown.jsx#treeBoxHeight). A longer tree
+ * scrolls inside it.
  */
 export const PATH_DROPDOWN_MAX_HEIGHT = 420
 
 
 /**
- * The path dropdown's height on a phone: the mocks' 420px where the screen
+ * The path dropdown's tallest on a phone: the mocks' 420px where the screen
  * has it, else most of what is left under the top bar, so the scene stays
- * visible under it.
+ * visible under it. Content shorter than this fits, as on a desktop.
  */
 export const PATH_DROPDOWN_HEIGHT_PHONE = `min(${PATH_DROPDOWN_MAX_HEIGHT}px, 60vh)`
 
@@ -332,6 +333,24 @@ export const PATH_TREE_CARET_WIDTH = 18
 
 /** The tree's caret column on a phone, the Mobile board's 36px by the row's 44px */
 export const PATH_TREE_CARET_WIDTH_PHONE = 36
+
+
+/**
+ * The inset around the path dropdown's tree list (its sides and bottom, and
+ * above "Up to parent"), the theme's half step. Named because the tree's
+ * box height is derived from it (PathDropdown.jsx#treeBoxHeight).
+ */
+export const PATH_TREE_PAD = 4
+
+
+/**
+ * The least a panel in a split column is drawn (Follow-up X, #2552): its
+ * header and a few rows. Sized for the tallest header stack the splits
+ * hold, the pinned tree's (its panel header, the Structure / Type tabs,
+ * three of the tree's rows and the inset under them); Properties, Notes
+ * and the chat show their header and a few lines in the same height.
+ */
+export const PANEL_SPLIT_MIN_HEIGHT = PANEL_HEADER_HEIGHT_DESKTOP + PATH_TAB_HEIGHT + (3 * PATH_ROW_HEIGHT) + PATH_TREE_PAD
 
 
 /**
@@ -484,11 +503,17 @@ export const DRAWER_MENU_WIDTH = 220
  * bar, so its top lands one inset under the top bar. There is no stored
  * height: the chat resizes only in width.
  *
+ * Under a pinned tree (Follow-up X, #2552) the chat fits below it:
+ * `top` is how far down the left column the tree reaches
+ * (panelSplit.js#leftColumnLayout), and the frame's top lands one inset
+ * under that instead.
+ *
  * @param {{top: number, bottom: number}} bars barHeights' for a desktop
+ * @param {number} [top] px of the left column above the chat, 0 for none
  * @return {string} a CSS length, against the shell's scene
  */
-export function chatFloatHeight(bars) {
-  return `calc(100% - ${bars.top + bars.bottom + (2 * BAR_INSET)}px)`
+export function chatFloatHeight(bars, top = 0) {
+  return `calc(100% - ${bars.top + top + bars.bottom + (2 * BAR_INSET)}px)`
 }
 
 

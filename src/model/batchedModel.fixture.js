@@ -4,7 +4,7 @@
 // `decorateBatchMeshes` — so a suite that deletes or pastes an instance does
 // it to the tables, index and colour state a real load leaves behind, not to
 // a hand-rolled double that only has the fields the suite thought of.
-import {BatchedMesh, Mesh} from 'three'
+import {BatchedMesh, Group, Mesh} from 'three'
 import {
   acceleratedRaycast,
   computeBatchedBoundsTree,
@@ -88,6 +88,48 @@ export function decoratedStepBatch({colors = [RED, RED, GREEN, BLUE]} = {}) {
 }
 
 
+/** A half-transparent blue, which the builder puts in the blended batch. */
+export const GLASS = {x: 0, y: 0, z: 1, w: 0.5}
+
+
+/**
+ * An IFC-shaped decorated model: no occurrence paths, each row's parent an
+ * element's expressID, and the opaque / transparent split of a real load
+ * (a Group of two linked batches). Placements, each the unit triangle at
+ * x = its index * SPACING:
+ *
+ *   0: element 100 (RED)     1: element 100 (RED), its second piece
+ *   2: element 200 (GREEN)   3: element 300 (GLASS, the transparent batch)
+ *
+ * Element 100 has two instances, as an IFC product with two representation
+ * items does, so an op on it has to reach both.
+ *
+ * @return {object} `{model, opaque, transparent}`: the Group and its batches
+ */
+export function decoratedIfcModel() {
+  const placements = [[100, RED], [100, RED], [200, GREEN], [300, GLASS]]
+  const flatMeshes = placements.map(([expressID, color], i) => ({
+    expressID,
+    geometries: [{
+      geometryExpressID: SHAPE_ID,
+      flatTransformation: translateX(i * SPACING),
+      color: {...color},
+    }],
+  }))
+  const {batches} = flatMeshToBatchedModel(flatMeshes, unitTriangleApi(), 0)
+  decorateBatchMeshes(batches)
+  const model = new Group()
+  for (const batch of batches) {
+    model.add(batch.mesh)
+  }
+  return {
+    model,
+    opaque: batches.find((batch) => !batch.transparent).mesh,
+    transparent: batches.find((batch) => batch.transparent).mesh,
+  }
+}
+
+
 /**
  * Run `fn` with three-mesh-bvh's batched raycast + bounds trees installed on
  * the prototypes, as `ShareIfc.js` installs them in production (the Jest
@@ -118,4 +160,30 @@ export function withBvhPrototypes(raycast, fn) {
     BatchedMesh.prototype.computeBoundsTree = original.computeBoundsTree
     BatchedMesh.prototype.disposeBoundsTree = original.disposeBoundsTree
   }
+}
+
+
+/** GlobalIds of {@link decoratedIfcTree}'s nodes. */
+export const IFC_TREE_GLOBAL_IDS = Object.freeze({
+  project: '0aaaaaaaaaaaaaaaaaaaaa',
+  storey: '0bbbbbbbbbbbbbbbbbbbbb',
+  wall: '3hm2qpxcLC2QR6PjoCX$Ma',
+  door: '1Bd8Kc$Pr2ExS0vV8q9Zz0',
+  window: '2ccccccccccccccccccccc',
+})
+
+
+/**
+ * A spatial tree for {@link decoratedIfcModel}: a project and a storey with
+ * no geometry (express ids 1 and 900, the largest) over its three elements
+ * (100 the wall, 200 the door, 300 the glazed window).
+ *
+ * @return {object} the tree's root
+ */
+export function decoratedIfcTree() {
+  const node = (expressID, globalId, children = []) => ({expressID, GlobalId: {value: globalId}, children})
+  const ids = IFC_TREE_GLOBAL_IDS
+  return node(1, ids.project, [
+    node(900, ids.storey, [node(100, ids.wall), node(200, ids.door), node(300, ids.window)]),
+  ])
 }

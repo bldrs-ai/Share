@@ -82,7 +82,16 @@ export default function Properties() {
         // so we route through it to keep the panel identical across
         // backends.
         let fullElement = element
-        if (typeof model.getItemProperties === 'function' &&
+        // An element the user created has no entity in the source. Its id
+        // is minted clear of the tree's and the geometry's ids only, so it
+        // can equal some other source entity's (a shape definition, say),
+        // and a read by id would show that entity under this selection.
+        // What the selection carries is all there is (editedTree.js
+        // #createdElementProperties), and there are no property sets.
+        const isCreated = Boolean(
+          useStore.getState().editContext?.backend.createdElement?.(element.expressID))
+        if (!isCreated &&
+            typeof model.getItemProperties === 'function' &&
             element.expressID !== undefined) {
           try {
             const fetched = await model.getItemProperties(element.expressID)
@@ -117,7 +126,7 @@ export default function Properties() {
         setPropTable(table)
         let psets = null
         try {
-          psets = await createPsetsList(model, fullElement, expandAll)
+          psets = isCreated ? null : await createPsetsList(model, fullElement, expandAll)
         } catch (e) {
           console.warn('Properties: could not build the property sets', e)
           reportBuildFailure(e, 'psets', element)

@@ -75,6 +75,7 @@
  * the ordinary growth path (`batchedGeometryCapacity.js`, create-300 L0) and
  * lands after the shared block.
  */
+import {seedVertexRangeBounds} from './batchedBounds'
 import {glbInfo} from '../utils/glbLog'
 
 
@@ -181,25 +182,50 @@ function isWellFormedRange(range, vertexTotal, indexTotal) {
 
 /**
  * Verify each range's indices dereference only its own vertices (module doc,
- * "the one invariant").
+ * "the one invariant"), and, in the same walk, find which ranges name EVERY
+ * vertex of their slice.
+ *
+ * The second answer is free here and saves a second and third walk later.
+ * A range whose index names all its vertices has the vertex slice as its
+ * exact set of corners, so its box and sphere can be computed by reading
+ * the vertices once in order rather than through the index
+ * (`batchedBounds.js#seedVertexRangeBounds`, Share#2451). A slice with a
+ * vertex no triangle uses (a dropped zero-area triangle's corner, say) is
+ * not dense, and keeps the index walk, which skips that vertex as three's
+ * own bounds do.
  *
  * @param {object} index merged geometry's index BufferAttribute
  * @param {Array<object>} ranges caller ranges, merged-geometry-relative
- * @return {number} the index of the first range that violates it, or -1
+ * @param {number} vertexTotal merged geometry's position count
+ * @return {{escaped: number, dense: Array<boolean>}} the index of the first
+ *   range that violates the invariant (-1 for none), and per range whether
+ *   its index names every vertex of its slice
  */
-function findRangeEscapingItsVertices(index, ranges) {
+function checkRangeVertices(index, ranges, vertexTotal) {
   const values = index.array
+  // One byte per vertex, set on first use within a range and cleared over
+  // the range's slice after it, so ranges that share vertices (no writer
+  // emits that, but nothing forbids it) are each counted on their own.
+  const used = new Uint8Array(vertexTotal)
+  const dense = new Array(ranges.length)
   for (let r = 0; r < ranges.length; r++) {
     const {vertexStart, vertexCount, indexStart, indexCount} = ranges[r]
     const end = vertexStart + vertexCount
+    let distinct = 0
     for (let i = indexStart; i < indexStart + indexCount; i++) {
       const v = values[i]
       if (v < vertexStart || v >= end) {
-        return r
+        return {escaped: r, dense}
+      }
+      if (used[v] === 0) {
+        used[v] = 1
+        distinct++
       }
     }
+    dense[r] = distinct === vertexCount
+    used.fill(0, vertexStart, end)
   }
-  return -1
+  return {escaped: -1, dense}
 }
 
 
@@ -239,7 +265,7 @@ export function addGeometryRanges(mesh, geometry, ranges) {
       return null
     }
   }
-  const escaped = findRangeEscapingItsVertices(index, ranges)
+  const {escaped, dense} = checkRangeVertices(index, ranges, position.count)
   if (escaped >= 0) {
     glbInfo(`geometry ranges: range ${escaped} indexes outside its own vertices; declining`)
     return null
@@ -276,10 +302,10 @@ export function addGeometryRanges(mesh, geometry, ranges) {
       // of BatchedMesh.js:795-796.
       start: indexBase + indexStart,
       count: indexCount,
-      // Left null so `getBoundingBoxAt` / `getBoundingSphereAt` compute them
-      // from `[start, start + count)` on demand. That is the only bounds path
-      // that is correct for a slice: the merged geometry's own boundingBox
-      // spans every element in the group.
+      // Never the merged geometry's own bounds, which span every element in
+      // the group. Left null here: a dense range is seeded from its vertices
+      // just below, and any other is filled by `decorateBatchMeshes`'s index
+      // walk or by `getBoundingBoxAt` / `getBoundingSphereAt` on demand.
       boundingBox: null,
       boundingSphere: null,
       active: true,
@@ -293,6 +319,7 @@ export function addGeometryRanges(mesh, geometry, ranges) {
       mesh._geometryInfo.push(info)
     }
   }
+  seedVertexRangeBounds(mesh, ids.filter((id, r) => dense[r]))
   mesh[BATCHED_GEOMETRY_RANGES_FLAG] = true
   const rangeIds = mesh[BATCHED_GEOMETRY_RANGE_IDS] ?? new Set()
   for (const id of ids) {

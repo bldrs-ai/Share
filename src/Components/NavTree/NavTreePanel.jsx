@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types'
-import React, {ReactElement, useEffect, useMemo, useState, useRef, useCallback} from 'react'
+import React, {ReactElement, useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback} from 'react'
 import {FixedSizeList, VariableSizeList} from 'react-window'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {AccountTree as AccountTreeIcon, List as ListIcon} from '@mui/icons-material'
@@ -96,6 +96,13 @@ export const NAV_MODE_TYPES = 'element-types'
  *   (#2555, interface-shell.md Follow-up Y; rowHoverPreview.js). The host
  *   passes it where there is hover (Shell/useTreeRowHover.js); without it,
  *   as in the old shell, a row does nothing on hover.
+ * @property {Function} [onRowCount] Hosted only: called with the list's
+ *   row count whenever it changes (the path dropdown fits its box to its
+ *   rows, Follow-up V, #2543). Paged, it is the whole outline's count as
+ *   the user's expansion and the filter leave it (pagedTree.js#total, kept
+ *   by counts, not built rows), so a long tree reports its full length,
+ *   not the pages built so far. Called in a layout effect, so a host that
+ *   sizes itself from it does so before the first paint.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -111,6 +118,7 @@ export default function NavTreePanel({
   isPaged: hostIsPaged = false,
   rowAllotment = ROW_ALLOTMENT,
   rowHover: hostRowHover = null,
+  onRowCount: hostOnRowCount,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -172,13 +180,22 @@ export default function NavTreePanel({
 
   const containerRef = useRef(null)
   const [containerWidth, setContainerWidth] = useState(0)
+  // Hosted only: the box's height as state, not read from the DOM in
+  // render. The path dropdown sizes the box from the row count (Follow-up
+  // V, #2543), so the box changes height in the same commit as the rows;
+  // a height read during that render is the old one. The layout effect
+  // below catches a change made by a render, the observer one made from
+  // outside (a phone's viewport).
+  const [boxHeight, setBoxHeight] = useState(0)
 
   useEffect(() => {
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        // eslint-disable-next-line no-unused-vars
         const {width, height} = entry.contentRect
         setContainerWidth(width)
+        if (isHosted) {
+          setBoxHeight(height)
+        }
       }
     })
 
@@ -192,7 +209,19 @@ export default function NavTreePanel({
         resizeObserver.unobserve(containerRef.current)
       }
     }
+    // isHosted is fixed for a panel's life (each host passes it or not).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Every commit, no deps on purpose: the host resizes the box in a render
+  // of its own that changes none of this panel's values (it answers this
+  // panel's onRowCount), and the check is one read; the guard stops it there.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (isHosted && containerRef.current && containerRef.current.clientHeight !== boxHeight) {
+      setBoxHeight(containerRef.current.clientHeight)
+    }
+  })
 
 
   /** Hide panel and remove hash state */
@@ -258,6 +287,10 @@ export default function NavTreePanel({
     return pagedTree.version
   }, [pagedTree, openIds, closedIds, transientTreeNodes])
   const rowCount = pagedTree ? pagedTree.total : visibleNodes.length
+  const onRowCount = isHosted ? hostOnRowCount : undefined
+  useLayoutEffect(() => {
+    onRowCount?.(rowCount)
+  }, [rowCount, onRowCount])
   const rowAt = (index) => (pagedTree ? pagedTree.rowAt(index) : visibleNodes[index])
   // A paged row's caret: open writes the id into the opened list and out
   // of the closed one, close the other way round (store/NavTreeSlice.js).
@@ -475,7 +508,7 @@ export default function NavTreePanel({
     rowHover,
   }
   const pagedRowHeight = rowMinHeight || itemDefaultHeight
-  const listHeight = containerWidth > 0 ? containerRef.current.clientHeight : 0
+  const listHeight = containerWidth > 0 ? (isHosted ? boxHeight : containerRef.current.clientHeight) : 0
   // Paged: hold the viewport's rows and a window either side, so the first
   // draw holds two windows and a scroll finds the next rows built in either
   // direction (pagedTree.js#ensure drops far pages past the allotment).
@@ -1020,4 +1053,5 @@ NavTreePanel.propTypes = {
   isPaged: PropTypes.bool,
   rowAllotment: PropTypes.number,
   rowHover: PropTypes.object,
+  onRowCount: PropTypes.func,
 }

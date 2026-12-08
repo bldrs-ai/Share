@@ -234,10 +234,8 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
       await expect(field).toBeFocused()
       await page.keyboard.type('xyz')
       await expect(field).toHaveValue('xyz')
-      // Typing opened the field's own popup, which takes the first Escape
-      // (the ladder PathDropdown.test.jsx checks); the next is the dropdown's.
-      await page.keyboard.press('Escape')
-      await expect(dropdown).toBeVisible()
+      // The field opens no popup of its own to take the first Escape
+      // (Follow-up V, #2543), so the one below closes the dropdown.
     } else {
       // A phone's switch puts focus on the dropdown, not in the field.
       await model.click()
@@ -266,7 +264,7 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
     // Both open on the tree (Follow-up Q, #2522).
     await expect(tree).toHaveAttribute('aria-pressed', 'true')
 
-    const row = dropdown.getByTestId('PathDropdown-Field')
+    const row = dropdown.getByTestId('PathDropdown-FieldRow')
     const field = dropdown.getByRole('combobox')
     const x = dropdown.getByTestId('PathDropdown-Close')
     await expect(row.getByTestId('CloseIcon')).toHaveCount(1)
@@ -286,8 +284,16 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
       }
     })
     expect(inputOutline).toEqual({notch: '0px', input: '0px'})
-    // A button reached by the keyboard still shows its ring.
+    // A button reached by the keyboard still shows its ring. A desktop's
+    // tree mode has the Pin before the X (Follow-up X, #2552), in the panel
+    // headers' order, Pin then Close.
     await page.keyboard.press('Tab')
+    if (!ff.isMobile) {
+      const pin = dropdown.getByRole('button', {name: 'Pin Model tree'})
+      await expect(pin).toBeFocused()
+      expect(await pin.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+      await page.keyboard.press('Tab')
+    }
     await expect(x).toBeFocused()
     expect(await x.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
 

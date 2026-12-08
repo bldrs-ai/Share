@@ -31,8 +31,8 @@ import {isGlobalId} from './globalId'
  *     lookup covers every element that ref could name and found none, or
  *     found the element deleted;
  *   - `{status: 'unknown', reason}`: the lookup cannot tell (unavailable,
- *     ambiguous, or not covering the elements), as on a cache-hit load whose
- *     spatial tree carries no GlobalId (§5.1).
+ *     ambiguous, or not covering the elements), as over a spatial tree
+ *     whose nodes do not all carry a GlobalId (§5.1).
  *   Any other answer is read as unknown. Not naming anything is an answer,
  *   not a throw: a throw is a broken resolver, and fail-stops.
  *
@@ -68,6 +68,14 @@ import {isGlobalId} from './globalId'
  * @property {function(*): object} getGeometry `(target)` its shape, as a
  *   `setGeometry` payload
  * @property {function(*, object): void} setGeometry `(target, geometry)`
+ * @property {function(object, Array<*>): (string|null)} [unsupported]
+ *   `(op, targets)` optional: why this backend cannot perform the op, or
+ *   null when it can. Asked on apply and redo, after the refs resolve and
+ *   before the first call, so a backend that cannot do something (a payload
+ *   its generators do not know, a kind its format has no way to carry out)
+ *   refuses it without changing anything, where a throw from the method
+ *   itself would fail-stop the log. Not asked on undo: what was applied can
+ *   be reverted. It must not change the scene.
  */
 
 
@@ -170,12 +178,14 @@ export function makeEditRefResolver(lookups) {
  * - **A GlobalId two elements share** — a real defect of some exporters — is
  *   unknown rather than resolved to either.
  * - **A miss is absent only when the tree covers the model:** every node
- *   carries a GlobalId. On a cache-hit load the tree comes from
- *   `BLDRS_spatial_tree`, whose nodes carry none
- *   (`engine/bldrsSpatialTree.js#serializeNode`), so every lookup there is
- *   unknown: the index cannot see the source elements, and treating its
+ *   carries a GlobalId. A cache-hit load's tree comes from
+ *   `BLDRS_spatial_tree`, which keeps GlobalId since artifact schema 0.27.0
+ *   (`engine/bldrsSpatialTree.js#serializeNode`, #2347), so it covers as a
+ *   fresh parse's does. A tree that lacks them (a GLB opened as a file
+ *   that an older build wrote, a node with a malformed id) answers unknown:
+ *   the index cannot see the source elements there, and treating its
  *   silence as absence would let a create overwrite one (review of #2346,
- *   round 5). model-edit.md §5.1 has the finding and the proposed fix.
+ *   round 5). model-edit.md §5.1.
  *   "Covers" means the spatial tree: an element outside it (an opening, a
  *   type) is not seen either; L2's lookup has to close that gap.
  *
@@ -209,7 +219,7 @@ export function ifcGlobalIdIndex(rootElement) {
     if (!ids) {
       return covers ?
         {status: RefStatus.ABSENT, reason: 'no element with this GlobalId in the loaded model'} :
-        {status: RefStatus.UNKNOWN, reason: 'this model\'s spatial tree carries no GlobalIds (a cache-hit load?)'}
+        {status: RefStatus.UNKNOWN, reason: 'not every element of this model\'s spatial tree carries a GlobalId'}
     }
     if (ids.length > 1) {
       return {status: RefStatus.UNKNOWN, reason: `GlobalId is not unique in this model (expressIDs ${ids.join(', ')})`}
@@ -430,7 +440,8 @@ function forwardSteps(op, targets, backend) {
  *   refusal can never follow a partial mutation. An undone create's or
  *   duplicate's outputs are deleted, so they are absent again and redo
  *   proceeds. A partial edit that looked like success is worse than a report
- *   (the same rule as `tools/refs.js#assertResolved`).
+ *   (the same rule as `tools/refs.js#assertResolved`). The backend's own
+ *   `unsupported` answer (EditBackend) is a refusal of the same kind.
  * - **A throw fail-stops.** If the backend or the resolver throws, nothing is
  *   put back: an {@link EditInconsistentError} is thrown with the original
  *   error as its `cause`. The L0 ops throw on real states
@@ -463,6 +474,10 @@ export function applyEditOp(given, {backend, resolver}, direction = EditDirectio
       return checked
     }
     const {targets} = checked
+    const unsupported = backend.unsupported?.(op, targets) ?? null
+    if (unsupported !== null) {
+      return {ok: false, reason: `${unsupported}; nothing was changed`}
+    }
     const undo = captureUndo(op, targets, backend)
     for (const step of forwardSteps(op, targets, backend)) {
       step()
