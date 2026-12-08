@@ -101,7 +101,16 @@ describe('CadView: a search\'s scope is read with its query', () => {
   it('applySearchQuery reads it and selects through the one rule', () => {
     const body = bodyOf('applySearchQuery')
     expect(calls(body, 'readSearchTerms')).toBe(true)
-    expect(calls(body, 'searchSelectionIds')).toBe(true)
+    // The rule's ids and, in an element's scope on a STEP tree, its hits'
+    // occurrences (#2531: searchSelection, which searchSelectionIds wraps).
+    expect(calls(body, 'searchSelection')).toBe(true)
+  })
+
+  // #2531, break-it: select the rule's ids alone, and a scoped search on a
+  // STEP tree selects a reused part's twin outside the scope, which a cold
+  // link, a load and a return then all show.
+  it('hands the rule\'s occurrences to the funnel with its ids', () => {
+    expect(bodyOf('applySearchQuery')).toMatch(/selectItemsInScene\(resultIDs,[^)]*\{occurrenceRows\}\)/)
   })
 
   // Break-it: read the scope in resumeSession or onViewerInternal too.
@@ -112,6 +121,36 @@ describe('CadView: a search\'s scope is read with its query', () => {
 
   it('a search within the model reaches the same function', () => {
     expect(calls(bodyOf('onSearchParams'), 'applySearchQuery')).toBe(true)
+  })
+})
+
+
+/**
+ * How a search matches (#2532: by prefix in the new shell, exact in the
+ * old) is a named input of the same rule, decided by one predicate,
+ * Shell/pathDropdownState.js#isPrefixSearch, that the path dropdown's list
+ * and filtered tree ask too. Asked anywhere else, or not passed, a cold
+ * link, a load, a return and the list could match one query differently.
+ * The ids themselves (list = Enter = link, with and without a scope) are
+ * pathDropdownState.test.js's "prefix match".
+ */
+describe('CadView: a search matches as the path dropdown lists', () => {
+  const DROPDOWN = fs.readFileSync(path.join(__dirname, 'Shell', 'PathDropdown.jsx'), 'utf8')
+
+  // Break-it: drop `isPrefix` from applySearchQuery's searchSelection call.
+  it('applySearchQuery passes isPrefixSearch\'s answer to the one rule', () => {
+    const body = bodyOf('applySearchQuery')
+    expect(body).toMatch(/searchSelection\(\{[^}]*\bisPrefix: isPrefixSearch\(/)
+  })
+
+  it('is asked nowhere else in CadView', () => {
+    expect(SOURCE.match(/\bisPrefixSearch\(/g)).toHaveLength(1)
+  })
+
+  // Break-it: make the list's searchHits call exact again.
+  it('the path dropdown\'s list asks the same predicate', () => {
+    expect(DROPDOWN).toMatch(/const isPrefix = isPrefixSearch\(\)/)
+    expect(DROPDOWN).toMatch(/searchHits\(\{[^}]*\bisPrefix\b[^}]*\}\)/)
   })
 })
 
@@ -195,5 +234,37 @@ describe('CadView: a return from rest gets the attach\'s kept view', () => {
   // Break-it: either restore dropped from the step's kept-state term.
   it.each(['restoreKeptVisibility', 'restorePlanes'])('putKeptStateOnModel calls %s', (name) => {
     expect(calls(bodyOf('putKeptStateOnModel'), name)).toBe(true)
+  })
+})
+
+
+/**
+ * `#d:`'s model axes (colour, shading, residency, volume, and the grid,
+ * whose term flipped to `grid=1` with its default in #2535) are the step's
+ * named exception (applyViewTerms' doc): ResidencyControl reads them as the
+ * store's model changes, one read for a cold link, a load and a return to a
+ * kept model, whose store model is set back to the kept object and so
+ * remounts it (ResidencyControl.test.jsx, "gives a load and a return the
+ * same grid"). Read anywhere else, one path could show a grid another
+ * doesn't.
+ */
+describe('CadView: #d:\'s model axes have one reader, keyed on the model', () => {
+  const RESIDENCY = fs.readFileSync(
+    path.join(__dirname, '../Components/Residency/ResidencyControl.jsx'), 'utf8')
+
+  // Break-it: call readModelDisplayHash from resumeSession (a resume-only
+  // patch for the grid).
+  it('CadView never reads them', () => {
+    expect(SOURCE).not.toMatch(/\breadModelDisplayHash\(/)
+  })
+
+  // Break-it: key the read's effect on anything but the model (it would
+  // miss a return to a kept model, or run on every render).
+  it('ResidencyControl reads them in one effect on [model]', () => {
+    expect(RESIDENCY.match(/\breadModelDisplayHash\(/g)).toHaveLength(1)
+    const at = RESIDENCY.indexOf('readModelDisplayHash(window.location)')
+    const effectEnd = RESIDENCY.indexOf('}, [model])', at)
+    expect(effectEnd).toBeGreaterThan(at)
+    expect(RESIDENCY.lastIndexOf('useEffect(', at)).toBeGreaterThan(RESIDENCY.lastIndexOf('}, [', at))
   })
 })

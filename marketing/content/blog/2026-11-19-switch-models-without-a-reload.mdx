@@ -1,0 +1,30 @@
+---
+title: "Switch models without a reload, and links that follow your view"
+date: "2026-11-19"
+description: "Opening another model no longer reloads the page, Back and Forward return to each model as you left it, and the link in your address bar follows your camera, cut planes and display settings."
+author: "Bldrs Team"
+category: "feature"
+tags: ["navigation", "permalinks", "cut-planes", "performance"]
+update: "minor"
+social:
+  hook: "Open another model without reloading the page. Back and Forward return each model as you left it, and the URL keeps up with your camera, cut planes and display."
+---
+
+Until now, opening a second model reloaded the whole page. It was the simplest way to free the previous model's memory, and it cost you a few seconds every time. That reload is gone.
+
+## In-app model switching
+
+Every way of opening a model now switches in place: Samples, GitHub, Drive, local files, drag and drop, Versions and Save. If you leave a model mid-load, its load is cancelled and its memory released. The old model is actually collected, and its markers don't follow you to the new one.
+
+**Back and Forward** stay in the page. Each history entry brings back its model with its selection, camera and cut plane, and a switch adds no extra history entries. A box-to-wall switch takes about 1.8 s to ready.
+
+## The link follows your view
+
+The address bar now keeps up with you. After your first move, the `#c:` camera term follows the live camera. The same rule covers **cut planes** (`#cp:`) and **display** (`#d:`, hide and isolate included). The link is updated in place, so your Back button isn't flooded with camera steps. Copy the address at any moment and the recipient sees what you see. Each term has a switch in the Share dialog if you'd rather leave it out.
+
+## Better cut planes
+
+- Picks skip geometry that has been clipped away, so you can select what's *inside* a cut model.
+- The plane's arrow can be dragged by touch, and it draws over the hover highlight.
+- The plane moves live while you drag it.
+- The Delete key removes a cut plane.

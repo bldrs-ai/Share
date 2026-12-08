@@ -321,28 +321,30 @@ describe('the volume terms', () => {
 
 
 describe('the grid term', () => {
-  it('writes nothing for the grid on, its default', () => {
-    expect(modelDisplayParams(appearance({grid: true}))).toEqual({})
+  // #2535: off is the default, so on is what is written.
+  it('writes nothing for the grid off, its default, or unset', () => {
+    expect(modelDisplayParams(appearance({grid: false}))).toEqual({})
     expect(modelDisplayParams(appearance({}))).toEqual({})
   })
 
-  it('writes grid=0 for the grid off, after the volume terms and before hide', () => {
-    expect(modelDisplayParams(appearance({grid: false}))).toEqual({grid: '0'})
+  it('writes grid=1 for the grid on, after the volume terms and before hide', () => {
+    expect(modelDisplayParams(appearance({grid: true}))).toEqual({grid: '1'})
     const location = loc('#d:hide=e5')
-    writeModelDisplayHash(location, appearance({color: SOURCE, grid: false}))
-    expect(location.hash).toBe('#d:color=src,grid=0,hide=e5')
+    writeModelDisplayHash(location, appearance({color: SOURCE, grid: true}))
+    expect(location.hash).toBe('#d:color=src,grid=1,hide=e5')
   })
 
-  it('round-trips off, and drops the term when it goes back on', () => {
+  it('round-trips on, and drops the term when it goes back off', () => {
     const location = loc()
-    writeModelDisplayHash(location, appearance({grid: false}))
-    expect(readModelDisplayHash(location)).toEqual({grid: false})
     writeModelDisplayHash(location, appearance({grid: true}))
+    expect(readModelDisplayHash(location)).toEqual({grid: true})
+    writeModelDisplayHash(location, appearance({grid: false}))
     expect(location.hash).not.toContain('grid')
   })
 
-  it('still reads a grid=1 written before the default flipped, and ignores anything else', () => {
-    expect(readModelDisplayHash(loc('#d:grid=1'))).toEqual({grid: true})
+  it('still reads a grid=0 written while on was the default, as off; no term is unset', () => {
+    expect(readModelDisplayHash(loc('#d:grid=0'))).toEqual({grid: false})
+    expect(readModelDisplayHash(loc('#d:color=src'))).toEqual({color: SOURCE})
     expect(readModelDisplayHash(loc('#d:grid=yes'))).toEqual({})
     expect(readModelDisplayHash(loc('#d:grid'))).toEqual({})
   })

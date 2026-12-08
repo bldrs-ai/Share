@@ -194,7 +194,7 @@ describe('applyResidencyOverrides', () => {
 describe('resolvedAppearance', () => {
   describe('the grid axis (Share#2421)', () => {
     const Y_UP = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]
-    const gridOff = [{scope: {kind: 'model'}, appearance: {grid: false}}]
+    const gridOn = [{scope: {kind: 'model'}, appearance: {grid: true}}]
 
     /**
      * @param {object} [engine] what a fresh IFC parse leaves on the model
@@ -204,25 +204,26 @@ describe('resolvedAppearance', () => {
       return {...colorlessModel(), userData: {appliedCoordination: Y_UP}, engine}
     }
 
-    it('is on by default, and off when the stack says so on a model that can fetch a grid', () => {
-      expect(resolvedAppearance(gridModel(), []).grid).toBe(true)
-      expect(resolvedAppearance(gridModel(), gridOff).grid).toBe(false)
+    // #2535: off by default.
+    it('is off by default, and on when the stack says so on a model that can fetch a grid', () => {
+      expect(resolvedAppearance(gridModel(), []).grid).toBe(false)
+      expect(resolvedAppearance(gridModel(), gridOn).grid).toBe(true)
     })
 
     it('stays at its default on a GLB cache hit, which has no engine, whatever the stack says', () => {
-      // So no grid=0 is written for a switch the menu doesn't show.
-      expect(resolvedAppearance(gridModel(null), gridOff).grid).toBe(true)
+      // So no grid=1 is written for a switch the menu doesn't show.
+      expect(resolvedAppearance(gridModel(null), gridOn).grid).toBe(false)
     })
 
     it('stays at its default once the model\'s read has found no grid', async () => {
       const model = gridModel()
-      expect(resolvedAppearance(model, gridOff).grid).toBe(false)
+      expect(resolvedAppearance(model, gridOn).grid).toBe(true)
       await fetchGridAxes(model)
-      expect(resolvedAppearance(model, gridOff).grid).toBe(true)
+      expect(resolvedAppearance(model, gridOn).grid).toBe(false)
     })
 
     it('follows the stack alone with no model to gate on', () => {
-      expect(resolvedAppearance(null, gridOff).grid).toBe(false)
+      expect(resolvedAppearance(null, gridOn).grid).toBe(true)
     })
   })
 
@@ -244,7 +245,7 @@ describe('resolvedAppearance', () => {
       // A model with no volume: the axis' defaults.
       volume: {window: null, opacity: 100},
       // No engine to fetch one with: its default.
-      grid: true,
+      grid: false,
     })
   })
 

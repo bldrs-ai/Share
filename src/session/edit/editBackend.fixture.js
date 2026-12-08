@@ -64,12 +64,13 @@ export function translation([x, y, z]) {
  *   globalId, props?, matrix?}`
  * @param {object} [options.namePaths] `{[nRef]: expressID}`, for `n` refs
  * @param {object} [options.occurrences] `{[oRef]: expressID}`, for `o` refs
- * @param {boolean} [options.cacheHit] index a spatial tree without GlobalIds,
- *   as `BLDRS_spatial_tree` is on a cache-hit load (model-edit.md §5.1): the
- *   source's `g` lookups are then unknown, neither live nor absent
+ * @param {boolean} [options.noGlobalIds] index a spatial tree without GlobalIds,
+ *   as a GLB written before artifact schema 0.27.0 has and opened as a file
+ *   (model-edit.md §5.1): the source's `g` lookups are then unknown, neither
+ *   live nor absent
  * @return {object} `{backend, resolver, state, calls}`
  */
-export function makeFakeEditModel({elements = [], namePaths = {}, occurrences = {}, cacheHit = false} = {}) {
+export function makeFakeEditModel({elements = [], namePaths = {}, occurrences = {}, noGlobalIds = false} = {}) {
   const live = new Map()
   let nextBatchId = 0
   const calls = []
@@ -82,9 +83,9 @@ export function makeFakeEditModel({elements = [], namePaths = {}, occurrences = 
   }
 
   // No root expressID: the fake has no project element, and every node the
-  // index counts carries a GlobalId unless this is a cache hit.
+  // index counts carries a GlobalId unless `noGlobalIds`.
   const tree = {children: elements.map(({expressID, globalId}) =>
-    ({expressID, ...(!cacheHit && {GlobalId: {value: globalId}}), children: []}))}
+    ({expressID, ...(!noGlobalIds && {GlobalId: {value: globalId}}), children: []}))}
   const sourceByGlobalId = ifcGlobalIdIndex(tree)
   // Every ref the log has minted, live or deleted: like a source GlobalId,
   // a created ref keeps naming its element while it is deleted, so a

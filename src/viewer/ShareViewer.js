@@ -42,6 +42,8 @@ import {isLookOn} from '../model/lookMode'
 import {isSoftwareRenderer} from './three/softwareRenderer'
 import {gtagEvent} from '../privacy/analytics'
 import {MotionAO} from './motionAO'
+import {ViewerAntialiasing} from './antialiasing'
+import {getAntialiasing} from './display/antialiasMode'
 import LightingGui from './three/LightingGui'
 import {requestPaint} from './three/renderDemand'
 import {viewerCounts} from './viewerCounts'
@@ -318,7 +320,7 @@ export class ShareViewer {
     const scene = this.context.getScene()
     const camera = this.context.getCamera()
     // The whole §6e look — PBR materials + gradient studio IBL + tone-mapping
-    // + retuned lights + AO + the Neutral/Flat profile toggle — is one
+    // + retuned lights + AO + the Display menu's Neutral/Flat choice — is one
     // decision, `isLookOn()` (lookMode.js): on by default, off with
     // `?feature=disableLook` or the `disableLook` rollback.
     //   · look ON: leave `outputColorSpace` at the r184 default (SRGBColorSpace)
@@ -353,6 +355,13 @@ export class ShareViewer {
     this.postProcessor = new CustomPostProcessor(renderer, scene, camera)
     // Its buffers follow the canvas's size and pixel ratio from here on.
     this.context.setFrameComposer?.(this.postProcessor.getComposer)
+    // Antialiasing (#2525; display/antialiasMode.js): multisampling and edge
+    // smoothing, each off, at rest or always. The setting is applied below,
+    // once the outline passes exist; MotionAO tells it when the camera rests.
+    this.antialiasing = new ViewerAntialiasing(this.postProcessor, {
+      maxSamples: renderer?.capabilities?.maxSamples ?? 0,
+      getHoverOverlay: () => this.highlighter?.hoverOverlay ?? null,
+    })
     // Drop AO, and freeze the contact shadow's map, while the camera moves,
     // before motion residency cuts any geometry (motionAO.js). Built with the
     // post processor, which owns AO.
@@ -362,6 +371,7 @@ export class ShareViewer {
       onFrame: (fn) => this.context.onFrame?.(fn) ?? null,
       renderDemand: this.context.getRenderDemand?.() ?? null,
       shadowMap: this.context.getRenderer?.()?.shadowMap ?? null,
+      antialiasing: this.antialiasing,
     })
     this.highlighter = new IfcHighlighter(this.context, this.postProcessor)
     if (this.highlighter.hoverOverlay) {
@@ -384,6 +394,21 @@ export class ShareViewer {
     // single `MeshClipper` this facade builds per `setModel`. Call-sites
     // call `viewer.clipper.X` and never branch on model type.
     this.clipper = new Clipper(this)
+    // After the highlighter and isolator have added their outline passes, so
+    // edge smoothing is built last (it stays last: CustomPostProcessor
+    // #createOutlineEffect inserts before it).
+    this.antialiasing.setSetting(getAntialiasing())
+  }
+
+
+  /**
+   * Apply an antialiasing setting (the Display menu; display/
+   * antialiasMode.js#setAntialiasing keeps it for the device).
+   *
+   * @param {object} setting `{multisample, post}`, each 'off' | 'rest' | 'always'
+   */
+  setAntialiasing(setting) {
+    this.antialiasing?.setSetting(setting)
   }
 
 
@@ -780,7 +805,8 @@ export class ShareViewer {
    * Apply a named render "look" (LOOKS key) live: tone-mapping operator, IBL
    * source + intensity, the three scene lights, and look-managed model
    * material roughness/metalness. Scene background is owned by the day/night
-   * theme, not the look, so it's untouched. Toggled from the profile menu and
+   * theme, not the look, so it's untouched. Chosen in the Display menu
+   * (Residency/LookChoice.jsx; the Profile menu until #2535) and
    * applied on viewer init with the persisted choice; falls back to
    * DEFAULT_LOOK for an unknown name. No-ops when the look is already current —
    * the boot constants (scene.js/flatMesh/env-intensity) all derive from
@@ -1085,6 +1111,7 @@ export class ShareViewer {
     try {
       this._lookGui?.dispose?.()
       this._motionAO?.dispose()
+      this.antialiasing?.dispose()
     } catch (e) {
       console.warn('lookGui/motionAO dispose failed:', e)
     }

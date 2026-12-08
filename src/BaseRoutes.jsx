@@ -245,7 +245,19 @@ export default function BaseRoutes({testElt = null}) {
       // (interface-shell.md §2.9): a link to a model, the home model
       // included, opens the workspace as before.
       if (isShell2On(location.search)) {
-        useStore.getState().setLandingStage(LANDING_SHOWN)
+        const state = useStore.getState()
+        state.setLandingStage(LANDING_SHOWN)
+        // A first visit starts the store with About open (UISlice). The
+        // page is the welcome, so About waits: the first-visit cookie is
+        // left unset and About greets the next visit that opens on a
+        // model. It has to be closed HERE, before the forward mounts the
+        // shell. The page used to close it from its own effect, after
+        // About's dialog had mounted open, and MUI's Modal can't recover
+        // from that: closed in the commit it mounted in, before its portal
+        // has drawn the transition, it never hears the exit that unmounts
+        // it. Its root then stays over the whole screen, invisible, and
+        // takes every click.
+        state.setIsAboutVisible(false)
       }
       navWith(navigate, fwdPath)
     }

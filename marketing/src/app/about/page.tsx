@@ -17,8 +17,8 @@ import PublicIcon from '@mui/icons-material/Public'
 import SpeedIcon from '@mui/icons-material/Speed'
 import SiteNav from '@/components/SiteNav'
 import SiteFooter from '@/components/SiteFooter'
+import SiteGround from '@/components/SiteGround'
 import {OG_IMAGE, SITE_NAME, SITE_URL, SOCIAL} from '@/lib/site'
-import {CYAN, LIME, LIME_HOVER} from '@/lib/theme'
 
 
 const TITLE = 'About Bldrs.ai — AI-Powered Digital Twin Collaboration Platform'
@@ -63,7 +63,7 @@ export const metadata: Metadata = {
 const SOLUTION_CARDS = [
   {
     Icon: BusinessIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'Modern Collaboration Platform',
     body:
       'Current CAD tooling is stuck in the dark ages. Google Docs, GitHub, and ' +
@@ -72,7 +72,7 @@ const SOLUTION_CARDS = [
   },
   {
     Icon: BoltIcon,
-    color: CYAN,
+    color: 'shell.accent',
     title: 'AI-Powered Interface',
     body:
       'AI Coding and Assistants replace thousands of buttons with a flexible, ' +
@@ -80,7 +80,7 @@ const SOLUTION_CARDS = [
   },
   {
     Icon: PublicIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'Built for the Future',
     body:
       'Frontier models will soon use sophisticated computational engineering tools ' +
@@ -103,8 +103,8 @@ const AI_FEATURES = [
 ]
 
 const PERFORMANCE_STATS = [
-  {value: '32s', color: LIME, label: 'Load 860MB IFC file', detail: 'In-browser, no upload required'},
-  {value: '8s', color: CYAN, label: 'Load 110MB STEP file', detail: 'Progressive web app'},
+  {value: '32s', color: 'shell.accent', label: 'Load 860MB IFC file', detail: 'In-browser, no upload required'},
+  {value: '8s', color: 'shell.accent', label: 'Load 110MB STEP file', detail: 'Progressive web app'},
 ]
 
 
@@ -121,7 +121,7 @@ export default function AboutPage() {
   }
 
   return (
-    <Box sx={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
+    <SiteGround>
       <SiteNav/>
       <script
         type="application/ld+json"
@@ -134,15 +134,14 @@ export default function AboutPage() {
         <Box sx={{
           py: {xs: 8, md: 14},
           textAlign: 'center',
-          background: `linear-gradient(180deg, rgba(0,240,255,0.05) 0%, transparent 60%)`,
         }}>
           <Container maxWidth="md">
-            <Typography variant="overline" sx={{color: LIME, display: 'block', textTransform: 'uppercase', mb: 2}}>
+            <Typography variant="overline" sx={{color: 'text.secondary', display: 'block', textTransform: 'uppercase', mb: 2}}>
               Smarter Building Together
             </Typography>
-            <Typography variant="h2" component="h1" sx={{fontWeight: 800, mb: 3}}>
+            <Typography variant="h2" component="h1" sx={{fontWeight: 600, mb: 3}}>
               Tomorrow&apos;s innovations won&apos;t start with a drawing.{' '}
-              <Box component="span" sx={{color: CYAN}}>They will start with a prompt.</Box>
+              <Box component="span" sx={{color: 'shell.accent'}}>They will start with a prompt.</Box>
             </Typography>
             <Typography variant="body1" sx={{mb: 2, opacity: 0.85, maxWidth: 680, mx: 'auto', fontSize: {xs: '1rem', md: '1.15rem'}, lineHeight: 1.8}}>
               Bldrs.ai is the world&apos;s fastest browser-based CAD viewer and
@@ -160,7 +159,7 @@ export default function AboutPage() {
                 href={SOCIAL.sales}
                 variant="contained"
                 size="large"
-                sx={{bgcolor: LIME, color: '#000', fontWeight: 700, px: 4, py: 1.5, fontSize: '1.1rem', '&:hover': {bgcolor: LIME_HOVER}}}
+                sx={{bgcolor: 'shell.accent', color: 'shell.accentContrast', fontWeight: 700, px: 4, py: 1.5, fontSize: '1.1rem', '&:hover': {bgcolor: 'shell.accent', opacity: 0.9}}}
               >
                 Contact Us
               </Button>
@@ -169,7 +168,7 @@ export default function AboutPage() {
                 href="/services"
                 variant="outlined"
                 size="large"
-                sx={{borderColor: 'rgba(255,255,255,0.3)', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, fontSize: '1.1rem', '&:hover': {borderColor: CYAN, color: CYAN}}}
+                sx={{borderColor: 'shell.edge', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, fontSize: '1.1rem', '&:hover': {borderColor: 'shell.accent', color: 'shell.accent'}}}
               >
                 Our Services
               </Button>
@@ -181,17 +180,17 @@ export default function AboutPage() {
         <Box sx={{py: {xs: 8, md: 10}}}>
           <Container maxWidth="lg">
             <Box sx={{textAlign: 'center', mb: 6}}>
-              <Typography variant="overline" sx={{color: LIME}}>Our Solution</Typography>
+              <Typography variant="overline" sx={{color: 'text.secondary'}}>Our Solution</Typography>
             </Box>
             <Grid container spacing={3}>
               {SOLUTION_CARDS.map(({Icon, color, title, body}) => (
                 <Grid item xs={12} md={4} key={title}>
                   <Card sx={{
                     height: '100%',
-                    bgcolor: 'rgba(255,255,255,0.03)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    bgcolor: 'shell.paper',
+                    border: 1, borderColor: 'shell.edge',
                     transition: 'border-color 0.2s',
-                    '&:hover': {borderColor: 'rgba(0,240,255,0.3)'},
+                    '&:hover': {borderColor: 'shell.accent'},
                   }}>
                     <CardContent sx={{p: 3}}>
                       <Box sx={{mb: 2}}><Icon sx={{fontSize: 40, color}}/></Box>
@@ -208,30 +207,31 @@ export default function AboutPage() {
         {/* Features split */}
         <Box sx={{
           py: {xs: 8, md: 10},
-          borderTop: '1px solid rgba(255,255,255,0.05)',
-          borderBottom: '1px solid rgba(255,255,255,0.05)',
+          borderTop: 1,
+          borderBottom: 1,
+          borderColor: 'shell.edge',
         }}>
           <Container maxWidth="lg">
             <Grid container spacing={6}>
               <Grid item xs={12} md={6}>
-                <Typography variant="overline" sx={{color: LIME}}>Bldrs Share</Typography>
+                <Typography variant="overline" sx={{color: 'text.secondary'}}>Bldrs Share</Typography>
                 <Typography variant="h4" sx={{fontWeight: 700, mt: 1, mb: 3}}>Key Features</Typography>
                 <Stack spacing={1.5}>
                   {SHARE_FEATURES.map((feature) => (
                     <Stack key={feature} direction="row" spacing={1.5} alignItems="center">
-                      <Box sx={{width: 6, height: 6, borderRadius: '50%', bgcolor: LIME, flexShrink: 0}}/>
+                      <Box sx={{width: 6, height: 6, borderRadius: '50%', bgcolor: 'shell.accent', flexShrink: 0}}/>
                       <Typography variant="body1" sx={{opacity: 0.85}}>{feature}</Typography>
                     </Stack>
                   ))}
                 </Stack>
               </Grid>
               <Grid item xs={12} md={6}>
-                <Typography variant="overline" sx={{color: CYAN}}>AI Foundations</Typography>
+                <Typography variant="overline" sx={{color: 'text.secondary'}}>AI Foundations</Typography>
                 <Typography variant="h4" sx={{fontWeight: 700, mt: 1, mb: 3}}>Intelligent Tools</Typography>
                 <Stack spacing={1.5}>
                   {AI_FEATURES.map((feature) => (
                     <Stack key={feature} direction="row" spacing={1.5} alignItems="center">
-                      <Box sx={{width: 6, height: 6, borderRadius: '50%', bgcolor: CYAN, flexShrink: 0}}/>
+                      <Box sx={{width: 6, height: 6, borderRadius: '50%', bgcolor: 'shell.accent', flexShrink: 0}}/>
                       <Typography variant="body1" sx={{opacity: 0.85}}>{feature}</Typography>
                     </Stack>
                   ))}
@@ -244,15 +244,15 @@ export default function AboutPage() {
         {/* Performance */}
         <Box sx={{py: {xs: 8, md: 10}}}>
           <Container maxWidth="md" sx={{textAlign: 'center'}}>
-            <SpeedIcon sx={{fontSize: 48, color: LIME, mb: 2}}/>
+            <SpeedIcon sx={{fontSize: 48, color: 'shell.accent', mb: 2}}/>
             <Typography variant="h3" sx={{fontWeight: 700, mb: 1}}>Industry-Leading Performance</Typography>
             <Typography variant="h6" sx={{opacity: 0.6, mb: 5, fontWeight: 400}}>Fast is our Favorite Feature</Typography>
             <Grid container spacing={4} justifyContent="center" sx={{mb: 3}}>
               {PERFORMANCE_STATS.map((stat) => (
                 <Grid item xs={12} sm={6} key={stat.label}>
-                  <Card sx={{bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', py: 3}}>
+                  <Card sx={{bgcolor: 'shell.paper', border: 1, borderColor: 'shell.edge', py: 3}}>
                     <CardContent>
-                      <Typography variant="h2" sx={{fontWeight: 800, color: stat.color, fontSize: '3rem', mb: 1}}>
+                      <Typography variant="h2" sx={{fontWeight: 600, color: stat.color, fontSize: '3rem', mb: 1}}>
                         {stat.value}
                       </Typography>
                       <Typography variant="h6" sx={{fontWeight: 600, mb: 0.5}}>{stat.label}</Typography>
@@ -272,7 +272,6 @@ export default function AboutPage() {
         <Box sx={{
           py: {xs: 8, md: 10},
           textAlign: 'center',
-          background: 'linear-gradient(180deg, transparent 0%, rgba(0,255,0,0.05) 100%)',
         }}>
           <Container maxWidth="sm">
             <Typography variant="h3" sx={{fontWeight: 700, mb: 2}}>Ready to Transform Your Workflow?</Typography>
@@ -285,7 +284,7 @@ export default function AboutPage() {
                 href={SOCIAL.sales}
                 variant="contained"
                 size="large"
-                sx={{bgcolor: LIME, color: '#000', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: LIME_HOVER}}}
+                sx={{bgcolor: 'shell.accent', color: 'shell.accentContrast', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: 'shell.accent', opacity: 0.9}}}
               >
                 Contact Us
               </Button>
@@ -294,7 +293,7 @@ export default function AboutPage() {
                 href="/services"
                 variant="outlined"
                 size="large"
-                sx={{borderColor: 'rgba(255,255,255,0.3)', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: LIME, color: LIME}}}
+                sx={{borderColor: 'shell.edge', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: 'shell.accent', color: 'shell.accent'}}}
               >
                 View Services
               </Button>
@@ -306,7 +305,7 @@ export default function AboutPage() {
         <Box sx={{
           py: {xs: 6, md: 8},
           textAlign: 'center',
-          borderTop: '1px solid rgba(255,255,255,0.05)',
+          borderTop: 1, borderColor: 'shell.edge',
         }}>
           <Container maxWidth="md">
             <Typography variant="h5" sx={{fontWeight: 600, mb: 2}}>Join the Revolution</Typography>
@@ -320,7 +319,7 @@ export default function AboutPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 startIcon={<GitHubIcon/>}
-                sx={{color: 'inherit', '&:hover': {color: LIME}}}
+                sx={{color: 'inherit', '&:hover': {color: 'shell.accent'}}}
               >
                 GitHub
               </Button>
@@ -328,7 +327,7 @@ export default function AboutPage() {
                 href={SOCIAL.linkedin}
                 target="_blank"
                 rel="noopener noreferrer"
-                sx={{color: 'inherit', '&:hover': {color: LIME}}}
+                sx={{color: 'inherit', '&:hover': {color: 'shell.accent'}}}
               >
                 LinkedIn
               </Button>
@@ -336,7 +335,7 @@ export default function AboutPage() {
                 href={SOCIAL.twitter}
                 target="_blank"
                 rel="noopener noreferrer"
-                sx={{color: 'inherit', '&:hover': {color: LIME}}}
+                sx={{color: 'inherit', '&:hover': {color: 'shell.accent'}}}
               >
                 Twitter
               </Button>
@@ -346,6 +345,6 @@ export default function AboutPage() {
       </Box>
 
       <SiteFooter/>
-    </Box>
+    </SiteGround>
   )
 }

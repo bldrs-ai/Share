@@ -1,0 +1,34 @@
+---
+title: "Open models from Google Drive"
+date: "2026-04-20"
+description: "Google Drive is now a model source in Share, next to GitHub and your own computer: pick a file, view it, and share a link to it."
+author: "Bldrs Team"
+category: "feature"
+tags: ["google-drive", "sources", "open"]
+update: "major"
+social:
+  hook: "Google Drive is now a source in Bldrs Share. Pick an IFC, STEP or GLB from Drive and it opens right in your browser, without being copied to our servers."
+---
+
+Most models don't live on GitHub. Today Google Drive becomes a first-class source in Bldrs Share.
+
+## What you can do
+
+- **Open from Drive.** In the Open dialog, choose the Drive tab, connect your Google account and pick a file with Google's own picker. IFC, STEP, GLB, OBJ, STL and the rest of our formats all open from Drive, the same as from GitHub or a local file.
+- **Share a link.** A Drive model gets a Share link like any other. A teammate who can see the file in Drive can open it in Share.
+- **Recents remember it.** Drive files show up in your recent models next to GitHub and local files.
+
+## Your files, your permissions
+
+Share asks Google for read-only access: it opens your models and never changes them. Share never copies your Drive files to our servers: the model is downloaded straight into your browser and parsed there, like everything else in Share.
+
+## Under the hood
+
+Getting Drive right took a long run of small fixes:
+
+- The OAuth flow now carries a state parameter, as protection against cross-site request forgery.
+- The browser's cross-origin policy no longer cancels Google's popup.
+- A user who signed in with Google only can load models without a GitHub account.
+- GitHub models now also report when they were last modified, so recents can sort both sources the same way.
+
+Try it: open [Share](/share), choose **Open**, then the **Drive** tab.

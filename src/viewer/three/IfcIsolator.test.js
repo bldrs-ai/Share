@@ -1234,6 +1234,33 @@ describe('viewer/three/IfcIsolator', () => {
         expect(visibility(mesh)).toEqual([true, true, true, true])
       })
 
+      // #2531: a multi-selection that carries its occurrences (a scoped
+      // search, a shift-click) names one copy of the reused 50, not both.
+      // Break-it: drop `rows` from _selectionOccurrences and both copies go.
+      it('hides and isolates only the occurrences a multi-selection carries', () => {
+        const {iso, mesh} = setupBatchedIsolator()
+        mesh.occurrencePathToBatchIds = new Map([['10/50', [0]], ['20/50', [1]]])
+        const byPath = {'10/50': [0], '20/50': [1]}
+        iso.viewer.getInstanceIdsForOccurrencePath = jest.fn((modelId, path) => byPath[path.join('/')] ?? [])
+        useStoreMock.getState.mockReturnValue({
+          elementTypesMap: [], selectedElements: ['50'], selectedAnchorIds: ['50'],
+          selectedOccurrencePath: null, selectedSolidExpressId: null,
+          selectedOccurrenceRows: [{nodeId: 50, occurrencePath: [20, 50], solidExpressId: null}],
+          rootElement: {expressID: 1, children: [
+            {expressID: 10, occurrencePath: [10], children: [{expressID: 50, occurrencePath: [10, 50], children: []}]},
+            {expressID: 20, occurrencePath: [20], children: [{expressID: 50, occurrencePath: [20, 50], children: []}]},
+          ]},
+        })
+        iso.viewer.getSelectedIds = jest.fn(() => [50])
+        iso.isolateSelectedElements()
+        expect(visibility(mesh)).toEqual([false, true, false, false])
+        iso.resetTempIsolation()
+        iso.hideSelectedElements()
+        expect(visibility(mesh)).toEqual([true, false, true, true])
+        expect([...iso.hiddenOccurrencePaths.values()].map(({occurrencePath}) => occurrencePath.join('/')))
+          .toEqual(['20/50'])
+      })
+
       describe('the whole root product (#1909)', () => {
         // Root 1 with geometry of its own (batches 2 and 3, empty path) and a
         // child occurrence (batches 0-1 under 10). A row click on the root

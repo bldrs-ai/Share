@@ -7,11 +7,13 @@ import {
   PATH_SCOPE_MODEL,
   hitLabel,
   hitSelection,
+  isPrefixSearch,
   openingPathMode,
   pathDropdownMode,
   pathScopeOf,
   pathTreeRoot,
   searchHits,
+  searchSelection,
   searchSelectionIds,
   setPathMode,
   togglePathScope,
@@ -183,7 +185,7 @@ describe('Shell/pathDropdownState', () => {
       const searchIndex = {search: jest.fn(() => [396, 154])}
       const hits = searchHits({searchIndex, query: ' together ', rootElement, elementTypesMap})
       // The same trimmed query CadView#applySearchQuery searches.
-      expect(searchIndex.search).toHaveBeenCalledWith('together')
+      expect(searchIndex.search).toHaveBeenCalledWith('together', {prefix: false})
       expect(hits.map((hit) => ({id: hit.id, label: hitLabel(hit, model), type: hit.type}))).toEqual([
         {id: 396, label: 'Together', type: 'Element (generic proxy)'},
         {id: 154, label: 'Level 1', type: 'Building Storey'},
@@ -223,7 +225,7 @@ describe('Shell/pathDropdownState', () => {
     it('still lists a hit the tree doesn\'t hold, by its id', () => {
       const searchIndex = {search: () => [7]}
       const [hit] = searchHits({searchIndex, query: 'x', rootElement, elementTypesMap: [], model})
-      expect(hit).toEqual({key: '#7', id: 7, node: null, type: ''})
+      expect({key: hit.key, id: hit.id, node: hit.node, type: hit.type}).toEqual({key: '#7', id: 7, node: null, type: ''})
       expect(hitLabel(hit, model)).toBe('#7')
     })
 
@@ -259,7 +261,7 @@ describe('Shell/pathDropdownState', () => {
         const searchIndex = {search: jest.fn(() => [154, 396, 7])}
         expect(searchSelectionIds({searchIndex, query: 'x', rootElement})).toEqual([154, 396, 7])
         expect(searchSelectionIds({searchIndex, query: 'x', rootElement, scopeKey: null})).toEqual([154, 396, 7])
-        expect(searchIndex.search).toHaveBeenCalledWith('x')
+        expect(searchIndex.search).toHaveBeenCalledWith('x', {prefix: false})
       })
 
       it('selects a STEP id once when the scope holds several of its occurrences', () => {
@@ -272,6 +274,97 @@ describe('Shell/pathDropdownState', () => {
           .toHaveLength(2)
         expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10'})).toEqual([30])
         expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})).toEqual([30])
+      })
+
+      // #2531: the ids can't say which occurrence a scoped hit is, so Enter
+      // also hands the funnel the hits' own occurrences. Break-it: return
+      // null rows in an element's scope, and the funnel resolves 30 over the
+      // whole tree, selecting the nut under 21 the list never showed.
+      it('in an element\'s scope carries exactly the listed hits\' occurrences', () => {
+        const nut = (parent) => ({expressID: 30, type: 'PART', occurrencePath: [10, parent, 30], children: []})
+        const bracket = (id) => ({expressID: id, type: 'ASSEMBLY', occurrencePath: [10, id], children: [nut(id)]})
+        const sub = {expressID: 10, type: 'ASSEMBLY', occurrencePath: [10], children: [bracket(20), bracket(21)]}
+        const step = {expressID: 1, type: 'ASSEMBLY', occurrencePath: [], children: [sub]}
+        const searchIndex = {search: () => [30]}
+        expect(searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})).toEqual({
+          ids: [30],
+          occurrenceRows: [{nodeId: 30, occurrencePath: [10, 20, 30], solidExpressId: null}],
+        })
+        const both = searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10'})
+        expect(both.occurrenceRows.map((row) => row.occurrencePath)).toEqual([[10, 20, 30], [10, 21, 30]])
+        // The list and the selection agree: each listed hit is selected, and
+        // only those.
+        const listed = searchHits({searchIndex, query: 'nut', rootElement: step, elementTypesMap: [], scopeKey: 'o:10/20'})
+        const all = searchHits({searchIndex, query: 'nut', rootElement: step, elementTypesMap: []})
+        const isSelected = hitSelection({selectedAnchorIds: ['30'],
+          selectedOccurrenceRows: searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})
+            .occurrenceRows})
+        expect(listed.map(isSelected)).toEqual([true])
+        expect(all.map(isSelected)).toEqual([true, false])
+      })
+
+      it('carries no occurrences in the model\'s scope, or on a tree without paths', () => {
+        const searchIndex = {search: () => [154, 396, 7]}
+        expect(searchSelection({searchIndex, query: 'x', rootElement}).occurrenceRows).toBeNull()
+        expect(searchSelection({searchIndex, query: 'x', rootElement, scopeKey: '154'})).toEqual({
+          ids: [154, 396], occurrenceRows: null,
+        })
+      })
+    })
+
+    // Follow-up S (#2532): the new shell matches by prefix, and the list,
+    // Enter and a link all ask the index the same way.
+    describe('prefix match', () => {
+      // An index that matches whole names, or with `prefix` their start,
+      // as SearchIndex#search does (its own tests hold the rule per field).
+      const names = {154: 'Level 1', 396: 'Together', 7: 'Tower'}
+      const searchIndex = {
+        search: jest.fn((query, {prefix = false} = {}) => Object.keys(names)
+          .filter((id) => (prefix ?
+            names[id].toLowerCase().startsWith(query.toLowerCase()) :
+            names[id].toLowerCase() === query.toLowerCase()))
+          .map(Number)),
+      }
+
+      // Break-it: drop `isPrefix` from searchHits's or searchSelectionIds's
+      // call to the index, and the list and Enter part.
+      it('passes the option to the index from the list and from Enter', () => {
+        searchIndex.search.mockClear()
+        searchHits({searchIndex, query: 'to', rootElement, elementTypesMap, isPrefix: true})
+        expect(searchIndex.search).toHaveBeenLastCalledWith('to', {prefix: true})
+        searchSelectionIds({searchIndex, query: 'to', rootElement, isPrefix: true})
+        expect(searchIndex.search).toHaveBeenLastCalledWith('to', {prefix: true})
+        searchSelectionIds({searchIndex, query: 'to', rootElement, scopeKey: '154', isPrefix: true})
+        expect(searchIndex.search).toHaveBeenLastCalledWith('to', {prefix: true})
+      })
+
+      it('selects on Enter what the list shows, with and without a scope', () => {
+        for (const scopeKey of [null, '154', '396']) {
+          const listed = searchHits({searchIndex, query: 'to', rootElement, elementTypesMap, scopeKey, isPrefix: true})
+          const selected = searchSelectionIds({searchIndex, query: 'to', rootElement, scopeKey, isPrefix: true})
+          if (scopeKey === null) {
+            // The model's list holds 7, which the tree doesn't, by its id.
+            expect(listed.map((hit) => hit.id)).toEqual([7, 396])
+          } else {
+            expect(listed.map((hit) => hit.id)).toEqual([396])
+          }
+          expect(selected).toEqual(listed.map((hit) => hit.id))
+        }
+      })
+
+      it('is off unless asked: the old shell\'s callers stay exact', () => {
+        expect(searchHits({searchIndex, query: 'to', rootElement, elementTypesMap})).toEqual([])
+        expect(searchSelectionIds({searchIndex, query: 'to', rootElement})).toEqual([])
+      })
+
+      // Break-it: make isPrefixSearch true everywhere, and the old shell's
+      // `?q=` stops being exact.
+      it('is on in the new shell only', () => {
+        expect(isPrefixSearch('?feature=shell2')).toBe(true)
+        expect(isPrefixSearch('?feature=shell2,assist')).toBe(true)
+        expect(isPrefixSearch('')).toBe(false)
+        expect(isPrefixSearch('?feature=assist')).toBe(false)
+        expect(isPrefixSearch('?feature=shell2,disableShell2')).toBe(false)
       })
     })
 

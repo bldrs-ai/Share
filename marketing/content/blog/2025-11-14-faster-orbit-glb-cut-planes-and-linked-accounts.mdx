@@ -1,0 +1,34 @@
+---
+title: "Fall 2025: a faster orbit, GLB cut planes and linked accounts"
+date: "2025-11-14"
+description: "Rotating a big model got about 15× more responsive, cut planes came to GLB, and accounts gained secure linking."
+author: "Bldrs Team"
+category: "feature"
+tags: ["performance", "glb", "cut-planes", "accounts"]
+update: "minor"
+social:
+  hook: "Rotating a 420 MB model in the browser: from 3+ seconds per drag update to about 200 ms. Plus GLB cut planes and linked accounts."
+---
+
+Since our February tech talk, most of the year's work went into the plumbing a real product needs, plus a few things you can see right away.
+
+## Rotating big models without the stutter
+
+Hover highlighting used to run its pick on every mouse move, even while you were dragging the scene around. Now the hover is paused while the scene rotates, and hover picks are capped at 30 per second. On a 420 MB model, a drag went from **3 seconds or more per update to about 200 ms**. Nothing to turn on: it's how the viewer works now.
+
+## Cut planes on GLB
+
+Section cuts used to work only on IFC. They now work on GLB models too, with the same controls.
+
+## Accounts, linked
+
+Sign-in moved to Auth0 with secure account linking, so one Bldrs account can hold more than one identity. We also shipped a first-time onboarding overlay that points out the main controls and the drag-and-drop target, and the Open and Save flows can now pick a **Git branch**.
+
+## Out-of-memory, handled
+
+Opening several large models in a row on a phone could run the tab out of memory. Each model now starts from a clean page. If memory does run out, you get a clear alert with a Refresh button instead of a frozen tab.
+
+## Also
+
+- Molecules: the PDB loader infers bonds out to about 4.5 Å (it was 3.5 Å), so DNA models that used to show no bonds now draw them, and all 118 elements are recognized.
+- Our end-to-end tests moved from Cypress to Playwright, which made the CI runs that gate every change faster and more reliable.

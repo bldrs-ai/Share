@@ -1,6 +1,6 @@
 import PropTypes from 'prop-types'
-import React, {ReactElement, useEffect, useMemo, useState, useRef, useCallback} from 'react'
-import {VariableSizeList} from 'react-window'
+import React, {ReactElement, useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback} from 'react'
+import {FixedSizeList, VariableSizeList} from 'react-window'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {AccountTree as AccountTreeIcon, List as ListIcon} from '@mui/icons-material'
 import {Box, ToggleButton, ToggleButtonGroup, Tooltip} from '@mui/material'
@@ -9,11 +9,13 @@ import useStore from '../../store/useStore'
 import {assertDefined} from '../../utils/assert'
 import {prettyType} from '../../utils/ifc'
 import {labelForGeometryId} from '../../utils/geometryLabels'
-import {occurrencePathKey} from '../../utils/occurrencePaths'
+import {isNodeInOccurrenceRows, occurrencePathKey, occurrenceRowKeySet} from '../../utils/occurrencePaths'
 import Panel from '../SideDrawer/Panel'
 import NavTreeNode from './NavTreeNode'
 import {removeHashParams} from './hashState'
+import {PagedTree, ROW_ALLOTMENT} from './pagedTree'
 import {findTreePath} from './treeRoot'
+import {compareNodeLabels, spatialChildren, spatialExtraRows, spatialRowFields} from './treeRows'
 
 
 // Transient rows materialized per "N more…" click (conway#387). Large
@@ -29,11 +31,6 @@ export const NAV_MODE_SPATIAL = 'spatial-tree'
 
 /** The element-types tree */
 export const NAV_MODE_TYPES = 'element-types'
-
-
-// An IFC entity's type name, in either case the managers use ('IFCWALL',
-// 'IfcWall'): the only `type` getVisibleNodes' `hasKinds` names.
-const IFC_TYPE = /^ifc/i
 
 
 /**
@@ -78,7 +75,28 @@ const IFC_TYPE = /^ifc/i
  *   `{root, types, expandedIds}`, drawn in place of the spatial root and
  *   the types, with exactly `expandedIds` opened, so every hit shows. Rows
  *   act as the unfiltered tree's; opening and closing one writes the
- *   tree's own expansion, which shows again once the filter goes.
+ *   tree's own expansion, which shows again once the filter goes. (Paged,
+ *   below, a filtered tree's carets are its own instead.)
+ * @property {boolean} [isPaged] Hosted only: the new shell's tree as an
+ *   outline you scroll through (the owner, Follow-up T, #2533;
+ *   pagedTree.js). It opens expanded, every node open unless the user
+ *   collapsed it (store `collapsedElements` / `collapsedTypes`, beside the
+ *   opened `expandedElements` / `expandedTypes`; a filter's tree opens
+ *   whole, its carets its own until the query changes), with
+ *   two windows of rows built, and builds the rest a page at a time as it
+ *   is scrolled to, dropping the pages farthest away past `rowAllotment`.
+ *   Its rows are one line at `rowMinHeight`, so the list is a fixed-size
+ *   one whose height is the whole tree's. Without it a hosted tree opens
+ *   and flattens as the old one does.
+ * @property {number} [rowAllotment] Paged only: rows held built before far
+ *   pages are dropped (pagedTree.js#ROW_ALLOTMENT; tests pass a small one)
+ * @property {Function} [onRowCount] Hosted only: called with the list's
+ *   row count whenever it changes (the path dropdown fits its box to its
+ *   rows, Follow-up V, #2543). Paged, it is the whole outline's count as
+ *   the user's expansion and the filter leave it (pagedTree.js#total, kept
+ *   by counts, not built rows), so a long tree reports its full length,
+ *   not the pages built so far. Called in a layout effect, so a host that
+ *   sizes itself from it does so before the first paint.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -91,6 +109,9 @@ export default function NavTreePanel({
   rowMinHeight: hostRowMinHeight,
   rowLayout: hostRowLayout,
   filter: hostFilter = null,
+  isPaged: hostIsPaged = false,
+  rowAllotment = ROW_ALLOTMENT,
+  onRowCount: hostOnRowCount,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -113,11 +134,14 @@ export default function NavTreePanel({
   const addTransientTreeNodes = useStore((state) => state.addTransientTreeNodes)
   const setExpandedElements = useStore((state) => state.setExpandedElements)
   const setExpandedTypes = useStore((state) => state.setExpandedTypes)
+  const collapsedElements = useStore((state) => state.collapsedElements)
+  const collapsedTypes = useStore((state) => state.collapsedTypes)
   const viewer = useStore((state) => state.viewer)
   const itemDefaultHeight = 24
   const rowMinHeight = isHosted ? hostRowMinHeight : undefined
   const rowLayout = isHosted ? hostRowLayout : undefined
   const filter = isHosted ? hostFilter : null
+  const isPaged = isHosted && hostIsPaged
   const hasKinds = rowLayout !== undefined
 
   // Canonical key of the selected occurrence path, computed once per render and
@@ -127,6 +151,20 @@ export default function NavTreePanel({
   const selectedOccurrencePathKey =
     selectedOccurrencePath && selectedOccurrencePath.length > 0 ?
       occurrencePathKey(selectedOccurrencePath) : null
+  // A STEP multi-selection's own occurrences (#2531), keyed once per change
+  // like the path above: each row asks whether it is one of them, so a
+  // reused part selected under one parent doesn't light its twin under the
+  // other. Null without rows: rows are then selected by id.
+  const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
+  const selectedOccurrenceRowKeys = useMemo(
+    () => occurrenceRowKeySet(selectedOccurrenceRows), [selectedOccurrenceRows])
+  // What the list scrolls to: the single selection's occurrence, else a
+  // multi-selection's first row, by the same (path, solid) rule.
+  const firstRow = selectedOccurrenceRows?.[0] ?? null
+  const scrollPathKey = selectedOccurrencePathKey ??
+    (firstRow ? occurrencePathKey(firstRow.occurrencePath) : null)
+  const scrollSolidId = selectedOccurrencePathKey !== null ? selectedSolidExpressId :
+    (firstRow ? (firstRow.solidExpressId ?? null) : null)
 
   const [ownNavigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
   const navigationMode = hostNavigationMode ?? ownNavigationMode
@@ -134,13 +172,22 @@ export default function NavTreePanel({
 
   const containerRef = useRef(null)
   const [containerWidth, setContainerWidth] = useState(0)
+  // Hosted only: the box's height as state, not read from the DOM in
+  // render. The path dropdown sizes the box from the row count (Follow-up
+  // V, #2543), so the box changes height in the same commit as the rows;
+  // a height read during that render is the old one. The layout effect
+  // below catches a change made by a render, the observer one made from
+  // outside (a phone's viewport).
+  const [boxHeight, setBoxHeight] = useState(0)
 
   useEffect(() => {
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        // eslint-disable-next-line no-unused-vars
         const {width, height} = entry.contentRect
         setContainerWidth(width)
+        if (isHosted) {
+          setBoxHeight(height)
+        }
       }
     })
 
@@ -154,7 +201,19 @@ export default function NavTreePanel({
         resizeObserver.unobserve(containerRef.current)
       }
     }
+    // isHosted is fixed for a panel's life (each host passes it or not).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Every commit, no deps on purpose: the host resizes the box in a render
+  // of its own that changes none of this panel's values (it answers this
+  // panel's onRowCount), and the check is one read; the guard stops it there.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (isHosted && containerRef.current && containerRef.current.clientHeight !== boxHeight) {
+      setBoxHeight(containerRef.current.clientHeight)
+    }
+  })
 
 
   /** Hide panel and remove hash state */
@@ -179,15 +238,106 @@ export default function NavTreePanel({
   // Map to store item heights
   const itemHeights = useRef({})
 
-  // Flatten the tree into a list of visible nodes
+  // Flatten the tree into a list of visible nodes (not when paged: the
+  // paged tree builds its rows a page at a time, below)
   useEffect(() => {
+    if (isPaged) {
+      return
+    }
     const nodes = getVisibleNodes(
       treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted ? prettyType : undefined, hasKinds)
     setVisibleNodes(nodes)
-  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted, hasKinds])
+  }, [treeData, expandedNodeIds, isNavTree, model, transientTreeNodes, isHosted, hasKinds, isPaged])
 
+  // Paged (Follow-up T): the tree's skeleton, built once per tree, and its
+  // counts brought up to the user's expansion and the transient rows on
+  // every change of them (pagedTree.js#sync, #setTransient: the changed
+  // ids' ancestors only). Both are idempotent, so running them in render
+  // keeps the list's length right in the same render as the change.
+  // Under a filter the pruned tree opens whole, so every hit shows,
+  // whatever the user closed in the tree itself; its carets close and open
+  // rows of that filtered view only, held here and dropped with the filter
+  // (a new query), and the tree's own expansion is untouched.
+  const [filterClosed, setFilterClosed] = useState({filter: null, ids: NONE})
+  const filterClosedIds = filter && filterClosed.filter === filter ? filterClosed.ids : NONE
+  const openIds = filter ? NONE : (isNavTree ? expandedElements : expandedTypes)
+  const closedIds = filter ? filterClosedIds : (isNavTree ? collapsedElements : collapsedTypes)
+  const pagedTree = useMemo(() => (isPaged && treeData ? new PagedTree({
+    treeData,
+    isNavTree,
+    model,
+    typeLabel: prettyType,
+    hasKinds,
+    allotment: rowAllotment,
+  }) : null), [isPaged, treeData, isNavTree, model, hasKinds, rowAllotment])
+  const pagedVersion = useMemo(() => {
+    if (!pagedTree) {
+      return 0
+    }
+    pagedTree.sync(openIds, closedIds)
+    pagedTree.setTransient(transientTreeNodes)
+    return pagedTree.version
+  }, [pagedTree, openIds, closedIds, transientTreeNodes])
+  const rowCount = pagedTree ? pagedTree.total : visibleNodes.length
+  const onRowCount = isHosted ? hostOnRowCount : undefined
+  useLayoutEffect(() => {
+    onRowCount?.(rowCount)
+  }, [rowCount, onRowCount])
+  const rowAt = (index) => (pagedTree ? pagedTree.rowAt(index) : visibleNodes[index])
+  // A paged row's caret: open writes the id into the opened list and out
+  // of the closed one, close the other way round (store/NavTreeSlice.js).
+  const isOpenId = (nodeId) => (pagedTree ?
+    (openIds.includes(nodeId) || !closedIds.includes(nodeId)) :
+    expandedNodeIds.includes(nodeId))
+  const setOpen = (nodeId, isOpen) => {
+    if (filter) {
+      setFilterClosed({filter, ids: isOpen ?
+        filterClosedIds.filter((id) => id !== nodeId) :
+        [...filterClosedIds, nodeId]})
+      return
+    }
+    const state = useStore.getState()
+    const opened = isNavTree ? state.expandedElements : state.expandedTypes
+    const closed = isNavTree ? state.collapsedElements : state.collapsedTypes
+    const setOpened = isNavTree ? state.setExpandedElements : state.setExpandedTypes
+    const setClosed = isNavTree ? state.setCollapsedElements : state.setCollapsedTypes
+    if (isOpen) {
+      if (!opened.includes(nodeId)) {
+        setOpened([...opened, nodeId])
+      }
+      setClosed(closed.filter((id) => id !== nodeId))
+    } else {
+      setOpened(opened.filter((id) => id !== nodeId))
+      if (!closed.includes(nodeId)) {
+        setClosed([...closed, nodeId])
+      }
+    }
+  }
+  const toggleNode = (nodeId, isOpen) => {
+    if (pagedTree) {
+      setOpen(nodeId, isOpen)
+    } else if (isOpen) {
+      setExpandedNodeIds([...expandedNodeIds, nodeId])
+    } else {
+      setExpandedNodeIds(expandedNodeIds.filter((id) => id !== nodeId))
+    }
+  }
+
+  const isListDrawn = containerWidth > 0
   // Scroll to selected element
   useEffect(() => {
+    if (pagedTree) {
+      // The same rule, by the paged tree's lookups: the row needn't be built.
+      const index = pagedTree.selectedIndex({
+        pathKey: scrollPathKey,
+        solidId: scrollSolidId,
+        expressId: selectedElements[0],
+      })
+      if (index >= 0 && listRef.current) {
+        listRef.current.scrollToItem(index, 'center')
+      }
+      return
+    }
     let index = -1
     // STEP: a scene pick reports the geometry's owner id
     // (product_definition_shape), which never equals a tree node's id (its NAUO
@@ -197,12 +347,12 @@ export default function NavTreePanel({
     // row. That tie-break is what a pre-conway#628 solid row needs (it shares
     // its part's path) and what a transient anonymous-piece row still needs
     // today. Falls back to expressID for IFC and when no occurrence is set.
-    if (selectedOccurrencePathKey !== null) {
+    if (scrollPathKey !== null) {
       index = visibleNodes.findIndex(
         ({node}) => Array.isArray(node.occurrencePath) &&
-          occurrencePathKey(node.occurrencePath) === selectedOccurrencePathKey &&
-          (selectedSolidExpressId !== null ?
-            (node.ephemeral === true && node.expressID === selectedSolidExpressId) :
+          occurrencePathKey(node.occurrencePath) === scrollPathKey &&
+          (scrollSolidId !== null ?
+            (node.ephemeral === true && node.expressID === scrollSolidId) :
             node.ephemeral !== true),
       )
     }
@@ -217,7 +367,11 @@ export default function NavTreePanel({
     if (index >= 0 && listRef.current) {
       listRef.current.scrollToItem(index, 'center')
     }
-  }, [selectedElements, selectedOccurrencePathKey, selectedSolidExpressId, visibleNodes])
+    // The list is drawn once the panel has a width: a selection made before
+    // that (a cold link) scrolls when it is. The old tree gets the same rerun
+    // from its rows, which are set after the first render.
+  }, [selectedElements, scrollPathKey, scrollSolidId, visibleNodes, pagedTree, pagedVersion,
+    isListDrawn])
 
   // Function to get item size
   const getItemSize = useCallback(
@@ -237,7 +391,8 @@ export default function NavTreePanel({
     }
     lastRowMinHeight.current = rowMinHeight
     itemHeights.current = {}
-    listRef.current?.resetAfterIndex(0)
+    // A paged tree's list is fixed-size (no measured sizes to reset).
+    listRef.current?.resetAfterIndex?.(0)
   }, [rowMinHeight])
 
   // Function to set item size after measuring
@@ -253,7 +408,7 @@ export default function NavTreePanel({
   // scrolled to; focusRow scrolls first and then looks for it over the next
   // few frames.
   const focusRow = (index) => {
-    if (index < 0 || index >= visibleNodes.length || !listRef.current) {
+    if (index < 0 || index >= rowCount || !listRef.current) {
       return
     }
     listRef.current.scrollToItem(index)
@@ -279,13 +434,13 @@ export default function NavTreePanel({
       return
     }
     const index = Number(rowEl.dataset.rowIndex)
-    const entry = visibleNodes[index]
+    const entry = rowAt(index)
     if (!entry) {
       return
     }
     event.preventDefault()
     const {node, depth} = entry
-    const isExpanded = expandedNodeIds.includes(node.nodeId)
+    const isExpanded = isOpenId(node.nodeId)
     switch (event.key) {
       case 'ArrowDown':
         focusRow(index + 1)
@@ -295,14 +450,17 @@ export default function NavTreePanel({
         break
       case 'ArrowRight':
         if (node.hasChildren && !isExpanded) {
-          setExpandedNodeIds([...expandedNodeIds, node.nodeId])
+          toggleNode(node.nodeId, true)
         } else if (node.hasChildren) {
           focusRow(index + 1)
         }
         break
       case 'ArrowLeft':
         if (node.hasChildren && isExpanded) {
-          setExpandedNodeIds(expandedNodeIds.filter((id) => id !== node.nodeId))
+          toggleNode(node.nodeId, false)
+        } else if (pagedTree) {
+          // The parent's row, wherever it is: it may be pages away.
+          focusRow(pagedTree.parentIndex(index))
         } else {
           for (let i = index - 1; i >= 0; i--) {
             if (visibleNodes[i].depth < depth) {
@@ -317,34 +475,67 @@ export default function NavTreePanel({
     }
   }
 
-  const list = containerWidth > 0 && (
+  const itemData = {
+    visibleNodes,
+    rowAt,
+    isOpenId,
+    toggleNode,
+    expandedNodeIds,
+    setExpandedNodeIds,
+    selectedNodeIds: selectedRowIds,
+    selectedOccurrencePathKey,
+    selectedSolidExpressId,
+    selectedOccurrenceRowKeys,
+    selectWithShiftClickEvents,
+    addTransientTreeNodes,
+    model,
+    viewer,
+    // Paged rows are one line at a fixed height: nothing to measure.
+    setItemSize: pagedTree ? noItemSize : setItemSize,
+    isNavTree,
+    isHosted,
+    rowMinHeight,
+    rowLayout,
+    pagedVersion,
+  }
+  const pagedRowHeight = rowMinHeight || itemDefaultHeight
+  const listHeight = containerWidth > 0 ? (isHosted ? boxHeight : containerRef.current.clientHeight) : 0
+  // Paged: hold the viewport's rows and a window either side, so the first
+  // draw holds two windows and a scroll finds the next rows built in either
+  // direction (pagedTree.js#ensure drops far pages past the allotment).
+  const windowRows = Math.max(1, Math.ceil(listHeight / pagedRowHeight))
+  const onItemsRendered = pagedTree ? ({visibleStartIndex, visibleStopIndex}) => {
+    pagedTree.ensure(visibleStartIndex - windowRows, visibleStopIndex + windowRows)
+    // The rows held, for the E2E checks and the measurements (Follow-up
+    // T); written here, since holding them redraws nothing.
+    if (containerRef.current) {
+      containerRef.current.dataset.heldRows = String(pagedTree.heldRows)
+    }
+  } : undefined
+  const list = containerWidth > 0 && (pagedTree ? (
+    <FixedSizeList
+      ref={listRef}
+      height={listHeight}
+      width={containerWidth}
+      itemCount={rowCount}
+      itemSize={pagedRowHeight}
+      itemData={itemData}
+      onItemsRendered={onItemsRendered}
+    >
+      {RenderRow}
+    </FixedSizeList>
+  ) : (
     <VariableSizeList
       ref={listRef}
-      height={containerRef.current.clientHeight} // Dynamically set height
+      height={listHeight} // Dynamically set height
       width={containerWidth} // Dynamically set width
-      itemCount={visibleNodes.length}
+      itemCount={rowCount}
       itemSize={getItemSize}
-      itemData={{
-        visibleNodes,
-        expandedNodeIds,
-        setExpandedNodeIds,
-        selectedNodeIds: selectedRowIds,
-        selectedOccurrencePathKey,
-        selectedSolidExpressId,
-        selectWithShiftClickEvents,
-        addTransientTreeNodes,
-        model,
-        viewer,
-        setItemSize,
-        isNavTree,
-        isHosted,
-        rowMinHeight,
-        rowLayout,
-      }}
+      itemData={itemData}
     >
       {RenderRow}
     </VariableSizeList>
-  )
+  ))
 
   if (isHosted) {
     return (
@@ -365,6 +556,9 @@ export default function NavTreePanel({
           },
         }}
         data-testid='NavTreePanel'
+        // Paged: the whole tree's rows, for the E2E checks (Follow-up T);
+        // `data-held-rows` is written by onItemsRendered.
+        {...(pagedTree ? {'data-row-count': rowCount} : {})}
       >
         {list}
       </Box>
@@ -402,31 +596,6 @@ export default function NavTreePanel({
     </Panel>
   )
 }
-
-/**
- * Display-order comparator for scenegraph-tree siblings: plain UTF-16
- * ordinal comparison on the label, i.e. lexicographic with capitals
- * first (uppercase < '_' < lowercase in ASCII). On authored GLBs this
- * ranks real names above underscore-prefixed exporter scaffolding —
- * e.g. NASA's ISS model (#1595) lists "ECOStress", "OCO3", … above
- * "_root" and the lowercase panel/hinge noise, matching how the
- * three.js editor presents it. Deliberately NOT localeCompare: locale
- * collation is case-insensitive-ish and locale-dependent, which would
- * lose the caps-first property and make order vary per user.
- *
- * @param {object} a mapped node with a `label`
- * @param {object} b mapped node with a `label`
- * @return {number}
- */
-export function compareNodeLabels(a, b) {
-  const la = typeof a?.label === 'string' ? a.label : ''
-  const lb = typeof b?.label === 'string' ? b.label : ''
-  if (la < lb) {
-    return -1
-  }
-  return la > lb ? 1 : 0
-}
-
 
 /**
  * Get visible nodes
@@ -478,23 +647,14 @@ function getVisibleNodes(
   }
 
   /**
-   * map the spatial nodes
-   *
-   * Children with undefined `expressID` are filtered out (they can't
-   * be addressed by URL / selection anyway). Spotted on a deploy-
-   * preview cache-hit GLB whose `BLDRS_spatial_tree` extension was
-   * written during a transient capture failure; rather than crashing
-   * the whole panel with `Cannot read properties of undefined`, the
-   * tree renders without the malformed nodes and the user can still
-   * interact with the rest of the hierarchy.
+   * map the spatial nodes (treeRows.js: a row's fields, its children the
+   * tree draws, and a STEP part's transient and "N more…" rows)
    *
    * @param {object} node - The node to map
    * @return {object} node
    */
   function mapSpatialNode(node) {
-    const childArray = Array.isArray(node.children) ?
-      node.children.filter((c) => c && c.expressID !== undefined) :
-      []
+    const childArray = spatialChildren(node)
     const mappedChildren = childArray.map(mapSpatialNode)
     if (isSceneGraphTree) {
       // Stable sort: unnamed siblings (shared 'Object' placeholder
@@ -502,80 +662,14 @@ function getVisibleNodes(
       mappedChildren.sort(compareNodeLabels)
     }
     const mapped = {
-      nodeId: node.expressID.toString(),
-      label: reifyName({properties: model}, node),
-      expressID: node.expressID,
+      ...spatialRowFields(node, model, hasKinds),
       hasChildren: childArray.length > 0,
       children: mappedChildren,
     }
-    if (hasKinds && typeof node.type === 'string' && IFC_TYPE.test(node.type)) {
-      mapped.kind = prettyType(node.type)
-    }
-    // Preserve the STEP occurrence path (NAUO express ids) so RenderRow's
-    // `isSelected` and the scroll effect can distinguish a reused part's
-    // occurrences — the scalar `expressID` collides across them, so without
-    // this a single-node click / pick highlights every reuse. Absent for IFC.
-    if (Array.isArray(node.occurrencePath)) {
-      mapped.occurrencePath = node.occurrencePath
-    }
-    // Preserve the ephemeral-solid marker (a multibody part's named body).
-    // `isSelected`, the scroll effect, and the click funnel need it to tell
-    // "the part" from "one body inside it" — decisive for a pre-conway#628
-    // solid row and a transient piece row, which carry their part's own path.
-    // Absent for products and IFC.
-    if (node.ephemeral === true) {
-      mapped.ephemeral = true
-    }
-    // Anonymous-geometry affordances (conway#387). Both are session-only
-    // and reconstructed on the fly — nothing here persists to the cache.
-    // The `ephemeral` guard keeps the injection at the part: a transient row
-    // carries its part's path, so without it every such row (and every
-    // pre-conway#628 solid row, which also shares that path) would re-inject
-    // the same rows the part already carries.
-    if (Array.isArray(node.occurrencePath) && node.occurrencePath.length > 0 &&
-        node.ephemeral !== true) {
-      const pathKey = occurrencePathKey(node.occurrencePath)
-      // Transient rows: pieces a pick / permalink / "more" expansion
-      // materialized under this part. Rendered as ephemeral solid rows —
-      // (path, geometry id) drives highlight/scroll/eye exactly like the
-      // engine-emitted solid nodes — with a path-scoped nodeId so reused
-      // parts don't alias expansion state.
-      const transientRows = (transientTreeNodes[pathKey] ?? [])
-        .filter((row) => !mapped.children.some((child) => child.expressID === row.expressID))
-        .map((row) => ({
-          nodeId: `${pathKey}:${row.expressID}`,
-          label: row.label,
-          expressID: row.expressID,
-          hasChildren: false,
-          children: [],
-          occurrencePath: node.occurrencePath,
-          ephemeral: true,
-          transient: true,
-        }))
-      if (transientRows.length > 0) {
-        mapped.children = [...mapped.children, ...transientRows]
-        mapped.hasChildren = true
-      }
-      // "N more…" expansion row: the engine reported suppressed solids
-      // (`droppedSolids`) that have no nodes; clicking materializes the next
-      // batch from the instance map. The remaining count is advisory — the
-      // enumeration can also surface face pieces the solid count never
-      // included — and the row retires when it reaches zero.
-      const materialized = transientRows.length
-      const remaining = Math.max((node.droppedSolids ?? 0) - materialized, 0)
-      if (remaining > 0) {
-        const knownIds = mapped.children.map((child) => child.expressID)
-        mapped.children = [...mapped.children, {
-          nodeId: `${pathKey}:__more`,
-          isMoreRow: true,
-          remaining,
-          parentPath: node.occurrencePath,
-          knownIds,
-          hasChildren: false,
-          children: [],
-        }]
-        mapped.hasChildren = true
-      }
+    const extraRows = spatialExtraRows(node, mappedChildren.map((child) => child.expressID), transientTreeNodes)
+    if (extraRows.length > 0) {
+      mapped.children = [...mapped.children, ...extraRows]
+      mapped.hasChildren = true
     }
     return mapped
   }
@@ -607,12 +701,13 @@ function getVisibleNodes(
 // Row renderer for VariableSizeList
 const RenderRow = ({index, style, data}) => {
   const {
-    visibleNodes,
-    expandedNodeIds,
-    setExpandedNodeIds,
+    rowAt,
+    isOpenId,
+    toggleNode,
     selectedNodeIds,
     selectedOccurrencePathKey,
     selectedSolidExpressId,
+    selectedOccurrenceRowKeys,
     selectWithShiftClickEvents,
     addTransientTreeNodes,
     model,
@@ -624,9 +719,9 @@ const RenderRow = ({index, style, data}) => {
     rowLayout,
   } = data
 
-  const {node, depth} = visibleNodes[index]
+  const {node, depth} = rowAt(index)
   const nodeId = node.nodeId
-  const isExpanded = expandedNodeIds.includes(nodeId)
+  const isExpanded = isOpenId(nodeId)
 
   // "N more…" expansion row for anonymous below-product geometry
   // (conway#387): clicking materializes the next batch of pieces from the
@@ -676,7 +771,11 @@ const RenderRow = ({index, style, data}) => {
       (node.ephemeral === true && node.expressID === selectedSolidExpressId) :
       node.ephemeral !== true)
   } else if (node.expressID !== undefined) {
-    isSelected = selectedNodeIds.includes(node.expressID.toString())
+    // A multi-selection that carries its occurrences (#2531) answers for a
+    // row with a path; anything else (IFC, a top-level product's row, a
+    // selection made by id) by the row's id.
+    isSelected = isNodeInOccurrenceRows(node, selectedOccurrenceRowKeys ?? null) ??
+      selectedNodeIds.includes(node.expressID.toString())
   }
 
   // Hosted only: the row's ARIA tree item (levels are 1-based), and its
@@ -752,11 +851,7 @@ const RenderRow = ({index, style, data}) => {
 
   const handleToggle = (event) => {
     event.stopPropagation()
-    if (isExpanded) {
-      setExpandedNodeIds(expandedNodeIds.filter((id) => id !== nodeId))
-    } else {
-      setExpandedNodeIds([...expandedNodeIds, nodeId])
-    }
+    toggleNode(nodeId, !isExpanded)
   }
 
   const handleSelect = (event) => {
@@ -866,6 +961,20 @@ export const TITLE = 'Navigation'
 const ROW_KEYS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']
 
 
+// No ids: a stable empty list, so the paged tree's sync sees no change.
+const NONE = []
+
+
+/**
+ * A paged row's setItemSize: its rows are a fixed height, so it keeps none.
+ *
+ * @return {undefined}
+ */
+function noItemSize() {
+  return undefined
+}
+
+
 // How many frames focusRow waits for a scrolled-to row to be drawn.
 const FOCUS_ROW_FRAMES = 5
 
@@ -888,6 +997,8 @@ function textHeight(element) {
 // Exported for tests: exercising the flatten + ordering policy
 // directly beats rendering the whole virtualized panel.
 export {getVisibleNodes as __getVisibleNodesForTest}
+// Moved to treeRows.js, shared with the paged tree; exported here as before.
+export {compareNodeLabels}
 
 NavTreePanel.propTypes = {
   model: PropTypes.object.isRequired,
@@ -907,4 +1018,7 @@ NavTreePanel.propTypes = {
     types: PropTypes.array.isRequired,
     expandedIds: PropTypes.arrayOf(PropTypes.string).isRequired,
   }),
+  isPaged: PropTypes.bool,
+  rowAllotment: PropTypes.number,
+  onRowCount: PropTypes.func,
 }

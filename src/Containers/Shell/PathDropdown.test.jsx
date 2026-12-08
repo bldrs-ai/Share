@@ -4,6 +4,14 @@ import React from 'react'
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
+import {treeBoxHeight} from './PathDropdown'
+import {
+  PATH_DROPDOWN_HEIGHT_PHONE,
+  PATH_DROPDOWN_MAX_HEIGHT,
+  PATH_ROW_HEIGHT,
+  PATH_TREE_PAD,
+  TOUCH_TARGET,
+} from './shellLayout'
 import TopBar2 from './TopBar2'
 
 
@@ -137,6 +145,8 @@ describe('PathDropdown', () => {
       isModelReady: true,
       expandedElements: ['89', '112', '139'],
       expandedTypes: [],
+      collapsedElements: [],
+      collapsedTypes: [],
       selectedElement: null,
       selectedElements: [],
       selectedAnchorIds: [],
@@ -167,7 +177,8 @@ describe('PathDropdown', () => {
     expect(pathButton).toHaveAttribute('aria-expanded', 'true')
     expect(document.activeElement).toBe(searchField())
     expect(screen.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
-    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+    // Expanded by default (Follow-up T, #2533), past the opened ids.
+    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
     fireEvent.click(pathButton)
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
@@ -180,7 +191,7 @@ describe('PathDropdown', () => {
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
-    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+    expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
     expect(document.activeElement).not.toBe(searchField())
     expect(document.activeElement?.tagName).not.toBe('INPUT')
   })
@@ -292,9 +303,10 @@ describe('PathDropdown', () => {
       expect(up()).toHaveAccessibleName('Up to parent: Level 1')
       fireEvent.click(up())
       await settle()
-      // The parent is opened, so the element shows among its siblings.
+      // The parent is open (the tree opens expanded, Follow-up T), so the
+      // element shows among its siblings, with nothing written for it.
       expect(treeRows()).toEqual(['Level 1', 'Together', 'Wall A'])
-      expect(useStore.getState().expandedElements).toContain('154')
+      expect(useStore.getState().expandedElements).not.toContain('154')
       fireEvent.click(up())
       fireEvent.click(up())
       act(() => up().focus())
@@ -466,10 +478,26 @@ describe('PathDropdown', () => {
     })
 
     it('filters the tree to the hits and the nodes down to them, in both tabs', async () => {
-      useStore.setState({isNavTreeVisible: true})
+      // The user closed the storey (Follow-up T: the tree opens expanded).
+      useStore.setState({isNavTreeVisible: true, collapsedElements: ['154']})
       await renderBar()
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+      act(() => useStore.setState({collapsedElements: []}))
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together', 'Wall A'])
+      act(() => useStore.setState({collapsedElements: ['154']}))
+      await settle()
       fireEvent.change(searchField(), {target: {value: 'together'}})
+      await settle()
+      // The filtered tree opens whole: the closed storey's hit shows.
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
+      // Its carets are its own, and leave the tree's expansion alone.
+      const building = within(document.querySelector('[data-node-label="Building"]'))
+      fireEvent.click(building.getByTestId('NavTreeNodeToggle'))
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building'])
+      expect(useStore.getState().collapsedElements).toEqual(['154'])
+      fireEvent.click(building.getByTestId('NavTreeNodeToggle'))
       await settle()
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
       fireEvent.click(screen.getByTestId('PathDropdown-Tab-Type'))
@@ -485,6 +513,7 @@ describe('PathDropdown', () => {
       await settle()
       // The tree's own expansion is back: the filter opened nothing of it.
       expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1'])
+      expect(useStore.getState().collapsedElements).toEqual(['154'])
     })
   })
 
@@ -604,7 +633,7 @@ describe('PathDropdown', () => {
   it('says what to do before a search and when nothing matches', async () => {
     useStore.setState({isSearchBarVisible: true})
     await renderBar()
-    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Type a name, type or ID.')
+    expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('Type the start of a name or type, or an ID.')
     expect(screen.getByTestId('PathDropdown-Note')).not.toHaveTextContent('Enter')
     cleanup()
     useStore.setState({isSearchBarVisible: true})
@@ -612,32 +641,18 @@ describe('PathDropdown', () => {
     expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('No matches for “nothing”.')
   })
 
-  it('closes the search field\'s own popup first on Escape, then itself', async () => {
+  // Follow-up V (#2543): the field suggests nothing (SearchBar's fixed
+  // list is gone), so typing opens no popup over the dropdown and one
+  // Escape closes it. Until #2543 the first Escape closed the popup.
+  it('opens no suggestion popup as you type, so one Escape closes it', async () => {
     useStore.setState({isSearchBarVisible: true})
     await renderBar()
     const field = searchField()
     fireEvent.change(field, {target: {value: 'Wa'}})
-    expect(screen.getByRole('option', {name: 'Wand'})).toBeInTheDocument()
+    expect(field).toHaveValue('Wa')
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(document.querySelector('.MuiAutocomplete-popper')).toBeNull()
     fireEvent.keyDown(field, {key: 'Escape'})
-    expect(screen.queryByRole('option', {name: 'Wand'})).toBeNull()
-    expect(flags().isSearchBarVisible).toBe(true)
-    fireEvent.keyDown(field, {key: 'Escape'})
-    expect(flags().isSearchBarVisible).toBe(false)
-  })
-
-  it('stays open when an option of the field\'s popup, portalled out of it, is picked', async () => {
-    useStore.setState({isSearchBarVisible: true})
-    await renderBar()
-    const field = searchField()
-    fireEvent.change(field, {target: {value: 'Wa'}})
-    const option = screen.getByRole('option', {name: 'Wand'})
-    expect(screen.getByTestId('PathDropdown').contains(option)).toBe(false)
-    fireEvent.pointerDown(option)
-    fireEvent.click(option)
-    expect(flags().isSearchBarVisible).toBe(true)
-    expect(field).toHaveValue('Wand')
-    // A pointer down truly outside still closes it.
-    fireEvent.pointerDown(document.body)
     expect(flags().isSearchBarVisible).toBe(false)
   })
 
@@ -657,5 +672,103 @@ describe('PathDropdown', () => {
     expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: true})
     expect(within(screen.getByTestId('PathDropdown')).queryByRole('combobox')).toBeNull()
     expect(screen.queryByTestId('PathDropdown-ShowList')).toBeNull()
+  })
+
+
+  // Follow-up V (#2543): the tree's box is as tall as its rows
+  // (treeBoxHeight), up to the dropdown's cap, which stays the maxHeight in
+  // both modes. jsdom lays nothing out, so these check the sizes asked for;
+  // PathDropdownFit.spec.ts checks the boxes drawn. Break-it: give the
+  // paper the old fixed `height`, or the box `flex: 1 1 auto` without one.
+  describe('fits its rows', () => {
+    /** @return {HTMLElement} The tree's box */
+    function treeBox() {
+      return screen.getByTestId('PathDropdown-TreeBox')
+    }
+
+    it('sizes the tree\'s box from the rows, under the desktop cap, and follows a collapse', async () => {
+      useStore.setState({isNavTreeVisible: true})
+      await renderBar()
+      expect(treeRows()).toHaveLength(6)
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(6, PATH_ROW_HEIGHT)}px`})
+      const paper = screen.getByTestId('PathDropdown')
+      expect(paper).toHaveStyle({maxHeight: `${PATH_DROPDOWN_MAX_HEIGHT}px`})
+      expect(paper.style.height).toBe('')
+      expect(getComputedStyle(paper).height).not.toBe(`${PATH_DROPDOWN_MAX_HEIGHT}px`)
+      fireEvent.click(within(document.querySelector('[data-node-label="Level 1"]')).getByTestId('NavTreeNodeToggle'))
+      expect(treeRows()).toHaveLength(4)
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(4, PATH_ROW_HEIGHT)}px`})
+    })
+
+    it('follows a filter, and lets the text size it when nothing matches', async () => {
+      useStore.setState({isNavTreeVisible: true})
+      await renderBar()
+      fireEvent.change(searchField(), {target: {value: 'together'}})
+      await settle()
+      expect(treeRows()).toEqual(['Project', 'Site', 'Building', 'Level 1', 'Together'])
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(5, PATH_ROW_HEIGHT)}px`})
+      fireEvent.change(searchField(), {target: {value: 'nothing'}})
+      await settle()
+      expect(screen.getByTestId('PathDropdown-Note')).toHaveTextContent('No matches for “nothing”.')
+      expect(getComputedStyle(treeBox()).height).toBe('')
+    })
+
+    it('lets the text size it before the model loads', async () => {
+      useStore.setState({isNavTreeVisible: true, model: null})
+      await renderBar()
+      expect(screen.getByTestId('PathDropdown-TreeBox')).toHaveTextContent('The tree shows once the model loads.')
+      expect(getComputedStyle(treeBox()).height).toBe('')
+    })
+
+    it('counts a rooted tree\'s rows only, \'Up to parent\' sizing itself above them', async () => {
+      useStore.setState({
+        selectedElement: TOGETHER,
+        selectedAnchorIds: ['396'],
+        selectedElements: ['396'],
+      })
+      await renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-PathButton-element'))
+      await settle()
+      expect(screen.getByTestId('PathDropdown-Up')).toBeInTheDocument()
+      expect(treeRows()).toEqual(['Together'])
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(1, PATH_ROW_HEIGHT)}px`})
+    })
+
+    it('uses a phone\'s touch rows and its own cap', async () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({isNavTreeVisible: true})
+      await renderBar()
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(6, TOUCH_TARGET)}px`})
+      expect(screen.getByTestId('PathDropdown').style.height).toBe('')
+      expect(getComputedStyle(screen.getByTestId('PathDropdown')).maxHeight).toBe(PATH_DROPDOWN_HEIGHT_PHONE)
+    })
+
+    it('asks more than the cap for a long tree, and the cap holds it', async () => {
+      const walls = Array.from({length: 40}, (_, i) => node(1000 + i, `Wall ${i}`, 'IFCWALL'))
+      useStore.setState({isNavTreeVisible: true, rootElement: node(89, 'Project', 'IFCPROJECT', walls)})
+      await renderBar()
+      expect(treeBox()).toHaveStyle({height: `${treeBoxHeight(41, PATH_ROW_HEIGHT)}px`})
+      expect(treeBoxHeight(41, PATH_ROW_HEIGHT)).toBeGreaterThan(PATH_DROPDOWN_MAX_HEIGHT)
+      expect(screen.getByTestId('PathDropdown')).toHaveStyle({maxHeight: `${PATH_DROPDOWN_MAX_HEIGHT}px`})
+      expect(getComputedStyle(treeBox()).flexShrink).toBe('1')
+      expect(getComputedStyle(treeBox()).minHeight).toBe('0')
+    })
+
+    it('treeBoxHeight is the rows and the inset under them', () => {
+      expect(treeBoxHeight(3, 28)).toBe(88)
+      expect(treeBoxHeight(3, 44)).toBe(136)
+      expect(treeBoxHeight(0, 28)).toBe(PATH_TREE_PAD)
+    })
+  })
+
+
+  // Follow-up V (#2543): the switch's results button is a text glyph.
+  it('draws the search results button as a text glyph', async () => {
+    useStore.setState({isNavTreeVisible: true})
+    await renderBar()
+    const button = screen.getByTestId('PathDropdown-ShowList')
+    expect(button).toHaveAccessibleName('Search results')
+    expect(within(button).getByTestId('PathDropdown-TextGlyph')).toHaveTextContent('A1')
+    expect(within(button).queryByTestId('FormatListBulletedIcon')).toBeNull()
   })
 })

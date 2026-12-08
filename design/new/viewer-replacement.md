@@ -1824,8 +1824,10 @@ zero-asset **gradient studio IBL** (PMREM-prefiltered canvas gradient);
 Neutral-look **retuned lights** (`scene.js`); named **looks**
 (`src/model/looks.js` — the single source of truth: **Neutral** default +
 **Flat** legacy-style high-key) applied live by `ShareViewer.applyLook`, with a
-user-facing **Neutral / Flat** toggle in the profile menu (`ProfileControl`,
-cookie-persisted like the day/night theme); and dev-only tuning via a
+user-facing **Neutral / Flat** toggle, cookie-persisted like the day/night
+theme (in the Profile menu until #2535, 2026-12-07; since then the Display
+menu's Render section beside Render..., `Residency/LookChoice.jsx`, in both
+shells); and dev-only tuning via a
 `?feature=look` lil-gui panel (`LightingGui`) plus **SSAO ambient occlusion** +
 a bounds-fitted **contact shadow** (both off in the shipped looks). The
 construction-time constants (lights, IFC material params, env intensity) all
@@ -1839,7 +1841,8 @@ separate step.
 - **The look is on by default.** `model/lookMode.js#isLookOn` is the one
   predicate every pipeline decision reads (materials and colours in the
   loaders, lights, output colour space, IBL, tone mapping, AO, the ground
-  plane, the profile menu's Neutral/Flat toggle).
+  plane, the Display menu's Neutral/Flat choice, which with the look off is
+  not drawn, as the Profile menu's items were not before #2535).
   - Off for a session with `?feature=disableLook`.
   - Off prod-wide with `disableLook: isActive: true` in FeatureFlags.js,
     which a URL can't override.
@@ -2026,6 +2029,18 @@ patch is now inlined in the vendored `src/viewer/three/context/scene.js`
 deleted in 5d.4 once the fork `scene.js` stopped loading. Re-tuning to
 the modern pipeline edits the vendored copy directly now, not a build
 rewrite.
+
+**Antialiasing (#2525).** The look's composer drew every frame into
+single-sampled buffers, so nothing smoothed an edge, look on or off
+(`antialias: true` on the canvas never applied). Two methods now, each Off,
+At rest or Always from the Display menu, a device preference
+(`viewer/display/antialiasMode.js`): multisampling the scene into a
+separate target that is resolved and copied into the composer's input
+(`three/multisampleRenderPass.js`), and SMAA run last, after tone mapping
+and the outlines, so it smooths what the user sees, look on or off. At rest
+switches on MotionAO's rest, the same moment AO fades back in. The order of
+the composer's passes, and why the readers of its input are untouched, is
+in DESIGN.md §"Render loop & perf monitor", "Antialiasing".
 
 ---
 

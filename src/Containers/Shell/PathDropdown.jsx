@@ -7,7 +7,6 @@ import {
   AccountTree as TreeIcon,
   ArrowUpward as UpIcon,
   Close as CloseIcon,
-  FormatListBulleted as ListIcon,
 } from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
@@ -26,6 +25,7 @@ import {
   PATH_SCOPE_ELEMENT,
   hitLabel,
   hitSelection,
+  isPrefixSearch,
   pathDropdownMode,
   pathScopeOf,
   pathTreeRoot,
@@ -47,6 +47,7 @@ import {
   PATH_TREE_CARET_WIDTH_PHONE,
   PATH_TREE_INDENT,
   PATH_TREE_INDENT_PHONE,
+  PATH_TREE_PAD,
   TOUCH_TARGET,
 } from './shellLayout'
 
@@ -95,8 +96,7 @@ import {
 export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClickEvents}) {
   const isMobile = useIsMobile()
   const mode = useStore(pathDropdownMode)
-  const isTree = mode === PATH_MODE_TREE
-  const height = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
+  const maxHeight = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
   const onClose = useCallback(() => setPathMode(useStore.getState(), null), [])
   // BarDropdown already returns focus on Escape and calls plain onClose for
   // a pointer down outside; Close and accepting a row use this one.
@@ -114,9 +114,10 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
       keepOpenOn={`[${PATH_CRUMB_ATTR}]`}
       sx={{
         width: isMobile ? `calc(100vw - ${2 * BAR_INSET}px)` : PATH_DROPDOWN_WIDTH,
-        // The tree's virtualized list measures its box, so the tree gets the
-        // whole height; results shrink to fit.
-        ...(isTree ? {height} : {maxHeight: height}),
+        // Both modes fit their content up to the cap (Follow-up V, #2543):
+        // results by their own height, the tree by the box TreeBody derives
+        // from its row count, which shrinks to the cap and scrolls.
+        maxHeight,
       }}
       data-testid='PathDropdown'
     >
@@ -212,10 +213,13 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   const isModelReady = useStore((state) => state.isModelReady)
   // CadView builds the index in place at the end of a load, so the model's
   // tree and readiness are what say it changed.
+  // Prefix match (#2532): this dropdown is the new shell's, and Enter's
+  // selection (CadView#applySearchQuery) asks the same isPrefixSearch.
+  const isPrefix = isPrefixSearch()
   const hits = useMemo(
-    () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey}),
+    () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey, isPrefix}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchIndex, liveQuery, rootElement, elementTypesMap, isModelReady, searchScopeKey])
+    [searchIndex, liveQuery, rootElement, elementTypesMap, isModelReady, searchScopeKey, isPrefix])
   const filter = useMemo(() => {
     if (!isTree || liveQuery === '') {
       return null
@@ -298,7 +302,25 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
                 size={buttonSize}
                 data-testid='PathDropdown-ShowList'
               >
-                <ListIcon className='icon-share' sx={iconSx}/>
+                {/* Text, not a list icon (the owner, Follow-up V, #2543): this
+                    mode is the search for typed text and ids. Set as type at
+                    the icons' size, since the icon set's own `Abc` draws its
+                    letters in a third of its box and can't be read here. The
+                    button's label names it; the glyph is decoration. */}
+                <Box
+                  component='span'
+                  aria-hidden='true'
+                  data-testid='PathDropdown-TextGlyph'
+                  sx={{
+                    fontSize: iconSx.fontSize,
+                    fontWeight: theme.typography.fontWeightBold,
+                    lineHeight: 1,
+                    letterSpacing: '-0.03em',
+                    userSelect: 'none',
+                  }}
+                >
+                  A1
+                </Box>
               </ShellIconButton>
             </Box>
           )}
@@ -418,21 +440,30 @@ function TreeBody({
   const isStructure = navigationMode === NAV_MODE_SPATIAL
   const path = useMemo(() => findTreePath(rootElement, rootKey), [rootElement, rootKey])
 
-  // Open the root, so a rooted tree shows its children (stepping up shows
-  // where the element sat among its siblings). Only adds to the shared
-  // expansion; nothing the user opened is closed.
-  useEffect(() => {
-    if (!path) {
-      return
-    }
-    const rootId = String(path[path.length - 1].expressID)
-    const {expandedElements, setExpandedElements} = useStore.getState()
-    if (!expandedElements.includes(rootId)) {
-      setExpandedElements([...expandedElements, rootId])
-    }
-  }, [path])
+  // The tree opens expanded (Follow-up T, #2533; NavTreePanel's `isPaged`),
+  // so a rooted tree shows its children and stepping up shows where the
+  // element sat among its siblings, with nothing written to the expansion:
+  // a root the user collapsed stays collapsed. (Until Follow-up T this
+  // effect added the root to `expandedElements` on every open.)
 
   const hasTree = Boolean(model && rootElement)
+  const rowHeight = isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT
+  // The tree's rows as NavTreePanel counts them (its `onRowCount`, reported
+  // in a layout effect, so the box below is fitted before the first paint).
+  const [rowCount, setRowCount] = useState(null)
+  const isNoMatches = hasTree && query !== '' &&
+    (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))
+  const isListShown = hasTree && !isNoMatches
+  // The tree's box (Follow-up V, #2543). With the list, as tall as its rows
+  // (treeBoxHeight): derived from the count, never measured from the list,
+  // which measures this box itself. The dropdown's maxHeight caps it, and
+  // `flex-shrink` gives it what is left there, so a long tree scrolls in
+  // the box as before. Until the first count arrives, the cap (the old
+  // fixed height). Without the list (no matches, or no model yet), its text
+  // sizes it.
+  const treeHeight = !isListShown ? undefined : (rowCount === null ?
+    (isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT) :
+    treeBoxHeight(rowCount, rowHeight))
   // The hosted tree's rows (NavTreePanel's `rowLayout`, NavTreeNode's
   // HostedNavTreeNode): the mocks' indent and caret column, and the caret's
   // size (16px, the Mobile board's 20px by its 44px rows).
@@ -481,8 +512,19 @@ function TreeBody({
       {(hasTree && isStructure && path !== null && path.length > 1) && (
         <UpToParent path={path} model={model} setRootKey={setRootKey} onRootReached={onRootReached}/>
       )}
-      <Box sx={{flex: '1 1 auto', minHeight: 0, display: 'flex', px: 0.5, pb: 0.5}}>
-        {(hasTree && query !== '' && (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))) ? (
+      <Box
+        sx={{
+          flex: '0 1 auto',
+          height: treeHeight,
+          boxSizing: 'border-box',
+          minHeight: 0,
+          display: 'flex',
+          px: `${PATH_TREE_PAD}px`,
+          pb: `${PATH_TREE_PAD}px`,
+        }}
+        data-testid='PathDropdown-TreeBox'
+      >
+        {isNoMatches ? (
           <ResultsNote text={noMatchesText(query, isScoped)}/>
         ) : hasTree ? (
           <NavTreePanel
@@ -493,10 +535,14 @@ function TreeBody({
             isHosted
             // A phone's rows are touch targets (§3.4); a desktop's are the
             // mocks' one-line rows. Both are the list's item size too.
-            rowMinHeight={isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT}
+            rowMinHeight={rowHeight}
             rowLayout={rowLayout}
             navigationMode={navigationMode}
             filter={filter}
+            // The owner (Follow-up T, #2533): an outline you scroll through,
+            // expanded, paged on scroll and dropped at both ends far away.
+            isPaged
+            onRowCount={setRowCount}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>
@@ -509,6 +555,22 @@ function TreeBody({
 }
 
 
+/**
+ * The tree's box height for `rowCount` rows (Follow-up V, #2543): the rows
+ * at the list's own item size, and the inset under them (the box is
+ * border-box, so its padding is inside this). The rest of the dropdown
+ * (field, tabs, "Up to parent") sizes itself, and the dropdown's maxHeight
+ * caps the sum, so neither the cap nor the chrome is part of this.
+ *
+ * @param {number} rowCount Rows the list holds, its whole length
+ * @param {number} rowHeight Each row's height, px (the list's item size)
+ * @return {number} px
+ */
+export function treeBoxHeight(rowCount, rowHeight) {
+  return (rowCount * rowHeight) + PATH_TREE_PAD
+}
+
+
 // The weight of the chosen Structure / Type tab (the design system's medium).
 const WEIGHT_MEDIUM = 500
 
@@ -517,8 +579,10 @@ const WEIGHT_MEDIUM = 500
 // the element's scope the results list keeps the hits under the element,
 // and a search's Enter selects those same hits in the scene, the element
 // written as the query's scope (`&in=`; CadView#applySearchQuery, #2519).
-// #1658 (search-320) owns the rest of scoped search: a scope chosen in the
-// tree or by the assistant, several scopes, results grouped by them.
+// Matching is by prefix (#2532, isPrefixSearch): a name, a word of it or a
+// type matches from its first letters, an id only whole. #1658 (search-320)
+// owns the rest of scoped search: a scope chosen in the tree or by the
+// assistant, several scopes, results grouped by them.
 export const PLACEHOLDER_MODEL = 'Search in this model'
 export const PLACEHOLDER_ELEMENT = 'Search in this element'
 
@@ -590,8 +654,8 @@ export function UpToParent({path, model, setRootKey, onRootReached}) {
       sx={{
         'flex': '0 0 auto',
         'height': isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT,
-        'mx': 0.5,
-        'mt': 0.5,
+        'mx': `${PATH_TREE_PAD}px`,
+        'mt': `${PATH_TREE_PAD}px`,
         'pl': 0,
         'pr': 1,
         'gap': 1,
@@ -646,9 +710,12 @@ function ResultsBody({query, hits, isScoped, selectWithShiftClickEvents}) {
   const selectedElements = useStore((state) => state.selectedElements)
   const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
   const selectedSolidExpressId = useStore((state) => state.selectedSolidExpressId)
+  const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
   const isHitSelected = useMemo(
-    () => hitSelection({selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId}),
-    [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId])
+    () => hitSelection({
+      selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows,
+    }),
+    [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows])
 
   if (query === '') {
     return <ResultsNote text={RESULTS_HINT}/>
@@ -705,8 +772,9 @@ function ResultsBody({query, hits, isScoped, selectWithShiftClickEvents}) {
 
 
 // The list's words (Follow-up Q, #2522): results are live, so nothing asks
-// for Enter before there is something to take.
-export const RESULTS_HINT = 'Type a name, type or ID.'
+// for Enter before there is something to take. Names and types match from
+// their start (#2532); an id only whole.
+export const RESULTS_HINT = 'Type the start of a name or type, or an ID.'
 
 
 /**

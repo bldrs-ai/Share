@@ -36,6 +36,10 @@ export function ifcModelState() {
   return {
     isFirstMeshShown: false,
     loadReportLines: [],
+    // The JS Heap line's two samples in exact bytes, `{startBytes,
+    // endBytes}`, beside the lines that print them in MiB, for the load
+    // report card's bytes toggle (loadProgress.js#finishReport, #2550).
+    loadReportHeap: null,
     currentLoadLine: null,
     loadResult: null,
     isModelReady: false,
@@ -110,6 +114,11 @@ export function propertiesModelState() {
  * rows showed in the returned model's tree, and the returned model's own
  * were gone.
  *
+ * `collapsedElements` and `collapsedTypes` are the new shell's (Follow-up
+ * T, #2533): its tree opens expanded, so what it keeps is what the user
+ * closed, beside the ids they opened, which keep their meaning for the old
+ * shell's tree (store/NavTreeSlice.js says how the two combine).
+ *
  * @return {object} fresh defaults
  */
 export function navTreeModelState() {
@@ -118,6 +127,8 @@ export function navTreeModelState() {
     defaultExpandedTypes: [],
     expandedElements: [],
     expandedTypes: [],
+    collapsedElements: [],
+    collapsedTypes: [],
     transientTreeNodes: {},
   }
 }
@@ -180,6 +191,7 @@ export function selectionModelState() {
     selectedRootGeometryId: null,
     selectedOccurrencePath: null,
     selectedSolidExpressId: null,
+    selectedOccurrenceRows: null,
   }
 }
 

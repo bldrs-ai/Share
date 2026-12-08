@@ -602,6 +602,47 @@ describe('CadView', () => {
   })
 
 
+  // #2531: a STEP multi-selection that carries its occurrences (a scoped
+  // search's hits, a shift-click) resolves the scene highlight from exactly
+  // those, not from every tree node sharing their ids, and the funnel keeps
+  // them in the store for every other reader. Break-it: drop `rows` from the
+  // funnel's selectedOccurrences call, and the twin's instance lights too.
+  it('resolves a multi-selection\'s scene highlight from the occurrences it carries', async () => {
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => result.current.setModelPath({filepath: `/index.ifc`}))
+    const {unmount} = render(<ShareMock><CadView installPrefix='' appPrefix='' pathPrefix=''/></ShareMock>)
+    await actAsyncFlush()
+    await waitFor(() => screen.getByTestId(aboutControlTestId))
+    // A nut (30) under two copies (20, 21) of a bracket: one id, two
+    // occurrences, instance 7 under 20 and 8 under 21.
+    /* eslint-disable no-magic-numbers */
+    const nut = (parent) => ({expressID: 30, occurrencePath: [parent, 30], children: []})
+    const step = {expressID: 1, occurrencePath: [], children: [
+      {expressID: 20, occurrencePath: [20], children: [nut(20)]},
+      {expressID: 21, occurrencePath: [21], children: [nut(21)]},
+    ]}
+    const instancesByPath = {'20/30': [7], '21/30': [8]}
+    const shareViewer = result.current.viewer
+    const held = shareViewer.getInstanceIdsForOccurrencePath
+    shareViewer.getInstanceIdsForOccurrencePath = (modelId, path) => instancesByPath[path.join('/')] ?? []
+    await act(() => result.current.setRootElement(step))
+    const funnel = getSelectionFunnel()
+    const rows = [{nodeId: 30, occurrencePath: [21, 30], solidExpressId: null}]
+    await act(() => funnel([30], false, [], null, null, null, false, {occurrenceRows: rows}))
+    expect(result.current.selectedInstanceIds).toEqual([8])
+    expect(result.current.selectedOccurrenceRows).toEqual(rows)
+    // Without rows, ids are resolved over the whole tree (both), as before,
+    // and the rows are cleared.
+    await act(() => funnel([30], false))
+    expect([...result.current.selectedInstanceIds].sort()).toEqual([7, 8])
+    expect(result.current.selectedOccurrenceRows).toBeNull()
+    /* eslint-enable no-magic-numbers */
+    shareViewer.getInstanceIdsForOccurrencePath = held
+    unmount()
+    await actAsyncFlush()
+  })
+
+
   // Codex review on #1946: the gate was read once at mount, but CadView stays
   // mounted across navigation. The hook must follow the URL both ways.
   it('installs the Assist dev hook while ?feature=assist is in the URL, without a remount', async () => {

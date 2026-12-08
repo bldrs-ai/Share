@@ -219,9 +219,9 @@ export function applyMotionResidencyOverrides(driver, overrides) {
  * grid is an engine read the menu makes later, so the gate is whether it
  * offers one as far as is known (gridMode.js#modelOffersGrid). On a GLB
  * cache hit, which has no engine, and on a gridless model once its read has
- * answered, `grid` resolves to its default (on) whatever the stack says, so
- * no `grid=0` is written for a switch the menu doesn't show; nothing is
- * drawn there either way.
+ * answered, `grid` resolves to its default (off) whatever the stack says, so
+ * no `grid=1` is written for a switch the menu doesn't show; nothing is
+ * drawn there.
  *
  * @param {object} model BatchedMesh or Group, may be null
  * @param {Array<{scope: object, appearance: object}>} overrides

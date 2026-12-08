@@ -122,6 +122,40 @@ describe('store/modelProjection', () => {
     expect(useStore.getState().transientTreeNodes).toEqual(inA)
   })
 
+  // Follow-up T (#2533): the new shell's tree opens expanded, and what the
+  // user closed in it is one model's ids. Red with `collapsedElements` out
+  // of modelStateFields.js#navTreeModelState.
+  it('keeps each model\'s collapsed tree nodes: a return shows A\'s again, B starts expanded', () => {
+    const a = session('A')
+    const b = session('B')
+    bindSession(a)
+    useStore.getState().setCollapsedElements(['154'])
+    useStore.getState().setCollapsedTypes(['IFCWALL'])
+    bindSession(b)
+    expect(useStore.getState().collapsedElements).toEqual([])
+    expect(useStore.getState().collapsedTypes).toEqual([])
+    bindSession(a)
+    expect(useStore.getState().collapsedElements).toEqual(['154'])
+    expect(useStore.getState().collapsedTypes).toEqual(['IFCWALL'])
+  })
+
+  // #2531: a multi-selection's own occurrences are part of the model's
+  // selection, so a return to a kept model shows the same copies selected,
+  // and its hide, isolate and `#sel:` act on them. Red with
+  // `selectedOccurrenceRows` out of modelStateFields.js#selectionModelState.
+  it('keeps each model\'s multi-selection occurrences: a return shows A\'s again, B has none', () => {
+    const a = session('A')
+    const b = session('B')
+    // eslint-disable-next-line no-magic-numbers
+    const rows = [{nodeId: 30, occurrencePath: [21, 30], solidExpressId: null}]
+    bindSession(a)
+    useStore.getState().setSelectedOccurrenceRows(rows)
+    bindSession(b)
+    expect(useStore.getState().selectedOccurrenceRows).toBeNull()
+    bindSession(a)
+    expect(useStore.getState().selectedOccurrenceRows).toEqual(rows)
+  })
+
   // §4.5, "the left session keeps its state": red with the reset or the bind
   // written through the wrapped setter while A is still `bound`.
   it('leaves the left session\'s state as it was, at an unbind and at the next bind', () => {

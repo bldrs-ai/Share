@@ -22,6 +22,7 @@ import IconButton from '@mui/material/IconButton'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Tooltip from '@mui/material/Tooltip'
+import {useTheme} from '@mui/material/styles'
 import {
   Close as CloseIcon,
   Home as HomeIcon,
@@ -37,8 +38,9 @@ import useStore from '../../store/useStore'
 import useAppsRail from '../Apps/useAppsRail'
 import {ROW_PITCH} from '../../Containers/layoutConstants'
 import {appsMode, appsViewCubeInset} from '../../Containers/Shell/appsState'
-import {appsDrawerWidthOf} from '../../Containers/Shell/shellLayout'
+import {SHELL_MOTION_MS, appsDrawerWidthOf} from '../../Containers/Shell/shellLayout'
 import useShell2 from '../../Containers/Shell/useShell2'
+import {MARGIN_PX, WIDGET_SIZE_PX, viewCubePlacement} from './viewCubePlacement'
 import debug from '../../utils/debug'
 import {noteUserCamera} from '../../viewer/three/renderDemand'
 
@@ -82,6 +84,11 @@ export default function ViewCube() {
   // I"), so its share is its real width, not the old drawer's.
   const shell2AppsInset = useStore((state) => appsViewCubeInset(appsMode(state, false), appsDrawerWidthOf(state)))
   const {isVisible: isAppsRailVisible} = useAppsRail()
+  // The new shell's open view menu (the Cut or Display card, a phone's
+  // sheet), measured where it is drawn (Containers/Shell/viewMenuEdge.js);
+  // always null in the old shell, whose Display popover is unchanged.
+  const viewMenuEdge = useStore((state) => (isShell2 ? state.viewMenuEdge : null))
+  const theme = useTheme()
   // On mobile the drawers are bottom sheets, so they don't push the widget aside.
   const isMobile = useIsMobile()
 
@@ -405,20 +412,37 @@ export default function ViewCube() {
   // The right drawer is shared by Notes, Properties and Bot; this is the same
   // visibility predicate as NotesAndPropertiesDrawer's isDrawerVisible.
   const isRightDrawerVisible = isNotesVisible || isPropertiesVisible || (isBotEnabled && isBotVisible)
-  const drawerInset = isMobile ? 0 :
+  const drawerInset =
     (isRightDrawerVisible ? rightDrawerWidth : 0) +
     (isShell2 ? shell2AppsInset : (isAppsVisible ? appsDrawerWidth : 0)) +
     // The workspace Apps bar (#1993) is a ROW_PITCH column on the right
     // border; this widget is positioned against the full-width viewer
     // container at zIndex 100, so without this it covers the bar's cells.
     (isAppsRailVisible ? ROW_PITCH : 0)
-  const rightInset = MARGIN_PX + drawerInset
+  // One rule for the drawers and the open view menu (viewCubePlacement.js).
+  const placement = viewCubePlacement({
+    position,
+    isMobile,
+    drawerInset,
+    menuEdge: viewMenuEdge,
+    viewportHeight: window.innerHeight,
+  })
+  // The new shell moves it as its card and drawers move (interface-shell.md
+  // §3.2: SHELL_MOTION_MS on the theme's easeInOut, none under reduced
+  // motion); the old shell keeps its own slide.
+  const motionSx = isShell2 ? {
+    'transition': theme.transitions.create(['right', 'bottom'], {
+      duration: SHELL_MOTION_MS,
+      easing: theme.transitions.easing.easeInOut,
+    }),
+    '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
+  } : {transition: 'right 0.2s ease'}
 
   return (
     <Box
       sx={{
         'position': 'absolute',
-        ...anchorSx(position, rightInset),
+        ...anchorSx(position, placement),
         'width': `${WIDGET_SIZE_PX}px`,
         'height': `${WIDGET_SIZE_PX}px`,
         'display': 'grid',
@@ -427,7 +451,10 @@ export default function ViewCube() {
         'placeItems': 'center',
         'zIndex': 100,
         'pointerEvents': 'none',
-        'transition': 'right 0.2s ease',
+        ...motionSx,
+        // No room beside the open view menu (a phone's full-height sheet):
+        // hidden, which also takes its buttons out of the tab order.
+        'visibility': placement.isHidden ? 'hidden' : 'visible',
         '& > *': {pointerEvents: 'auto'},
       }}
       data-testid='view-cube'
@@ -738,9 +765,6 @@ const CUBE_FACES = [
 ]
 
 const CUBE_SIZE_PX = 96
-const WIDGET_SIZE_PX = 200
-const VERTICAL_INSET_PX = 80 // top/bottom offset, clear of the toolbars
-const MARGIN_PX = 20
 const NEAR_PLANE = 0.1
 const FAR_PLANE = 100
 const ORBIT_STEP_RAD = Math.PI / 2 // 90 degrees
@@ -778,17 +802,19 @@ const POSITION_OPTIONS = [
 
 /**
  * Absolute-position styles for the chosen corner.  Right-anchored positions
- * respect the drawer inset; the centered position is centered horizontally.
+ * respect the drawer and view-menu inset, bottom-anchored ones a phone's
+ * view-menu sheet; the centered position is centered horizontally.
  *
  * @param {string} position One of the POSITION_OPTIONS keys
- * @param {number} rightInset Right offset in px (accounts for open drawers)
+ * @param {{right: number, top: number, bottom: number}} placement Offsets in
+ *   px (viewCubePlacement.js)
  * @return {object} sx position fragment
  */
-function anchorSx(position, rightInset) {
-  const top = `${VERTICAL_INSET_PX}px`
-  const bottom = `${VERTICAL_INSET_PX}px`
+function anchorSx(position, placement) {
+  const top = `${placement.top}px`
+  const bottom = `${placement.bottom}px`
   const left = `${MARGIN_PX}px`
-  const right = `${rightInset}px`
+  const right = `${placement.right}px`
   switch (position) {
     case 'upper-left': return {top, left}
     case 'upper-center': return {top, left: '50%', transform: 'translateX(-50%)'}

@@ -704,21 +704,34 @@ describe('ResidencyControl grid section', () => {
     })
   })
 
-  it('reads the engine once the model is ready and the page idle, and draws the grid, on by default', async () => {
+  // #2535: off by default. The read still runs (it is what offers the
+  // switch); the lines are not built.
+  it('reads the engine once the model is ready and the page idle, and draws nothing, off by default', async () => {
     const model = gridModel()
     const {getByTestId, viewer} = await renderGrid(model)
     await settleFetch()
     expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
-    // Drawn with the menu never opened: one segment per axis, two points each.
-    expect(gridOverlayIn(viewer.scene).geometry.attributes.position.count).toBe(4)
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
     fireEvent.click(getByTestId('control-button-residency'))
-    expect(getByTestId('grid-toggle').querySelector('input').checked).toBe(true)
+    const toggle = getByTestId('grid-toggle').querySelector('input')
+    expect(toggle.disabled).toBe(false)
+    expect(toggle.checked).toBe(false)
     // The default writes nothing.
     await settleLink()
     expect(window.location.hash).not.toContain('grid')
   })
 
+  it('puts Grid first in the menu, before Color', async () => {
+    const {getByTestId} = await renderGrid(gridModel())
+    await settleFetch()
+    fireEvent.click(getByTestId('control-button-residency'))
+    const grid = getByTestId('grid-toggle')
+    const color = getByTestId('color-mode-group')
+    expect(grid.compareDocumentPosition(color) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('takes the grid out of the scene when the model is switched (the control remounts per model)', async () => {
+    window.location.hash = '#d:grid=1'
     const {viewer} = await renderGrid(gridModel())
     await settleFetch()
     const overlay = gridOverlayIn(viewer.scene)
@@ -754,22 +767,23 @@ describe('ResidencyControl grid section', () => {
     expect(getByTestId('grid-toggle').querySelector('input').disabled).toBe(false)
   })
 
-  it('turns the grid off, out of the scene and into the link as grid=0, and back on', async () => {
+  it('turns the grid on, into the scene and into the link as grid=1, and back off', async () => {
     const {getByTestId, viewer} = await renderGrid(gridModel())
     await settleFetch()
-    expect(gridOverlayIn(viewer.scene)).toBeDefined()
-    fireEvent.click(getByTestId('control-button-residency'))
-    fireEvent.click(getByTestId('grid-toggle').querySelector('input'))
-    await settleFetch()
     expect(gridOverlayIn(viewer.scene)).toBeUndefined()
-    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(false)
-    await settleLink()
-    expect(window.location.hash).toContain('grid=0')
-
+    fireEvent.click(getByTestId('control-button-residency'))
     fireEvent.click(getByTestId('grid-toggle').querySelector('input'))
     await settleFetch()
     const overlay = gridOverlayIn(viewer.scene)
     expect(overlay.parent).toBe(viewer.scene)
+    expect(overlay.geometry.attributes.position.count).toBe(4)
+    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(true)
+    await settleLink()
+    expect(window.location.hash).toContain('grid=1')
+
+    fireEvent.click(getByTestId('grid-toggle').querySelector('input'))
+    await settleFetch()
+    expect(gridOverlayIn(viewer.scene)).toBeUndefined()
     await settleLink()
     expect(window.location.hash).not.toContain('grid')
   })
@@ -784,31 +798,68 @@ describe('ResidencyControl grid section', () => {
     expect(getByTestId('grid-toggle').querySelector('input').checked).toBe(false)
   })
 
-  it('still opens a grid=1 link from before the flip with the grid on', async () => {
+  it('opens a #d:grid=1 link with the grid drawn and the switch on, the menu never opened', async () => {
     window.location.hash = '#d:grid=1'
-    const {viewer} = await renderGrid(gridModel())
+    const {getByTestId, viewer} = await renderGrid(gridModel())
     await settleFetch()
-    expect(gridOverlayIn(viewer.scene)).toBeDefined()
+    expect(gridOverlayIn(viewer.scene).geometry.attributes.position.count).toBe(4)
+    fireEvent.click(getByTestId('control-button-residency'))
+    expect(getByTestId('grid-toggle').querySelector('input').checked).toBe(true)
   })
 
   it('on a model whose file has no grid: no switch, nothing drawn, no term, not lit', async () => {
-    window.location.hash = '#d:grid=0'
+    window.location.hash = '#d:grid=1'
     const model = gridModel([])
     const {getByTestId, queryByTestId, viewer} = await renderGrid(model)
     await settleFetch()
-    // Off by the link, so nothing reads until the menu opens.
-    expect(model.engine.gridAxes).not.toHaveBeenCalled()
+    expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
     fireEvent.click(getByTestId('control-button-residency'))
     await settleFetch()
     expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
     expect(queryByTestId('grid-toggle')).toBeNull()
     expect(gridOverlayIn(viewer.scene)).toBeUndefined()
-    // The stack still holds the link's grid=0; the resolved appearance, which
+    // The stack still holds the link's grid=1; the resolved appearance, which
     // lights the button and writes the link, is back at the default.
     // (The double's color choice lights the button on its own, so the
     // button's state isn't the witness here.)
-    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(false)
-    expect(resolvedAppearance(model, Object.values(useStore.getState().displayOverrides)).grid).toBe(true)
+    expect(useStore.getState().displayOverrides.model.appearance.grid).toBe(true)
+    expect(resolvedAppearance(model, Object.values(useStore.getState().displayOverrides)).grid).toBe(false)
+  })
+
+  // The one restore step for `#d:`'s model axes (CLAUDE.md; model-display-
+  // controls.md §6.5): ResidencyControl reads the link as the store's model
+  // changes, so a load (a new model object) and a return to a kept model
+  // (the store's model set back to the kept object, open-t200 slice 3b) go
+  // through the same read and show the same grid for the same link.
+  describe.each([
+    ['#d:grid=1', 4],
+    ['#d:grid=0', undefined],
+    ['', undefined],
+  ])('the link %p gives a load and a return the same grid', (hash, points) => {
+    it('on a load and on a return to the kept model', async () => {
+      window.location.hash = hash
+      const kept = gridModel()
+      const {viewer} = await renderGrid(kept)
+      await settleFetch()
+      const onLoad = gridOverlayIn(viewer.scene)?.geometry.attributes.position.count
+      expect(onLoad).toBe(points)
+
+      // Away to another model, then back to the kept one, with the link as
+      // the return's URL carries it.
+      await act(() => {
+        useStore.getState().resetDisplayOverrides()
+        useStore.getState().setModel(gridModel([]))
+      })
+      await settleFetch()
+      expect(gridOverlayIn(viewer.scene)).toBeUndefined()
+      window.location.hash = hash
+      await act(() => {
+        useStore.getState().resetDisplayOverrides()
+        useStore.getState().setModel(kept)
+      })
+      await settleFetch()
+      expect(gridOverlayIn(viewer.scene)?.geometry.attributes.position.count).toBe(onLoad)
+    })
   })
 
   it('a failed read costs the grid and nothing else', async () => {

@@ -101,5 +101,21 @@ export function selectionRootKey(state) {
   }
   const anchors = state.selectedAnchorIds
   const ids = (anchors && anchors.length > 0) ? anchors : state.selectedElements
-  return (ids && ids.length > 0) ? String(ids[ids.length - 1]) : null
+  if (!ids || ids.length === 0) {
+    return null
+  }
+  const last = String(ids[ids.length - 1])
+  // A multi-selection that carries its occurrences (#2531): the last
+  // anchor's own occurrence, as its id alone names the first node in display
+  // order that has it, which for a reused part can be the twin under another
+  // parent.
+  const rows = state.selectedOccurrenceRows
+  if (Array.isArray(rows)) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (String(rows[i].nodeId) === last) {
+        return `${OCCURRENCE_KEY_PREFIX}${occurrencePathKey(rows[i].occurrencePath)}`
+      }
+    }
+  }
+  return last
 }

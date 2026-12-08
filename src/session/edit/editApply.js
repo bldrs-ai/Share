@@ -31,8 +31,8 @@ import {isGlobalId} from './globalId'
  *     lookup covers every element that ref could name and found none, or
  *     found the element deleted;
  *   - `{status: 'unknown', reason}`: the lookup cannot tell (unavailable,
- *     ambiguous, or not covering the elements), as on a cache-hit load whose
- *     spatial tree carries no GlobalId (§5.1).
+ *     ambiguous, or not covering the elements), as over a spatial tree
+ *     whose nodes do not all carry a GlobalId (§5.1).
  *   Any other answer is read as unknown. Not naming anything is an answer,
  *   not a throw: a throw is a broken resolver, and fail-stops.
  *
@@ -170,12 +170,14 @@ export function makeEditRefResolver(lookups) {
  * - **A GlobalId two elements share** — a real defect of some exporters — is
  *   unknown rather than resolved to either.
  * - **A miss is absent only when the tree covers the model:** every node
- *   carries a GlobalId. On a cache-hit load the tree comes from
- *   `BLDRS_spatial_tree`, whose nodes carry none
- *   (`engine/bldrsSpatialTree.js#serializeNode`), so every lookup there is
- *   unknown: the index cannot see the source elements, and treating its
+ *   carries a GlobalId. A cache-hit load's tree comes from
+ *   `BLDRS_spatial_tree`, which keeps GlobalId since artifact schema 0.27.0
+ *   (`engine/bldrsSpatialTree.js#serializeNode`, #2347), so it covers as a
+ *   fresh parse's does. A tree that lacks them (a GLB opened as a file
+ *   that an older build wrote, a node with a malformed id) answers unknown:
+ *   the index cannot see the source elements there, and treating its
  *   silence as absence would let a create overwrite one (review of #2346,
- *   round 5). model-edit.md §5.1 has the finding and the proposed fix.
+ *   round 5). model-edit.md §5.1.
  *   "Covers" means the spatial tree: an element outside it (an opening, a
  *   type) is not seen either; L2's lookup has to close that gap.
  *
@@ -209,7 +211,7 @@ export function ifcGlobalIdIndex(rootElement) {
     if (!ids) {
       return covers ?
         {status: RefStatus.ABSENT, reason: 'no element with this GlobalId in the loaded model'} :
-        {status: RefStatus.UNKNOWN, reason: 'this model\'s spatial tree carries no GlobalIds (a cache-hit load?)'}
+        {status: RefStatus.UNKNOWN, reason: 'not every element of this model\'s spatial tree carries a GlobalId'}
     }
     if (ids.length > 1) {
       return {status: RefStatus.UNKNOWN, reason: `GlobalId is not unique in this model (expressIDs ${ids.join(', ')})`}

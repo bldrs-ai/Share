@@ -84,6 +84,24 @@ export default function HideToggleButton({elementId, occurrencePath = null, geom
     }
   }
 
+  // While an isolation is on, every row but the isolated one drew an eye the
+  // click could not reach (pointer events were off): an inert control that
+  // looked live. Draw nothing there instead. Hiding inside an isolation is a
+  // separate feature (#2546). Only what is drawn changes: a row hidden before
+  // the isolation keeps its store state and shows its crossed eye again when
+  // the isolation ends. A spacer of the eye's own box (Styles.jsx's
+  // `.icon-nav-eye`, 12px wide; the icon is 20px tall) stands in, so the
+  // label does not shift or re-wrap as isolation comes and goes.
+  if (isTempIsolationModeOn && !isIsolated) {
+    return (
+      <span
+        aria-hidden='true'
+        data-testid='hide-icon-spacer'
+        style={{display: 'inline-block', width: '12px', height: '20px'}}
+      />
+    )
+  }
+
   const iconStyle = {
     float: 'right',
     marginTop: '2px',
@@ -91,11 +109,10 @@ export default function HideToggleButton({elementId, occurrencePath = null, geom
     opacity: 0.3,
   }
   if (isTempIsolationModeOn) {
+    // The isolated row's glasses: a status mark, not a control.
     iconStyle.pointerEvents = 'none'
-    if (isIsolated) {
-      iconStyle.opacity = 1
-      iconStyle.width = '27px'
-    }
+    iconStyle.opacity = 1
+    iconStyle.width = '27px'
   }
 
   if (isIsolated) {

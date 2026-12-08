@@ -327,8 +327,9 @@ above that joins on them, are the main-thread ones. The tree's
   selection's ids straight to the geometry reached nothing. One resolver,
   `occurrencePaths.selectedOccurrences`, turns a selection into occurrences:
   the funnel's exact `selectedOccurrencePath` for a single selection, the
-  anchor rows looked up in the tree for a multi-selection (every duplicate of
-  a reused sub-assembly, which share NAUO ids). Its consumers:
+  multi-selection's own occurrence rows when it carries them (below, #2531),
+  and otherwise the anchor rows looked up in the tree (every duplicate of a
+  reused sub-assembly, which share NAUO ids). Its consumers:
   - **Isolate** (`IfcIsolator.isolateOccurrences`) shows just those
     occurrences' instances — `isolatedInstanceIds` on the batched mask,
     `includeInstances` on the merged subset (the converse of the hide's
@@ -351,12 +352,44 @@ above that joins on them, are the main-thread ones. The tree's
 - **Multi-selection in the permalink.** The path carries one element, so a
   shared multi-selection reopened with only its first highlighted. A
   `#sel:<ref>,<ref>…` token (`Containers/selectionHash.js`) now lists every
-  selected row in the `#d:` ref vocabulary — `e<id>` for IFC and STEP rows,
-  `n<name path>` for scene-graph formats — written by `SelectionHashWriter`
-  for two or more rows and restored by `CadView#onViewer` after the
-  hide / isolate terms. The path keeps the first row; the location watcher
-  leaves the selection alone while `#sel:` is present, since re-selecting the
-  path's element would collapse the multi-selection.
+  selected row in the `#d:` ref vocabulary — `e<id>` for IFC, `o<path>` for
+  each STEP occurrence a multi-selection carries (below), `e<id>` for a STEP
+  anchor without one (a root product), `n<name path>` for scene-graph
+  formats — written by `SelectionHashWriter` for two or more rows (or one
+  occurrence the path doesn't name) and restored by the one view-terms step
+  after the hide / isolate terms. Links written before #2531 with `e` refs
+  for STEP rows still open, by id. The path keeps the first row; the
+  location watcher leaves the selection alone while `#sel:` is present, since
+  re-selecting the path's element would collapse the multi-selection.
+- **A multi-selection carries its occurrences (#2531).** A reused part has
+  one id at several paths, so a multi-selection held as ids lit, hid and
+  linked every copy: a scoped search's Enter selected the part's twin outside
+  the scope, and a shift-click on a second copy read the id as selected and
+  removed it. The store now holds `selectedOccurrenceRows`
+  (`NavTreeSlice#setSelectedOccurrenceRows`, a per-model field in
+  `session/modelStateFields.js#selectionModelState`), the multi-selection
+  twin of `selectedOccurrencePath`: rows `{nodeId, occurrencePath,
+  solidExpressId}`, set only by the funnel. `selectItemsInScene` takes them
+  as the named option `{occurrenceRows}`; when present they are all of the
+  selection's pathful occurrences, and an anchor without a row is pathless
+  (a root product, still resolved by `rootLevelSelectionForAnchors`) or IFC.
+  Null means "resolve the ids through the tree", as before, which IFC, scene
+  graphs and every plain click keep. Who hands rows over: a scoped search
+  (`pathDropdownState.js#searchSelection`; the model's scope gives none,
+  since resolving its ids by tree is the same set), a NavTree shift-click and
+  a scene shift-pick (`selection.js#elementSelection` toggles the clicked
+  occurrence; a selection without rows first becomes the rows it lights), a
+  `#sel:o…` link (`selectionHash.js#resolveSelection`), and the
+  assistant's `view.select` with `o` refs. Who reads them: the highlight
+  (`selectedOccurrences`), the NavTree rows in both trees and the path
+  dropdown's list (`occurrencePaths.js#isNodeInOccurrenceRows`), the element
+  crumb's scope (`treeRoot.js#selectionRootKey`), Hide and Isolate
+  (`IfcIsolator#_selectionOccurrences`), the `#sel:` link and the assistant's
+  selection reads. A resume of a kept model gets them back with the rest of
+  its selection. E2E: `src/Containers/Shell/PathSearch.occurrences.spec.ts`
+  (scoped search, Enter and a cold `?q=…&in=…` link) and
+  `src/Components/NavTree/navTreeOccurrenceMultiSelect.spec.ts` (shift-clicks,
+  the link reopened, Hide).
 
 ### Remaining (follow-up)
 
@@ -634,5 +667,7 @@ above that joins on them, are the main-thread ones. The tree's
 
 Each step degrades gracefully to today's type-level behavior when no occurrence
 path is present (IFC, single-occurrence parts). A **shift-click**
-multi-selection is keyed by rows rather than by occurrence path, so a row
-of a reused sub-assembly selects every duplicate of it (they share its id).
+multi-selection carries the occurrences it was made of (#2531, above), so a
+shift-click on one copy of a reused sub-assembly adds or removes that copy
+only. A source that names no occurrence (an `e` ref in an old link, the
+assistant's `e` targets) still selects every duplicate of the id.

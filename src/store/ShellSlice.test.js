@@ -239,4 +239,21 @@ describe('store/ShellSlice', () => {
       expect(store.getState().peekBars).toEqual({top: false, bottom: false})
     })
   })
+
+
+  describe('the view menu\'s edge (Follow-up U)', () => {
+    it('starts null, takes an edge, keeps the object for an equal one, and clears', () => {
+      const store = makeStore()
+      expect(store.getState().viewMenuEdge).toBeNull()
+      store.getState().setViewMenuEdge({fromRight: 300, fromBottom: 400})
+      const edge = store.getState().viewMenuEdge
+      expect(edge).toEqual({fromRight: 300, fromBottom: 400})
+      store.getState().setViewMenuEdge({fromRight: 300, fromBottom: 400})
+      expect(store.getState().viewMenuEdge).toBe(edge)
+      store.getState().setViewMenuEdge({fromRight: 320, fromBottom: 400})
+      expect(store.getState().viewMenuEdge).toEqual({fromRight: 320, fromBottom: 400})
+      store.getState().setViewMenuEdge(null)
+      expect(store.getState().viewMenuEdge).toBeNull()
+    })
+  })
 })

@@ -37,16 +37,26 @@ import {isLookOn} from '../../model/lookMode'
 import {setRenderPanelShown} from '../../viewer/debugPanels'
 import {noteUserDisplayChange} from '../Share/viewLink'
 import {readModelDisplayHash} from './displayHash'
+import LookChoice from './LookChoice'
 import {useGridAxes, useGridOverlay} from './useGridOverlay'
 import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
 import {remountKeyOf} from '../remountKey'
+import {useIsMobile} from '../Hooks'
+import {antialiasingOffReason, getAntialiasing, setAntialiasing} from '../../viewer/display/antialiasMode'
+import AntialiasingSection from './AntialiasingSection'
 
 
 /**
  * ResidencyControl — the model-display popover behind the "eyeball" button.
  *
- * Three sections today, all scoped to the whole model, in the order they
- * render:
+ * Sections, all scoped to the whole model, in the order they render:
+ *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
+ *     off by default (#2535). First, the owner's order (#2535: the new
+ *     shell's card puts its View cube switch above it, so Grid is second
+ *     there). Shown only for a model whose engine has at least one grid axis
+ *     to draw, read from the engine once the model is ready and the page
+ *     idle (or at once when the menu opens); a GLB cache hit has no engine
+ *     and offers none (viewer/display/gridMode.js).
  *   - **Shading** (view-140 S4) — Shaded vs Wireframe. Gated on
  *     `displayControls`, which is default-on; the gate stays because S5's
  *     scoped controls land behind it. First because it's the coarsest choice:
@@ -58,11 +68,6 @@ import {remountKeyOf} from '../remountKey'
  *   - **Residency** (B2 / #1613) — a slider (100% = whole model … 0% = fully
  *     evicted) plus the priority metric that orders what survives in between.
  *     Doubles as the instrumentation surface for picking a default policy.
- *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
- *     on by default. Shown only for a model whose engine has at least one
- *     grid axis to draw, read from the engine once the model is ready and the
- *     page idle (or at once when the menu opens); a GLB cache hit has no
- *     engine and offers none (viewer/display/gridMode.js).
  *   - **While moving** (B3; on by default, `?feature=disableMotionResidency`
  *     hides it and builds no driver) — the same slider and metric for while
  *     the camera moves, plus Auto (on by default), which picks the percent
@@ -70,6 +75,15 @@ import {remountKeyOf} from '../remountKey'
  *     above becomes the at-rest setting and keeps its default and behaviour;
  *     the camera coming to rest always restores it. Shown only where the
  *     Residency section is, since it drives the same controller.
+ *   - **Antialiasing** (#2525) — Multisampling and Edge smoothing, each Off,
+ *     At rest or Always. Unlike the sections above it is a DEVICE preference
+ *     (viewer/display/antialiasMode.js), kept in a cookie and never in
+ *     `#d:`, so it is held here in component state rather than in the
+ *     override stack. Shown for every model a viewer shows, so the menu is
+ *     offered for every loaded model.
+ *   - **Render** (last; with the §6e look on) — Neutral vs Flat (LookChoice.jsx,
+ *     #2535: moved here from the Profile menu), then Render..., the look
+ *     panel.
  *
  * One popover with sections rather than a button each: they answer adjacent
  * questions ("how does it look" / "how much of it do I see") and the bottom
@@ -172,17 +186,20 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
   // S7 landing; the gate is kept for S5's scoped controls). Whole-model scope.
   const showShading = isFeatureEnabled('displayControls') && modelHasShadingChoice(model)
 
-  // Grid section (Share#2421): on by default, so read from the engine after
-  // every IFC load, once the model is ready and the page idle (useGridAxes),
-  // never on the load's path; at once if the menu opens first. Both hooks run
-  // before the early return below, so the grid draws with the menu closed.
+  // Grid section (Share#2421): off by default since #2535, but still read
+  // from the engine after every IFC load, since the read says whether there
+  // is a switch to offer; once the model is ready and the page idle
+  // (useGridAxes), never on the load's path; at once if the menu opens
+  // first. The lines are built only while it is on (useGridOverlay). Both
+  // hooks run before the early return below, so a link's `grid=1` draws with
+  // the menu closed.
   const theme = useTheme()
   const isModelReady = useStore((state) => state.isModelReady)
   const gridOn = appearance.grid
   // "Now" is the menu's being open: the Popover's anchor, or the new shell's
   // card body.
   const isMenuOpen = isHosted ? hostEl !== null : anchorEl !== null
-  const gridRecords = useGridAxes(model, {now: isMenuOpen, wanted: gridOn, ready: isModelReady})
+  const gridRecords = useGridAxes(model, {now: isMenuOpen, wanted: true, ready: isModelReady})
   const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
   // While the read is out, the section is there, disabled, so the open menu
   // doesn't grow under the pointer when it answers. It goes again only for a
@@ -325,7 +342,31 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model])
 
-  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending)
+  // Antialiasing (#2525): the device's setting, read again at each remount
+  // (one per model) from the page's copy, so both hosts and a rebuilt viewer
+  // agree. Applied to the viewer at once, which repaints.
+  const isMobile = useIsMobile()
+  const [antialiasing, setAntialiasingState] = useState(() => getAntialiasing())
+  const viewerAntialiasing = viewer?.antialiasing ?? null
+  const showAntialiasing = Boolean(model && viewerAntialiasing)
+  // Multisampling can become unavailable while the menu is open (the first
+  // multisampled paint failing its framebuffer check), so follow it rather
+  // than read it at render (ViewerAntialiasing#onUnavailableChange).
+  const [multisampleUnavailable, setMultisampleUnavailable] =
+    useState(() => viewerAntialiasing?.multisampleUnavailable?.() ?? null)
+  useEffect(() => {
+    setMultisampleUnavailable(viewerAntialiasing?.multisampleUnavailable?.() ?? null)
+    return viewerAntialiasing?.onUnavailableChange?.(
+      (reason) => setMultisampleUnavailable(reason ?? null))
+  }, [viewerAntialiasing])
+  const onAntialiasing = (patch) => {
+    const next = setAntialiasing({...antialiasing, ...patch})
+    viewer?.setAntialiasing?.(next)
+    setAntialiasingState(next)
+  }
+
+  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending ||
+    showAntialiasing)
   useEffect(() => {
     if (isHosted) {
       onOfferChange(isOffered)
@@ -412,6 +453,27 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
 
   const sections = (
     <Stack spacing={1} sx={{p: 2, width: '16em'}}>
+      {/* First (the owner, #2535): a grid is a model's reference, read before
+          how it is drawn. */}
+      {(showGrid || gridPending) &&
+        <>
+          <Typography variant='subtitle2'>Grid</Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                size='small'
+                checked={gridOn}
+                onChange={onGrid}
+                disabled={!showGrid}
+                data-testid='grid-toggle'
+              />
+            }
+            label='Show grid'
+          />
+        </>}
+
+      {(showGrid || gridPending) && (volumeFound || showShading || showColor || controller) && <Divider/>}
+
       {volumeFound &&
         <VolumeSection
           info={volumeFound.info}
@@ -475,26 +537,7 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
           </RadioGroup>
         </>}
 
-      {(showShading || showColor) && (showGrid || gridPending) && <Divider/>}
-
-      {(showGrid || gridPending) &&
-        <>
-          <Typography variant='subtitle2'>Grid</Typography>
-          <FormControlLabel
-            control={
-              <Switch
-                size='small'
-                checked={gridOn}
-                onChange={onGrid}
-                disabled={!showGrid}
-                data-testid='grid-toggle'
-              />
-            }
-            label='Show grid'
-          />
-        </>}
-
-      {(showShading || showColor || showGrid || gridPending) && controller && <Divider/>}
+      {(showShading || showColor) && controller && <Divider/>}
 
       {controller &&
         <>
@@ -601,10 +644,24 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
           </RadioGroup>
         </>}
 
-      {/* Last: the Render panel (look tuning) in the debug dock. */}
+      {showAntialiasing &&
+        <>
+          {(volumeFound || showShading || showColor || showGrid || gridPending || controller) && <Divider/>}
+          <AntialiasingSection
+            setting={antialiasing}
+            onChange={onAntialiasing}
+            offReason={antialiasingOffReason()}
+            multisampleUnavailable={multisampleUnavailable}
+            isMobile={isMobile}
+          />
+        </>}
+
+      {/* Last: the look's Neutral / Flat (#2535, moved from the Profile
+          menu) and the Render panel (look tuning) in the debug dock. */}
       {isLookOn() &&
         <>
           <Divider/>
+          <LookChoice/>
           <Button
             variant='text'
             size='small'
@@ -641,7 +698,7 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
         variant='solid'
         selected={anchorEl !== null || percent < RESIDENCY_FULL ||
           colorMode === ColorMode.SOURCE || shadingMode === ShadingMode.WIREFRAME ||
-          !isDefaultVolume(volume) || (showGrid && !gridOn)}
+          !isDefaultVolume(volume) || (showGrid && gridOn)}
         dataTestId='control-button-residency'
       />
       <Popover

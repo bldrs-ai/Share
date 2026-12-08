@@ -283,17 +283,18 @@ export const PATH_DROPDOWN_WIDTH = 320
 
 
 /**
- * The path dropdown's tallest (the mocks' 420px). The tree takes it all,
- * since its virtualized list needs a definite height to measure; results
- * shrink to fit.
+ * The path dropdown's tallest (the mocks' 420px). Both modes fit their
+ * content up to it: results by their own height, the tree by its row count
+ * (Follow-up V, #2543; PathDropdown.jsx#treeBoxHeight). A longer tree
+ * scrolls inside it.
  */
 export const PATH_DROPDOWN_MAX_HEIGHT = 420
 
 
 /**
- * The path dropdown's height on a phone: the mocks' 420px where the screen
+ * The path dropdown's tallest on a phone: the mocks' 420px where the screen
  * has it, else most of what is left under the top bar, so the scene stays
- * visible under it.
+ * visible under it. Content shorter than this fits, as on a desktop.
  */
 export const PATH_DROPDOWN_HEIGHT_PHONE = `min(${PATH_DROPDOWN_MAX_HEIGHT}px, 60vh)`
 
@@ -332,6 +333,14 @@ export const PATH_TREE_CARET_WIDTH = 18
 
 /** The tree's caret column on a phone, the Mobile board's 36px by the row's 44px */
 export const PATH_TREE_CARET_WIDTH_PHONE = 36
+
+
+/**
+ * The inset around the path dropdown's tree list (its sides and bottom, and
+ * above "Up to parent"), the theme's half step. Named because the tree's
+ * box height is derived from it (PathDropdown.jsx#treeBoxHeight).
+ */
+export const PATH_TREE_PAD = 4
 
 
 /**
@@ -387,8 +396,11 @@ export const SESSIONS_ROW_HEIGHT = 28
  * (interface-shell.md "Follow-up O", #2520, has the table and each value's
  * token): `Main.dc.html` for a desktop, `Mobile.dc.html` for a phone, whose
  * rows are all TOUCH_TARGET tall. Sizes are px. The theme's type scale is
- * one 16px size, so the mocks' 13px, 14px and 12px text has no token: these
- * are the shell's own, here rather than in the drawer's `sx`.
+ * one 16px size, so the drawer's 15px, 14px and 12px text has no token:
+ * these are the shell's own, here rather than in the drawer's `sx`. A
+ * desktop's body and title are the owner's 15px (#2535, 2026-12-07: "sessions
+ * drawer 15px where it's currently 13px"), not the mock's 13px; the line
+ * height and row heights stay the mock's, which 15px text fits.
  *
  * Where the owner decided against the mock in Follow-up I (#2506) the
  * decision stands: session rows start at the list's edge (the phone mock
@@ -396,10 +408,11 @@ export const SESSIONS_ROW_HEIGHT = 28
  * the drawer resizes. Group headings take the mock's caret on the left.
  */
 const SESSIONS_METRICS_DESKTOP = Object.freeze({
-  // Text: the mock's body, 13px on 20px; the title medium weight.
-  textSize: 13,
+  // Text: the owner's 15px (#2535; the mock's was 13px), on the mock's 20px
+  // line; the title medium weight.
+  textSize: 15,
   lineHeight: 20,
-  titleSize: 13,
+  titleSize: 15,
   titleLineHeight: 20,
   // A group heading's and a count's text.
   smallTextSize: 12,

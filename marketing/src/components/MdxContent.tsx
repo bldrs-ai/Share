@@ -11,9 +11,11 @@ import {MDXRemote, type MDXRemoteProps} from 'next-mdx-remote/rsc'
  * compose richer layouts via explicit JSX in .mdx files when needed.
  */
 const components: MDXRemoteProps['components'] = {
-  h1: (props) => <Typography variant="h2" component="h1" sx={{mt: 4, mb: 2}} {...props}/>,
-  h2: (props) => <Typography variant="h3" component="h2" sx={{mt: 4, mb: 1.5}} {...props}/>,
-  h3: (props) => <Typography variant="h4" component="h3" sx={{mt: 3, mb: 1}} {...props}/>,
+  // Post headings sit under the page's own h1 (blog/[slug]/page.tsx), so
+  // they are sized as sections rather than as page titles.
+  h1: (props) => <Typography component="h2" sx={{fontSize: 28, fontWeight: 600, mt: 5, mb: 2}} {...props}/>,
+  h2: (props) => <Typography component="h2" sx={{fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em', mt: 5, mb: 1.5}} {...props}/>,
+  h3: (props) => <Typography component="h3" sx={{fontSize: 19, fontWeight: 600, mt: 3.5, mb: 1}} {...props}/>,
   p: (props) => <Typography variant="body1" component="p" sx={{my: 2}} {...props}/>,
   ul: (props) => <Box component="ul" sx={{pl: 3, my: 2, '& li': {mb: 0.75}}} {...props}/>,
   ol: (props) => <Box component="ol" sx={{pl: 3, my: 2, '& li': {mb: 0.75}}} {...props}/>,
@@ -51,7 +53,8 @@ const components: MDXRemoteProps['components'] = {
     <Box
       component="code"
       sx={{
-        bgcolor: 'rgba(255,255,255,0.08)',
+        // Theme paths, not literals, so code reads in day and night mode.
+        bgcolor: 'action.hover',
         px: 0.75,
         py: 0.25,
         borderRadius: 1,
@@ -65,7 +68,9 @@ const components: MDXRemoteProps['components'] = {
     <Box
       component="pre"
       sx={{
-        bgcolor: 'rgba(255,255,255,0.06)',
+        bgcolor: 'action.hover',
+        border: 1,
+        borderColor: 'divider',
         p: 2,
         borderRadius: 2,
         overflowX: 'auto',
@@ -74,6 +79,16 @@ const components: MDXRemoteProps['components'] = {
       {...props}
     />
   ),
+  img: ({alt, ...rest}) => (
+    <Box
+      component="img"
+      alt={alt ?? ''}
+      loading="lazy"
+      sx={{display: 'block', maxWidth: '100%', height: 'auto', my: 3, borderRadius: 2, border: 1, borderColor: 'divider'}}
+      {...rest}
+    />
+  ),
+  strong: (props) => <Box component="strong" sx={{fontWeight: 600}} {...props}/>,
   hr: () => <Box component="hr" sx={{my: 4, border: 0, borderTop: 1, borderColor: 'divider'}}/>,
 }
 

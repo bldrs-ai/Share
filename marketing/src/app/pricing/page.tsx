@@ -18,9 +18,9 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import RocketIcon from '@mui/icons-material/Rocket'
 import SiteNav from '@/components/SiteNav'
 import SiteFooter from '@/components/SiteFooter'
+import SiteGround from '@/components/SiteGround'
 import PricingTiers from '@/components/PricingTiers'
 import {OG_IMAGE, SITE_NAME, SITE_URL, SOCIAL, VIEWER_PATH} from '@/lib/site'
-import {CYAN, CYAN_HOVER, LIME, LIME_HOVER} from '@/lib/theme'
 
 
 const TITLE = 'Pricing'
@@ -119,7 +119,7 @@ export default function PricingPage() {
     'url': `${SITE_URL}/pricing`,
   }
   return (
-    <Box sx={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
+    <SiteGround>
       <SiteNav/>
       <script
         type="application/ld+json"
@@ -131,9 +131,9 @@ export default function PricingPage() {
         {/* Header */}
         <Box sx={{py: {xs: 8, md: 12}, textAlign: 'center'}}>
           <Container maxWidth="md">
-            <Typography variant="h2" component="h1" sx={{fontWeight: 800, mb: 2}}>
+            <Typography variant="h2" component="h1" sx={{fontWeight: 600, mb: 2}}>
               Start for free.{' '}
-              <Box component="span" sx={{color: CYAN}}>Upgrade as you go.</Box>
+              <Box component="span" sx={{color: 'shell.accent'}}>Upgrade as you go.</Box>
             </Typography>
             <Typography variant="h6" sx={{opacity: 0.7, fontWeight: 400}}>
               Choose the plan that fits your needs
@@ -145,7 +145,7 @@ export default function PricingPage() {
 
         {/* Enterprise */}
         <Container maxWidth="lg" sx={{pb: {xs: 8, md: 12}}}>
-          <Card sx={{bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)'}}>
+          <Card sx={{bgcolor: 'shell.paper', border: 1, borderColor: 'shell.edge'}}>
             <CardContent sx={{p: {xs: 3, md: 5}}}>
               <Box sx={{textAlign: 'center', mb: 4}}>
                 <Typography variant="h4" sx={{fontWeight: 700, mb: 1}}>Share Enterprise</Typography>
@@ -158,7 +158,7 @@ export default function PricingPage() {
                   <Stack spacing={1.5}>
                     {ENTERPRISE_FEATURES_COL1.map((feature) => (
                       <Stack key={feature} direction="row" spacing={1} alignItems="center">
-                        <CheckIcon sx={{fontSize: 18, color: CYAN, flexShrink: 0}}/>
+                        <CheckIcon sx={{fontSize: 18, color: 'shell.accent', flexShrink: 0}}/>
                         <Typography variant="body2" sx={{opacity: 0.8}}>{feature}</Typography>
                       </Stack>
                     ))}
@@ -168,20 +168,20 @@ export default function PricingPage() {
                   <Stack spacing={1.5}>
                     {ENTERPRISE_FEATURES_COL2.map((feature) => (
                       <Stack key={feature} direction="row" spacing={1} alignItems="center">
-                        <CheckIcon sx={{fontSize: 18, color: CYAN, flexShrink: 0}}/>
+                        <CheckIcon sx={{fontSize: 18, color: 'shell.accent', flexShrink: 0}}/>
                         <Typography variant="body2" sx={{opacity: 0.8}}>{feature}</Typography>
                       </Stack>
                     ))}
                   </Stack>
                 </Grid>
               </Grid>
-              <Divider sx={{my: 4, borderColor: 'rgba(255,255,255,0.08)'}}/>
+              <Divider sx={{my: 4, borderColor: 'shell.edge'}}/>
               <Box sx={{textAlign: 'center'}}>
                 <Button
                   href={SOCIAL.sales}
                   variant="contained"
                   size="large"
-                  sx={{bgcolor: CYAN, color: '#000', fontWeight: 700, px: 5, py: 1.5, '&:hover': {bgcolor: CYAN_HOVER}}}
+                  sx={{bgcolor: 'shell.accent', color: 'shell.accentContrast', fontWeight: 700, px: 5, py: 1.5, '&:hover': {bgcolor: 'shell.accent', opacity: 0.9}}}
                 >
                   Ask for a Quote
                 </Button>
@@ -191,18 +191,18 @@ export default function PricingPage() {
         </Container>
 
         {/* FAQ */}
-        <Box sx={{py: {xs: 8, md: 10}, borderTop: '1px solid rgba(255,255,255,0.05)'}}>
+        <Box sx={{py: {xs: 8, md: 10}, borderTop: 1, borderColor: 'shell.edge'}}>
           <Container maxWidth="md">
             <Box sx={{textAlign: 'center', mb: 6}}>
-              <Typography variant="overline" sx={{color: CYAN}}>FAQ</Typography>
+              <Typography variant="overline" sx={{color: 'text.secondary'}}>FAQ</Typography>
               <Typography variant="h3" sx={{fontWeight: 700, mt: 1}}>Frequently Asked Questions</Typography>
             </Box>
             {FAQS.map((faq) => (
               <Accordion
                 key={faq.q}
                 sx={{
-                  bgcolor: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.08)',
+                  bgcolor: 'shell.paper',
+                  border: 1, borderColor: 'shell.edge',
                   mb: 1,
                   '&:before': {display: 'none'},
                   '&.Mui-expanded': {mb: 1},
@@ -232,7 +232,7 @@ export default function PricingPage() {
                 variant="contained"
                 size="large"
                 startIcon={<RocketIcon/>}
-                sx={{bgcolor: LIME, color: '#000', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: LIME_HOVER}}}
+                sx={{bgcolor: 'shell.accent', color: 'shell.accentContrast', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: 'shell.accent', opacity: 0.9}}}
               >
                 Start Free
               </Button>
@@ -240,7 +240,7 @@ export default function PricingPage() {
                 href={SOCIAL.sales}
                 variant="outlined"
                 size="large"
-                sx={{borderColor: 'rgba(255,255,255,0.3)', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: CYAN, color: CYAN}}}
+                sx={{borderColor: 'shell.edge', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: 'shell.accent', color: 'shell.accent'}}}
               >
                 Contact Sales
               </Button>
@@ -250,6 +250,6 @@ export default function PricingPage() {
       </Box>
 
       <SiteFooter/>
-    </Box>
+    </SiteGround>
   )
 }

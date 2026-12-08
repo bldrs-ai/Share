@@ -1,63 +1,74 @@
+'use client'
+// Client: the sx callbacks read theme.palette.shell.
 import Link from 'next/link'
-import {Box, Container, Link as MuiLink, Stack, Typography} from '@mui/material'
-import LogoB from './LogoB'
-import {NAV_ITEMS, SITE_NAME, SOCIAL} from '@/lib/site'
+import {Link as MuiLink, Stack, Typography} from '@mui/material'
+import GitHubIcon from '@mui/icons-material/GitHub'
+import LinkedInIcon from '@mui/icons-material/LinkedIn'
+import MailOutlineIcon from '@mui/icons-material/MailOutline'
+import RssFeedIcon from '@mui/icons-material/RssFeed'
+import XIcon from '@mui/icons-material/X'
+import {NAV_ITEMS, SOCIAL} from '@/lib/site'
 
 
+const SOCIALS = [
+  {label: '@bldrs_ai', href: SOCIAL.twitter, Icon: XIcon},
+  {label: 'Discord', href: SOCIAL.discord, Icon: null},
+  {label: 'bldrs-ai', href: SOCIAL.github, Icon: GitHubIcon},
+  {label: 'LinkedIn', href: SOCIAL.linkedin, Icon: LinkedInIcon},
+  {label: 'info@bldrs.ai', href: SOCIAL.contact, Icon: MailOutlineIcon},
+  {label: 'RSS', href: '/feed.xml', Icon: RssFeedIcon},
+] as const
+
+
+/**
+ * The site footer, drawn to match the shell2 landing page's
+ * (Landing.jsx#LandingFooter): small links in secondary ink, centred. The
+ * site's pages and legal links on one row, the socials on the next.
+ */
 export default function SiteFooter() {
   const year = new Date().getFullYear()
-  const muted = {color: 'inherit', opacity: 0.7, textDecoration: 'none', '&:hover': {opacity: 1}}
+  const muted = {color: 'text.secondary', fontSize: 12}
   return (
-    <Box
+    <Stack
       component="footer"
+      alignItems="center"
+      gap={1.5}
       sx={{
-        mt: 0,
+        px: {xs: 2, sm: 3},
+        py: 3,
         borderTop: 1,
-        borderColor: 'divider',
-        py: 5,
-        bgcolor: 'background.paper',
+        borderColor: (theme) => theme.palette.shell.edge,
+        backgroundColor: (theme) => theme.palette.shell.ground,
       }}
     >
-      <Container maxWidth="lg">
-        <Stack
-          direction={{xs: 'column', md: 'row'}}
-          spacing={3}
-          justifyContent="space-between"
-          alignItems={{xs: 'flex-start', md: 'center'}}
-        >
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <LogoB sx={{width: 24, height: 24}}/>
-            <Typography variant="body2" sx={{opacity: 0.7}}>
-              {SITE_NAME.toLowerCase()}
-            </Typography>
-          </Stack>
-
-          <Stack direction="row" spacing={3} flexWrap="wrap">
-            {NAV_ITEMS.map((item) => (
-              <MuiLink key={item.path} component={Link} href={item.path} sx={muted}>
-                {item.label}
-              </MuiLink>
-            ))}
-            <MuiLink component={Link} href="/tos" sx={muted}>Terms</MuiLink>
-            <MuiLink component={Link} href="/privacy" sx={muted}>Privacy</MuiLink>
-          </Stack>
-
-          <Stack direction="row" spacing={2}>
-            <MuiLink href={SOCIAL.githubShare} target="_blank" rel="noopener noreferrer" sx={muted}>GitHub</MuiLink>
-            <MuiLink href={SOCIAL.linkedin} target="_blank" rel="noopener noreferrer" sx={muted}>LinkedIn</MuiLink>
-            <MuiLink href={SOCIAL.twitter} target="_blank" rel="noopener noreferrer" sx={muted}>Twitter</MuiLink>
-            <MuiLink href={SOCIAL.discord} target="_blank" rel="noopener noreferrer" sx={muted}>Discord</MuiLink>
-            <MuiLink href={SOCIAL.contact} sx={muted}>Contact</MuiLink>
-          </Stack>
-        </Stack>
-
-        <Typography
-          variant="body2"
-          sx={{textAlign: 'center', mt: 4, opacity: 0.5}}
-        >
-          © {year} Bldrs, Inc. All rights reserved.
-        </Typography>
-      </Container>
-    </Box>
+      <Stack direction="row" alignItems="center" gap={2} flexWrap="wrap" justifyContent="center">
+        {NAV_ITEMS.map((item) => (
+          <MuiLink key={item.path} component={Link} href={item.path} underline="hover" sx={muted}>
+            {item.label}
+          </MuiLink>
+        ))}
+        <MuiLink component={Link} href="/tos" underline="hover" sx={muted}>Terms</MuiLink>
+        <MuiLink component={Link} href="/privacy" underline="hover" sx={muted}>Privacy</MuiLink>
+      </Stack>
+      <Stack direction="row" alignItems="center" gap={2} flexWrap="wrap" justifyContent="center">
+        {SOCIALS.map(({label, href, Icon}) => {
+          const isExternal = /^https?:/.test(href)
+          return (
+            <MuiLink
+              key={label}
+              href={href}
+              target={isExternal ? '_blank' : undefined}
+              rel={isExternal ? 'noopener noreferrer' : undefined}
+              underline="hover"
+              sx={{display: 'inline-flex', alignItems: 'center', gap: 0.5, ...muted}}
+            >
+              {Icon && <Icon sx={{fontSize: 14}}/>}
+              {label}
+            </MuiLink>
+          )
+        })}
+      </Stack>
+      <Typography sx={{...muted, opacity: 0.8}}>© {year} Bldrs, Inc.</Typography>
+    </Stack>
   )
 }
