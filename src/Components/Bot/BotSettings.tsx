@@ -2,6 +2,7 @@ import React, {ChangeEvent, ReactElement, useEffect, useState} from 'react'
 import {
   Box, Button, FormControlLabel, InputBase, Link, ListItemText, MenuItem, Switch, TextField, Typography,
 } from '@mui/material'
+import {maskKey} from '../../assist/maskKey'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
 import {DEFAULT_MODEL_CHOICE, loadAssistCatalogue} from './assistModelChoice'
 
@@ -15,12 +16,16 @@ import {DEFAULT_MODEL_CHOICE, loadAssistCatalogue} from './assistModelChoice'
  *    Hidden while a key of the user's own is set: that key's transport keeps
  *    the default model, so a menu here would promise a choice it ignores.
  *  - the user's own OpenRouter key, which is optional (without one the
- *    assistant uses Bldrs' hosted models within the plan's credits, #1932)
- *    and which the panel keeps in this tab's memory only (assist/keyStore.ts).
- *    Saving it empty forgets it, back to hosted. Choosing a provider,
- *    remembering a key on the device and Test connection are #1930.
+ *    assistant uses Bldrs' hosted models within the plan's credits, #1932).
+ *    A saved key is remembered on this device until the user forgets it
+ *    (assist/deviceKeyStore.ts; #2549) and is shown only as a mask
+ *    (`maskKey`), never as the field's value, so the key is not in the page.
+ *    The field starts a new key from empty on focus, leaving it untouched
+ *    restores the mask, and a typed key (or an emptied field) is applied on
+ *    OK. Forget removes the saved key at once. Choosing a provider and Test
+ *    connection are #1930.
  *
- * Both are applied on OK.
+ * The model choice and the key are applied on OK.
  *
  * Hosted by the new shell (`isHosted`: the chat's gear and the bld chip's
  * model button, design/new/interface-shell.md §8 "Polish: bld settings",
@@ -40,20 +45,15 @@ export default function BotSettings({
   apiKey, onApiKeyChange, onClose, modelChoice = DEFAULT_MODEL_CHOICE, onModelChoiceChange, isPro = false,
   loadCatalogue = loadAssistCatalogue, isHosted = false,
 }: BotSettingsProps): ReactElement {
-  const [localApiKey, setLocalApiKey] = useState<string>(apiKey)
-  const [isEditing, setIsEditing] = useState<boolean>(false)
+  const keyField = useKeyField(apiKey, onApiKeyChange)
   const [freeModels, setFreeModels] = useState<boolean>(modelChoice.freeModels)
   const [model, setModel] = useState<string>(modelChoice.model ?? '')
   const hasKey = apiKey !== ''
   const showPicker = isPro && !hasKey
   const catalogue = useCatalogue(showPicker, loadCatalogue)
 
-  useEffect(() => {
-    setLocalApiKey(apiKey)
-  }, [apiKey])
-
   const handleSave = () => {
-    onApiKeyChange(localApiKey.trim())
+    keyField.commit()
     onModelChoiceChange?.({freeModels, model: model === '' ? null : model})
     onClose()
   }
@@ -68,8 +68,7 @@ export default function BotSettings({
         onModelChange={setModel}
         freeModels={freeModels}
         onFreeModelsChange={setFreeModels}
-        apiKey={localApiKey}
-        onApiKeyChange={setLocalApiKey}
+        keyField={keyField}
         onSave={handleSave}
       />
     )
@@ -137,12 +136,8 @@ export default function BotSettings({
           </Typography>
           <InputBase
             fullWidth
-            type={isEditing ? 'text' : 'password'}
-            value={localApiKey}
+            {...keyField.inputProps}
             placeholder='Paste your OpenRouter API Key…'
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setLocalApiKey(event.target.value)}
-            onFocus={() => setIsEditing(true)}
-            onBlur={() => setIsEditing(false)}
             sx={{
               fontSize: 14,
               backgroundColor: (theme) => theme.palette.mode === 'dark' ?
@@ -153,6 +148,7 @@ export default function BotSettings({
               py: 1,
             }}
             inputProps={{
+              ...KEY_INPUT_ATTRS,
               'data-testid': 'BotSettings-ApiKeyInput',
               'id': 'bot-openrouter-api-key',
               'aria-describedby': 'bot-openrouter-api-key-note',
@@ -160,8 +156,9 @@ export default function BotSettings({
           />
           <Typography variant='caption' id='bot-openrouter-api-key-note' sx={{color: 'text.secondary'}}>
             Optional. Without a key, the assistant uses Bldrs&apos; hosted models within your plan&apos;s credits.
-            A key is kept in this tab only, forgotten when you reload, and sent to OpenRouter and nowhere else.
+            A key is kept in this browser until you forget it, and sent to OpenRouter and nowhere else.
           </Typography>
+          <ForgetKeyButton keyField={keyField}/>
         </Box>
       </Box>
       <Box sx={{display: 'flex', justifyContent: 'flex-end', gap: '0.5em'}}>
@@ -278,7 +275,8 @@ export const HOSTED_TEXT = {
   freeWarning: 'Free providers may log or train on prompts: nothing sensitive.',
   keyLabel: 'OpenRouter API key',
   keyPlaceholder: 'Paste a key (optional)',
-  keyHelp: 'Optional. Kept in this tab until you reload.',
+  keyHelp: 'Optional. Kept in this browser until you forget it.',
+  keyForget: 'Forget key',
   catalogueFallback: 'Full list unavailable, so standard models only.',
   pricingLink: 'Pricing and credits',
   modelsLink: 'About the models and keys',
@@ -294,10 +292,8 @@ export const HOSTED_TEXT = {
  * @return the hosted panel
  */
 function HostedSettings({
-  hasKey, showPicker, catalogue, model, onModelChange, freeModels, onFreeModelsChange, apiKey, onApiKeyChange,
-  onSave,
+  hasKey, showPicker, catalogue, model, onModelChange, freeModels, onFreeModelsChange, keyField, onSave,
 }: HostedSettingsProps): ReactElement {
-  const [isEditing, setIsEditing] = useState<boolean>(false)
   const help = {variant: 'caption', sx: {color: 'text.secondary'}} as const
   const heading = {variant: 'subtitle2', sx: {fontWeight: 600}} as const
   return (
@@ -348,20 +344,18 @@ function HostedSettings({
         <TextField
           fullWidth
           size='small'
-          type={isEditing ? 'text' : 'password'}
-          value={apiKey}
+          {...keyField.inputProps}
           placeholder={HOSTED_TEXT.keyPlaceholder}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onApiKeyChange(event.target.value)}
-          onFocus={() => setIsEditing(true)}
-          onBlur={() => setIsEditing(false)}
           helperText={HOSTED_TEXT.keyHelp}
           FormHelperTextProps={{id: 'bot-openrouter-api-key-note', sx: {mx: 0}}}
           inputProps={{
+            ...KEY_INPUT_ATTRS,
             'data-testid': 'BotSettings-ApiKeyInput',
             'id': 'bot-openrouter-api-key',
             'aria-describedby': 'bot-openrouter-api-key-note',
           }}
         />
+        <ForgetKeyButton keyField={keyField}/>
       </Box>
       <Box sx={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1}}>
         <Box sx={{display: 'flex', flexDirection: 'column', gap: 0.5}} data-testid='BotSettings-Links'>
@@ -375,6 +369,105 @@ function HostedSettings({
         <Button variant='contained' onClick={onSave} data-testid='BotSettings-OkButton'>OK</Button>
       </Box>
     </Box>
+  )
+}
+
+
+/**
+ * Attributes of the key field's <input> that keep a browser and its password
+ * manager from treating a provider key as a login: no autofill or save
+ * prompt, no spellcheck or capitalisation of a secret.
+ */
+const KEY_INPUT_ATTRS = {
+  autoComplete: 'off',
+  autoCapitalize: 'off',
+  autoCorrect: 'off',
+  spellCheck: false,
+} as const
+
+
+/**
+ * The key field's state (#2549). The saved key is never the field's value:
+ * while nothing is typed the field shows its mask, so the real key is not in
+ * the DOM. Focus starts a new key from empty (`draft`); leaving the field
+ * untouched drops the draft and brings the mask back, keeping the saved key.
+ * Once the user has changed the field (`dirty`), the draft stays through blur
+ * (clicking OK blurs first) and OK applies it, an emptied one forgetting the
+ * key. Without a saved key the field is just empty.
+ *
+ * @param apiKey the saved key, or ''
+ * @param onApiKeyChange applies a key; '' forgets it
+ * @return the field's props, `commit` for OK and `forget`
+ */
+function useKeyField(apiKey: string, onApiKeyChange: (key: string) => void): KeyField {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [dirty, setDirty] = useState<boolean>(false)
+  const [isFocused, setIsFocused] = useState<boolean>(false)
+
+  useEffect(() => {
+    // The saved key changed (saved, forgotten, or changed in another tab).
+    setDraft(null)
+    setDirty(false)
+  }, [apiKey])
+
+  const showsMask = draft === null
+  return {
+    hasSavedKey: apiKey !== '',
+    inputProps: {
+      // The mask is not a secret, and a password field would dot it out.
+      type: showsMask || isFocused ? 'text' : 'password',
+      value: draft ?? maskKey(apiKey),
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        setDraft(event.target.value)
+        setDirty(true)
+      },
+      onFocus: () => {
+        setIsFocused(true)
+        setDraft((current) => current ?? '')
+      },
+      onBlur: () => {
+        setIsFocused(false)
+        if (!dirty) {
+          setDraft(null)
+        }
+      },
+    },
+    commit: () => {
+      if (dirty && draft !== null) {
+        onApiKeyChange(draft.trim())
+      }
+    },
+    forget: () => {
+      onApiKeyChange('')
+      setDraft(null)
+      setDirty(false)
+    },
+  }
+}
+
+
+/**
+ * Forget, beside the key field: removes the saved key from this browser and
+ * from memory at once, without waiting for OK. Only shown while one is saved.
+ *
+ * @param props
+ * @return the button, or nothing
+ */
+function ForgetKeyButton({keyField}: {keyField: KeyField}): ReactElement | null {
+  if (!keyField.hasSavedKey) {
+    return null
+  }
+  return (
+    <Button
+      size='small'
+      variant='text'
+      color='inherit'
+      onClick={keyField.forget}
+      sx={{alignSelf: 'flex-start', px: 0, minWidth: 0, textDecoration: 'underline'}}
+      data-testid='BotSettings-ForgetKeyButton'
+    >
+      {HOSTED_TEXT.keyForget}
+    </Button>
   )
 }
 
@@ -517,9 +610,24 @@ interface HostedSettingsProps {
   onModelChange: (value: string) => void
   freeModels: boolean
   onFreeModelsChange: (value: boolean) => void
-  apiKey: string
-  onApiKeyChange: (value: string) => void
+  keyField: KeyField
   onSave: () => void
+}
+
+interface KeyField {
+  hasSavedKey: boolean
+  /** Spread onto the key's input. */
+  inputProps: {
+    type: 'text' | 'password'
+    value: string
+    onChange: (event: ChangeEvent<HTMLInputElement>) => void
+    onFocus: () => void
+    onBlur: () => void
+  }
+  /** Apply what was typed, if anything was. */
+  commit: () => void
+  /** Remove the saved key now. */
+  forget: () => void
 }
 
 interface ModelChoice {

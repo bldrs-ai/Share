@@ -975,16 +975,18 @@ describe('BotChat', () => {
     })
   })
 
-  it('saves the key from settings to the session key store only', () => {
+  it('saves the key from settings to the device key store, and nowhere else', () => {
     render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
     fireEvent.click(screen.getByTestId('BotSettings-OpenButton'))
     const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
-    expect(input.value).toBe('test-key')
+    // A saved key shows as its mask (#2549); 'test-key' is too short to show any of it.
+    expect(input.value).toBe('***********')
     fireEvent.change(input, {target: {value: 'new-key'}})
     fireEvent.click(screen.getByTestId('BotSettings-OkButton'))
 
     expect(assistKeyStore.get(OPENROUTER_KEY_ID)).toBe('new-key')
-    expect(JSON.stringify({...localStorage})).not.toContain('new-key')
+    expect(localStorage.getItem('bldrs.assist.key.openrouter')).toBe('new-key')
+    expect(JSON.stringify({...sessionStorage})).not.toContain('new-key')
     expect(screen.queryByTestId('BotSettings')).not.toBeInTheDocument()
   })
 

@@ -1,10 +1,10 @@
 /**
  * Where the user's provider keys are held (ai-workspace.md §8, D6 "Key
- * custody"). This slice (#1675) ships only the session store below: a key
- * lives in this tab's memory and is gone when the tab reloads or closes.
- * "Remember on this device", Forget-everywhere and the per-provider settings
- * are #1930, which implements this same interface over its own storage, so
- * the transport and the settings field don't change when it lands.
+ * custody"). Share keeps them with `createDeviceKeyStore`
+ * (deviceKeyStore.ts: remembered on this device until forgotten, the owner's
+ * 2026-12-08 default). The session store below keeps a key in this tab's
+ * memory only, for a host with no storage; both implement this interface, so
+ * the transport and the settings field don't care which.
  *
  * Keys never go anywhere from here: not into a URL, analytics, Sentry, a
  * transcript or any Bldrs endpoint. The only reader is the transport, which
