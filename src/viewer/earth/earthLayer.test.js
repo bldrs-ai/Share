@@ -16,7 +16,10 @@ jest.mock('../three/renderDemand', () => ({
 }))
 // The guest page is a cross-origin iframe; its host is checked against
 // celestiary's example host in the browser, not here.
-const mockHost = {setCamera: jest.fn(), setPaused: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn()}
+const mockHost = {
+  setCamera: jest.fn(), setPaused: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn(),
+  heightAt: jest.fn(() => Promise.resolve(null)),
+}
 const mockCreateHost = jest.fn(() => mockHost)
 jest.mock('./cesiumGuestHost', () => ({
   createCesiumGuestHost: (opts) => mockCreateHost(opts),
@@ -142,6 +145,37 @@ describe('viewer/earth/earthLayer', () => {
     const direct = renderToEcefMatrix(FRAME, model.userData)
     const viaWorld = new Matrix4().multiplyMatrices(layer.worldToEcefNow(), model.matrixWorld)
     viaWorld.elements.forEach((v, i) => expect(v).toBeCloseTo(direct.elements[i], 6))
+  })
+
+
+  it('sets a model placed by its IfcSite on the terrain once the guest knows its height', async () => {
+    const model = locatedModel()
+    const layer = earthLayerFor(fakeViewer(), model)
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    // Tiles still loading: nothing asked yet.
+    onStatus({tilesLoaded: false})
+    expect(mockHost.heightAt).not.toHaveBeenCalled()
+    const ground = 521.5
+    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(ground))
+    onStatus({tilesLoaded: true})
+    expect(mockHost.heightAt).toHaveBeenCalledWith(FRAME.lat, FRAME.lon)
+    await layer.groundAsk
+    const ecef = model.localToWorld(new Vector3()).applyMatrix4(layer.worldToEcefNow())
+    expect(ecef.distanceTo(new Vector3(...geodeticToEcef(FRAME.lat, FRAME.lon, ground)))).toBeLessThan(1e-3)
+    // No tile there yet: the model stays where it is.
+    onStatus({tilesLoaded: true})
+    await layer.groundAsk
+    expect(layer.groundHeight).toBe(ground)
+    layer.dispose()
+  })
+
+  it('leaves a frame with its own height datum where it is', () => {
+    const model = new Group()
+    model.userData[EARTH_FRAME_KEY] = {...FRAME, source: 'ifcMapConversion'}
+    const layer = earthLayerFor(fakeViewer(), model)
+    mockCreateHost.mock.calls.at(-1)[0].onStatus({tilesLoaded: true})
+    expect(mockHost.heightAt).not.toHaveBeenCalled()
+    layer.dispose()
   })
 })
 

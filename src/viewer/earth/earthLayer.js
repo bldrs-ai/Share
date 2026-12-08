@@ -74,7 +74,12 @@ export class EarthLayer {
     const renderer = viewer.context.getRenderer()
     const postProcessor = viewer.postProcessor
     this.composer = postProcessor.getComposer
+    this.frame = frame
     this.renderToEcef = renderToEcefMatrix(frame, model.userData)
+    // The terrain's height at the site, once the guest has it (groundOnTerrain).
+    this.groundHeight = null
+    this.groundAsk = null
+    this.disposed = false
     this.worldToEcef = new Matrix4()
     this.inverseWorld = new Matrix4()
     this.host = createCesiumGuestHost({
@@ -82,6 +87,11 @@ export class EarthLayer {
       tiles: guestTiles(),
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
+      onStatus: (status) => {
+        if (status.tilesLoaded) {
+          this.groundOnTerrain()
+        }
+      },
       onCredits: (credits) => {
         this.credits = credits
         onCredits?.(this)
@@ -96,6 +106,38 @@ export class EarthLayer {
     this.host.setPaused(!shown)
     this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
     requestPaint()
+  }
+
+
+  /**
+   * Set a model placed by its IfcSite on the terrain at the site: its world
+   * origin, the site's reference point, at the ground's height there.
+   *
+   * IfcSite's RefElevation is above sea level, often left at 0, and Share has
+   * no geoid to take it to the ellipsoid (earthFrame.js), while the guest's
+   * terrain is over the ellipsoid. index.ifc says 0 in Sarnen, where the
+   * ground is ~520 m over the ellipsoid: the model sat half a kilometre under
+   * the terrain, drawn in front of it (the model in front, v0) and sliding
+   * across the fields with parallax as the camera turned (#2529's preview).
+   * The terrain's own height puts its origin on the ground the user sees.
+   *
+   * Asked again each time the guest's tiles finish loading, since finer tiles
+   * answer closer; a map conversion's frame (an explicit height datum) is left
+   * as it is.
+   */
+  groundOnTerrain() {
+    if (this.frame.source !== 'ifcSite' || this.groundAsk) {
+      return
+    }
+    this.groundAsk = this.host.heightAt(this.frame.lat, this.frame.lon).then((height) => {
+      this.groundAsk = null
+      if (height === null || height === this.groundHeight || this.disposed) {
+        return
+      }
+      this.groundHeight = height
+      this.renderToEcef = renderToEcefMatrix({...this.frame, height}, this.model.userData)
+      requestPaint()
+    })
   }
 
 
@@ -136,6 +178,7 @@ export class EarthLayer {
 
   /** Take the pass out and close the guest. */
   dispose() {
+    this.disposed = true
     this.composer.removePass(this.pass)
     this.pass.dispose()
     this.host.dispose()

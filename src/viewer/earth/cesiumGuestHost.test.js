@@ -1,3 +1,4 @@
+/* eslint-disable no-magic-numbers */
 import {Matrix4, PerspectiveCamera} from 'three'
 import {createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
 
@@ -75,5 +76,25 @@ describe('viewer/earth/cesiumGuestHost', () => {
     host.setPaused(false)
     expect(mockReceiver.post).toHaveBeenCalledTimes(2)
     host.dispose()
+  })
+
+  it('asks the guest for the terrain\'s height at a place, as a point on its sphere', async () => {
+    const {host} = makeHost()
+    mockReceiver.ready = true
+    mockReceiver.post.mockClear()
+    const asked = host.heightAt(46.9, 8.25)
+    const [msg] = mockReceiver.post.mock.calls[0]
+    expect(msg).toMatchObject({type: 'cesium:height', lng: 8.25})
+    // Geocentric on the ellipsoid's own radius there: a little under 46.9°.
+    expect(msg.lat).toBeLessThan(46.9)
+    expect(msg.lat).toBeGreaterThan(46.7)
+    expect(msg.radius).toBeGreaterThan(6356752)
+    expect(msg.radius).toBeLessThan(6378137)
+    mockReceiverOpts.onControl({type: 'cesium:height', id: msg.id, height: 512})
+    await expect(asked).resolves.toBe(512)
+    // An ask the guest never answers comes back null when the host closes.
+    const unanswered = host.heightAt(46.9, 8.25)
+    host.dispose()
+    await expect(unanswered).resolves.toBeNull()
   })
 })

@@ -111,6 +111,18 @@ Cesium's own defaults assume it owns the scene: its sky, sun, moon and
 inputs are turned off, its far plane is set from Share's, and its
 "wait for a still camera" tile optimisations are off.
 
+**A model placed by its IfcSite stands on the terrain** (`EarthLayer#groundOnTerrain`).
+`RefElevation` is above sea level, often left at 0, and Share has no geoid to
+take it to the ellipsoid, while the guest's terrain is over the ellipsoid.
+`index.ifc` says 0 in Sarnen, where the ground is ~520 m over the ellipsoid,
+so with real terrain (`?earthTiles=ion`) the model sat half a kilometre under
+the ground, drawn in front of it and sliding across the fields with parallax
+as the camera turned. Each time the guest's tiles finish loading, Share asks
+it for the terrain's height at the site (`cesium:height`,
+`cesiumGuestHost.js#heightAt`) and puts the model's origin there; finer tiles
+answer closer. A map conversion's frame, which carries its own height datum,
+is left as it is.
+
 **The Earth is lit from straight overhead the site** (`earthPass.js#overheadSun`),
 not by the real sun. The guest lights its globe from the sun direction Share
 sends and draws albedo × (0.05 + 0.95 × N·L) with no exposure of its own

@@ -16,6 +16,8 @@
 import {
   iframeTransport, makeNetGLHostReceiver, reprojection,
 } from '@pablo-mayrgundter/portal-netgl/core'
+import {MathUtils} from 'three'
+import {geodeticToEcef} from '../../utils/wgs84'
 import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestView'
 
 
@@ -112,6 +114,9 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
   let paused = false
   let failed = false
   let drainedFrames = 0
+  // cesium:height's asks out, by id: their resolves.
+  const heightAsks = new Map()
+  let heightId = 0
   let resolveReady
   let rejectReady
   const ready = new Promise((resolve, reject) => {
@@ -258,6 +263,10 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       onStatus(msg)
       // Still loading: another frame, with the camera where it is.
       post()
+    } else if (msg?.type === 'cesium:height') {
+      const resolve = heightAsks.get(msg.id)
+      heightAsks.delete(msg.id)
+      resolve?.(Number.isFinite(msg.height) ? msg.height : null)
     } else if (msg?.type === 'cesium:error') {
       fail(new Error(`the Cesium guest page failed: ${String(msg.message).slice(0, MAX_MESSAGE_CHARS)}`))
     }
@@ -378,8 +387,38 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       return texture && nf ? {texture, ...nf, logRange: Math.log2(nf.far - nf.near + 1)} : null
     },
 
+    /**
+     * The terrain's height at a place, from the tiles the guest has loaded so
+     * far (CesiumGuestAPI.md, `cesium:height`): metres over the ellipsoid, or
+     * null where no tile is loaded there yet, the guest isn't ready or the
+     * host is closed. The guest takes the place on a sphere and looks the
+     * height up where its ray from the centre meets the ellipsoid, so the
+     * point is sent as its own geocentric latitude and radius: the same place.
+     *
+     * @param {number} latDeg geodetic latitude, degrees
+     * @param {number} lonDeg longitude, degrees east
+     * @return {Promise<?number>}
+     */
+    heightAt(latDeg, lonDeg) {
+      if (failed || !receiver.ready) {
+        return Promise.resolve(null)
+      }
+      const [x, y, z] = geodeticToEcef(latDeg, lonDeg, 0)
+      const id = ++heightId
+      const radius = Math.hypot(x, y, z)
+      const lat = MathUtils.radToDeg(Math.asin(z / radius))
+      return new Promise((resolve) => {
+        heightAsks.set(id, resolve)
+        receiver.post({type: 'cesium:height', id, lat, lng: lonDeg, radius})
+      })
+    },
+
     /** Stop, and remove the iframe. */
     dispose() {
+      for (const resolve of heightAsks.values()) {
+        resolve(null)
+      }
+      heightAsks.clear()
       clearTimeout(timer)
       failed = true
       receiver.stop()
