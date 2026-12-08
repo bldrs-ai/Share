@@ -85,7 +85,11 @@ describeMobileAndDesktop('Load report card (?feature=shell2)', (ff) => {
       }))
     expect(timeRights.length).toBeGreaterThan(1)
     expect(new Set(timeRights).size).toBe(1)
-    await expect(card.getByTestId('LoadReportCard-Total')).toContainText(totalLine.slice('Total: '.length).split(',')[0])
+    // The Total row shows the line's time; the heap has its own line since
+    // #2550, so the time is all that follows `Total: ` up to the stats.
+    const [, totalTime] = /^Total: ([\d.]+s)/.exec(totalLine) ?? []
+    expect(totalTime).toBeDefined()
+    await expect(card.getByTestId('LoadReportCard-Total')).toHaveText(`Total${totalTime}`)
 
     // Full report: every line, verbatim, under the summary.
     await card.getByTestId('LoadReportCard-FullToggle').click()

@@ -24,7 +24,8 @@ describe('HideToggleButton', () => {
   }
 
   afterEach(() => {
-    act(() => useStore.setState({viewer: null, hiddenElements: {}, hiddenOccurrenceKeys: {}}))
+    act(() => useStore.setState({viewer: null, hiddenElements: {}, hiddenOccurrenceKeys: {},
+      isTempIsolationModeOn: false, isolatedElements: {}, isolatedOccurrenceKeys: {}}))
   })
 
   it('on a top-level STEP product\'s row, hides and shows the whole product (#1924)', () => {
@@ -57,5 +58,43 @@ describe('HideToggleButton', () => {
     fireEvent.click(screen.getByTestId('unhide-icon'))
     expect(viewer.isolator.unHideProduct).toHaveBeenCalledWith(3)
     expect(viewer.isolator.unHideElementsById).toHaveBeenCalledWith([3])
+  })
+
+  describe('while an isolation is on (#2545)', () => {
+    const isolating = {isTempIsolationModeOn: true, isolatedElements: {3: true}}
+
+    it('a visible row that is not isolated draws no eye, only an inert spacer', () => {
+      act(() => useStore.setState({viewer: viewerWith({}), hiddenElements: {}, ...isolating}))
+      render(<HideToggleButton elementId={7}/>)
+      expect(screen.queryByTestId('hide-icon')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('unhide-icon')).not.toBeInTheDocument()
+      expect(screen.getByTestId('hide-icon-spacer')).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it('a row hidden before the isolation draws no crossed eye either, and has it back after', () => {
+      act(() => useStore.setState({viewer: viewerWith({}), hiddenElements: {7: true}, ...isolating}))
+      render(<HideToggleButton elementId={7}/>)
+      expect(screen.queryByTestId('unhide-icon')).not.toBeInTheDocument()
+      act(() => useStore.setState({isTempIsolationModeOn: false, isolatedElements: {}}))
+      expect(screen.getByTestId('unhide-icon')).toBeInTheDocument()
+    })
+
+    it('the isolated row keeps its glasses', () => {
+      act(() => useStore.setState({viewer: viewerWith({}), hiddenElements: {}, ...isolating}))
+      render(<HideToggleButton elementId={3}/>)
+      // The svg transform drops props; the file it came from names the glasses.
+      expect(document.querySelector('svg[data-filename$="Glasses.svg"]')).toBeInTheDocument()
+      expect(screen.queryByTestId('hide-icon')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('hide-icon-spacer')).not.toBeInTheDocument()
+    })
+
+    it('with isolation off the eye is back and clickable', () => {
+      const viewer = viewerWith({hideProduct: jest.fn(() => false)})
+      act(() => useStore.setState({viewer, hiddenElements: {}, ...isolating, isTempIsolationModeOn: false}))
+      render(<HideToggleButton elementId={7}/>)
+      expect(screen.queryByTestId('hide-icon-spacer')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('hide-icon'))
+      expect(viewer.isolator.hideElementsById).toHaveBeenCalledWith([7])
+    })
   })
 })

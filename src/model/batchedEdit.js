@@ -350,6 +350,7 @@ export function addBatchedInstance(mesh, geometryId, row, matrix) {
   // later mint can hand it out again.
   mint.occurrenceId = Math.max(mint.occurrenceId, row.occurrenceId + 1)
   mint.geometryId = Math.max(mint.geometryId, row.geometryId + 1)
+  mint.elementId = Math.max(mint.elementId, row.parent + 1)
   const {color} = row
   const live = {x: color.x, y: color.y, z: color.z, w: color.w}
   const source = row.sourceColor ?? color
@@ -523,7 +524,7 @@ export function isPostLoadGeometry(mesh, geometryId) {
  * 2^31 would allocate a 2^31-long table.
  *
  * @param {object} object model root, or one of its batches
- * @return {object} `{occurrenceId, geometryId}` next values, mutable
+ * @return {object} `{occurrenceId, geometryId, elementId}` next values, mutable
  */
 function mintOf(object) {
   const {key, meshes} = modelBatchesOf(object)
@@ -531,7 +532,7 @@ function mintOf(object) {
   if (mint) {
     return mint
   }
-  mint = {occurrenceId: 0, geometryId: 0}
+  mint = {occurrenceId: 0, geometryId: 0, elementId: 0}
   for (const mesh of meshes) {
     raiseFloor(mint, mesh)
   }
@@ -543,13 +544,17 @@ function mintOf(object) {
 /**
  * Raise a mint past every id one batch's live rows hold.
  *
- * @param {object} mint `{occurrenceId, geometryId}`, updated in place
+ * @param {object} mint `{occurrenceId, geometryId, elementId}`, updated in place
  * @param {object} mesh decorated BatchedMesh
  */
 function raiseFloor(mint, mesh) {
   const occurrenceIds = mesh.instanceOccurrenceIds
   const geometryIds = mesh.instanceGeometryIds
+  const parents = mesh.instanceParents
   forEachActiveInstance(mesh, (batchId) => {
+    if (parents) {
+      mint.elementId = Math.max(mint.elementId, parents[batchId] + 1)
+    }
     if (occurrenceIds) {
       mint.occurrenceId = Math.max(mint.occurrenceId, occurrenceIds[batchId] + 1)
     }
@@ -585,3 +590,41 @@ export function mintGeometryId(model) {
   return mintOf(model).geometryId++
 }
 
+
+/**
+ * A fresh element id (a row's `parent`) for an element an edit creates: a
+ * created primitive, or the copy a duplicate makes. Above every parent the
+ * model's rows have held since load, above anything
+ * {@link reserveElementIds} set aside, and never handed out twice
+ * ({@link mintOf}).
+ *
+ * Per-load, like the other minted ids: a created element's stable name is
+ * its `g<GlobalId>` (model-edit.md §5), and this id only stands in for an
+ * expressID where the scene keys by one (the highlight, the isolator, the
+ * selection).
+ *
+ * @param {object} model the model root, or any one of its batches
+ * @return {number}
+ */
+export function mintElementId(model) {
+  return mintOf(model).elementId++
+}
+
+
+/**
+ * Keep minted element ids at or above `floor`. The rows only show the
+ * elements that have geometry; a source element without any (a storey, a
+ * site) still owns its expressID in the tree and the selection, so whoever
+ * knows the model's ids says where the free ones start
+ * (`batchedEditBackend`). Only ever raises.
+ *
+ * @param {object} model the model root, or any one of its batches
+ * @param {number} floor the first id that may be minted
+ */
+export function reserveElementIds(model, floor) {
+  if (!isIdValue(floor)) {
+    throw new BatchEditIdError(`batchedEdit: reserveElementIds needs an id (got ${floor})`)
+  }
+  const mint = mintOf(model)
+  mint.elementId = Math.max(mint.elementId, floor)
+}

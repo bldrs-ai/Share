@@ -1,6 +1,8 @@
 import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
+import EarthControl from '../../Components/Earth/EarthControl'
+import useEarthState from '../../Components/Earth/useEarthState'
 import {useIsMobile} from '../../Components/Hooks'
 import ProfileControl from '../../Components/Profile/ProfileControl'
 import ShareControl from '../../Components/Share/ShareControl'
@@ -66,6 +68,12 @@ import {isSessionsToggleShown, isTopBarAppsButtonShown, useFocusOnReturn} from '
  * when a resize crosses the phone breakpoint, since the path capsule moves
  * between two parents then, and lose what was typed in it.
  *
+ * The Layers button (view-310, #2528; EarthControl) is there only while the
+ * model has an Earth under it: on a desktop a capsule of its own after
+ * Properties, as the old shell has it after Properties; on a phone in the
+ * actions capsule, before Share. It's today's toolbar button, sized as
+ * Profile and Share are (hostedButtonSx).
+ *
  * In Present mode (slice 9, #2469) the bar slides up out of sight and is
  * inert until peeked (presentModeState.js#barHideProps); its dropdowns know
  * they hang from the top bar through BarEdgeContext.
@@ -86,6 +94,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
   const isShareEnabled = useStore((state) => state.isShareEnabled)
   const isSessionsShown = useStore((state) => isSessionsToggleShown(state, isMobile))
   const isAppsButtonShown = useStore((state) => isTopBarAppsButtonShown(state, isMobile))
+  const isEarthShown = useEarthState().state.available
   useFocusOnReturn(isSessionsShown, SESSIONS_TOGGLE_ID)
   useFocusOnReturn(isAppsButtonShown, APPS_BUTTON_ID)
   // No empty capsule: a desktop's right capsule can lose all three (a phone's
@@ -149,6 +158,15 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
                 <PropertiesButton size={capsuleHeight}/>
               </Capsule>
             )}
+            {isEarthShown && (
+              <Capsule
+                height={capsuleHeight}
+                sx={{flex: '0 0 auto', ...hostedButtonSx(capsuleHeight, theme)}}
+                data-testid='TopBar2-LayersCapsule'
+              >
+                <EarthControl/>
+              </Capsule>
+            )}
           </Box>}
         {(isNotesEnabled && !isMobile) && (
           <Capsule height={capsuleHeight} sx={{flex: '0 0 auto'}} data-testid='TopBar2-NotesCapsule'>
@@ -162,6 +180,7 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
             data-testid='TopBar2-Actions'
           >
             {(isLoginEnabled && !isMobile) && <ProfileControl/>}
+            {isMobile && <EarthControl/>}
             {isShareEnabled && <ShareControl/>}
             {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
             {(isLoginEnabled && isMobile) && <ProfileControl/>}

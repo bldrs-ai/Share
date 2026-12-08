@@ -2,11 +2,14 @@ import {Pass} from 'postprocessing'
 import {
   Color, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Uniform, WebGLRenderTarget,
 } from 'three'
-import {monthBlendOf, subsolarDirection} from './cesiumGuestView'
+import {localNoonMs, monthBlendOf} from './cesiumGuestView'
 
 
-// The sun's time step (EarthPass#render).
-const SUN_STEP_MS = 60000
+// The world origin's ECEF x, y and z: the translation column of a
+// column-major Matrix4's elements.
+const ECEF_X = 12
+const ECEF_Y = 13
+const ECEF_Z = 14
 
 
 /**
@@ -49,6 +52,10 @@ export class EarthPass extends Pass {
     this.needsSwap = false
     this.needsDepthTexture = true
     this.bakesIntoHoverCache = true
+    // False while the layer holds the Earth back (earthLayer.js, until the
+    // model stands on the terrain): the guest still gets views, so its tiles
+    // load and it can answer a height, but its frames aren't composed.
+    this.composes = true
     this.frameTarget = new WebGLRenderTarget(1, 1, {depthBuffer: true, stencilBuffer: false})
     this.frameTarget.texture.name = 'EarthPass.frame'
     this.savedClear = new Color()
@@ -117,18 +124,20 @@ export class EarthPass extends Pass {
    */
   render(renderer, inputBuffer) {
     const camera = this.cameraRef
-    // The sun to the minute: a new time each paint would be a new view each
-    // paint, and every guest frame asks for a paint (render on demand), so a
-    // still camera would never let the guest settle. A minute is a quarter of
-    // a degree of the sun's travel.
-    const now = Math.floor(Date.now() / SUN_STEP_MS) * SUN_STEP_MS
+    const worldToEcef = this.worldToEcef()
+    const e = worldToEcef.elements
+    const site = [e[ECEF_X], e[ECEF_Y], e[ECEF_Z]]
+    // The month's imagery for the site's local date (noon, so it changes once
+    // a day and a still camera's guest settles: every guest frame asks for a
+    // paint under render on demand).
+    const dayAt = localNoonMs(Date.now(), Math.atan2(site[1], site[0]))
     camera.updateMatrixWorld()
     // Cesium sizes its frame in its page's pixels and ignores devicePixelRatio
     // (CesiumGuestAPI.md, "Size"): the CSS size, as the example host sends.
     const canvas = renderer.domElement
     const size = [canvas.clientWidth || this.frameTarget.width, canvas.clientHeight || this.frameTarget.height]
-    this.host.setCamera(camera, this.worldToEcef(), {
-      size, sunDirection: subsolarDirection(now), monthBlend: monthBlendOf(now),
+    this.host.setCamera(camera, worldToEcef, {
+      size, sunDirection: overheadSun(site), monthBlend: monthBlendOf(dayAt),
     })
     // The frame alone, on transparent black, then composed under the model.
     const clearAlpha = renderer.getClearAlpha()
@@ -137,7 +146,7 @@ export class EarthPass extends Pass {
     renderer.setClearColor(0x000000, 0)
     renderer.clear(true, true, false)
     renderer.setClearColor(clearColor, clearAlpha)
-    if (!this.host.drain(this.frameTarget)) {
+    if (!this.host.drain(this.frameTarget) || !this.composes) {
       return
     }
     renderer.setRenderTarget(this.renderToScreen ? null : inputBuffer)
@@ -150,4 +159,28 @@ export class EarthPass extends Pass {
     this.frameTarget.dispose()
     super.dispose()
   }
+}
+
+
+/**
+ * The sun straight overhead a site: the direction its light travels, ECEF
+ * (CesiumGuestAPI.md, `sunDirection`), down the site's vertical.
+ *
+ * The guest draws albedo × (0.05 + 0.95 × N·L) with no exposure of its own
+ * (CesiumGuestAPI.md, "Colour"): celestiary meters that back up, Share
+ * composes it as it comes and the tone map skips it. Under the real sun the
+ * ground reads at N·L of it, so a winter noon in Sarnen (the sun 20° up,
+ * N·L ≈ 0.34) gave Blue Marble's ~0.1 forest albedo as 0.035 linear: a dark
+ * olive Earth (#2529's preview). Overhead, the ground under the model is the
+ * imagery itself, as bright as the photograph, and falls off only toward a
+ * far horizon. The season still shows, in the month's imagery.
+ * Geocentric, not geodetic, vertical: a fifth of a degree apart at most, a
+ * change in N·L under 1e-5.
+ *
+ * @param {Array<number>} site ECEF, m
+ * @return {Array<number>} Unit ECEF; the Earth's axis for a site at the centre
+ */
+export function overheadSun(site) {
+  const length = Math.hypot(...site)
+  return length > 0 ? site.map((x) => -x / length) : [0, 0, -1]
 }

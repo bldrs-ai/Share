@@ -25,10 +25,12 @@ import {
   batchEditListenerCount,
   batchEditRevision,
   deleteBatchedInstance,
+  mintElementId,
   mintGeometryId,
   mintOccurrenceId,
   modelHasPostLoadEdits,
   onBatchEdit,
+  reserveElementIds,
   setBatchedInstanceGeometry,
   setBatchedInstanceMatrix,
 } from './batchedEdit'
@@ -222,6 +224,32 @@ describe('model/batchedEdit', () => {
         {parent: 500, occurrenceId: 40, geometryId: 2000, color: PURPLE}, new Matrix4())
       expect(mintOccurrenceId(mesh)).toBe(41)
       expect(mintGeometryId(mesh)).toBe(2001)
+      // The row's parent moved the element mint too.
+      expect(mintElementId(mesh)).toBe(501)
+    })
+
+    it('mints element ids above every row\'s parent, one sequence per model (L2, #1917)', () => {
+      const {model, opaque, glass} = twoBatchModel()
+      const largest = Math.max(...opaque.instanceParents, ...glass.instanceParents)
+      expect([mintElementId(opaque), mintElementId(glass), mintElementId(model)])
+        .toEqual([largest + 1, largest + 2, largest + 3])
+    })
+
+    it('never mints a deleted element\'s id', () => {
+      // The fixture's largest parent is 300, on instance 3.
+      const mesh = decoratedStepBatch()
+      deleteBatchedInstance(mesh, 3)
+      expect(mintElementId(mesh)).toBe(301)
+    })
+
+    it('keeps minted element ids above a reserved floor, which only rises', () => {
+      // Elements without geometry (a storey) own ids no row shows.
+      const mesh = decoratedStepBatch()
+      reserveElementIds(mesh, 5000)
+      expect(mintElementId(mesh)).toBe(5000)
+      reserveElementIds(mesh, 10)
+      expect(mintElementId(mesh)).toBe(5001)
+      expect(() => reserveElementIds(mesh, -1)).toThrow(BatchEditIdError)
     })
   })
 

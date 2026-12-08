@@ -1,9 +1,11 @@
 import {OPENROUTER_KEY_ID, ToolError, createRegistry} from '../assist'
+import {isFeatureEnabled} from '../FeatureFlags'
 import useStore from '../store/useStore'
 import {assertDefined} from '../utils/assert'
 import {AI_TIERS, aiCreditLimits} from '../quota/aiCredits'
 import {shareAssistInstructions} from './assistInstructions'
 import {ASSIST_MODEL} from './assistModels'
+import {createEditToolProvider} from './editTools'
 import {createShareToolProvider} from './shareTools'
 import {createViewContextSource} from './viewContext'
 import {createModelToolProvider, createViewToolProvider} from './viewTools'
@@ -18,9 +20,13 @@ import {createModelToolProvider, createViewToolProvider} from './viewTools'
  * @return {object} the Assist registry over Share's providers
  */
 export function createShareAssistRegistry() {
-  return createRegistry(
-    [createModelToolProvider(), createViewToolProvider(), createShareToolProvider()],
-    {contextSources: [createViewContextSource()]})
+  const providers = [createModelToolProvider(), createViewToolProvider(), createShareToolProvider()]
+  // The write tools are behind the edit flag, as the Edit menu is: without
+  // it they are not on the wire, so they cost a turn nothing.
+  if (isFeatureEnabled('edit')) {
+    providers.push(createEditToolProvider())
+  }
+  return createRegistry(providers, {contextSources: [createViewContextSource()]})
 }
 
 
@@ -105,7 +111,7 @@ export function maxRequestBytesFor(tier) {
  * it only under `?feature=assist`.
  *
  *   list()             tool descriptors (name, description, schema, policy)
- *   call(name, input)  → {ok: true, content, echo, refs, undoable}
+ *   call(name, input, {approve}?)  → {ok: true, content, echo, refs, undoable}
  *                      | {ok: false, error: {code, message, details}}
  *   undo()             reverses the most recent undoable call; → true, or
  *                      false with nothing to undo; rejects if the undo failed
@@ -117,9 +123,12 @@ export function maxRequestBytesFor(tier) {
  * this hook) stays mounted while the route loads another model or a theme
  * change rebuilds the viewer, and an entry for the old one has nothing left
  * to restore (Codex review on #1946; each undo also
- * refuses on its own — viewTools.js `undoWhileLoaded`). Tools whose policy
- * is 'confirm' are refused: this hook has no approval card, and none of the
- * v0 tools needs one.
+ * refuses on its own — viewTools.js `undoWhileLoaded`). A tool whose policy
+ * is 'confirm' (the `edit.*` write tools, editTools.js) is refused unless
+ * the caller passes `{approve: true}` as `call`'s third argument: this hook
+ * has no approval card, and whoever calls it from the console or a spec is
+ * the user saying yes. It is no way round the chat's approval: the loop
+ * never goes through this hook.
  *
  * @param {object} [target] where to install (the window)
  * @return {Function} uninstall
@@ -140,9 +149,9 @@ export function installAssistDevHook(target = window) {
   })
   target.__bldrsAssistTools = {
     list: () => registry.list(),
-    call: async (name, input) => {
+    call: async (name, input, {approve = false} = {}) => {
       try {
-        if (registry.has(name) && registry.policyOf(name) === 'confirm') {
+        if (!approve && registry.has(name) && registry.policyOf(name) === 'confirm') {
           throw new ToolError('rejected', `'${name}' needs approval, which the dev hook can't give.`)
         }
         const result = await registry.call(name, input)

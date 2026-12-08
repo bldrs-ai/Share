@@ -214,7 +214,12 @@ const SearchBar = forwardRef(function SearchBar({
     >
       <Autocomplete
         freeSolo
-        options={['Dach', 'Decke', 'Fen', 'Wand', 'Leuchte', 'Pos', 'Te']}
+        options={NO_SUGGESTIONS}
+        // Never open: with no options nothing is drawn, but an Autocomplete
+        // left to itself still counts as open once typed in, and its
+        // Escape then closes that invisible popup and stops there, so a
+        // host's Escape (the path dropdown's close, #2543) took two presses.
+        open={false}
         value={inputText}
         onChange={(_, newValue) => setInputText(newValue || '')}
         onInputChange={(_, newInputValue) => setInputText(newInputValue || '')}
@@ -240,11 +245,11 @@ const SearchBar = forwardRef(function SearchBar({
               }
             }}
             // Blur dismisses a summoned bar, but only once focus has
-            // actually settled elsewhere: MUI renders the autocomplete
-            // popup in a portal, so picking an option blurs the input
-            // for a tick before focus returns to it. Checking on the
-            // next macrotask tells "clicked away" from "clicked a
-            // suggestion".
+            // actually settled elsewhere: checking on the next macrotask
+            // tells "clicked away" from focus that leaves the input for a
+            // tick and comes back. It was written for the suggestion
+            // popup, whose portal'd options did that; the bar has none
+            // since #2543 (NO_SUGGESTIONS), and the check stays as it was.
             onBlur={() => {
               if (!onCancel) {
                 return
@@ -268,8 +273,17 @@ const SearchBar = forwardRef(function SearchBar({
 export default SearchBar
 
 
-// Long enough for MUI's portal'd popup to hand focus back to the input
-// after an option click, short enough to feel immediate on click-away.
+// The bar suggests nothing as you type (the owner, #2543): it once offered
+// a fixed list of German element names (Dach, Wand, …) on every model,
+// which matched nothing in most. Suggestions drawn from the open model
+// belong to search-320 (#1658) if they come back. Autocomplete stays, for
+// its clear button, its freeSolo input handling and the blur rule above,
+// held shut (`open={false}`).
+const NO_SUGGESTIONS = []
+
+
+// Long enough for focus that leaves the input for a tick to come back to
+// it, short enough to feel immediate on click-away.
 const BLUR_SETTLE_MS = 150
 
 
