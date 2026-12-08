@@ -780,6 +780,22 @@ Total 5.5–6.0 s → 2.6–2.9 s, the trees done ~2.9 s after the load, and
 848 MB retained after a forced GC against 805 MB, the indirect buffers'
 4 bytes per triangle.
 
+On a cache hit the collapsed ranges arrive with no bounds, so that seeding
+walked each range's index twice, once for the box and once for the sphere,
+reading positions out of order through ~4 index entries per vertex (31.6M
+over 7.8M on PSB): 0.4–0.57 s of the stage (Share#2451). The range
+integrity check in `addGeometryRanges` already walks that index, so it now
+also notes which ranges name every vertex of their slice, and those are
+bounded by reading the slice once, in order
+(`batchedBounds.js#seedVertexRangeBounds`). It is the same set of corners,
+so the values are still three's to the sign of a zero; a range with a vertex
+no triangle names keeps the index walk, which skips that vertex as three
+does. Interleaved ABBA A/B on PSB's artifact reopen in headless Chromium,
+n = 6 each, medians: fixups 1.70 s → 1.18 s, Total 4.56 s → 3.83 s, first
+mesh 4.98 s → 4.15 s after the open, Parse (the control) 2.25 s → 2.24 s.
+What is left of the stage is three's upload, the join (mostly the canary
+above) and the integrity walk itself.
+
 **What a hover pick costs after it.** The per-geometry trees speed up only
 the triangle tests. three-mesh-bvh's batched raycast still walks every
 instance on every ray, reading, multiplying and inverting its matrix before

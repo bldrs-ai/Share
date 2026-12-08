@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   Mesh,
   Raycaster,
+  Sphere,
   Vector3,
 } from 'three'
 import {
@@ -145,6 +146,68 @@ function pickElement(mesh, k) {
   mesh.raycast(raycaster, hits)
   hits.sort((a, b) => a.distance - b.distance)
   return hits.length === 0 ? null : hits[0].batchId
+}
+
+
+/**
+ * A merged geometry for the bounds tests (Share#2451): irregular float
+ * corners, so a box or sphere computed over any other set of corners, or in
+ * a different rounding, comes out different; two ranges that reuse their
+ * corners out of order, as real index buffers do; and a third range whose
+ * slice holds one vertex no triangle names, placed far outside the rest, so
+ * walking that slice's vertices instead of its index would show.
+ *
+ * @return {{geometry: BufferGeometry, ranges: Array<object>}}
+ */
+function irregularMergedFixture() {
+  const sizes = [{vertices: 7, triangles: 9}, {vertices: 5, triangles: 6}, {vertices: 6, triangles: 4}]
+  const vertexTotal = sizes.reduce((n, s) => n + s.vertices, 0)
+  const positions = new Float32Array(vertexTotal * 3)
+  let state = 17
+  for (let i = 0; i < positions.length; i++) {
+    state = ((state * 1103515245) + 12345) % 2147483648
+    positions[i] = ((state / 2147483648) - 0.5) * (1000 / 7)
+  }
+  const indices = []
+  const ranges = []
+  let vertexStart = 0
+  sizes.forEach(({vertices, triangles}, r) => {
+    // The last range leaves its last vertex unnamed.
+    const named = r === sizes.length - 1 ? vertices - 1 : vertices
+    const indexStart = indices.length
+    for (let i = 0; i < triangles * 3; i++) {
+      indices.push(vertexStart + ((i * 3) % named))
+    }
+    ranges.push({vertexStart, vertexCount: vertices, indexStart, indexCount: triangles * 3})
+    vertexStart += vertices
+  })
+  positions.set([1e6, -1e6, 1e6], (vertexTotal - 1) * 3)
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(positions.length), 3))
+  geometry.setIndex(new BufferAttribute(new Uint32Array(indices), 1))
+  return {geometry, ranges}
+}
+
+
+/**
+ * Three's own box and sphere for a geometry id, computed lazily by
+ * `getBoundingBoxAt` / `getBoundingSphereAt` from the index, with whatever
+ * was seeded set aside first.
+ *
+ * @param {BatchedMesh} mesh
+ * @param {number} id
+ * @return {{box: Box3, sphere: Sphere}}
+ */
+function threesBoundsAt(mesh, id) {
+  const info = mesh._geometryInfo[id]
+  const seeded = {boundingBox: info.boundingBox, boundingSphere: info.boundingSphere}
+  info.boundingBox = null
+  info.boundingSphere = null
+  const box = mesh.getBoundingBoxAt(id, new Box3())
+  const sphere = mesh.getBoundingSphereAt(id, new Sphere())
+  Object.assign(info, seeded)
+  return {box, sphere}
 }
 
 
@@ -313,6 +376,42 @@ describe('model/batchedGeometryRanges', () => {
     }
 
     expect(addGeometryRanges(mesh, geometry, ranges)).toBeNull()
+  })
+
+  it('seeds a range that names all its vertices from them, to exactly three\'s bounds', () => {
+    const {geometry, ranges} = irregularMergedFixture()
+    const mesh = new BatchedMesh(4, 64, 128, new MeshBasicMaterial())
+    // Something uploaded first, so the ranges land at a non-zero offset in
+    // the batch and a walk that forgot to rebase would read the wrong slice.
+    mesh.addGeometry(elementGeometry(0))
+    const ids = addGeometryRanges(mesh, geometry, ranges)
+    expect(mesh._geometryInfo[ids[0]].vertexStart).toBeGreaterThan(0)
+
+    for (const id of ids.slice(0, 2)) {
+      const info = mesh._geometryInfo[id]
+      expect(info.boundingBox).not.toBeNull()
+      expect(info.boundingSphere).not.toBeNull()
+      const {box, sphere} = threesBoundsAt(mesh, id)
+      expect(info.boundingBox.min.toArray()).toEqual(box.min.toArray())
+      expect(info.boundingBox.max.toArray()).toEqual(box.max.toArray())
+      expect(info.boundingSphere.center.toArray()).toEqual(sphere.center.toArray())
+      expect(info.boundingSphere.radius).toBe(sphere.radius)
+    }
+  })
+
+  it('leaves a range with an unnamed vertex to the index walk, which skips that vertex', () => {
+    const {geometry, ranges} = irregularMergedFixture()
+    const mesh = new BatchedMesh(3, 64, 128, new MeshBasicMaterial())
+    const ids = addGeometryRanges(mesh, geometry, ranges)
+    const last = ids[ids.length - 1]
+
+    expect(mesh._geometryInfo[last].boundingBox).toBeNull()
+    expect(mesh._geometryInfo[last].boundingSphere).toBeNull()
+    // The far vertex sits in this range's slice but is no triangle's corner,
+    // so three's box (and the seed's index walk) never reaches it. A vertex
+    // walk would have stretched the box to 1e6.
+    const {box} = threesBoundsAt(mesh, last)
+    expect(box.max.x).toBeLessThan(1000)
   })
 
   it('rejects a mesh that is not a BatchedMesh at all', () => {
