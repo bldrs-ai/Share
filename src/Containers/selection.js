@@ -97,6 +97,23 @@ export function elementSelection(viewer, elementsById, selectItemsInScene, isShi
       descendantIdsToRemove.forEach((descendantId) => selectedInViewer.delete(descendantId))
       selectedInViewer.delete(expressId)
       anchors.delete(expressId)
+      // A descendant that is an anchor of its own stays selected, with its
+      // ids: a STEP occurrence shift-clicked under a selected sub-assembly
+      // (#2531), or a child selected before its container. Taking the parent
+      // out took the child's ids above; left that way the funnel gets an
+      // anchor with no ids, resolves no instances for it, and the scene and
+      // Properties clear while the tree still marks the row. Only anchors are
+      // put back: a descendant that is no anchor goes with its parent.
+      const removedIds = new Set(descendantIdsToRemove.map(Number))
+      for (const anchor of anchors) {
+        if (removedIds.has(anchor)) {
+          selectedInViewer.add(anchor)
+          const anchorElt = elementsById[anchor]
+          if (anchorElt) {
+            getDescendantExpressIds(anchorElt).forEach((id) => selectedInViewer.add(id))
+          }
+        }
+      }
       // A source that named no occurrence takes the id's rows with it, so
       // no row stays lit without its anchor.
       rows = rows?.filter(({nodeId}) => Number(nodeId) !== expressId) ?? null

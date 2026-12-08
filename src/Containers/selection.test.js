@@ -94,6 +94,28 @@ describe('elementSelection', () => {
     useStore.setState({selectedAnchorIds: []})
   })
 
+  // A child selected first, then its container: both are anchors, and the
+  // viewer holds the child's id as the container's descendant too. Taking
+  // the container out must leave the child selected, not an anchor with no
+  // ids (the scene cleared while the tree still marked the row).
+  it('shift-clicking a container out keeps a descendant that is its own anchor', () => {
+    const viewer = makeViewer([3, 2])
+    useStore.setState({selectedAnchorIds: ['3', '2']})
+    const selectItemsInScene = jest.fn()
+    elementSelection(viewer, elementsById, selectItemsInScene, true, 2)
+    expect(selectItemsInScene).toHaveBeenCalledWith([3], false, [], null, null, [3], true)
+    useStore.setState({selectedAnchorIds: []})
+  })
+
+  it('shift-clicking a container out takes a descendant that is no anchor', () => {
+    const viewer = makeViewer([2, 3])
+    useStore.setState({selectedAnchorIds: ['2']})
+    const selectItemsInScene = jest.fn()
+    elementSelection(viewer, elementsById, selectItemsInScene, true, 2)
+    expect(selectItemsInScene).toHaveBeenCalledWith([], false, [], null, null, [], true)
+    useStore.setState({selectedAnchorIds: []})
+  })
+
   it('does nothing when the element cannot be picked in the scene', () => {
     const viewer = makeViewer([], false)
     const selectItemsInScene = jest.fn()
@@ -181,6 +203,25 @@ describe('elementSelection, STEP occurrences', () => {
     const call = funnel.mock.calls[0]
     expect(call[5]).toEqual([10])
     expect(keysOf(rowsOf(call))).toEqual(['10'])
+  })
+
+  // A part shift-clicked under its selected sub-assembly is a row of its
+  // own. Taking the sub-assembly out leaves the part selected with its id,
+  // so the funnel still resolves its instances.
+  it('keeps a part selected when its selected parent occurrence is taken out', () => {
+    useStore.setState({
+      selectedAnchorIds: ['10', '20'],
+      selectedOccurrenceRows: [
+        {nodeId: 10, occurrencePath: [10], solidExpressId: null},
+        {nodeId: 20, occurrencePath: [10, 20], solidExpressId: null},
+      ],
+    })
+    const funnel = jest.fn()
+    elementSelection(viewer([10, 20]), elementsById, funnel, true, 10, {occurrencePath: [10], solidExpressId: null})
+    const call = funnel.mock.calls[0]
+    expect(call[0]).toEqual([20])
+    expect(call[5]).toEqual([20])
+    expect(keysOf(rowsOf(call))).toEqual(['10/20'])
   })
 
   it('starts from what an id-only selection lights, every occurrence of its ids', () => {
