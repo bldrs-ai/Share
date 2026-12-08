@@ -39,7 +39,10 @@ import {ensureProjectsDrawerOpen} from '../tests/e2e/workspace'
  * Slice 3b-ii (decision 12, option D): a model left, even mid-load, finishes
  * its load and GLB write in the background, then rests (its engine and scene
  * dropped, its state kept), and a return is a GLB cache-hit run of it with
- * its selection, hides, display and camera. A mesh model writes no artifact,
+ * its selection, hides, display and camera. Since Share#2451 the model left
+ * just before is the exception: it stays live, so swapping back and forth
+ * between two models resumes each way, and a third model lets it rest. A
+ * mesh model writes no artifact,
  * so it never rests: a return shows it again without a load (3b-i's resume).
  *
  * Slice 4 (layering.md §7 "4"): over the scene count a session goes dormant
@@ -51,6 +54,13 @@ import {ensureProjectsDrawerOpen} from '../tests/e2e/workspace'
  */
 const FOUR_LOADS_TIMEOUT_MS = 180_000
 const WORKSPACE = '?feature=workspace'
+// Every model left rests once cached, the model left just before included
+// (`disableSwapKeep`, Share#2451). By default that one is kept live for a
+// swap back, so a test of a return FROM REST between two models would never
+// see the rest. These tests are about what the rest and the cache-hit return
+// keep, not about which model rests, so they take the flag; the default is
+// tested on its own ('kept for a swap back', below).
+const REST_ON_LEAVE = '?feature=workspace,disableSwapKeep'
 const GLB_PATH = '/share/v/gh/bldrs-ai/test-models/main/glb/NamedScene.glb'
 const GLB_LINK = 'https://github.com/bldrs-ai/test-models/main/glb/NamedScene.glb'
 const STL_PATH = '/share/v/gh/bldrs-ai/test-models/main/stl/slotted_disk.stl'
@@ -207,6 +217,29 @@ function refitMove(page: Page): Promise<number> {
 
 
 /**
+ * @param page
+ * @return how many `.glb` artifacts OPFS holds: a GLB write is done once its
+ *   artifact is there
+ */
+function glbArtifactCount(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    let count = 0
+    const walk = async (dir: any) => {
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === 'directory') {
+          await walk(handle)
+        } else if (name.includes('.glb')) {
+          count++
+        }
+      }
+    }
+    await walk(await navigator.storage.getDirectory())
+    return count
+  })
+}
+
+
+/**
  * Wait until the session opened `nth` (0 = first) is at rest: its load and
  * GLB write done, its engine and scene dropped.
  *
@@ -329,14 +362,14 @@ async function treeRowAt(page: Page, path: number[]) {
  */
 async function openALinkedThenB(page: Page): Promise<{linkPose: number[], rootId: string, hiddenId: string}> {
   // Ids for the link, from a first visit: the project, and a pick.
-  await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+  await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
   await waitForModelSettled(page)
   const hiddenId = (await pickMiddle(page))[0]
   const rootId = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
   expect(hiddenId, 'the hide names another element than the selection').not.toBe(rootId)
 
   const linkPose = [5, 6, 7]
-  await page.goto(`${BOX_PATH}${WORKSPACE}#c:${linkPose.join(',')},0,0,0;cp:x=0;sel:e${rootId};d:wire=1,hide=e${hiddenId}`,
+  await page.goto(`${BOX_PATH}${REST_ON_LEAVE}#c:${linkPose.join(',')},0,0,0;cp:x=0;sel:e${rootId};d:wire=1,hide=e${hiddenId}`,
     {waitUntil: 'domcontentloaded'})
   await waitForModelSettled(page)
   await markDocument(page)
@@ -434,10 +467,51 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await setupVirtualPathIntercept(page, STEP_PATH, '')
   })
 
-  test('a model left rests once cached; a return is a cache-hit run of it with its selection, `#sel:`, hides, display and camera',
+  // Share#2451: comparing two models back and forth. The model left just
+  // before is kept live, so each return shows it as it was, with no load and
+  // no engine started; a third model lets the first rest. Red with
+  // `disableSwapKeep`: A rests once its GLB is written, and the first return
+  // is a cache-hit run.
+  test('the model left just before is kept for a swap back; a third model lets the first rest',
     async ({page}) => {
       const workers = watchEngineWorkers(page)
       await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await waitForModelSettled(page)
+      await markDocument(page)
+      await rememberShownModel(page, 'A')
+      await openNext(page, 'A', WALL_LINK, WALL_PATH)
+      await rememberShownModel(page, 'B')
+
+      // Both GLBs written: A's well before B's, past when A would rest.
+      await expect.poll(() => glbArtifactCount(page), {message: 'A\'s and B\'s GLBs written', timeout: REST_TIMEOUT_MS})
+        .toBe(2)
+      expect((await sessions(page))[0], 'A kept live, its scene with it')
+        .toEqual(expect.objectContaining({loadState: 'ready', hasScene: true}))
+
+      const isShownAsItWas = (name: string) => page.evaluate((key) => {
+        const w = window as any
+        return w.store.getState().model === w.__shownModels[key].deref()
+      }, name)
+      const workersAtB = workers.length
+      for (const [shown, link, path] of [['A', BOX_LINK, BOX_PATH], ['B', WALL_LINK, WALL_PATH], ['A', BOX_LINK, BOX_PATH]]) {
+        await openNext(page, shown === 'A' ? 'B' : 'A', link, path)
+        expect(await isShownAsItWas(shown), `${shown} shown again as it was, not loaded again`).toBe(true)
+        expect(await isSameDocument(page), 'an in-app switch').toBe(true)
+      }
+      expect(workers.length, 'no engine started for any return').toBe(workersAtB)
+
+      // A third model: B, left just before it, is the one kept now, and A
+      // rests.
+      await openNext(page, 'A', GLB_LINK, GLB_PATH)
+      await waitForRest(page, 0)
+      expect((await sessions(page))[1], 'B kept for a swap back')
+        .toEqual(expect.objectContaining({loadState: 'ready', hasScene: true}))
+    })
+
+  test('a model left rests once cached; a return is a cache-hit run of it with its selection, `#sel:`, hides, display and camera',
+    async ({page}) => {
+      const workers = watchEngineWorkers(page)
+      await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
@@ -484,7 +558,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // but not the isolation the leave kept (`viewState.visibility`), which only
   // a filled root's attach restored, so a model left isolated came back whole.
   test('a model left isolated rests, and a return from rest shows it isolated, its selection kept', async ({page}) => {
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -510,7 +584,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   })
 
   test('a return through an entry with its own `#c:`, `#sel:` and `#d:` shows them over the kept state', async ({page}) => {
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -525,7 +599,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     await rememberShownModel(page, 'B')
     await waitForRest(page, 0)
     const linkPose = [5, 6, 7]
-    await backTo(page, `${BOX_PATH}${WORKSPACE}#c:${linkPose.join(',')},0,0,0;sel:e${rootId};d:wire=0,hide=e${picked[0]}`)
+    await backTo(page, `${BOX_PATH}${REST_ON_LEAVE}#c:${linkPose.join(',')},0,0,0;sel:e${rootId};d:wire=0,hide=e${picked[0]}`)
     await waitForModelOtherThan(page, 'B')
 
     expect(await isSameDocument(page), 'an in-app switch').toBe(true)
@@ -549,7 +623,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // over the entry's own `#d:` before ResidencyControl read it, so A came
   // back in wireframe under a link that said shaded.
   test('a return through an entry with its own `#d:` shows it while B\'s display term is live', async ({page}) => {
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -571,7 +645,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '', `${path}#d:wire=0`)
       window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
       window.history.back()
-    }, {path: `${BOX_PATH}${WORKSPACE}`})
+    }, {path: `${BOX_PATH}${REST_ON_LEAVE}`})
     await waitForModelOtherThan(page, 'B')
     await waitForModelSettled(page)
 
@@ -588,7 +662,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // the selection B was being left with, in B's session: B came back with
   // none (store/modelSwitch.js, "Effects across a model switch").
   test('a search in B, then A by a URL with no `?q=`: each comes back with the selection it was left with', async ({page}) => {
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -605,7 +679,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     }, url)
     // A search in B, as the search bar makes one: B's own root matches.
     const rootInB = await page.evaluate(() => String((window as any).store.getState().rootElement.expressID))
-    await goBackTo(`${WALL_PATH}${WORKSPACE}&q=${rootInB}`)
+    await goBackTo(`${WALL_PATH}${REST_ON_LEAVE}&q=${rootInB}`)
     await expect.poll(() => modelView(page).then((view) => view.anchors), {message: 'B\'s search selected'})
       .toEqual([rootInB])
     await expect.poll(() => modelView(page).then((view) => view.sceneSelected.length), {message: 'and painted'})
@@ -613,7 +687,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
     const inB = await modelView(page)
 
     await waitForRest(page, 0)
-    await goBackTo(`${BOX_PATH}${WORKSPACE}`)
+    await goBackTo(`${BOX_PATH}${REST_ON_LEAVE}`)
     await waitForModelOtherThan(page, 'B')
     await waitForModelSettled(page)
     expect(await isSameDocument(page), 'an in-app switch').toBe(true)
@@ -637,7 +711,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // applies it.
   test('a search in A, then B from the drawer: B opens without it, A has it back, a link\'s own `?q=` applies',
     async ({page}) => {
-      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
@@ -707,7 +781,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
         window.history.pushState({usr: null, key: 'link-b', idx: idx + 1}, '', target)
         window.history.pushState({usr: null, key: 'back-at-a', idx: idx + 2}, '', at)
         window.history.back()
-      }, `${WALL_PATH}${WORKSPACE}&q=${term}`)
+      }, `${WALL_PATH}${REST_ON_LEAVE}&q=${term}`)
       await waitForModelOtherThan(page, 'A')
       await waitForModelSettled(page)
       await expect.poll(() => modelView(page).then((view) => [...view.anchors].sort()),
@@ -725,7 +799,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       const controls = (window as any).store.getState().viewer.context.getCameraControls()
       return controls.getPosition().toArray().map((v: number) => Math.round(v * 100) / 100)
     })
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -739,7 +813,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       window.history.pushState({usr: null, key: 'link-b', idx: idx + 1}, '', `${path}#c:${at.join(',')},0,0,0`)
       window.history.pushState({usr: null, key: 'back-at-a', idx: idx + 2}, '', here)
       window.history.back()
-    }, {path: `${WALL_PATH}${WORKSPACE}`, at: linkPose})
+    }, {path: `${WALL_PATH}${REST_ON_LEAVE}`, at: linkPose})
     await waitForModelOtherThan(page, 'A')
     await waitForModelSettled(page)
     await rememberShownModel(page, 'B')
@@ -758,7 +832,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // reset took the planes off the scene before the leave's detach kept them,
   // so A came back uncut.
   test('a return with no `#cp:` shows the cut A was left with, in the scene and the Section menu', async ({page}) => {
-    await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'A')
@@ -793,7 +867,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // kept ones.
   test('a return through an entry with its own `?q=` and `#cp:` shows them over the kept selection and cut',
     async ({page}) => {
-      await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
@@ -820,7 +894,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
         window.history.pushState({usr: null, key: 'link-a', idx: idx + 1}, '', `${path}&q=${term}#cp:x=0`)
         window.history.pushState({usr: null, key: 'back-at-b', idx: idx + 2}, '', at)
         window.history.back()
-      }, {path: `${BOX_PATH}${WORKSPACE}`, term: rootId})
+      }, {path: `${BOX_PATH}${REST_ON_LEAVE}`, term: rootId})
       await waitForModelOtherThan(page, 'B')
       await waitForModelSettled(page)
 
@@ -873,7 +947,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       const workers = watchEngineWorkers(page)
       // The page's second load, box.ifc's, held at its index.
       await holdLoadAtIndex(page, 2)
-      await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.goto(`${HOME_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'home')
@@ -908,7 +982,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // streamed nothing when it is left, so its camera is still at home.
   test('a model left before its framing is framed on return, not put back where its load had the camera', async ({page}) => {
     await holdLoadAtIndex(page, 2)
-    await page.goto(`${HOME_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+    await page.goto(`${HOME_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await markDocument(page)
     await rememberShownModel(page, 'home')
@@ -1180,7 +1254,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       // A link of its own: a camera and a cut on another axis, nothing else.
       const otherPose = [8, 9, 10]
       expect(otherPose).not.toEqual(linkPose)
-      await backTo(page, `${BOX_PATH}${WORKSPACE}#c:${otherPose.join(',')},0,0,0;cp:y=0`)
+      await backTo(page, `${BOX_PATH}${REST_ON_LEAVE}#c:${otherPose.join(',')},0,0,0;cp:y=0`)
       await waitForModelOtherThan(page, 'B')
       await waitForModelSettled(page)
       expect(await isSameDocument(page), 'an in-app switch').toBe(true)
@@ -1240,7 +1314,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // placements apart.
   test('a STEP model left with two of a reused nut\'s occurrences hidden rests, and a return shows just those hidden',
     async ({page}) => {
-      await page.goto(`${STEP_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.goto(`${STEP_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
@@ -1269,7 +1343,7 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
 
   test('a STEP model left isolated to one occurrence of a reused nut rests, and a return shows just that one',
     async ({page}) => {
-      await page.goto(`${STEP_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
+      await page.goto(`${STEP_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})
       await waitForModelSettled(page)
       await markDocument(page)
       await rememberShownModel(page, 'A')
