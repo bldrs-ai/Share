@@ -17,6 +17,10 @@ const RUNNING_LABELS = {
   'view.hide': 'Hiding…',
   'view.showAll': 'Showing everything…',
   'view.focus': 'Framing the view…',
+  'edit.delete': 'Deleting…',
+  'edit.move': 'Moving…',
+  'edit.duplicate': 'Copying…',
+  'edit.createBox': 'Adding a box…',
 }
 
 
@@ -26,4 +30,66 @@ const RUNNING_LABELS = {
  */
 export function runningLabel(name) {
   return RUNNING_LABELS[name] ?? `Running ${name}…`
+}
+
+
+/**
+ * What an approval card asks (#2570): the change a write tool would make,
+ * in the user's words, from the call's name and input. The input is the
+ * model's and has not been validated yet (the registry validates when the
+ * call runs, after approval), so every field is read defensively and a
+ * shape this doesn't know falls back to the tool's name.
+ *
+ * @param {string} name a registry tool name
+ * @param {unknown} input the call's arguments, as the model sent them
+ * @return {string} a question, e.g. "Delete 2 elements?"
+ */
+export function approvalQuestion(name, input) {
+  const args = input && typeof input === 'object' ? input : {}
+  const count = Array.isArray(args.refs) ? args.refs.length : 0
+  const what = count === 1 ? '1 element' : `${count} elements`
+  switch (name) {
+    case 'edit.delete':
+      return `Delete ${what}?`
+    case 'edit.move':
+      return isTriple(args.by) ? `Move ${what} by ${triple(args.by)}?` : `Move ${what}?`
+    case 'edit.duplicate':
+      return isTriple(args.by) ? `Copy ${what}, offset by ${triple(args.by)}?` : `Copy ${what}?`
+    case 'edit.createBox': {
+      const size = isTriple(args.size) ? ` ${args.size.map(round).join(' × ')}` : ''
+      const at = isTriple(args.center) ? ` at ${triple(args.center)}` : ''
+      return `Add a${size} box${at}?`
+    }
+    default:
+      return `Run ${name}?`
+  }
+}
+
+
+/**
+ * @param {unknown} value
+ * @return {boolean} whether it is three finite numbers
+ */
+function isTriple(value) {
+  const length = 3
+  return Array.isArray(value) && value.length === length && value.every((n) => Number.isFinite(n))
+}
+
+
+/**
+ * @param {number} n
+ * @return {number} `n` to at most three decimals, for a label
+ */
+function round(n) {
+  const scale = 1000
+  return Math.round(n * scale) / scale
+}
+
+
+/**
+ * @param {Array<number>} value
+ * @return {string} "(x, y, z)"
+ */
+function triple(value) {
+  return `(${value.map(round).join(', ')})`
 }

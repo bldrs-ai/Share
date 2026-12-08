@@ -58,7 +58,7 @@ export const AI_RELAY_URL = '/.netlify/functions/ai-chat'
  *   uses ASSIST_MODEL: the picker is for Bldrs' hosted models
  * @return {{assist: object, transport: object, dispose: Function}}
  */
-export function createShareAssist(runtime, {keyStore, conversationStore, hosted}) {
+export function createShareAssist(runtime, {keyStore, conversationStore, hosted, policy}) {
   const base = process.env.OPENROUTER_BASE_URL
   assertDefined(base, 'OPENROUTER_BASE_URL is required')
   assertDefined(hosted, 'the hosted transport\'s host side is required')
@@ -78,6 +78,7 @@ export function createShareAssist(runtime, {keyStore, conversationStore, hosted}
     registry,
     store: conversationStore,
     instructions: shareAssistInstructions(),
+    ...(policy ? {policy} : {}),
   })
   return {assist, transport, dispose: () => registry.dispose()}
 }
@@ -126,7 +127,7 @@ export function maxRequestBytesFor(tier) {
  * refuses on its own — viewTools.js `undoWhileLoaded`). A tool whose policy
  * is 'confirm' (the `edit.*` write tools, editTools.js) is refused unless
  * the caller passes `{approve: true}` as `call`'s third argument: this hook
- * has no approval card, and whoever calls it from the console or a spec is
+ * has no approval card (the chat's is Components/Bot/assistApprovals.js), and whoever calls it from the console or a spec is
  * the user saying yes. It is no way round the chat's approval: the loop
  * never goes through this hook.
  *

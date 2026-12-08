@@ -807,9 +807,18 @@ async function runTool(name: string, input: unknown, callId: string,
     let approved = false
     try {
       // Exactly `true`: 'no', {approved: false} and 1 are not approvals.
-      approved = (await hooks.policy?.confirm?.({name, input, annotations})) === true
+      // Raced with the turn's abort: nothing else ends a host's pending
+      // question (a card nobody answers), and a stopped turn must not hang
+      // on it. The host gets the signal too, to take its question down.
+      const answer = hooks.policy?.confirm?.({name, input, annotations, callId, stepId, ...(signal ? {signal} : {})})
+      const settled = await untilAborted(Promise.resolve(answer), signal)
+      approved = settled?.result === true
     } catch {
       approved = false
+    }
+    if (signal?.aborted) {
+      // An approval that lands with the stop does not run the tool.
+      return fail({code: 'aborted', message: `'${name}' was stopped before it ran.`})
     }
     if (!approved) {
       return fail({
