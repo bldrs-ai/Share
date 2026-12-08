@@ -42,9 +42,15 @@ import {
  *    way in on a phone: Add box, Duplicate, Delete, Undo, Redo. The keys
  *    (app/shortcutKeys.js) call the same functions.
  *
+ * `isHidden` (an isolation is on, ElementsControl) takes the button and the
+ * context away and still replays the model's saved edits: a link that
+ * opens a model isolated must show it as the user left it, not its source
+ * with a deleted wall back in place.
+ *
+ * @property {boolean} [isHidden] whether editing is off for now
  * @return {ReactElement|null}
  */
-export default function EditControl() {
+export default function EditControl({isHidden = false}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
   const rootElement = useStore((state) => state.rootElement)
@@ -80,8 +86,16 @@ export default function EditControl() {
       return undefined
     }
     setEditContext(context)
-    const stopFollowing = followElementChanges(context.backend, viewer)
     restoreSavedEdits(context, modelKey, model)
+    if (isHidden) {
+      // Installed only for the replay, which goes through the store's
+      // `applyEdit`. Editing is off while hidden, so the context comes
+      // straight back out; the slice keeps this backend's log for when the
+      // control is shown.
+      setEditContext(null)
+      return undefined
+    }
+    const stopFollowing = followElementChanges(context.backend, viewer)
     const stopSaving = followEditLog(context, model)
     return () => {
       stopSaving()
@@ -94,9 +108,9 @@ export default function EditControl() {
     }
   // Not `modelKey` or `model`: a context is one model's, and so are they.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [context, viewer, setEditContext, isWaiting])
+  }, [context, viewer, setEditContext, isWaiting, isHidden])
 
-  if (!isEditable) {
+  if (!isEditable || isHidden) {
     return null
   }
 

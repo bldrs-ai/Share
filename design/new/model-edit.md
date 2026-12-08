@@ -1194,6 +1194,13 @@ after EditControl installs the model's context:
    the model back. The edits are lost; the Sentry event the alert sends
    carries the backend's error.
 
+The replay does not depend on the Edit button being offered. During an
+isolation ElementsControl hides the control (§6d), and a link can open a
+model already isolated; EditControl is still mounted then (`isHidden`),
+installs the context for the replay alone and takes it out again, so the
+model shows as the user left it and editing stays off until the isolation
+ends.
+
 "Once per built scene" is by backend object, like the log itself (§6b,
 EditSlice): EditControl unmounting and mounting over the same model, and a
 return to a kept model, replay nothing.

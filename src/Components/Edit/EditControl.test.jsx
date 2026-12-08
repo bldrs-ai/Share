@@ -7,7 +7,7 @@ import {noteEditLogKey} from '../../session/edit/editLogKey'
 import {loadEditLogText} from '../../workspace/persistence'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import EditControl from './EditControl'
-import {addBox} from './editActions'
+import {addBox, editContextFor} from './editActions'
 
 
 // Undo ShareMock's hoisted three automock: the fixture builds a real batch.
@@ -190,6 +190,26 @@ describe('Components/Edit/EditControl', () => {
       expect(backend.createdElements()).toHaveLength(2)
       expect(loadEditLogText(KEY)).not.toBe(saved)
       expect(loadEditLogText(OTHER_KEY)).toBeNull()
+    })
+
+    // A link that opens the model isolated: ElementsControl hides the
+    // control, and the saved edits must still be in the scene.
+    it('replays saved edits while hidden, offers no editing, and picks the log up when shown', async () => {
+      await saveOneEdit()
+
+      const {queryByTestId, rerender} = render(<ShareMock><EditControl isHidden={true}/></ShareMock>)
+      const model = await showModel(KEY)
+      expect(editContextFor(model, decoratedIfcTree()).backend.createdElements()).toHaveLength(1)
+      expect(useStore.getState().editContext).toBeNull()
+      expect(queryByTestId('control-button-edit')).toBeNull()
+
+      await act(() => {
+        rerender(<ShareMock><EditControl isHidden={false}/></ShareMock>)
+      })
+      const state = useStore.getState()
+      expect(state.editContext.backend.createdElements()).toHaveLength(1)
+      expect(state.canUndoEdit).toBe(true)
+      expect(queryByTestId('control-button-edit')).not.toBeNull()
     })
 
     it('saves nothing for a model no load recorded a key for', async () => {
