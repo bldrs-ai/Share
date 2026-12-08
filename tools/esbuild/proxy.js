@@ -307,8 +307,9 @@ function rewriteUrl(url) {
   // Regular expression to match any URL that ends with .wasm
   const regex = /^.*\.wasm$/
 
-  // If the URL matches the regex, rewrite it
-  if (regex.test(url)) {
+  // If the URL matches the regex, rewrite it. Except the CAD kernel's own
+  // wasm, which its worker fetches beside itself (src/model/cad/Cad.worker.js).
+  if (regex.test(url) && !url.endsWith('/smlibwasm.wasm')) {
     return '/static/js/ConwayGeomWasmWebMT.wasm'
   }
 

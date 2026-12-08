@@ -73,6 +73,7 @@ import {streamingBatchRoots, streamingPickOf} from '../model/streamingBatchPick'
 import {USER_CAMERA_EVENT} from '../viewer/three/renderDemand'
 import {DEFAULT_LOOK} from '../model/looks'
 import {installAssistDevHook} from '../tools/assistHost'
+import {registerModelNavigator} from '../app/openGeneratedModel'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
 import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
 import {noteEditLogKey} from '../session/edit/editLogKey'
@@ -3593,6 +3594,9 @@ export default function CadView({
   // stays mounted across navigation, so the hook installs when the flag
   // appears and the cleanup uninstalls it when the flag goes.
   useEffect(() => (isAssistEnabled ? installAssistDevHook() : undefined), [isAssistEnabled])
+  // Lets a tool outside React open a file Share made (the assistant's
+  // `cad.buildPart`, app/openGeneratedModel.js) the way a drop opens one.
+  useEffect(() => registerModelNavigator(navigate, appPrefix), [navigate, appPrefix])
   // `window.__bldrsEngine` (engine-worker.md §7 step 2): drives engine
   // sessions directly, for the E2E, before any load goes through them.
   // Same install-on-flag, uninstall-on-unflag shape as the assist hook.

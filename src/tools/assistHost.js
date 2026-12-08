@@ -5,6 +5,7 @@ import {assertDefined} from '../utils/assert'
 import {AI_TIERS, aiCreditLimits} from '../quota/aiCredits'
 import {shareAssistInstructions} from './assistInstructions'
 import {ASSIST_MODEL} from './assistModels'
+import {createCadToolProvider} from './cadTools'
 import {createEditToolProvider} from './editTools'
 import {createShareToolProvider} from './shareTools'
 import {createViewContextSource} from './viewContext'
@@ -25,6 +26,11 @@ export function createShareAssistRegistry() {
   // it they are not on the wire, so they cost a turn nothing.
   if (isFeatureEnabled('edit')) {
     providers.push(createEditToolProvider())
+  }
+  // Part authoring on SMLib (create-320 Tier 2), behind its own flag: the
+  // tool's description is long, and without the flag the kernel never loads.
+  if (isFeatureEnabled('cad')) {
+    providers.push(createCadToolProvider())
   }
   return createRegistry(providers, {contextSources: [createViewContextSource()]})
 }

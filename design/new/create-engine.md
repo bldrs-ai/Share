@@ -25,7 +25,8 @@ with a reference) or **[I]** (inferred or recommended).
    look → rewrite" loop. What it adds on top (Supabase auth/DB/storage, billing,
    fal.ai mesh generation, its own chat store) duplicates Share's `assist-t300`/`apps-t300` plans
    or crosses the data-sovereignty boundary. [I]
-2. **Two generators, both landing as `create-300` ops** [I]:
+2. **Two generators, both landing as `create-300` ops** [I]. *(Tier 2 is now
+   SMLib, not OpenSCAD: see §"As built", "Tier 2: SMLib, not OpenSCAD".)*
    - **Tier 1 (ship first): IFC-shaped extrusions.** The `create` payload *is*
      the extrusion: profile, depth, direction, placement, IFC class and psets.
      Share meshes it in JS. It maps 1:1 onto `IfcExtrudedAreaSolid`, so a Conway
@@ -83,12 +84,67 @@ with no code of its own.
 - **Not built:** holes in a profile, the `IfcProfileDef` kinds beyond these
   three (I, L, T shapes), psets, and IFC export (Part B).
 
-### Tier 2: OpenSCAD
+### Tier 2: SMLib, not OpenSCAD (decided 2026-12-08, provisional)
 
-Not built. Which WASM build to ship is an open owner decision: the official
-builds are not on npm, and the npm packages are repackagings by individual
-publishers (one of them is GPL-2.0-only, which Share's AGPL-3.0 cannot
-take).
+**Decision.** The owner chose SMLib (`@classcad/smlibwasm`) as the authoring
+kernel, provisionally until there is evidence to compare it with. The
+recommendation above (Tier 2 as OpenSCAD) is superseded. The reason is that
+the goal grew to include **AI-assisted STEP authoring**: STEP parts are exact
+B-rep, and OpenSCAD and Manifold, its kernel, make triangle meshes only. A
+mesh written to STEP is a faceted body, not a part another CAD tool can work
+with, and nothing turns it back into exact surfaces.
+
+What each candidate gives (read from each package's type declarations on
+2026-12-08; SMLib's fillet quality and LLM fluency with its API are not
+measured yet):
+
+| | OpenSCAD WASM | Manifold (`manifold-3d` 3.5.5) | SMLib (`smlibwasm` 0.2.3) | OCCT (`replicad` + `replicad-opencascadejs`) |
+|---|---|---|---|---|
+| Output | Mesh | Mesh | Exact B-rep; STEP AP214 out (`toStep`) | Exact B-rep; STEP |
+| Size, license | 11–13 MB, GPL, no official npm build | 0.5 MB wasm, Apache-2.0 | 6.2 MB wasm (1.8 MB brotli), MIT + Apache-2.0 | ~49 MB unpacked, LGPL-2.1-only (compatibility with AGPL unchecked) |
+| Booleans, extrude, revolve | ✔ | ✔ (fast) | ✔ (plus sweep, loft) | ✔ |
+| Fillet, chamfer, shell, draft | ✗ | ✗ | ✔ (G2/G3 blends too), plus holes and sheet metal | ✔ |
+| Identity through ops | One merged mesh, colour only | `originalID` per face | Named B-rep faces | Named B-rep faces |
+| Language the LLM writes | OpenSCAD: fluent, large corpus, BOSL2 | None; ours to define | build123d-shaped API | CadQuery/build123d, the best known |
+
+What building on SMLib costs: no ready-made language (we define one) and no
+BOSL2-style parts library (gears, threads). OpenSCAD stays a possible later
+mesh-only generator for IFC; Manifold a possible fast preview if SMLib's
+builds are too slow while a part is iterated. Neither is planned. conway is
+the reader and viewer, not an authoring kernel: it keeps no editable B-rep,
+and its booleans compute union and intersection as difference (geom#228).
+
+**As built (#2576).** `cad.buildPart`, offered under `?feature=cad`
+(`src/tools/cadTools.js`):
+
+- **The recipe is a JSON part tree** (`src/model/cad/partTree.js`), not code:
+  box, cylinder, cone, sphere, torus, extrusion (the Tier 1 profiles) and
+  revolution at the leaves; union, subtract, intersect; fillet, chamfer and
+  shell over one child with edge and face selectors that are SMLib's own
+  ShapeList selections (`top`, `parallelZ`, `circles`, ...); `translate` and
+  `rotate` on any node. Millimetres, Z up. JSON because a tree is safe to
+  evaluate without a sandbox, is checked before the kernel loads, and can
+  become a `create` op's payload as it is. Every leaf and boolean has an IFC
+  geometry entity, so the same tree can later be written as IFC.
+- **Evaluated on SMLib in a worker** (`model/cad/buildPart.js`,
+  `Cad.worker.js`, `cadService.js`). One worker per page, made on the first
+  build; the wasm is copied beside the worker bundle
+  (`tools/esbuild/build.js`), which needs top-level await and leaves the
+  Emscripten glue's `node:` imports unresolved. A build past 60 s ends the
+  worker.
+- **The result is a new STEP model**, stored and opened as a dropped file is
+  (`app/openGeneratedModel.js`), so it reaches the screen through conway's
+  STEP pipeline. The E2E (`tools/cadTools.spec.ts`) reads the bracket back at
+  exactly 60 × 40 × 8 mm, which is the SMLib → conway round trip checked.
+- **The tool reports the solid** (exact volume, bounding box, validity) so
+  the assistant can check its work; a kernel refusal comes back with SMLib's
+  message.
+- **Measured** in headless Chromium, the kernel loaded: a plate with two
+  holes and four rounds in 172 ms; a filleted box shelled open at the top in
+  229 ms. The kernel's first load was not measured on its own.
+- **Not built:** adding a part to an open model (an IFC element, or a part
+  in an existing STEP assembly through the splice writer, §B2); editing a
+  built part's parameters; assemblies; a preview in the chat before opening.
 
 
 ## Part A: CADAM

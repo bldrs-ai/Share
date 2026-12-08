@@ -430,6 +430,12 @@ export const flags = [
   // the model is opened again, for a visitor with the flag only (§6f).
   // Default off.
   {name: 'edit', isActive: false},
+  // AI-assisted part authoring on an exact B-rep kernel (create-320 Tier 2;
+  // design/new/create-engine.md §"Tier 2: SMLib"): offers the assistant
+  // `cad.buildPart`, which builds a part tree on SMLib in a worker and opens
+  // the result as a new STEP model. Nothing loads the kernel without it; the
+  // tool is not on the wire without it. Default off.
+  {name: 'cad', isActive: false},
   // OFF-switch for adaptive residency during camera motion (B3 of
   // design/new/demand-tiled-rendering.md; viewer/residency/MotionResidency.js),
   // on by default since the owner's A/B on a real GPU (it was the opt-in
