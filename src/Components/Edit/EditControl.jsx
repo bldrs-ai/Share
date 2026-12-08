@@ -1,4 +1,4 @@
-import React, {ReactElement, useEffect, useState} from 'react'
+import React, {ReactElement, useEffect, useMemo, useState} from 'react'
 import {ListItemIcon, ListItemText, Menu, MenuItem} from '@mui/material'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
@@ -56,8 +56,12 @@ export default function EditControl() {
   const [isEditable, hasSelection, canUndo, canRedo] = tools.split('|').map((flag) => flag === 'true')
   const [anchorEl, setAnchorEl] = useState(null)
 
+  // One context per model, whatever tree it is asked with: the store's tree
+  // follows the log once there are edits (editedTree.js), and the context
+  // keeps the source's. So the effect below runs per model, not per edit.
+  const context = useMemo(
+    () => (isModelReady ? editContextFor(model, rootElement) : null), [model, rootElement, isModelReady])
   useEffect(() => {
-    const context = isModelReady ? editContextFor(model, rootElement) : null
     if (context === null) {
       return undefined
     }
@@ -71,7 +75,7 @@ export default function EditControl() {
         setEditContext(null)
       }
     }
-  }, [model, rootElement, isModelReady, viewer, setEditContext])
+  }, [context, viewer, setEditContext])
 
   if (!isEditable) {
     return null

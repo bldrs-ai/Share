@@ -2,7 +2,8 @@
 
 **Status:** L0 landed (#1915). L1 landed (#1916). GlobalId in the cached
 tree landed (#2347). L2 in flight (#1917): the batched apply backend, §6c,
-and the edit menu and keys behind `?feature=edit`, §6d. L3 planned.
+the edit menu and keys behind `?feature=edit`, §6d, and the tree and
+Properties following the log, §6e. L3 planned.
 **Epics:** `create-300` (#1914), `create-310` (#1919), `create-320` (#1920).
 **Related:** #1913 (evict + rematerialize; the memory half builds on L0), #1710
 (S5 scoped application: the selection→ref wiring is shared),
@@ -987,7 +988,6 @@ the owner's decision; it is not made here.
 
 | Slice | Adds |
 |---|---|
-| Tree and Properties | A deleted element leaves the NavTree; created elements appear under a "Created" node with their `{Name, Type}` |
 | STEP | The `o` lookup and an occurrence-keyed element: a STEP part's rows share a parent across occurrences, so its element is the occurrence path (§5.2, §9). Named here per the IFC-and-STEP rule; nothing reaches the backend for a STEP model until then |
 | Later | Scene-graph models (`n` refs); `setGeometry`; source-element properties; moving an instance between batches when an op crosses alpha 1; one notification for a bulk op; the reveal-hidden ghost overlay (§6.4) |
 
@@ -1063,16 +1063,18 @@ So STEP models get no button until the `o` lookup lands.
 The alert is the one reporter of a backend throw. `editActions.js` raises
 it as an Error and captures nothing itself, so one failure is one event.
 
-### Known gaps, all in the next slice
+### Known gaps
 
-- The NavTree and Properties do not know created elements, and a deleted
-  element keeps its tree row.
+- Search does not follow the log: a created element is not found, and a
+  deleted one still is (its row is gone, so the hit selects nothing).
 - Selecting a created element writes its id to the link (`#sel:e…`). The id
   is per load, so the link's selection names nothing for its recipient.
   The model itself still opens as the source: edits are not saved until L3.
 - Nothing warns before leaving a page with unsaved edits. L3 owns `dirty`.
 - The new shell (`?feature=shell2`) does not mount ElementsControl, so it
   has no Edit menu yet.
+- On a phone the tree and Properties are a bottom sheet over the bottom
+  bar, so the sheet is closed to reach the Edit menu.
 
 ### Tests
 
@@ -1080,6 +1082,43 @@ it as an Error and captures nothing itself, so one failure is one event.
 against `edit-pick.ifc` (CutPlanePick's fixture with valid GlobalIds). A
 delete is checked by what the user would see: the hover at the canvas
 centre lands on the box that was behind the deleted wall.
+
+
+## 6e. L2: the tree and Properties follow the log (#1917)
+
+The source's spatial tree is immutable, like the source. The edit context
+keeps it (`context.sourceTree`) and indexes it by GlobalId, so it must go
+on seeing every source element. What the user is shown is a projection of
+it, `editedSpatialTree(sourceTree, backend)` in
+`src/session/edit/editedTree.js`:
+
+| In the log | In the tree |
+|---|---|
+| A deleted element | Its node is left out. If nodes under it survive (an element that aggregates parts) it stays, as their parent |
+| A created element | A child of the root, after the root's own children, in creation order: a node with its id, class, name and GlobalId |
+| Nothing to show (no edits, or all undone) | The source root itself, the same object |
+
+- **Created elements sit under the root** because nothing says where else:
+  a `create` op names no storey. An op that does can place it; that is
+  L3's or `create-310`'s to add, not a change to this rule's shape.
+- **Copy-on-write.** A node is cloned only when something under it
+  changed. Callers compare roots by identity to know whether to act.
+- **Who installs it.** CadView subscribes to the store's `editLog` and
+  `editContext`. On a change it projects the tree and, if the root differs
+  from the store's, rebuilds its element lookup
+  (`setupLookupAndParentLinks`, which relinks `parent` on shared nodes)
+  and sets `rootElement` and `elementTypesMap`. So the NavTree in both
+  modes, the path dropdown and everything else that reads `rootElement`
+  follow without knowing about edits. It is a subscription, not a
+  selector, so an edit does not re-render the view.
+- **Properties** for a created element come from the backend's record
+  (`createdElementProperties`): type, express id, name, GlobalId. Nothing
+  in the source describes it.
+- **Cost.** One walk of the tree per edit, a map lookup per node.
+
+`Edit.spec.ts` covers it on both form factors: a created box gets a row,
+the wall's row goes on delete and returns on undo, the tree is the
+source's again with everything undone, and Properties shows the box.
 
 
 ## 7. Constraints
