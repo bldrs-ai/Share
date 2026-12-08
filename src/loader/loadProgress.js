@@ -62,7 +62,21 @@ const MAX_TAG_CHARS = 200
 // dedup can't collapse, so one STEP load can produce hundreds. The
 // frequent ones are the triageable ones; the rest stay in the console.
 const MAX_SENTRY_DIAGNOSTICS = 25
+// Distinct messages the report lists under its `Warnings: N · Errors: M`
+// line (appendDiagnostics). The same cap as Sentry's, so Sentry's copy of
+// the listing is exactly the `messages` it already receives. A bad STEP file
+// can log hundreds of distinct per-entity messages; past this many the
+// report says how many more there are, and the console has them all.
+const MAX_DIAGNOSTIC_DETAILS = MAX_SENTRY_DIAGNOSTICS
+// Every MB in this report is 2^20 bytes: conway's formatModelLine and stage
+// lines, `performance.memory` sampled as usedJSHeapSize / 2^20 (usedHeapMb,
+// conway's Memory.usedHeapMb), and the Engine source lines. The JS Heap
+// line, the only one that names the unit for a reader to act on, says MiB.
 const BYTES_PER_MB = 1024 * 1024 // eslint-disable-line no-magic-numbers
+// The JS Heap line's precision: kilobyte-ish, enough to compare two loads.
+// The byte-exact figures ride beside the lines (`loadReportHeap`), for the
+// card's bytes toggle (LoadReportCard.jsx#HeapRow).
+const HEAP_DECIMALS = 3
 
 /**
  * No event during a tickable phase for this long → stalled. Long enough
@@ -220,6 +234,21 @@ export class LoadReporter {
     // line sits in `lines`, so a GLB cache hit can rewrite it (modelInfo).
     this.sourceOrigin = undefined
     this.sourceLineIndex = -1
+    // When the cached GLB a hit read was saved, in ms since the epoch: its
+    // OPFS file's lastModified (recordModelInfo), for the Source line.
+    this.artifactSavedAt = undefined
+    // The JS heap at the load's first and last progress events, in MiB as
+    // sampled (the same two samples conway's Total used to print): the JS
+    // Heap line and its byte-exact twin, `loadReportHeap`.
+    this.heapStartMb = undefined
+    this.heapEndMb = undefined
+    // Where the Bounds line sits, so a second framing replaces it (bounds).
+    this.boundsLineIndex = -1
+    // Per diagnostic text (the keys of `diagnostics`), how many of its
+    // occurrences were warnings and how many errors: the console method the
+    // tee caught it on, or a worker line's level. What the report's
+    // `Warnings: N · Errors: M` line and its listing count.
+    this.diagnosticLevels = new Map()
     // Page-wide console.warn / console.error calls in the load window, from
     // the console tee. NOT engine severity: see finishReport's finalStats.
     this.warningCount = 0
@@ -292,7 +321,7 @@ export class LoadReporter {
     // Before the preamble, so the previous run's report is gone when this
     // one's first line lands. Clears any lingering grace snackbar too, before
     // this run's live line takes the snackbar over.
-    this.sink.set({loadReportLines: [], currentLoadLine: null, loadResult: null})
+    this.sink.set({loadReportLines: [], loadReportHeap: null, currentLoadLine: null, loadResult: null})
     if (this.isForeground) {
       takeConsoleTee(this)
     }
@@ -332,9 +361,26 @@ export class LoadReporter {
     const text = redactConsoleMessage(collapseWhitespace(args
       .map((arg) => (arg instanceof Error ? sentrySafeMessageOf(arg) ?? arg.message : String(arg)))
       .join(' ')))
-    if (text !== '') {
-      this.diagnostics.set(text, (this.diagnostics.get(text) ?? 0) + 1)
+    this.tallyDiagnostic(text, level, 1)
+  }
+
+  /**
+   * Count `count` occurrences of one diagnostic text at one level: in
+   * `diagnostics` (text → count, what Sentry's title and messages read) and
+   * in `diagnosticLevels` (the report's warning and error counts).
+   *
+   * @param {string} text the whitespace-collapsed message
+   * @param {string} level 'warning' | 'error'
+   * @param {number} count
+   */
+  tallyDiagnostic(text, level, count) {
+    if (text === '') {
+      return
     }
+    this.diagnostics.set(text, (this.diagnostics.get(text) ?? 0) + count)
+    const levels = this.diagnosticLevels.get(text) ?? {warning: 0, error: 0}
+    levels[level === 'warning' ? 'warning' : 'error'] += count
+    this.diagnosticLevels.set(text, levels)
   }
 
   /**
@@ -432,10 +478,7 @@ export class LoadReporter {
       } else {
         this.errorCount += count
       }
-      const collapsed = collapseWhitespace(text)
-      if (collapsed !== '') {
-        this.diagnostics.set(collapsed, (this.diagnostics.get(collapsed) ?? 0) + count)
-      }
+      this.tallyDiagnostic(collapseWhitespace(text), level, count)
     }
   }
 
@@ -529,7 +572,8 @@ export class LoadReporter {
    * @param {boolean} [echo] mirror to console.info (default true); false for
    *   the post-Total diagnostics, which were already on the console
    * @param {string} [sentryLine] this line as the Sentry copy of the report
-   *   carries it, when that must differ (a model line: sentryModelLine)
+   *   carries it, when that must differ (a model line: sentryModelLine; the
+   *   Bounds, Source and listed-diagnostic lines)
    * @return {boolean} whether the sink took it (publishReport)
    */
   addReportLine(line, echo = true, sentryLine = line) {
@@ -540,6 +584,18 @@ export class LoadReporter {
       console.info(line)
     }
     return this.publishReport()
+  }
+
+  /**
+   * The report as Sentry's copy carries it (the `load` and `loadDiagnostics`
+   * contexts' `report`): `sentryLines`, kept index for index with `lines`
+   * so a line rewritten in place (the Source, Bounds and depth-cap lines)
+   * is rewritten in both.
+   *
+   * @return {string}
+   */
+  sentryReport() {
+    return this.sentryLines.join('\n')
   }
 
   /**
@@ -608,6 +664,13 @@ export class LoadReporter {
     }
 
     this.lastEvent = event
+    // The same two samples conway's accumulator keeps for its Total line
+    // (LoadLogAccumulator#onProgress: the first and the last event's), kept
+    // here unformatted so the JS Heap line and its bytes are this module's.
+    if (event.memoryMb !== undefined) {
+      this.heapStartMb = this.heapStartMb ?? event.memoryMb
+      this.heapEndMb = event.memoryMb
+    }
 
     const closedLine = this.log.onProgress(event)
     if (closedLine !== undefined) {
@@ -642,6 +705,9 @@ export class LoadReporter {
     }
     if (Number.isFinite(info?.artifactByteLength)) {
       this.artifactSize = info.artifactByteLength
+    }
+    if (Number.isFinite(info?.artifactSavedAt)) {
+      this.artifactSavedAt = info.artifactSavedAt
     }
     if (typeof info?.schema === 'string' && info.schema !== '') {
       this.schema = info.schema
@@ -931,7 +997,7 @@ export class LoadReporter {
           elapsedMs: event?.elapsedMs ?? elapsedMs,
           memoryMb: event?.memoryMb,
           fileInfo: this.fileInfo,
-          report: this.sentryLines.join('\n'),
+          report: this.sentryReport(),
         },
       },
     }
@@ -950,11 +1016,21 @@ export class LoadReporter {
     if (closedLine !== undefined) {
       this.addReportLine(closedLine)
     }
+    if (heapMb !== undefined) {
+      this.heapEndMb = heapMb
+    }
     // Model stats ride the Total line (products/triangles/units etc. —
     // set by the loader via summary) instead of their own
-    // stage lines.
-    const total = this.log.totalLine()
+    // stage lines. The heap conway's Total carries is taken off it and given
+    // a line of its own, below (#2550).
+    const total = totalWithoutHeap(this.log.totalLine())
     this.addReportLine(this.summaryText ? `${total} | ${this.summaryText}` : total)
+    if (this.heapStartMb !== undefined && this.heapEndMb !== undefined) {
+      this.addReportLine(heapLine(this.heapStartMb, this.heapEndMb))
+      this.sink.set({
+        loadReportHeap: {startBytes: mibToBytes(this.heapStartMb), endBytes: mibToBytes(this.heapEndMb)},
+      })
+    }
     if (this.depthCapped) {
       this.writeBvhDepthCapLine(true)
     }
@@ -1212,7 +1288,7 @@ export class LoadReporter {
           // (reportBvhDepthCapOnce), one sink per condition (AGENTS.md,
           // Reported Conditions). The report below keeps its Health line,
           // as the load log it is.
-          report: this.sentryLines.join('\n'),
+          report: this.sentryReport(),
         },
       },
     })
@@ -1261,26 +1337,49 @@ export class LoadReporter {
   }
 
   /**
-   * Summarize the captured console warnings/errors as a *single* line below
-   * Total: counts plus the most frequent message.
+   * Summarize the captured console warnings and errors below Total: one
+   * line with a count for each, `Warnings: 2 · Errors: 1` (#2550), then the
+   * distinct messages, most frequent first, one per line under it, each with
+   * its count and level, whole rather than cut at the sample length.
    *
-   * Deliberately one line and not a listing. Engines emit per-entity
-   * diagnostics ("Error processing representation #NNN"), which dedup can't
-   * collapse because each is textually distinct — a STEP model can produce
-   * hundreds, which buried the rest of the report in the snackbar expando and
-   * in the copyable "i" report alike. Nothing is lost: the console tee passes
-   * every message through to the real console, so full detail stays one
-   * devtools panel away.
+   * The listing stops at MAX_DIAGNOSTIC_DETAILS distinct messages and says
+   * how many more there were. Engines emit per-entity diagnostics ("Error
+   * processing representation #NNN") that dedup can't collapse because each
+   * is textually distinct, and a STEP model producing hundreds of them once
+   * buried the rest of the report in the snackbar expando and the copyable
+   * report alike; that is why this was one line until #2550. Nothing is
+   * lost: the console tee passes every message through to the real console.
+   * The new shell's card shows the listing behind a Details disclosure
+   * (LoadReportCard.jsx).
+   *
+   * Sentry's copy lists the same messages cut at the sample length, the
+   * same strings as the diagnostics event's `messages` (topDiagnostics).
    */
   appendDiagnostics() {
-    if (this.diagnostics.size === 0) {
+    const details = diagnosticDetails(this.diagnosticLevels)
+    if (details.length === 0) {
       return
     }
-    const {total, distinct, topText, topCount} = this.diagnosticsSummary()
-    const distinctNote = distinct > 1 ? `, ${distinct} distinct` : ''
-    const sample = ellipsize(topText)
-    const sampleNote = topCount > 1 ? `${sample} (×${topCount})` : sample
-    this.addReportLine(`Warnings & errors (${total}${distinctNote}): ${sampleNote}`, false)
+    let warnings = 0
+    let errors = 0
+    for (const {level, count} of details) {
+      if (level === 'warning') {
+        warnings += count
+      } else {
+        errors += count
+      }
+    }
+    this.addReportLine(diagnosticsSummaryLine(warnings, errors), false)
+    for (const detail of details.slice(0, MAX_DIAGNOSTIC_DETAILS)) {
+      this.addReportLine(
+        diagnosticDetailLine(detail), false, diagnosticDetailLine({...detail, text: ellipsize(detail.text)}))
+    }
+    const more = details.length - MAX_DIAGNOSTIC_DETAILS
+    if (more > 0) {
+      this.addReportLine(
+        `${DIAGNOSTIC_DETAIL_INDENT}+${more} more distinct ${more === 1 ? 'message' : 'messages'}, ` +
+        'all in the browser console', false)
+    }
   }
 
   /**
@@ -1422,6 +1521,8 @@ export class LoadReporter {
    *   SOURCE_KIND_OTHER
    * @param {boolean} [origin.isCacheHit] for GitHub: the bytes were read from
    *   this browser's copy, the upstream content unchanged
+   * @param {number} [origin.cachedAt] when that copy was written, ms since
+   *   the epoch: its OPFS file's lastModified (a GitHub hit, an upload)
    */
   source(origin) {
     if (!this.ended && origin) {
@@ -1433,23 +1534,33 @@ export class LoadReporter {
   /**
    * Add the Source line, or replace it in place once a GLB cache hit gives
    * it the artifact's size, so the report has one Source line for the
-   * origin. The line names no file, so the Sentry copy is the same text.
+   * origin. The line names no file; Sentry's copy leaves out only the date
+   * the copy was saved, a fact about the user's browsing and not the load.
    */
   writeSourceLine() {
-    const line = sourceLine({...this.sourceOrigin, cachedGlbBytes: this.artifactSize})
+    const origin = {...this.sourceOrigin, cachedGlbBytes: this.artifactSize}
+    if (Number.isFinite(this.artifactSize)) {
+      // A GLB hit's date is the artifact's, not its source's.
+      origin.cachedAt = this.artifactSavedAt
+    }
+    const line = sourceLine(origin)
     if (line === null) {
       return
     }
+    const sentryLine = sourceLine({...origin, cachedAt: undefined})
     if (this.sourceLineIndex >= 0) {
       this.lines[this.sourceLineIndex] = line
-      this.sentryLines[this.sourceLineIndex] = line
+      this.sentryLines[this.sourceLineIndex] = sentryLine
       // eslint-disable-next-line no-console
-      console.info(line)
+      console.info(sentryLine)
       this.publishReport()
       return
     }
     this.sourceLineIndex = this.lines.length
-    this.addReportLine(line)
+    // Not echoed with its date: console lines reach Sentry as breadcrumbs.
+    this.addReportLine(line, false, sentryLine)
+    // eslint-disable-next-line no-console
+    console.info(sentryLine)
   }
 
   /**
@@ -1754,7 +1865,7 @@ export class LoadReporter {
       // no longer current; the view's forget (ModelSessionHost#onForget) has
       // cleared or will clear the report instead: at the switch, or as the
       // next run of the session begins. Kept for a sink that is not gated.
-      this.sink.set({loadReportLines: [], currentLoadLine: null, loadResult: null})
+      this.sink.set({loadReportLines: [], loadReportHeap: null, currentLoadLine: null, loadResult: null})
       return
     }
     this.finishReport()
@@ -1812,6 +1923,38 @@ export class LoadReporter {
     if (loadResult?.status === 'success' && !loadResult.note) {
       this.sink.set({loadResult: {...loadResult, note: FRAMING_NOTE}})
     }
+  }
+
+  /**
+   * Report the model's size: the Bounds line (boundsLines, #2550). The
+   * bounds are the framing's (modelPlacement.js, robustBounds.js), measured
+   * once the model is in the scene, which is after the report's end, so this
+   * adds a line after Total as framingExclusion does; the new shell's card
+   * shows it under Units. A second call (the model framed again) replaces
+   * the line. Nothing for an empty or unmeasurable box.
+   *
+   * Not echoed to the console, whose lines reach Sentry as breadcrumbs, and
+   * Sentry's copy of the report carries only the size's order of magnitude:
+   * a private model's dimensions are its own.
+   *
+   * @param {object} [box] three.js Box3-shaped `{min, max}` in scene space
+   * @param {object} [options]
+   * @param {string} [options.unit] the scene's length unit, 'm' where the
+   *   format fixes it; none for formats whose numbers are unitless
+   */
+  bounds(box, {unit} = {}) {
+    const lines = boundsLines(box, unit)
+    if (lines === null) {
+      return
+    }
+    if (this.boundsLineIndex >= 0) {
+      this.lines[this.boundsLineIndex] = lines.line
+      this.sentryLines[this.boundsLineIndex] = lines.sentryLine
+      this.publishReport()
+      return
+    }
+    this.boundsLineIndex = this.lines.length
+    this.addReportLine(lines.line, false, lines.sentryLine)
   }
 }
 
@@ -2191,38 +2334,193 @@ export const SOURCE_KIND_OTHER = 'other'
 
 
 /**
- * The report's Source line: where the model's bytes came from (#2508,
+ * The report's Source line: where the model's bytes came from (#2508, #2550;
  * load-log-format.md "The Source line"). Plain words a person reads: the
- * browser storage the copies live in is "this browser's storage" or a
- * cache, never its API's name. On a GLB cache hit the line names the cached
- * GLB and its size, with the origin's note in the words the line used
- * before. A GitHub hit always says the content is unchanged: the artifact
- * is keyed by the upstream sha the loader just read (sourceCacheKey.js).
+ * browser storage the copies live in is "browser cache" or "this browser",
+ * never its API's name. It says what THIS load did: read a copy kept in the
+ * browser (with when that copy was saved, where known), or download the file
+ * and keep a copy. On a GLB cache hit the line names the cached GLB and its
+ * size. A GitHub hit always says the content is unchanged: the artifact or
+ * copy is keyed by the upstream sha the loader just read (sourceCacheKey.js).
  *
  * @param {object} origin
  * @param {string} origin.kind SOURCE_KIND_*
  * @param {boolean} [origin.isCacheHit] GitHub: read from this browser's copy
  * @param {number} [origin.cachedGlbBytes] the cached GLB's size on a hit
+ * @param {number} [origin.cachedAt] when the copy read was saved, ms since
+ *   the epoch (its OPFS file's lastModified); none to leave the date out
+ * @param {Function} [formatDate] ms → text; the user's locale by default
  * @return {string|null} null where the kind has nothing it can say
  */
-export function sourceLine({kind, isCacheHit = false, cachedGlbBytes} = {}) {
-  const note = {
-    [SOURCE_KIND_UPLOAD]: ' (uploaded file)',
-    [SOURCE_KIND_GITHUB]: ' (GitHub content unchanged)',
-  }[kind] ?? ''
+export function sourceLine({kind, isCacheHit = false, cachedGlbBytes, cachedAt} = {}, formatDate = formatCacheDate) {
+  const date = Number.isFinite(cachedAt) ? formatDate(cachedAt) : null
   if (Number.isFinite(cachedGlbBytes)) {
+    const note = {
+      [SOURCE_KIND_UPLOAD]: 'uploaded file',
+      [SOURCE_KIND_GITHUB]: 'GitHub content unchanged',
+    }[kind]
     // Same MB rounding as conway's formatModelLine.
-    return `Source: cached GLB ${(cachedGlbBytes / BYTES_PER_MB).toFixed(1)} MB${note}`
+    const what = `Source: browser cache, GLB ${(cachedGlbBytes / BYTES_PER_MB).toFixed(1)} MB`
+    return `${what}${date ? `; saved ${date}` : ''}${note ? ` (${note})` : ''}`
   }
   if (kind === SOURCE_KIND_UPLOAD) {
-    return `Source: this browser's storage${note}`
+    return `Source: browser cache${date ? `; saved ${date}` : ''} (uploaded file)`
   }
   if (kind === SOURCE_KIND_GITHUB) {
     return isCacheHit ?
-      `Source: cache HIT${note}` :
-      'Source: network download (GitHub), cached in this browser'
+      `Source: browser cache${date ? `; downloaded ${date}` : ''} (GitHub, content unchanged)` :
+      'Source: network download (GitHub); cached in this browser'
   }
   return null
+}
+
+
+/**
+ * When a cached copy was saved, as the Source line prints it: the reader's
+ * locale, short date and time to the minute (`12/8/26, 3:04 PM` in en-US).
+ *
+ * @param {number} ms since the epoch
+ * @return {string}
+ */
+export function formatCacheDate(ms) {
+  return new Intl.DateTimeFormat(undefined, {dateStyle: 'short', timeStyle: 'short'}).format(new Date(ms))
+}
+
+
+/**
+ * conway's Total line with its heap taken off: `Total: 16.617s, 74.132425 →
+ * 277.201571 MB heap` → `Total: 16.617s`. The heap has its own line,
+ * heapLine (#2550), so the card's row for it fits one line and its figures
+ * can be shown as bytes. Taken off rather than the duration recomputed:
+ * the accumulator's first and last elapsed times are its own.
+ *
+ * @param {string} total LoadLogAccumulator#totalLine's text
+ * @return {string}
+ */
+export function totalWithoutHeap(total) {
+  return total.replace(/, [\d.]+ → [\d.]+ MB heap$/, '')
+}
+
+
+/**
+ * The JS Heap line: `JS Heap: 74.132 → 277.202 MiB`, the page's used JS heap
+ * at the load's first and last progress events (Chrome's
+ * performance.memory; no line elsewhere). Labelled MiB because that is what
+ * the samples are (usedJSHeapSize / 2^20), and three decimals because a
+ * reader compares loads by it; the bytes are exact in `loadReportHeap`.
+ * Not the engine's wasm heap, which a worker keeps (the Total line's
+ * `engineWasmMb=`).
+ *
+ * @param {number} startMb MiB
+ * @param {number} endMb MiB
+ * @return {string}
+ */
+export function heapLine(startMb, endMb) {
+  return `JS Heap: ${startMb.toFixed(HEAP_DECIMALS)} → ${endMb.toFixed(HEAP_DECIMALS)} MiB`
+}
+
+
+/**
+ * A heap sample back in bytes. Exact: a sample is usedJSHeapSize / 2^20, and
+ * dividing an integer by a power of two loses nothing in a double.
+ *
+ * @param {number} mb MiB
+ * @return {number}
+ */
+export function mibToBytes(mb) {
+  return Math.round(mb * BYTES_PER_MB)
+}
+
+
+/** How the report indents each message listed under its warnings line */
+export const DIAGNOSTIC_DETAIL_INDENT = '  '
+
+
+/**
+ * @param {number} warnings occurrences logged as warnings
+ * @param {number} errors occurrences logged as errors
+ * @return {string} e.g. `Warnings: 2 · Errors: 0`
+ */
+export function diagnosticsSummaryLine(warnings, errors) {
+  return `Warnings: ${warnings} · Errors: ${errors}`
+}
+
+
+/**
+ * @param {{text: string, level: string, count: number}} detail
+ * @return {string} e.g. `  2× warning: AXIS2_PLACEMENT_3D produced …`
+ */
+export function diagnosticDetailLine({text, level, count}) {
+  return `${DIAGNOSTIC_DETAIL_INDENT}${count}× ${level}: ${text}`
+}
+
+
+/**
+ * The distinct diagnostics as the report lists them: one entry per text
+ * and level (the same text logged as both is two entries), most frequent
+ * first, errors before warnings on a tie.
+ *
+ * @param {Map<string, {warning: number, error: number}>} levels
+ * @return {Array<{text: string, level: string, count: number}>}
+ */
+function diagnosticDetails(levels) {
+  const details = []
+  for (const [text, {warning, error}] of levels) {
+    if (error > 0) {
+      details.push({text, level: 'error', count: error})
+    }
+    if (warning > 0) {
+      details.push({text, level: 'warning', count: warning})
+    }
+  }
+  // Array#sort is stable, so equal counts keep the order pushed above.
+  return details.sort((a, b) => b.count - a.count)
+}
+
+
+// The Bounds line's significant digits on its largest side.
+const BOUNDS_SIGNIFICANT_DIGITS = 3
+const MAX_BOUNDS_DECIMALS = 6
+
+
+/**
+ * The Bounds line (#2550): the model's axis-aligned size in the scene, width
+ * × depth × height, i.e. its x, z and y extents, y being the viewer's up
+ * axis. Every side gets the decimals that give the largest three significant
+ * digits: `Bounds: 0.120 × 0.086 × 0.021 m`, `Bounds: 41.3 × 12.0 × 9.6 m`.
+ *
+ * In metres where the format fixes the unit: conway's world space is metres
+ * for IFC and STEP alike (the IFC coordination matrix and the STEP root
+ * transform both scale the file's unit to metres), and glTF's is metres by
+ * its spec, which covers a GLB cache hit. Elsewhere the scene's numbers have
+ * no unit (OBJ, STL, …) and the line says `model units`.
+ *
+ * Sentry's copy gives only the largest side's power of ten: a private
+ * model's dimensions are its own, while a unit gone wrong (a millimetre file
+ * read as metres) still shows.
+ *
+ * @param {object} [box] `{min: {x, y, z}, max: {x, y, z}}`
+ * @param {string} [unit] 'm', or none
+ * @return {?{line: string, sentryLine: string}} null for an empty or
+ *   non-finite box
+ */
+export function boundsLines(box, unit) {
+  const sides = box?.min && box?.max ?
+    [box.max.x - box.min.x, box.max.z - box.min.z, box.max.y - box.min.y] :
+    []
+  if (sides.length !== 3 || !sides.every((side) => Number.isFinite(side) && side >= 0)) {
+    return null
+  }
+  const largest = Math.max(...sides)
+  const magnitude = largest > 0 ? Math.floor(Math.log10(largest)) : 0
+  const decimals = Math.min(MAX_BOUNDS_DECIMALS,
+    Math.max(0, BOUNDS_SIGNIFICANT_DIGITS - 1 - magnitude))
+  const suffix = unit ? ` ${unit}` : ' model units'
+  const line = `Bounds: ${sides.map((side) => side.toFixed(decimals)).join(' × ')}${suffix}`
+  const sentryLine = largest > 0 ?
+    `Bounds: largest side 1e${magnitude} to 1e${magnitude + 1}${suffix}` :
+    `Bounds: empty${suffix}`
+  return {line, sentryLine}
 }
 
 
