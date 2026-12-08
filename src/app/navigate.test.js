@@ -1,5 +1,6 @@
 import {
-  navigateToInMemoryModel, navigateToModel, isTempModelPath, homeModelPath, navToDefault, reloadAfterCacheClear,
+  navigateToInMemoryModel, navigateToModel, isTempModelPath, homeModelPath, navToDefault, navWithSearchParamRemoved,
+  reloadAfterCacheClear,
 } from './navigate'
 import {flags} from '../FeatureFlags'
 import {enablePageReloadApprovalCheck, handleBeforeUnload} from '../utils/event'
@@ -434,5 +435,34 @@ describe('reloadAfterCacheClear', () => {
     reloadAfterCacheClear('/share')
     expect(assignCalls).toEqual([])
     expect(reloadCalls).toBe(1)
+  })
+})
+
+
+describe('navWithSearchParamRemoved', () => {
+  let locationGetter
+
+  afterEach(() => {
+    locationGetter.mockRestore()
+  })
+
+  it('removes the parameter, keeping the rest of the query and the hash', () => {
+    locationGetter = jest.spyOn(window, 'location', 'get')
+      .mockReturnValue({search: '?q=Wall&feature=look', hash: '#c:1,2,3'})
+    const navigate = jest.fn()
+    navWithSearchParamRemoved(navigate, '/share/v/p/index.ifc', 'q')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith('/share/v/p/index.ifc?feature=look#c:1,2,3')
+  })
+
+  // Re-serializing a query with nothing to remove wrote `,` as `%2C` and
+  // navigated, which closed the TopBar's search while an element was
+  // selected (Share#2451).
+  it('does not navigate when the query has no such parameter', () => {
+    locationGetter = jest.spyOn(window, 'location', 'get')
+      .mockReturnValue({search: '?feature=workspace,disableSwapKeep', hash: ''})
+    const navigate = jest.fn()
+    navWithSearchParamRemoved(navigate, '/share/v/p/index.ifc', 'q')
+    expect(navigate).not.toHaveBeenCalled()
   })
 })
