@@ -98,3 +98,21 @@ export function isSessionEvictionOn() {
   }
   return !isFeatureEnabled('disableSessionEviction')
 }
+
+
+/**
+ * Whether the model left just before the one on screen is kept live rather
+ * than resting (Share#2451, `ModelSessionHost#isKeptForSwap`), so swapping
+ * between two models resumes each way. Off, every left model rests once its
+ * load and GLB write are done, as slice 3b's did. Only meaningful while
+ * background sessions are on ({@link isBackgroundSessionsOn}); the static
+ * flag is the prod rollback and is read first.
+ *
+ * @return {boolean}
+ */
+export function isSwapKeepOn() {
+  if (flags?.find((f) => f.name === 'disableSwapKeep')?.isActive) {
+    return false
+  }
+  return !isFeatureEnabled('disableSwapKeep')
+}
