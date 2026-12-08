@@ -158,6 +158,21 @@ function copyColor(color) {
 
 
 /**
+ * A copy of a created element's properties with no prototype. The keys are
+ * a log's (`setProperty` takes any non-empty string), so on an ordinary
+ * object `__proto__` would be swallowed by the inherited setter and
+ * `toString` or `constructor` would read as properties nobody set (codex on
+ * #2559).
+ *
+ * @param {object} [props]
+ * @return {object}
+ */
+function copyProps(props) {
+  return Object.assign(Object.create(null), props)
+}
+
+
+/**
  * Build the backend for one loaded batched model.
  *
  * @param {object} model the model root (a BatchedMesh, or the Group holding
@@ -404,7 +419,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       }, _matrix)
       createdIds.set(ref, elementId)
       const ifcClass = payload.ifcClass ?? DEFAULT_IFC_CLASS
-      created.set(elementId, {ref, props: {[NAME]: payload.name ?? ifcClass, [TYPE]: ifcClass}})
+      created.set(elementId, {ref, props: copyProps({[NAME]: payload.name ?? ifcClass, [TYPE]: ifcClass})})
       deleted.delete(elementId)
       notify(ElementChange.ADDED, elementId)
     },
@@ -423,7 +438,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       return {
         elementId,
         instances: instancesOf(elementId).map(captureInstance),
-        created: record ? {ref: record.ref, props: {...record.props}} : null,
+        created: record ? {ref: record.ref, props: copyProps(record.props)} : null,
       }
     },
 
@@ -436,7 +451,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
         addBatchedInstance(mesh, geometryId, row, _matrix.fromArray(matrix))
       }
       if (snapshot.created) {
-        created.set(elementId, {ref: snapshot.created.ref, props: {...snapshot.created.props}})
+        created.set(elementId, {ref: snapshot.created.ref, props: copyProps(snapshot.created.props)})
         createdIds.set(ref, elementId)
       }
       deleted.delete(elementId)
@@ -465,7 +480,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       }
       createdIds.set(copyRef, copyId)
       const source = created.get(elementId)
-      created.set(copyId, {ref: copyRef, props: source ? {...source.props} : {}})
+      created.set(copyId, {ref: copyRef, props: copyProps(source?.props)})
       deleted.delete(copyId)
       notify(ElementChange.ADDED, copyId)
     },
@@ -596,7 +611,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
      */
     createdElement(elementId) {
       const record = created.get(elementId)
-      return record ? {ref: record.ref, props: {...record.props}} : null
+      return record ? {ref: record.ref, props: copyProps(record.props)} : null
     },
 
     /** @return {Array<object>} `{elementId, ref, props}` of every live created element */
@@ -604,7 +619,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       const out = []
       for (const [elementId, record] of created) {
         if (!deleted.has(elementId)) {
-          out.push({elementId, ref: record.ref, props: {...record.props}})
+          out.push({elementId, ref: record.ref, props: copyProps(record.props)})
         }
       }
       return out

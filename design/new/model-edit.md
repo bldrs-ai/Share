@@ -938,11 +938,16 @@ What the batched backend refuses today:
 
 `makeBatchedEditContext` answers `g` refs in this order:
 
-1. **A ref the log created** resolves through the backend's registry: live
-   while its element is, proven absent once deleted. That is what lets the
-   redo of an undone create proceed.
-2. **A source GlobalId** goes through `ifcGlobalIdIndex` over the spatial
-   tree (§5.1), then expressID → instances in the backend:
+1. **A ref whose created element is live** resolves to it, through the
+   backend's registry.
+2. **Otherwise the source is asked**: `ifcGlobalIdIndex` over the spatial
+   tree (§5.1). A ref the tree does not hold, which the log created and has
+   since deleted, is proven absent. That is what lets the redo of an undone
+   create proceed. The source is asked first because a `create` may take the
+   ref of a deleted source element: with both ops undone the registry still
+   holds the ref for the create's redo, and the source element is the live
+   one.
+3. **A source element** is then looked up by expressID in the backend:
 
    | The element | Answer |
    |---|---|

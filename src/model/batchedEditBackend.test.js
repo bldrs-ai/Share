@@ -321,6 +321,24 @@ describe('model/batchedEditBackend', () => {
       expect(sceneState(fixture)[elementId]).toHaveLength(1)
     })
 
+    it('stores a property under any key, an Object.prototype name included', () => {
+      const backend = makeBatchedEditBackend(decoratedIfcModel().model)
+      backend.create(WALL, BOX)
+      const elementId = backend.createdElementId(WALL)
+      // Never set: an inherited `toString` is not a property of the element.
+      expect(backend.getProperty(elementId, 'toString')).toBeNull()
+      expect(backend.getProperty(elementId, 'constructor')).toBeNull()
+
+      backend.setProperty(elementId, '__proto__', 'kept')
+      expect(backend.getProperty(elementId, '__proto__')).toBe('kept')
+      // And across a delete and its undo, and in the copy handed out.
+      const snapshot = backend.capture(elementId)
+      backend.delete(elementId)
+      backend.restore(WALL, snapshot)
+      expect(backend.getProperty(elementId, '__proto__')).toBe('kept')
+      expect(Object.keys(backend.createdElement(elementId).props)).toContain('__proto__')
+    })
+
     it('keeps a created element\'s properties across a delete and its undo', () => {
       const backend = makeBatchedEditBackend(decoratedIfcModel().model)
       backend.create(WALL, BOX)

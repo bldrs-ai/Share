@@ -210,6 +210,31 @@ describe('session/edit/batchedEditContext', () => {
       expect(placements(fixture)).toEqual(before)
     })
 
+    it('resolves a restored source element again after a create borrowed its ref', () => {
+      // Delete the wall, create under its now-absent ref, undo both: the
+      // registry keeps the ref for the create's redo, and the wall is the
+      // live element (codex on #2559).
+      const fixture = decoratedIfcModel()
+      const context = makeBatchedEditContext(fixture.model, {spatialTree: tree()})
+      const before = placements(fixture)
+      const del = applyEditOp(docOp(EditOpKind.DELETE, [WALL]), context)
+      const create = applyEditOp({...docOp(EditOpKind.CREATE, undefined, BOX), targets: [WALL]}, context)
+      expect(create.ok).toBe(true)
+      const createdId = context.resolver.resolve(WALL).target
+      expect(createdId).not.toBe(100)
+
+      revertEditOp(create.op, create.undo, context)
+      expect(context.resolver.resolve(WALL)).toMatchObject({status: 'absent'})
+      revertEditOp(del.op, del.undo, context)
+      expect(context.resolver.resolve(WALL)).toEqual({status: 'live', target: 100})
+      expect(placements(fixture)).toEqual(before)
+
+      // And forward again, under the same created element id.
+      applyEditOp(del.op, context, EditDirection.REDO)
+      applyEditOp(create.op, context, EditDirection.REDO)
+      expect(context.resolver.resolve(WALL)).toEqual({status: 'live', target: createdId})
+    })
+
     it('refuses what the backend cannot do, before anything changes', () => {
       const fixture = decoratedIfcModel()
       const context = makeBatchedEditContext(fixture.model, {spatialTree: tree()})

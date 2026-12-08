@@ -13,12 +13,17 @@ import {RefStatus, ifcGlobalIdIndex, makeEditRefResolver} from './editApply'
  *
  * **`g` refs** (IFC, and every element the log creates):
  *
- * 1. A ref the log created resolves through the backend's own registry. It
- *    is live while its element is, and proven absent once deleted, so the
- *    redo of an undone create is allowed.
+ * 1. A ref whose created element is live resolves to it, through the
+ *    backend's own registry.
  * 2. Otherwise GlobalId → expressID through `ifcGlobalIdIndex` over the
- *    spatial tree (exact; model-edit.md §5.1), then expressID → instances
- *    in the backend:
+ *    spatial tree (exact; model-edit.md §5.1). A ref the tree does not
+ *    hold, which the log created and has since deleted, is proven absent,
+ *    so the redo of an undone create is allowed. The source is asked before
+ *    that answer is given because a create may reuse the ref of a deleted
+ *    source element: with both undone, the registry still holds the ref
+ *    for the create's redo, and the source element is the live one (codex
+ *    on #2559).
+ * 3. For a source element, expressID → instances in the backend:
  *    - instances live: live, and the expressID is the target;
  *    - deleted by this log: absent;
  *    - in the tree with nothing in the scene (a storey, a site, an element
@@ -47,13 +52,14 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
   const resolver = makeEditRefResolver({
     g: ({globalId}, ref) => {
       const createdId = backend.createdElementId(ref)
-      if (createdId !== undefined) {
-        return backend.elementStatus(createdId) === ElementStatus.LIVE ?
-          {status: RefStatus.LIVE, target: createdId} : deletedAnswer
+      if (createdId !== undefined && backend.elementStatus(createdId) === ElementStatus.LIVE) {
+        return {status: RefStatus.LIVE, target: createdId}
       }
       const found = sourceByGlobalId(globalId)
       if (found.status !== RefStatus.LIVE) {
-        return found
+        // Not a source element: one the log made and then deleted, or
+        // nothing this model knows.
+        return createdId === undefined ? found : deletedAnswer
       }
       switch (backend.elementStatus(found.expressID)) {
         case ElementStatus.LIVE:
