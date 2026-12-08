@@ -2445,12 +2445,16 @@ export default function CadView({
     parentExpressId, instanceId, rawOccurrencePath, isRootLevel, pickedGeometryId, isShiftKeyDown,
   }) {
     const rootEltForPick = useStore.getState().rootElement
-    const occurrencePath = rawOccurrencePath ?
+    const trimmedPath = rawOccurrencePath ?
       trimToTreeOccurrencePath(rawOccurrencePath, occurrencePathKeySetForTree(rootEltForPick)) :
       null
-    const {targetId, solidExpressId, transientGeometryId} = resolvePickedOccurrenceNode({
+    // `occurrencePath` is the selected node's own path, which is longer than
+    // the trimmed one when a body resolves below a part its geometry path
+    // drifted from (Share#2544): the selection carries the body row's path,
+    // as a click on that row does.
+    const {targetId, solidExpressId, transientGeometryId, occurrencePath} = resolvePickedOccurrenceNode({
       rootNode: rootEltForPick,
-      occurrencePath,
+      occurrencePath: trimmedPath,
       pickedGeometryId,
       parentExpressId,
       instanceCountAtPath: (path) => occurrenceInstanceIds(path, false).length,

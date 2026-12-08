@@ -170,6 +170,88 @@ one map + one push per node, so the panel does not hang. It is still a single
 flat sibling list with no grouping or search-within-node affordance — the
 usability limit, not a performance one.
 
+### When a body's path drifts (Share#2544)
+
+The contract above says a body's geometry path and its tree row's path are the
+same list. They are built by two different walks, though — the tree by
+`AP214ProductStructureExtraction.appendSolidChildren`, the geometry by the
+demand planner's `makeThunk` — and on some files they disagree. Two shapes are
+known:
+
+- **A segment between the part and the body.** A part that binds its bodies
+  through a complex `representation_relationship` +
+  `representation_relationship_with_transformation` +
+  `shape_representation_relationship` instance gets that relationship's id
+  pushed as a segment: the geometry says `[NAUO, rel, body]`, the row says
+  `[NAUO, body]`. The plain-SRR rule above doesn't catch it, because the
+  planner tests the owning element with `instanceof
+  shape_representation_relationship` and the complex instance's own id is the
+  one pushed. The tree skips SRRs that carry a transformation when it looks
+  for solids, the geometry walk follows them, so both sides find the body
+  but by different routes.
+- **No body segment.** A body reached through a mapped item (and the
+  >32-unnamed dump, above, by design) stamps the part's path alone.
+
+Either way the row's own key, `[NAUO, body]`, matched no geometry, exact or as
+a prefix, so `getInstanceIdsForOccurrencePath` returned nothing. The row
+click went through `selectItemsInScene` with an occurrence path set, so the
+crumb and Properties showed "Solid 2 of 3", the scene showed nothing, and the
+part's highlight was replaced by the empty one. The cold link, the eye
+(`canHideOccurrence`), Hide/Isolate and `#sel:`/`#d:` `o` refs to a body all
+read the same resolver and missed the same way. A product row worked: its
+path is a prefix of every body's.
+
+**The rule.** `ShareViewer#getInstanceIdsForOccurrencePath`, on a miss, when
+the path's last segment *is* the `geometryExpressId` it was given (a body
+row's key, never a part's), retries with the part's path and that body as the
+geometry filter. That reads both drifts — a part path is a prefix of
+`[NAUO, rel, body]` and equals the no-segment path — and selects only that
+body's instances under that occurrence, so the other placements of the part
+(J2 when J1's body is clicked) stay out. It runs only on a miss, so a model
+whose paths agree takes the exact lookup as before. It sits in the viewer, not
+at each caller, so every reader of a body's key gets it at once.
+
+**The pick carries the row's path.** A scene pick of such a body trims its
+geometry path to the deepest tree key, which is the *part's*, and
+`resolvePickedOccurrenceNode` finds the body below it by geometry id. It used
+to hand the funnel the trimmed part path with the body's solid id, a pair no
+row has: the row didn't highlight and the link, read back, resolved to the
+empty miss. It now also returns `occurrencePath`, the selected node's own
+(the solid node's for a body), and `selectFromInstancePick` selects with it.
+
+**Tests.** `ShareViewer.test.js` ("a body whose geometry path drifted from its
+row's") covers both drifts on the merged and batched paths, and that the
+retry runs only for the body's own key; `occurrencePaths.test.js` the pick's
+path. The fixture is `test-models/main/step/multibodyBoard.step`, a board
+with a chip and a three-body header placed twice, whose header binds its
+bodies through the complex relationship. `navTreeSolidRow.spec.ts` clicks
+a body row in the shell2 path dropdown and in the old NavTree, opens the
+written link cold, clicks the part's row again (all three bodies), and picks
+the body, on desktop and phone.
+
+**A body selected inside its isolated part keeps its colour.** Isolating
+the selection takes the selection's colour off, since the whole isolated set
+would otherwise be one block of it, and keeps it off while the selection is
+still the isolated one (`IfcIsolator#isSelectionPaintSuppressed`, Share#1806).
+The isolator used to assume that whatever it isolated *was* the selection. A
+link breaks that: pick a pin inside an isolated connector and the link says
+`#sel:` the pin and `#d:iso=` the connector, and the one restore step applies
+the selection first and the isolation after it, so the isolation dropped the
+pin's colour and then held it off. Live, the pick comes after the isolation
+and paints; cold, nothing was selected on screen. The isolator now takes the
+colour off only when the selection covers everything isolated
+(`_selectionCoversIsolated_`: by instance for occurrences, by id otherwise),
+which is what the live Isolate does and what a link to an isolated selection
+restores. A selection that is a part of the isolated set, or outside it,
+keeps its paint. This is the isolator's rule, not STEP's: IFC's by-id branch
+reads the same test. `navTreeSolidRow.spec.ts` picks a body inside its
+isolated part and opens the link cold; `IfcIsolator.test.js` has both cases.
+
+**Follow-up (conway).** conway#851. The engine should push no segment for
+the complex relationship, as for a plain SRR, so the two walks agree and the
+fallback goes idle. Until an engine with that fix is pinned and the GLB
+schema bumped, artifacts keep the drifted paths, so the fallback stays.
+
 ### The id-space mismatch (why scalar `expressID` can't join the two sides)
 
 The two surfaces speak **different express-id spaces** for STEP:

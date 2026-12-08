@@ -2189,6 +2189,31 @@ describe('viewer/three/IfcIsolator', () => {
       expect(visibility(mesh)).toEqual([true, true, false, false])
     })
 
+    it('an isolation that is not the selection keeps the selection\'s paint (#2544)', () => {
+      // A link's isolation with a selection inside it: 100 is selected and
+      // painted, and the link isolates 100 and 200 together.
+      withStoreState({selectedElements: ['100']}, () => {
+        const {iso, mesh} = setupBatchedIsolator()
+        applyBatchedSelection(mesh, [100], SELECTION_CYAN)
+        iso.isolateElementsById([100, 200])
+        expectColorAt(mesh, 0, SELECTION_CYAN)
+        expectColorAt(mesh, 1, SELECTION_CYAN)
+        expect(iso.isSelectionPaintSuppressed()).toBe(false)
+        expect(visibility(mesh)).toEqual([true, true, true, false])
+      })
+    })
+
+    it('an isolation of exactly the selection, from a link, drops its paint as the live Isolate does', () => {
+      withStoreState({selectedElements: ['100']}, () => {
+        const {iso, mesh} = setupBatchedIsolator()
+        applyBatchedSelection(mesh, [100], SELECTION_CYAN)
+        iso.isolateElementsById([100])
+        expectColorAt(mesh, 0, {r: 1, g: 0, b: 0})
+        expectColorAt(mesh, 1, {r: 1, g: 0, b: 0})
+        expect(iso.isSelectionPaintSuppressed()).toBe(true)
+      })
+    })
+
     it('isolate drops only the paint — the logical selection is untouched', () => {
       const useStore = require('../../store/useStore').default
       useStore.setState.mockClear()
