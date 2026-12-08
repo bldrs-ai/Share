@@ -1,9 +1,8 @@
 import {Page, expect, test} from '@playwright/test'
 import {SCRIPT} from '../../assist/openrouterSse.fixture'
+import {openEditChat} from '../../tests/e2e/assistChat'
 import {sceneElements} from '../../tests/e2e/editScene'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
-import {setupVirtualPathIntercept, waitForModelReady} from '../../tests/e2e/models'
-import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
 
 
 /**
@@ -14,31 +13,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  *
  * The fixture is Edit.spec.ts's: a wall (express id 1000) and a box (2000).
  */
-const IFC_MODEL = '/share/v/gh/bldrs-ai/test-models/main/ifc/misc/edit-pick.ifc'
-const DUMMY_KEY = 'sk-or-v1-playwright-dummy'
 const QUESTION = 'Add a 1 × 1 × 2 box at (4, 5, 6)?'
-const TEST_TIMEOUT_MS = 90_000
-
-
-/**
- * Open the model with the assistant and editing on, and the chat ready to send.
- *
- * @param page
- */
-async function openChat(page: Page) {
-  test.setTimeout(TEST_TIMEOUT_MS)
-  await homepageSetup(page)
-  await setIsReturningUser(page.context())
-  await setupVirtualPathIntercept(page, IFC_MODEL, '')
-  await page.goto(`${IFC_MODEL}?feature=assist,edit`)
-  await waitForModelReady(page)
-  await page.getByTestId('control-button-ai-assistant').click()
-  await expect(page.getByTestId('BotChat')).toBeVisible()
-  await page.getByTestId('BotSettings-OpenButton').click()
-  await page.getByLabel('Open Router API Key').fill(DUMMY_KEY)
-  await page.getByTestId('BotSettings-OkButton').click()
-  await expect(page.getByTestId('BotSettings')).not.toBeVisible()
-}
 
 
 /**
@@ -55,7 +30,7 @@ async function askForBox(page: Page) {
 
 describeMobileAndDesktop('Assistant approval card', () => {
   test('Decline leaves the model alone; Approve adds the box, and Undo takes it out', async ({page}) => {
-    await openChat(page)
+    await openEditChat(page)
     const source = await sceneElements(page)
 
     // Asked, and nothing has changed while the question stands.
@@ -88,7 +63,7 @@ describeMobileAndDesktop('Assistant approval card', () => {
   })
 
   test('stopping the reply takes the question down and nothing runs', async ({page}) => {
-    await openChat(page)
+    await openEditChat(page)
     const source = await sceneElements(page)
     await askForBox(page)
 

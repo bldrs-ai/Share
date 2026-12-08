@@ -3,6 +3,7 @@ import {Matrix4} from 'three'
 import {editContextFor} from '../Components/Edit/editActions'
 import {forEachActiveInstance} from '../model/batchedInstanceTables'
 import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../model/batchedModel.fixture'
+import {appliedOps} from '../session/edit/editLog'
 import useStore from '../store/useStore'
 import {createRegistry} from '../assist'
 import {createEditToolProvider} from './editTools'
@@ -36,6 +37,33 @@ function scene(model) {
   })
   return out
 }
+
+
+/**
+ * @param {object} model
+ * @param {number} id an element id
+ * @param {number} column 0, 1 or 2: the local x, y or z axis
+ * @return {Array<number>} where that axis of the element's first instance
+ *   points, rounded
+ */
+function axisOf(model, id, column) {
+  let axis = null
+  const matrix = new Matrix4()
+  model.traverse((mesh) => {
+    if (!mesh.isBatchedMesh) {
+      return
+    }
+    forEachActiveInstance(mesh, (batchId) => {
+      if (mesh.instanceParents[batchId] === id && axis === null) {
+        mesh.getMatrixAt(batchId, matrix)
+        axis = matrix.elements.slice(column * 4, (column * 4) + 3).map((n) => round(n) + 0)
+      }
+    })
+  })
+  return axis
+}
+
+const sweepOf = (model, id) => axisOf(model, id, 2)
 
 
 describe('tools/editTools', () => {
@@ -74,6 +102,7 @@ describe('tools/editTools', () => {
       ['edit.move', 'confirm'],
       ['edit.duplicate', 'confirm'],
       ['edit.createBox', 'confirm'],
+      ['edit.createExtrusion', 'confirm'],
     ])
   })
 
@@ -121,6 +150,79 @@ describe('tools/editTools', () => {
     expect(scene(model)[id]).toEqual([[10, 20, 27]])
     expect(useStore.getState().editContext.backend.createdElement(id).props.Name).toBe('Plinth')
     expect(await codeOf(call('edit.createBox', {size: [1, 0, 1], center: [0, 0, 0]}))).toBe('rejected')
+  })
+
+  it('adds an extrusion: up by default, with the name, class and colour asked', async () => {
+    const before = scene(model)
+    const {content, refs, echo, undo} = await call('edit.createExtrusion', {
+      // A stray field of another profile type is not recorded in the op.
+      profile: {type: 'circle', radius: 0.25, xDim: 9},
+      height: 3,
+      base: [10, 20, 30],
+      name: 'Column',
+      ifcClass: 'IfcColumn',
+      color: [1, 0, 0, 1],
+    })
+    expect(echo).toBe('Added Column')
+    expect(refs).toEqual([content.ref])
+    const [id] = createdIds()
+    expect(scene(model)[id]).toEqual([[10, 20, 30]])
+    const {backend} = useStore.getState().editContext
+    expect(backend.createdElement(id).props).toEqual(expect.objectContaining({Name: 'Column', Type: 'IfcColumn'}))
+    const [op] = appliedOps(useStore.getState().editLog)
+    expect(op.payload.profile).toEqual({type: 'circle', radius: 0.25})
+    expect(op.payload.depth).toBe(3)
+    expect(op.payload.color).toEqual([1, 0, 0, 1])
+    // The sweep is the scene's up: the generator's local +Z lands on +Y.
+    expect(sweepOf(model, id)).toEqual([0, 1, 0])
+    await undo()
+    expect(scene(model)).toEqual(before)
+  })
+
+  it('sweeps an extrusion along the asked direction and turns its profile about it', async () => {
+    await call('edit.createExtrusion', {
+      profile: {type: 'rectangle', xDim: 4, yDim: 1}, height: 2, base: [0, 0, 0], direction: [0, 0, 5], rotation: 90,
+    })
+    const [id] = createdIds()
+    expect(sweepOf(model, id)).toEqual([0, 0, 1])
+    // Profile x was scene X; a quarter turn about +Z puts it on +Y.
+    expect(axisOf(model, id, 0)).toEqual([0, 1, 0])
+
+    // Along the scene's X, where X itself cannot be the profile's x.
+    await call('edit.createExtrusion', {profile: {type: 'circle', radius: 1}, height: 2, base: [0, 0, 0], direction: [-1, 0, 0]})
+    const second = createdIds().find((other) => other !== id)
+    expect(sweepOf(model, second)).toEqual([-1, 0, 0])
+    expect(axisOf(model, second, 0)).toEqual([0, 0, 1])
+  })
+
+  it('ignores a direction\'s length, however large or small', async () => {
+    for (const direction of [[1e200, 0, 0], [0, 0, -1e-200]]) {
+      await call('edit.createExtrusion', {profile: {type: 'circle', radius: 1}, height: 2, base: [0, 0, 0], direction})
+    }
+    const [first, second] = createdIds()
+    expect(sweepOf(model, first)).toEqual([1, 0, 0])
+    expect(sweepOf(model, second)).toEqual([0, 0, -1])
+    expect(axisOf(model, second, 0)).toEqual([1, 0, 0])
+  })
+
+  it('refuses a shape the generator cannot build, and changes nothing', async () => {
+    const before = scene(model)
+    const base = [0, 0, 0]
+    const circle = {type: 'circle', radius: 1}
+    const cases = [
+      {profile: circle, height: 0, base},
+      {profile: {type: 'circle'}, height: 1, base},
+      {profile: {type: 'rectangle', xDim: 1}, height: 1, base},
+      {profile: {type: 'polygon', points: [[0, 0], [1, 1], [2, 2]]}, height: 1, base},
+      {profile: circle, height: 1, base, direction: [0, 0, 0]},
+      {profile: circle, height: 1, base, ifcClass: 'Wall; DROP'},
+    ]
+    for (const input of cases) {
+      expect(await codeOf(call('edit.createExtrusion', input))).toBe('rejected')
+    }
+    expect(await codeOf(call('edit.createExtrusion', {profile: {type: 'star'}, height: 1, base}))).toBe('invalid_input')
+    expect(scene(model)).toEqual(before)
+    expect(useStore.getState().canUndoEdit).toBe(false)
   })
 
   it('undoes its own call while it is the last edit, and refuses once another sits on top', async () => {
