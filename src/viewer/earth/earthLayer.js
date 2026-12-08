@@ -79,6 +79,9 @@ export class EarthLayer {
     // The terrain's height at the site, once the guest has it (groundOnTerrain).
     this.groundHeight = null
     this.groundAsk = null
+    // A status came while an ask was out: ask again once it's answered.
+    this.askAgain = false
+    this.tilesLoaded = false
     this.disposed = false
     this.worldToEcef = new Matrix4()
     this.inverseWorld = new Matrix4()
@@ -88,7 +91,8 @@ export class EarthLayer {
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
       onStatus: (status) => {
-        if (status.tilesLoaded) {
+        this.tilesLoaded = status.tilesLoaded === true
+        if (this.tilesLoaded || !this.placed) {
           this.groundOnTerrain()
         }
       },
@@ -102,6 +106,12 @@ export class EarthLayer {
       },
     })
     this.pass = new EarthPass(this.host, viewer.context.getCamera(), () => this.worldToEcefNow())
+    // A model placed by its IfcSite floats over (or under) the terrain until
+    // the guest knows the ground's height there (groundOnTerrain), and with
+    // the map drawn that reads as the model sliding across the fields: the
+    // Earth is held back until then. The guest loads all the while.
+    this.placed = frame.source !== 'ifcSite'
+    this.pass.composes = this.placed
     this.pass.enabled = shown
     this.host.setPaused(!shown)
     this.composer.addPass(this.pass, earthPassIndex(this.composer.passes, postProcessor._toneMappingPass))
@@ -121,22 +131,41 @@ export class EarthLayer {
    * across the fields with parallax as the camera turned (#2529's preview).
    * The terrain's own height puts its origin on the ground the user sees.
    *
-   * Asked again each time the guest's tiles finish loading, since finer tiles
-   * answer closer; a map conversion's frame (an explicit height datum) is left
-   * as it is.
+   * Asked on each of the guest's statuses until the first answer, which
+   * lets the Earth be drawn (the constructor holds it back till then), and
+   * again each time its tiles finish loading, since finer tiles answer
+   * closer. A map conversion's frame (an explicit height datum) is left as it
+   * is. No height once the tiles have all loaded means there's no terrain
+   * under the site: the Earth is drawn with the model where its frame puts it.
    */
   groundOnTerrain() {
-    if (this.frame.source !== 'ifcSite' || this.groundAsk) {
+    if (this.frame.source !== 'ifcSite') {
       return
     }
+    if (this.groundAsk) {
+      this.askAgain = true
+      return
+    }
+    // Read when the answer comes: the tiles may have finished meanwhile.
     this.groundAsk = this.host.heightAt(this.frame.lat, this.frame.lon).then((height) => {
       this.groundAsk = null
-      if (height === null || height === this.groundHeight || this.disposed) {
+      if (this.disposed) {
         return
       }
-      this.groundHeight = height
-      this.renderToEcef = renderToEcefMatrix({...this.frame, height}, this.model.userData)
+      const settled = this.tilesLoaded
+      if (height !== null && height !== this.groundHeight) {
+        this.groundHeight = height
+        this.renderToEcef = renderToEcefMatrix({...this.frame, height}, this.model.userData)
+      }
+      if (height !== null || settled) {
+        this.placed = true
+        this.pass.composes = true
+      }
       requestPaint()
+      if (this.askAgain) {
+        this.askAgain = false
+        this.groundOnTerrain()
+      }
     })
   }
 

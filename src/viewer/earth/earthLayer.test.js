@@ -152,14 +152,21 @@ describe('viewer/earth/earthLayer', () => {
     const model = locatedModel()
     const layer = earthLayerFor(fakeViewer(), model)
     const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
-    // Tiles still loading: nothing asked yet.
+    // Unplaced, the Earth is held back, but the pass runs: the guest still
+    // gets views, so it loads tiles and can answer.
+    expect(layer.pass.enabled).toBe(true)
+    expect(layer.pass.composes).toBe(false)
+    // Tiles still loading and no ground there yet: still held back.
     onStatus({tilesLoaded: false})
-    expect(mockHost.heightAt).not.toHaveBeenCalled()
-    const ground = 521.5
-    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(ground))
-    onStatus({tilesLoaded: true})
     expect(mockHost.heightAt).toHaveBeenCalledWith(FRAME.lat, FRAME.lon)
     await layer.groundAsk
+    expect(layer.pass.composes).toBe(false)
+    const ground = 521.5
+    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(ground))
+    onStatus({tilesLoaded: false})
+    await layer.groundAsk
+    // The first height places the model and lets the Earth be drawn.
+    expect(layer.pass.composes).toBe(true)
     const ecef = model.localToWorld(new Vector3()).applyMatrix4(layer.worldToEcefNow())
     expect(ecef.distanceTo(new Vector3(...geodeticToEcef(FRAME.lat, FRAME.lon, ground)))).toBeLessThan(1e-3)
     // No tile there yet: the model stays where it is.
@@ -169,10 +176,43 @@ describe('viewer/earth/earthLayer', () => {
     layer.dispose()
   })
 
+  it('draws the Earth once the tiles have loaded with no ground under the site', async () => {
+    const layer = earthLayerFor(fakeViewer(), locatedModel())
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    onStatus({tilesLoaded: true})
+    await layer.groundAsk
+    expect(layer.pass.composes).toBe(true)
+    expect(layer.groundHeight).toBeNull()
+    layer.dispose()
+  })
+
+  it('asks again when the tiles finish while an ask is out', async () => {
+    const layer = earthLayerFor(fakeViewer(), locatedModel())
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    let answer
+    mockHost.heightAt.mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve
+    }))
+    onStatus({tilesLoaded: false})
+    onStatus({tilesLoaded: true})
+    expect(mockHost.heightAt).toHaveBeenCalledTimes(1)
+    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(600))
+    answer(null)
+    // The first answer was no ground, but the tiles had finished by then.
+    await Promise.resolve()
+    expect(layer.pass.composes).toBe(true)
+    await layer.groundAsk
+    expect(mockHost.heightAt).toHaveBeenCalledTimes(2)
+    expect(layer.groundHeight).toBe(600)
+    layer.dispose()
+  })
+
   it('leaves a frame with its own height datum where it is', () => {
     const model = new Group()
     model.userData[EARTH_FRAME_KEY] = {...FRAME, source: 'ifcMapConversion'}
     const layer = earthLayerFor(fakeViewer(), model)
+    // Its height is its own: nothing to wait for.
+    expect(layer.pass.composes).toBe(true)
     mockCreateHost.mock.calls.at(-1)[0].onStatus({tilesLoaded: true})
     expect(mockHost.heightAt).not.toHaveBeenCalled()
     layer.dispose()

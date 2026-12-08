@@ -51,4 +51,18 @@ describe('viewer/earth/earthPass', () => {
     // No frame yet: nothing is drawn into the composer's buffer.
     expect(renderer.render).not.toHaveBeenCalled()
   })
+
+  it('sends views and takes frames but composes none while held back', () => {
+    const host = {setCamera: jest.fn(), drain: jest.fn(() => true)}
+    const pass = new EarthPass(host, new PerspectiveCamera(), () => new Matrix4().makeTranslation(6371e3, 0, 0))
+    const renderer = fakeRenderer()
+    pass.composes = false
+    pass.render(renderer, null)
+    expect(host.setCamera).toHaveBeenCalled()
+    expect(host.drain).toHaveBeenCalled()
+    expect(renderer.render).not.toHaveBeenCalled()
+    pass.composes = true
+    pass.render(renderer, null)
+    expect(renderer.render).toHaveBeenCalled()
+  })
 })

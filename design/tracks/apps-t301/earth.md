@@ -117,11 +117,16 @@ take it to the ellipsoid, while the guest's terrain is over the ellipsoid.
 `index.ifc` says 0 in Sarnen, where the ground is ~520 m over the ellipsoid,
 so with real terrain (`?earthTiles=ion`) the model sat half a kilometre under
 the ground, drawn in front of it and sliding across the fields with parallax
-as the camera turned. Each time the guest's tiles finish loading, Share asks
-it for the terrain's height at the site (`cesium:height`,
-`cesiumGuestHost.js#heightAt`) and puts the model's origin there; finer tiles
-answer closer. A map conversion's frame, which carries its own height datum,
-is left as it is.
+as the camera turned. Share asks the guest for the terrain's height at the
+site (`cesium:height`, `cesiumGuestHost.js#heightAt`) on each of its statuses
+until the first answer, and again each time its tiles finish loading, and puts
+the model's origin there; finer tiles answer closer. Until that first answer
+the Earth is held back (`EarthPass#composes`): the pass still sends the guest
+its views, so the tiles load, but its frames aren't composed, since a map
+drawn under a model not yet on it reads as the model floating. If the tiles
+all load with no height there (no terrain at the site), the Earth is drawn
+with the model where its frame puts it. A map conversion's frame, which
+carries its own height datum, is drawn at once and left as it is.
 
 **The Earth is lit from straight overhead the site** (`earthPass.js#overheadSun`),
 not by the real sun. The guest lights its globe from the sun direction Share

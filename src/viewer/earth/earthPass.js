@@ -52,6 +52,10 @@ export class EarthPass extends Pass {
     this.needsSwap = false
     this.needsDepthTexture = true
     this.bakesIntoHoverCache = true
+    // False while the layer holds the Earth back (earthLayer.js, until the
+    // model stands on the terrain): the guest still gets views, so its tiles
+    // load and it can answer a height, but its frames aren't composed.
+    this.composes = true
     this.frameTarget = new WebGLRenderTarget(1, 1, {depthBuffer: true, stencilBuffer: false})
     this.frameTarget.texture.name = 'EarthPass.frame'
     this.savedClear = new Color()
@@ -142,7 +146,7 @@ export class EarthPass extends Pass {
     renderer.setClearColor(0x000000, 0)
     renderer.clear(true, true, false)
     renderer.setClearColor(clearColor, clearAlpha)
-    if (!this.host.drain(this.frameTarget)) {
+    if (!this.host.drain(this.frameTarget) || !this.composes) {
       return
     }
     renderer.setRenderTarget(this.renderToScreen ? null : inputBuffer)
