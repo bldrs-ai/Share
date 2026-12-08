@@ -21,6 +21,9 @@ const SHELL2 = '?feature=shell2'
 // The home IFC: storey 154 holds the Together 396 (PathDropdownTree.spec.ts).
 const IFC_MODEL = '/share/v/p/index.ifc'
 const TOGETHER_ID = 396
+// Opens with the storey expanded, so the Together's row is in the tree
+// (PinnedPanels.spec.ts).
+const TOGETHER_PATH = `${IFC_MODEL}/89/112/139/154/${TOGETHER_ID}`
 // A board with a chip and a three-body header placed twice (J1, J2); the
 // fixture navTreeSolidRow.spec.ts selects body rows on.
 const STEP_MODEL = '/share/v/gh/bldrs-ai/test-models/main/step/multibodyBoard.step'
@@ -73,6 +76,39 @@ describeMobileAndDesktop('The path tree previews a hovered row in the scene (#25
 
       // Off the row, onto the dropdown's field: the preview goes.
       await dropdown.getByTestId('PathDropdown-Field').hover()
+      await expect.poll(() => hovered(page)).toEqual([])
+      expect(await untouched(page)).toEqual(before)
+    })
+
+    test('the pinned tree\'s rows preview too, and a tree gone from under the pointer takes the preview off', async ({page}) => {
+      test.setTimeout(TEST_TIMEOUT_MS)
+      await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
+      await waitForModelReady(page, READY_TIMEOUT_MS)
+      const expected = await instancesOfIfcElement(page, TOGETHER_ID)
+      expect(expected.length, 'the Together has geometry').toBeGreaterThan(0)
+      await spyOnOutline(page)
+      const tree = await pinTree(page)
+      const before = await untouched(page)
+      const label = tree.locator(`[data-testid="NavTreeNode"][data-express-id="${TOGETHER_ID}"]`)
+        .getByTestId('NavTreeNodeLabel')
+      await label.hover()
+      await expect.poll(() => hovered(page)).toEqual(expected)
+      expect(await hoverLook(page)).toBe('outline')
+      await expect.poll(() => outlinesDrawn(page)).toBeGreaterThan(0)
+      expect(await untouched(page)).toEqual(before)
+
+      // Off the row, onto the panel's header: the preview goes.
+      await tree.getByRole('button', {name: 'Minimize Model tree'}).hover()
+      await expect.poll(() => hovered(page)).toEqual([])
+      expect(await untouched(page)).toEqual(before)
+
+      // Back on the row, then the tree is minimized by the keyboard so the
+      // pointer stays where the row was: the preview goes with the row.
+      await label.hover()
+      await expect.poll(() => hovered(page)).toEqual(expected)
+      await tree.getByRole('button', {name: 'Minimize Model tree'}).focus()
+      await page.keyboard.press('Enter')
+      await expect(tree.getByTestId('PinnedTree')).toBeHidden()
       await expect.poll(() => hovered(page)).toEqual([])
       expect(await untouched(page)).toEqual(before)
     })
@@ -184,6 +220,24 @@ async function openTree(page: Page, crumb: 'model' | 'element'): Promise<Locator
   }
   await expect(dropdown.getByTestId('NavTreePanel')).toBeVisible()
   return dropdown
+}
+
+
+/**
+ * Pin the model tree on the left, as PinnedPanels.spec.ts does.
+ *
+ * @param page Playwright page
+ * @return the pinned tree's panel
+ */
+async function pinTree(page: Page): Promise<Locator> {
+  await page.getByTestId('TopBar2-PathButton-model').click()
+  const dropdown = page.getByTestId('PathDropdown')
+  await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
+  await dropdown.getByRole('button', {name: 'Pin Model tree'}).click()
+  await expect(dropdown).toHaveCount(0)
+  const tree = page.getByRole('region', {name: 'Model tree'})
+  await expect(tree).toHaveAttribute('data-pinned', 'true')
+  return tree
 }
 
 
