@@ -1,8 +1,10 @@
 import React, {ReactElement} from 'react'
 import {ButtonGroup, Stack} from '@mui/material'
+import useExistInFeature from '../hooks/useExistInFeature'
 import useStore from '../store/useStore'
 import {TooltipIconButton} from './Buttons'
 import CutPlaneMenu from './CutPlane/CutPlaneMenu'
+import EditControl from './Edit/EditControl'
 import ResidencyControl from './Residency/ResidencyControl'
 import WalkControl from './Walk/WalkControl'
 import {
@@ -53,6 +55,7 @@ export default function ElementsControl({deselectItems}) {
   const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
   const isModelReady = useStore((state) => state.isModelReady)
+  const isEditEnabled = useExistInFeature('edit')
   // What the selection allows: elementsActions.js#elementToolsState says
   // why Isolate and Hide need the model and Clear only the selection. The
   // actions themselves are elementsActions.js's, shared with the new shell's
@@ -111,6 +114,14 @@ export default function ElementsControl({deselectItems}) {
          * unless the loaded model has batched instances to dial.
          */}
         <ResidencyControl/>
+
+        {/*
+         * Edit (create-300 L2, #1917; `?feature=edit`): add, duplicate,
+         * delete, undo, redo. Self-gates on a model it can edit. Not during
+         * isolation: an isolated subset is a view of the model, and a copy
+         * or a new box would land outside it, unseen.
+         */}
+        {isEditEnabled && !isTempIsolationModeOn && <EditControl/>}
 
         {/*
          * Isolate toggle. Visible whenever there's something to

@@ -407,12 +407,12 @@ export const flags = [
   // both of which now run in the default configuration.
   // See design/new/model-display-controls.md §7.
   {name: 'displayControls', isActive: true},
-  // Model editing (create-300, #1914; design/new/model-edit.md §7): delete,
-  // transform, duplicate and create over an op log with undo/redo. Gates the
-  // user-visible pieces only, and L1 (#1916) has none: the op log, the
-  // applier and the store's EditSlice ship unconditionally and nothing calls
-  // them yet. L2's minimal UI (#1917: Delete, copy/paste, undo/redo keys)
-  // is the first thing behind it. Default off.
+  // Model editing (create-300, #1914; design/new/model-edit.md §6d): the
+  // Edit menu in the bottom bar (Add box, Duplicate, Delete, Undo, Redo) and
+  // its keys, over the op log. Gates the user-visible pieces only: the op
+  // log, the applier, the backend and the store's EditSlice ship
+  // unconditionally and nothing else calls them. The NavTree and Properties
+  // follow the log (§6e). Edits are not saved yet (L3, #1918). Default off.
   {name: 'edit', isActive: false},
   // OFF-switch for adaptive residency during camera motion (B3 of
   // design/new/demand-tiled-rendering.md; viewer/residency/MotionResidency.js),

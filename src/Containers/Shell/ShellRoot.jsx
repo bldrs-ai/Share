@@ -8,6 +8,7 @@ import AppsDrawer from './AppsDrawer'
 import BottomBar2 from './BottomBar2'
 import EmptySession from './EmptySession'
 import Landing from './Landing'
+import LeftPanelHost from './LeftPanelHost'
 import ChatPanel from './ChatPanel'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
@@ -144,6 +145,11 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
               {isAssistOn && <EmptySession/>}
               <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
               {isAssistOn && <ChatPanel/>}
+              {/* The pinned tree (Follow-up X, #2552): the left column, over
+                  the chat's veil and under the right-hand panels. */}
+              {!isMobile && (
+                <LeftPanelHost pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
+              )}
               <Box
                 sx={{
                   position: 'absolute',

@@ -112,6 +112,37 @@ describe('session/edit/batchedEditContext', () => {
     })
   })
 
+  describe('refOf', () => {
+    it('names a source element by its GlobalId and a created one by its ref', () => {
+      const context = makeBatchedEditContext(decoratedIfcModel().model, {spatialTree: tree()})
+      expect(context.refOf(100)).toBe(WALL)
+      expect(context.refOf(900)).toBe(STOREY)
+      expect(context.refOf(12345)).toBeNull()
+
+      const create = docOp(EditOpKind.CREATE, undefined, BOX)
+      applyEditOp(create, context)
+      const {target} = context.resolver.resolve(create.targets[0])
+      expect(context.refOf(target)).toBe(create.targets[0])
+    })
+
+    it('gives no ref to elements that share a GlobalId, and still names the rest', () => {
+      // A real defect of some exporters. The resolver answers unknown for
+      // the shared id, so a ref from it could only be refused.
+      const shared = tree()
+      shared.children[0].children[1].GlobalId = {value: WALL_GID}
+      const context = makeBatchedEditContext(decoratedIfcModel().model, {spatialTree: shared})
+      expect(context.refOf(100)).toBeNull()
+      expect(context.refOf(200)).toBeNull()
+      expect(context.refOf(300)).toBe(WINDOW)
+      expect(context.resolver.resolve(WALL)).toMatchObject({status: 'unknown'})
+    })
+
+    it('answers null for every element without a spatial tree', () => {
+      const context = makeBatchedEditContext(decoratedIfcModel().model)
+      expect(context.refOf(100)).toBeNull()
+    })
+  })
+
   describe('ops through L1, on a real batch', () => {
     it('delete then undo is the identity on the scene', () => {
       const fixture = decoratedIfcModel()

@@ -63,6 +63,16 @@ export const PANEL_COLUMN_SESSIONS = 'sessions'
 export const PANEL_COLUMN_APPS = 'apps'
 
 
+/**
+ * The left column's `panelSplits` key (Follow-up X, #2552): the pinned tree
+ * over the chat. The column's width is the chat's, PANEL_COLUMN_CHAT, which
+ * the pinned tree shares, so the column keeps one edge as the right-hand
+ * stack does. The right-hand column's split is kept under
+ * PANEL_COLUMN_RIGHT.
+ */
+export const PANEL_COLUMN_LEFT = 'left'
+
+
 /** The chat's width on a desktop before the user resizes it (§2.6: 440px). */
 export const CHAT_WIDTH_DEFAULT = 440
 
@@ -172,6 +182,12 @@ export default function createShellSlice(set) {
     // The chat's width joins under PANEL_COLUMN_CHAT once resized; read it
     // with chatWidthOf, which supplies the default until then.
     panelWidths: {[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT},
+    // Where two pinned panels stacked in a column meet (Follow-up X,
+    // #2552): the upper one's height in px, by column (PANEL_COLUMN_LEFT,
+    // PANEL_COLUMN_RIGHT), once the user has moved the border; until then
+    // the column is halved. Clamped as drawn (Shell/panelSplit.js), since
+    // the window may have shrunk since it was set.
+    panelSplits: {},
     sheetHeight: SHEET_HALF,
     // The bottom bar's view card (§2.3, Slice 4): VIEW_CARD_CUT,
     // VIEW_CARD_DISPLAY or null. A card above the bar on a desktop; on a
@@ -307,6 +323,10 @@ export default function createShellSlice(set) {
       }
       return {panelWidths: {...state.panelWidths, [id]: width}}
     }),
+
+    // `column` is a `panelSplits` key; `px` the upper panel's height, which
+    // the caller has clamped against its column (Shell/SplitHandle.jsx).
+    setPanelSplit: (column, px) => set((state) => ({panelSplits: {...state.panelSplits, [column]: Math.round(px)}})),
 
     // Minimize a pinned panel to its header, or restore it. Only a pinned
     // panel minimizes; a floating one closes instead.

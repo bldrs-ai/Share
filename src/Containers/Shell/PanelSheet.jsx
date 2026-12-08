@@ -4,7 +4,7 @@ import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import {SHEET_FULL, SHEET_HALF, VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import PanelHeader from './PanelHeader'
-import {PANELS, isPanelOn} from './panels'
+import {PANELS, isLeftColumnPanel, isPanelOn} from './panels'
 import {SHEET_DRAG_THRESHOLD, SHEET_HALF_HEIGHT, SHELL_MOTION_MS} from './shellLayout'
 import {useViewMenuEdge} from './viewMenuEdge'
 
@@ -26,7 +26,9 @@ import {useViewMenuEdge} from './viewMenuEdge'
 export default function PanelSheet() {
   // The newest panel the host would draw: a disabled tenant is skipped, so
   // it doesn't hide an older enabled one behind an empty sheet.
-  const shown = useStore((state) => state.openPanels.filter((id) => isPanelOn(state, id)).at(-1))
+  // The left column's pinned tree (Follow-up X, #2552) is a desktop's
+  // only: a phone keeps its sheets, and nothing is pinned there.
+  const shown = useStore((state) => state.openPanels.filter((id) => isPanelOn(state, id) && !isLeftColumnPanel(id)).at(-1))
   return shown ? <Sheet key={shown} id={shown}/> : null
 }
 
