@@ -305,6 +305,10 @@ describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) =
 
   test('the model behind the view, opened from the Open dialog, joins and sends the held message once', async ({page}) => {
     // The home model isn't in the Samples tab, so the backdrop is Caffeine.
+    // Loaded cold, so its Contents API request gets the helper's fallback
+    // route for when it reaches the network before MSW answers (the race
+    // SessionsDrawer.sessions.spec.ts's order leg describes).
+    await setupVirtualPathIntercept(page, CAFFEINE_PATH, 'caffeine.pdb')
     await page.goto(`${CAFFEINE_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await expectShell2(page)

@@ -329,6 +329,16 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     // dialog's Samples: the newer chat is New's session with no model
     // (Follow-up Z), a message held in it, and the model behind it opened
     // again from the Samples, which joins it and sends the message.
+    //
+    // The intercept is for this cold load, the page's second: MSW's worker
+    // already controls the new page, but it passes every request through
+    // until the page's own worker.start() has sent MOCK_ACTIVATE
+    // (index/msw.js does not wait for it), so the Contents API request can
+    // reach the network and fail on the fake test host. The load then ends in
+    // "HttpError: Failed to fetch" and the model is never ready (CI, PR #2567,
+    // shard 3, both tries). The helper's context route answers that request
+    // when MSW misses it; models.ts#setupVirtualPathIntercept says more.
+    await setupVirtualPathIntercept(page, CAFFEINE_PATH, 'caffeine.pdb')
     await page.goto(`${CAFFEINE_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await expectShell2(page)
