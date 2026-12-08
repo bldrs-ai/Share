@@ -4,7 +4,7 @@
 // `decorateBatchMeshes` — so a suite that deletes or pastes an instance does
 // it to the tables, index and colour state a real load leaves behind, not to
 // a hand-rolled double that only has the fields the suite thought of.
-import {BatchedMesh, Mesh} from 'three'
+import {BatchedMesh, Group, Mesh} from 'three'
 import {
   acceleratedRaycast,
   computeBatchedBoundsTree,
@@ -85,6 +85,48 @@ export function decoratedStepBatch({colors = [RED, RED, GREEN, BLUE]} = {}) {
   const {batches} = flatMeshToBatchedModel(flatMeshes, unitTriangleApi(), 0)
   decorateBatchMeshes(batches)
   return batches[0].mesh
+}
+
+
+/** A half-transparent blue, which the builder puts in the blended batch. */
+export const GLASS = {x: 0, y: 0, z: 1, w: 0.5}
+
+
+/**
+ * An IFC-shaped decorated model: no occurrence paths, each row's parent an
+ * element's expressID, and the opaque / transparent split of a real load
+ * (a Group of two linked batches). Placements, each the unit triangle at
+ * x = its index * SPACING:
+ *
+ *   0: element 100 (RED)     1: element 100 (RED), its second piece
+ *   2: element 200 (GREEN)   3: element 300 (GLASS, the transparent batch)
+ *
+ * Element 100 has two instances, as an IFC product with two representation
+ * items does, so an op on it has to reach both.
+ *
+ * @return {object} `{model, opaque, transparent}`: the Group and its batches
+ */
+export function decoratedIfcModel() {
+  const placements = [[100, RED], [100, RED], [200, GREEN], [300, GLASS]]
+  const flatMeshes = placements.map(([expressID, color], i) => ({
+    expressID,
+    geometries: [{
+      geometryExpressID: SHAPE_ID,
+      flatTransformation: translateX(i * SPACING),
+      color: {...color},
+    }],
+  }))
+  const {batches} = flatMeshToBatchedModel(flatMeshes, unitTriangleApi(), 0)
+  decorateBatchMeshes(batches)
+  const model = new Group()
+  for (const batch of batches) {
+    model.add(batch.mesh)
+  }
+  return {
+    model,
+    opaque: batches.find((batch) => !batch.transparent).mesh,
+    transparent: batches.find((batch) => batch.transparent).mesh,
+  }
 }
 
 
