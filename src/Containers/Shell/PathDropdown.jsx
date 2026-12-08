@@ -7,6 +7,7 @@ import {
   AccountTree as TreeIcon,
   ArrowUpward as UpIcon,
   Close as CloseIcon,
+  PushPinOutlined as PinIcon,
 } from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
@@ -29,6 +30,7 @@ import {
   pathDropdownMode,
   pathScopeOf,
   pathTreeRoot,
+  pinTree,
   searchHits,
   setPathMode,
   treeFilter,
@@ -354,6 +356,19 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
               />
             )}
           </Box>
+          {(isTree && !isMobile) && (
+            // Follow-up W (#2552): the tree pins on the left, beside the
+            // scene, so elements can be clicked one after another with
+            // Properties open. A desktop only; a phone keeps its sheets.
+            <ShellIconButton
+              label={`Pin ${TREE_PANEL_TITLE}`}
+              onClick={() => pinTree(useStore.getState())}
+              size={buttonSize}
+              data-testid='PathDropdown-Pin'
+            >
+              <PinIcon sx={iconSx}/>
+            </ShellIconButton>
+          )}
           <FieldX
             hasText={searchText !== ''}
             onClear={() => searchBarRef.current?.clear()}
@@ -429,6 +444,7 @@ function useLinkSearchScope(chosenScope, rootElement) {
 function TreeBody({
   query, filter, isScoped, onRootReached,
   rootKey, setRootKey, navigationMode, setNavigationMode, pathPrefix, selectWithShiftClickEvents,
+  isFill = false,
 }) {
   const theme = useTheme()
   const isMobile = useIsMobile()
@@ -461,7 +477,10 @@ function TreeBody({
   // the box as before. Until the first count arrives, the cap (the old
   // fixed height). Without the list (no matches, or no model yet), its text
   // sizes it.
-  const treeHeight = !isListShown ? undefined : (rowCount === null ?
+  // Pinned (`isFill`), the panel's height is the column's, so the box takes
+  // what the panel leaves it and the tree scrolls in it; nothing is fitted
+  // to the rows, which is the dropdown's rule only.
+  const treeHeight = (isFill || !isListShown) ? undefined : (rowCount === null ?
     (isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT) :
     treeBoxHeight(rowCount, rowHeight))
   // The hosted tree's rows (NavTreePanel's `rowLayout`, NavTreeNode's
@@ -514,7 +533,7 @@ function TreeBody({
       )}
       <Box
         sx={{
-          flex: '0 1 auto',
+          flex: isFill ? '1 1 auto' : '0 1 auto',
           height: treeHeight,
           boxSizing: 'border-box',
           minHeight: 0,
@@ -542,7 +561,7 @@ function TreeBody({
             // The owner (Follow-up T, #2533): an outline you scroll through,
             // expanded, paged on scroll and dropped at both ends far away.
             isPaged
-            onRowCount={setRowCount}
+            onRowCount={isFill ? undefined : setRowCount}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>
@@ -553,6 +572,58 @@ function TreeBody({
     </>
   )
 }
+
+
+/** The pinned tree's panel title (Follow-up W, #2552), and its Pin's noun */
+export const TREE_PANEL_TITLE = 'Model tree'
+
+
+/**
+ * The pinned tree's body (Follow-up W, #2552): the dropdown's tree (its
+ * Structure / Type tabs and the hosted NavTreePanel), as the left column's
+ * tenant (panels.jsx, LeftPanelHost.jsx) under the panel host's header.
+ *
+ * Unlike the dropdown's it is rooted at the model's root and stays there:
+ * the dropdown's root follows the selection (pathDropdownState.js
+ * #pathTreeRoot), which here would move the tree under the pointer on
+ * every click, and a click selects without closing anything, so the next
+ * element is one click away while Properties and the crumbs follow. It
+ * fills the panel, which is the column's height or its share of the
+ * split, instead of fitting its rows (Follow-up V's rule is the
+ * dropdown's).
+ *
+ * @property {string} pathPrefix App path prefix, for NavTreePanel
+ * @property {Function} selectWithShiftClickEvents CadView's tree selection
+ * @return {ReactElement}
+ */
+export function PinnedTreeBody({pathPrefix, selectWithShiftClickEvents}) {
+  const [navigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
+  return (
+    <Box sx={{height: '100%', display: 'flex', flexDirection: 'column'}} data-testid='PinnedTree'>
+      <TreeBody
+        query=''
+        filter={null}
+        isScoped={false}
+        onRootReached={noop}
+        rootKey={null}
+        setRootKey={noop}
+        navigationMode={navigationMode}
+        setNavigationMode={setNavigationMode}
+        pathPrefix={pathPrefix}
+        selectWithShiftClickEvents={selectWithShiftClickEvents}
+        isFill
+      />
+    </Box>
+  )
+}
+
+
+/**
+ * Does nothing: the pinned tree's root doesn't move.
+ *
+ * @return {null}
+ */
+const noop = () => null
 
 
 /**

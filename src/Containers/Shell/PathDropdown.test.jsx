@@ -526,6 +526,34 @@ describe('PathDropdown', () => {
       .toEqual(['PathDropdown-ShowTree', 'PathDropdown-ShowList'])
   })
 
+  // Follow-up W (#2552): the tree pins on the left from its own Pin, on a
+  // desktop and in tree mode only.
+  it('pins the tree from tree mode on a desktop, closing the dropdown', async () => {
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    expect(screen.getByRole('button', {name: 'Pin Model tree'})).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('PathDropdown-ShowList'))
+    await settle()
+    expect(screen.queryByRole('button', {name: 'Pin Model tree'})).toBeNull()
+    fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
+    await settle()
+    fireEvent.click(screen.getByRole('button', {name: 'Pin Model tree'}))
+    await settle()
+    const {openPanels, pinnedPanels} = useStore.getState()
+    expect(openPanels).toEqual(['tree'])
+    expect(pinnedPanels).toEqual(['tree'])
+    expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
+  })
+
+  it('offers no Pin on a phone', async () => {
+    mockIsMobile.mockReturnValue(true)
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    expect(screen.queryByRole('button', {name: 'Pin Model tree'})).toBeNull()
+  })
+
   // Follow-up M (#2515): one X in the field row.
   it('has one X, which clears the text while there is some and closes when there is none', async () => {
     await renderBar()

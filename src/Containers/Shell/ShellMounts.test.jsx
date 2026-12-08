@@ -97,6 +97,31 @@ describe('ShellMounts', () => {
     }
   })
 
+  // Follow-up W (#2552): Unpin hands the tree back to the dropdown, as an
+  // unpinned Properties is its dropdown again.
+  it('hands an unpinned tree back to the dropdown, open in tree mode, and never the pin itself in the URL', () => {
+    useStore.setState({isNavTreeEnabled: true, isNavTreeVisible: false})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    act(() => {
+      useStore.getState().openPanel('tree')
+      useStore.getState().pinPanel('tree')
+    })
+    expect(useStore.getState().openPanels).toEqual(['tree'])
+    expect(useStore.getState().isNavTreeVisible).toBe(false)
+    expect(window.location.hash).toBe('')
+    act(() => useStore.getState().unpinPanel('tree'))
+    expect(useStore.getState().openPanels).toEqual([])
+    expect(useStore.getState().isNavTreeVisible).toBe(true)
+  })
+
+  it('leaves the tree\'s pin alone on a phone', () => {
+    mockIsMobile.mockReturnValue(true)
+    useStore.setState({isNavTreeEnabled: true, isNavTreeVisible: false, openPanels: ['tree'], pinnedPanels: []})
+    render(<ShareMock><ShellMounts/></ShareMock>)
+    expect(useStore.getState().openPanels).toEqual(['tree'])
+    expect(useStore.getState().isNavTreeVisible).toBe(false)
+  })
+
   it('mounts CameraControl, and MarkerControl with OperationsGroup\'s props once the model is ready', () => {
     const {getByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
     expect(getByTestId('MockCameraControl')).toBeInTheDocument()

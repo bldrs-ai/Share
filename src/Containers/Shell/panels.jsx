@@ -4,12 +4,14 @@ import {TITLE_APPS} from '../../Components/Apps/component'
 import NotesPanel from '../../Components/Notes/NotesPanel'
 import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
 import VersionsPanel from '../../Components/Versions/VersionsPanel'
-import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
+import {PANEL_COLUMN_LEFT, VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {AppsDrawerBody} from './AppsDrawer'
 import ChatPanelBody from './ChatPanelBody'
 import ChatHeaderActions from './chatHeaderActions'
 import {CHAT_TITLE} from './chatState'
+import {PinnedTreeBody, TREE_PANEL_TITLE} from './PathDropdown'
+import {PANEL_TREE} from './pathDropdownState'
 import ViewCardBody from './ViewCardBody'
 
 
@@ -19,6 +21,10 @@ export const PANEL_NOTES = 'notes'
 
 /** The Properties panel's id (§2.4: a tenant only once pinned, on a desktop). */
 export const PANEL_PROPERTIES = 'properties'
+
+
+/** The pinned tree's id (Follow-up W, #2552; pathDropdownState.js). */
+export {PANEL_TREE}
 
 
 /** The Versions panel's id (the GitHub source chip opens it, §2.1). */
@@ -76,6 +82,10 @@ export function isVersionsPanelEnabled(state) {
  *   host (PanelHost) never draws it.
  * - `actions(size)` (optional): the tenant's own buttons in its header
  *   (PanelHeader), before the shared ones.
+ * - `column` (optional): PANEL_COLUMN_LEFT for a desktop's left column
+ *   (LeftPanelHost), which neither the right-hand stack (PanelHost) nor a
+ *   phone's sheet (PanelSheet) draws. `render` gets the shell's props
+ *   there (`pathPrefix`, `selectWithShiftClickEvents`).
  */
 export const PANELS = {
   [PANEL_NOTES]: {
@@ -99,6 +109,18 @@ export const PANELS = {
       </Box>
     ),
     isEnabled: (state) => state.isPropertiesEnabled,
+  },
+  // The pinned tree (Follow-up W, #2552): the path dropdown's tree, pinned
+  // from it into the left column, over the chat. Here only while pinned,
+  // as Properties is (ShellMounts#DesktopTreeSync); gated as the old
+  // shell's tree is, on `isNavTreeEnabled`.
+  [PANEL_TREE]: {
+    title: TREE_PANEL_TITLE,
+    render: ({pathPrefix, selectWithShiftClickEvents} = {}) => (
+      <PinnedTreeBody pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
+    ),
+    isEnabled: (state) => state.isNavTreeEnabled,
+    column: PANEL_COLUMN_LEFT,
   },
   [PANEL_VERSIONS]: {
     title: 'Versions',
@@ -179,4 +201,26 @@ function VersionsTenant() {
  */
 export function isPanelOn(state, id) {
   return Boolean(PANELS[id]) && PANELS[id].isEnabled(state)
+}
+
+
+/**
+ * @param {string} id A panel id
+ * @return {boolean} it is the left column's (PANELS' `column`), drawn by
+ *   LeftPanelHost on a desktop and nowhere on a phone
+ */
+export function isLeftColumnPanel(id) {
+  return PANELS[id]?.column === PANEL_COLUMN_LEFT
+}
+
+
+/**
+ * @param {object} state Store state
+ * @param {string} id A panel id
+ * @return {boolean} the desktop's right-hand stack (PanelHost) would draw
+ *   it: on, not a phone's tenant and not the left column's. For whatever
+ *   keeps clear of that stack (the full-scene chat, the view card).
+ */
+export function isRightStackPanelOn(state, id) {
+  return isPanelOn(state, id) && !PANELS[id].isPhoneOnly && !isLeftColumnPanel(id)
 }

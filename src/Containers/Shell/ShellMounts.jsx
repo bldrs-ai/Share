@@ -30,6 +30,7 @@ import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
 import AppFrames from './AppFrames'
 import {ChatSession, openChat} from './ChatPanel'
 import {PANEL_APPS, PANEL_CHAT, PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
+import {PANEL_TREE, PATH_MODE_TREE, setPathMode} from './pathDropdownState'
 import ViewTools from './ViewTools'
 import usePanelSync from './usePanelSync'
 import useSlashKey from './useSlashKey'
@@ -83,6 +84,7 @@ export default function ShellMounts() {
           is enabled and NavTreeControl while the nav tree is. */}
       {isSearchEnabled && <SearchHashSync/>}
       {isNavTreeEnabled && <NavTreeHashSync/>}
+      <TreePinSync/>
       {/* The bottom bar's Cut and Display content and its effects:
           ElementsControl's CutPlaneMenu and ResidencyControl, hosted
           without their buttons (slice 4). */}
@@ -351,6 +353,35 @@ function DesktopPropertiesSync() {
       closePanel(PANEL_PROPERTIES)
     }
   }, [isOpen, isPinned, isPropertiesVisible, closePanel])
+  return null
+}
+
+
+/**
+ * The pinned tree (Follow-up W, #2552) is in the panel host's lists only
+ * while pinned, as a pinned Properties is (DesktopPropertiesSync). Unpin
+ * (the shared header's) leaves it open and floating, which no host draws
+ * for it, so this takes it out and hands the tree back to the dropdown,
+ * open in tree mode, as an unpinned Properties is its dropdown again.
+ * A desktop's only: a phone's sheets never draw it (PanelSheet), and a
+ * phone's openPanel drops it from the lists as it replaces the open sheet.
+ *
+ * @return {null}
+ */
+function TreePinSync() {
+  const isMobile = useIsMobile()
+  const isOpen = useStore((state) => state.openPanels.includes(PANEL_TREE))
+  const isPinned = useStore((state) => state.pinnedPanels.includes(PANEL_TREE))
+  useEffect(() => {
+    if (isMobile || !isOpen || isPinned) {
+      return
+    }
+    const state = useStore.getState()
+    state.closePanel(PANEL_TREE)
+    if (state.isNavTreeEnabled) {
+      setPathMode(state, PATH_MODE_TREE)
+    }
+  }, [isMobile, isOpen, isPinned])
   return null
 }
 

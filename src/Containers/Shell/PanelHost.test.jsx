@@ -32,6 +32,7 @@ jest.mock('./panels', () => {
     PANEL_NOTES: 'notes',
     PANELS: registry,
     isPanelOn: (state, id) => Boolean(registry[id]) && registry[id].isEnabled(state),
+    isLeftColumnPanel: () => false,
   }
 })
 const mockIsMobile = jest.fn(() => false)
@@ -144,6 +145,33 @@ describe('PanelHost (desktop)', () => {
     })
     expect(getByLabelText('Draft text')).toHaveValue('kept')
     expect(mockMounts.draft).toBe(1)
+  })
+
+  // Follow-up W (#2552): two pinned panels share the column at a border
+  // with a grab handle; one alone keeps its content's height.
+  it('splits the column between two open pinned panels, the first over the rest', () => {
+    useStore.setState({vh: 800})
+    const {getByRole, queryByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      useStore.getState().openPanel(PANEL_NOTES)
+      useStore.getState().pinPanel(PANEL_NOTES)
+    })
+    expect(queryByRole('separator', {name: /^Resize Notes and/})).toBeNull()
+    act(() => {
+      useStore.getState().openPanel('draft')
+      useStore.getState().pinPanel('draft')
+    })
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 800 less the bars (40 + 36), halved.
+    expect(handle).toHaveAttribute('aria-valuenow', '362')
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('362px')
+    expect(getByRole('region', {name: 'Notes'})).toContainElement(handle)
+    fireEvent.keyDown(handle, {key: 'ArrowDown'})
+    expect(useStore.getState().panelSplits[PANEL_COLUMN_RIGHT]).toBe(378)
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('378px')
+    // A minimized panel is its header and takes no part.
+    act(() => useStore.getState().toggleMinimized('draft'))
+    expect(queryByRole('separator', {name: 'Resize Notes and Draft'})).toBeNull()
   })
 
   it('closes from its header', () => {
