@@ -228,6 +228,26 @@ describe('PanelHost (desktop)', () => {
     expect(handle).toHaveAttribute('aria-valuemax', String(724 - PANEL_SPLIT_MIN_HEIGHT))
   })
 
+  // A short window: 400px leaves a 324px column, too short for three
+  // panels' least (432). It is shared out evenly, and the lower panels'
+  // own floor drops to that share, or they would overflow the column.
+  it('shares a column too short for every panel, lower panels included', () => {
+    useStore.setState({vh: 400})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft', 'third']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+    })
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('108px')
+    expect(getComputedStyle(getByRole('region', {name: 'Draft'})).minHeight).toBe('108px')
+    expect(getComputedStyle(getByRole('region', {name: 'Third'})).minHeight).toBe('108px')
+    // A tall window keeps the usual least.
+    act(() => useStore.setState({vh: 800}))
+    expect(getComputedStyle(getByRole('region', {name: 'Draft'})).minHeight).toBe(`${PANEL_SPLIT_MIN_HEIGHT}px`)
+  })
+
   it('closes from its header', () => {
     const {getByRole, queryByRole} = renderWithNotesOpen()
     fireEvent.click(getByRole('button', {name: 'Close Notes'}))

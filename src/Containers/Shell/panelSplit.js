@@ -96,6 +96,24 @@ export function clampSplit(px, columnHeight, lowerCount = 1) {
 
 
 /**
+ * The least height of each open panel under the border. Normally
+ * PANEL_SPLIT_MIN_HEIGHT; in a column too short for every panel's least
+ * (a short window, clampSplit's even share) it drops to that share, or the
+ * lower panels' floor alone would overflow the column under the bottom bar.
+ * Never under a header, which a panel always shows.
+ *
+ * @param {number} columnHeight px
+ * @param {number} splitTop The upper panel's height as drawn (splitTopOf)
+ * @param {number} [lowerCount] The open panels under the border (splitMax)
+ * @return {number} px
+ */
+export function lowerMinOf(columnHeight, splitTop, lowerCount = 1) {
+  const share = Math.floor((columnHeight - splitTop) / lowerCount)
+  return Math.min(PANEL_SPLIT_MIN_HEIGHT, Math.max(PANEL_HEADER_HEIGHT_DESKTOP, share))
+}
+
+
+/**
  * @param {number|undefined} stored ShellSlice `panelSplits[column]`, if
  *   the user has moved the border
  * @param {number} columnHeight px

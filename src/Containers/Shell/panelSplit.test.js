@@ -9,6 +9,7 @@ import {
   columnHeightOf,
   floatReserve,
   leftColumnLayout,
+  lowerMinOf,
   rightSplitOf,
   splitKeyStep,
   splitMax,
@@ -52,6 +53,17 @@ describe('Shell/panelSplit (Follow-up X, #2552)', () => {
       expect(floatReserve(0)).toBe(0)
       expect(floatReserve(1)).toBe(MIN + (2 * PANEL_FLOAT_MARGIN))
       expect(floatReserve(2)).toBe(2 * (MIN + (2 * PANEL_FLOAT_MARGIN)))
+    })
+
+    it('drops the lower panels\' floor to their share of a column too short for all', () => {
+      // Room for all: the usual least.
+      expect(lowerMinOf(600, 300, 1)).toBe(MIN)
+      expect(lowerMinOf(600, 600 - (2 * MIN), 2)).toBe(MIN)
+      // Three panels in 324px: 108 each, not 144 for the lower two.
+      expect(clampSplit(590, 324, 2)).toBe(108)
+      expect(lowerMinOf(324, 108, 2)).toBe(108)
+      // Never under a header.
+      expect(lowerMinOf(60, 20, 2)).toBe(HEADER)
     })
 
     it('halves a column too short for two panels', () => {

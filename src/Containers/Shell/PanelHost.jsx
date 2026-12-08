@@ -13,7 +13,7 @@ import {
 import PanelHeader from './PanelHeader'
 import SplitHandle from './SplitHandle'
 import {PANELS, isLeftColumnPanel} from './panels'
-import {PANEL_FLOAT_MARGIN, columnHeightOf, floatReserve, rightSplitOf, splitTopOf} from './panelSplit'
+import {PANEL_FLOAT_MARGIN, columnHeightOf, floatReserve, lowerMinOf, rightSplitOf, splitTopOf} from './panelSplit'
 import {
   PANEL_HEADER_HEIGHT_DESKTOP,
   PANEL_SPLIT_MIN_HEIGHT,
@@ -91,6 +91,9 @@ export default function PanelHost() {
   // pinned the border stops two minimums short of the column's foot.
   const lowerCount = split ? split.lower.length : 1
   const splitTop = split ? splitTopOf(storedSplit, splitColumn, lowerCount) : null
+  // In a short window the column is shared out evenly, and the lower
+  // panels' floor drops with it (panelSplit.js#lowerMinOf).
+  const lowerMin = split ? lowerMinOf(splitColumn, splitTop, lowerCount) : undefined
   return (
     <Box
       sx={{
@@ -123,6 +126,7 @@ export default function PanelHost() {
             ),
           } : {})}
           isFill={Boolean(split && split.lower.includes(id))}
+          fillMinHeight={lowerMin}
         />
       ))}
     </Box>
@@ -145,6 +149,9 @@ export default function PanelHost() {
  *   of a split (Follow-up X, #2552); its content's height otherwise
  * @property {boolean} [isFill] Under a split: share what the column has
  *   left, down to the split's least
+ * @property {number} [fillMinHeight] The least height in px of a panel
+ *   under a split (panelSplit.js#lowerMinOf); PANEL_SPLIT_MIN_HEIGHT when
+ *   not given
  * @property {ReactElement} [splitHandle] The split's handle, drawn along
  *   the panel's foot (SplitHandle.jsx)
  * @property {string} [side] 'right' (the right-hand stack) or 'left' (the
@@ -156,7 +163,7 @@ export default function PanelHost() {
  */
 export function HostedPanel({
   id, width, isPinned, isMinimized, isLastPinned = false,
-  height, isFill = false, splitHandle = null, side = 'right', bodyProps,
+  height, isFill = false, fillMinHeight = PANEL_SPLIT_MIN_HEIGHT, splitHandle = null, side = 'right', bodyProps,
 }) {
   const theme = useTheme()
   const {title, render, isEnabled} = PANELS[id]
@@ -184,7 +191,7 @@ export function HostedPanel({
         pointerEvents: 'auto',
         flex,
         height,
-        minHeight: isFill ? PANEL_SPLIT_MIN_HEIGHT : PANEL_HEADER_HEIGHT_DESKTOP,
+        minHeight: isFill ? fillMinHeight : PANEL_HEADER_HEIGHT_DESKTOP,
         width,
         maxWidth: (theme_) => `calc(100vw - ${theme_.spacing(2)})`,
         maxHeight: (theme_) => (isPinned ? '100%' : `calc(100% - ${theme_.spacing(2)})`),
