@@ -157,6 +157,12 @@ export const JOIN_TTL_MS = 10 * 60 * 1000 // eslint-disable-line no-magic-number
  * until a model is opened, and this asks for one.
  */
 export const HELD_PROMPT_NOTICE = 'Open a model to send this: a file, GitHub, Drive or a sample.'
+/**
+ * The same line for a message typed while a model is already opening into
+ * the session (a model's New session, or a model picked before it was
+ * typed): it is held only until that model has opened.
+ */
+export const HELD_OPENING_NOTICE = 'This is sent once the model has opened.'
 /** Restored under a turn whose reply a reload cut off. */
 export const CUT_OFF_NOTICE = 'The reply was cut off when the page reloaded. Ask again to carry on.'
 
@@ -413,7 +419,11 @@ function attachToEmpty(modelRoute, scope) {
   const entry = readEmptyAssistSession(key)
   if (entry && (entry.joinRoute !== null || modelRoute !== entry.backdropRoute)) {
     if (entry.joinRoute !== modelRoute) {
-      updateEmptyAssistSession(key, {joinRoute: modelRoute})
+      // Called from the store listener on the route change, before the
+      // model the route names reaches the store (CadView's load, or a kept
+      // session's bind, both follow the route): only a model after this
+      // one joins.
+      setJoinRoute(key, modelRoute)
     }
     maybeJoinEmpty()
   }
@@ -454,14 +464,15 @@ export function startEmptyAssistSession({scope, projectId = null, modelRoute = n
   newAssistChat()
   putEmptyAssistSession({
     key, scope, projectId, heldPrompt: null, conversationId: assistChat.get().conversationId,
-    joinRoute: null, backdropRoute: route, backdropGeneration: modelGeneration,
+    joinRoute: null, joinGeneration: null, backdropRoute: route,
   })
   setSession({log: openAssistLog(null), modelRoute: null, scope, emptyKey: key}, {isSwitch: true})
   if (modelRoute !== null) {
     if (modelRoute === route) {
       joinEmpty(route)
     } else {
-      updateEmptyAssistSession(key, {joinRoute: modelRoute})
+      // The caller opens it after this returns, so its model comes later.
+      setJoinRoute(key, modelRoute)
     }
   }
   return true
@@ -504,9 +515,12 @@ function joinOpenedBackdrop(path) {
     return
   }
   // The backdrop is still loading: it joins when ready, by the route join's
-  // rule. Its model is newer than `backdropGeneration` once it arrives,
-  // because the generation was read before it.
-  updateEmptyAssistSession(key, {joinRoute: route})
+  // rule. CadView puts the model in the store a moment before it says ready
+  // (job.set({model}) then {isModelReady: true}), so a model already there
+  // but not ready is this load's, already counted: the generation before it
+  // is the one to be newer than. With none there yet, its model is still to
+  // come and the current generation is.
+  setJoinRoute(key, route, model ? modelGeneration - 1 : modelGeneration)
   maybeJoinEmpty()
 }
 
@@ -525,7 +539,7 @@ function leaveEmpty() {
   if (entry?.heldPrompt === null) {
     dropEmptyAssistSession(key)
   } else if (entry) {
-    updateEmptyAssistSession(key, {joinRoute: null})
+    updateEmptyAssistSession(key, {joinRoute: null, joinGeneration: null})
   }
 }
 
@@ -551,9 +565,9 @@ function showEmpty(key) {
   stopForSwitch()
   assistInstance.current?.session?.abort()
   leaveEmpty()
-  updateEmptyAssistSession(key, {joinRoute: null, backdropRoute: currentModelRoute(), backdropGeneration: modelGeneration})
+  updateEmptyAssistSession(key, {joinRoute: null, joinGeneration: null, backdropRoute: currentModelRoute()})
   const chat = {...initialAssistChat(), conversationId: entry.conversationId,
-    messages: entry.heldPrompt === null ? [] : heldMessages(key, entry.heldPrompt)}
+    messages: entry.heldPrompt === null ? [] : heldMessages(key, entry.heldPrompt, null)}
   assistChat.update(() => chat)
   const instance = assistInstance.current
   if (instance) {
@@ -566,8 +580,17 @@ function showEmpty(key) {
 
 /**
  * The model opened into the session with no model, once it is ready: the
- * route is the one being opened, the store says ready, and its model is
- * not the one left behind the empty view (`modelGeneration`).
+ * route is the one being opened, the store says ready, and its model came
+ * after the open (`joinGeneration`, recorded with `joinRoute`).
+ *
+ * The generation is read when the open is, not when the session was shown:
+ * the model on screen then may still have been loading, and finish behind
+ * the empty view before the user picks another. Its model would then be
+ * newer than the session, ready, and still in the store for a moment after
+ * the route moves on (the store's model follows the route only once the next
+ * load or a kept session's bind writes it), so a check against the session's
+ * start would join and send a held message with the old model on screen
+ * (review of #2567).
  */
 function maybeJoinEmpty() {
   const entry = readEmptyAssistSession(session.emptyKey)
@@ -575,9 +598,30 @@ function maybeJoinEmpty() {
     return
   }
   const {isModelReady} = useStore.getState()
-  if (currentModelRoute() === entry.joinRoute && isModelReady && modelGeneration > entry.backdropGeneration) {
+  if (currentModelRoute() === entry.joinRoute && isModelReady && modelGeneration > entry.joinGeneration) {
     joinEmpty(entry.joinRoute)
   }
+}
+
+
+/**
+ * Point the session with no model `key` at the model being opened into it,
+ * with the generation its model has to be newer than (see
+ * `maybeJoinEmpty`). Every write of a `joinRoute` goes through here, so the
+ * two never disagree.
+ *
+ * A message already held keeps its line: a load that fails leaves
+ * `joinRoute` set (no single signal says a load ended without a model,
+ * "Follow-up Z"), so a line changed here to "sent once the model has opened"
+ * would then be wrong. Only a message typed while a model opens gets that
+ * line (`holdPrompt`).
+ *
+ * @param {string} key
+ * @param {string} route the model being opened (modelIdentity)
+ * @param {number} [generation] the generation to be newer than; the current one by default
+ */
+function setJoinRoute(key, route, generation = modelGeneration) {
+  updateEmptyAssistSession(key, {joinRoute: route, joinGeneration: generation})
 }
 
 
@@ -630,11 +674,14 @@ function heldMessageIds(key) {
 /**
  * @param {string} key a session with no model's
  * @param {string} text what is held
- * @return {Array<object>} the chat's bubbles for it: the user's, and the line asking for a model
+ * @param {?string} joinRoute the model being opened into it, or null
+ * @return {Array<object>} the chat's bubbles for it: the user's, and the
+ *   line asking for a model, or saying it goes once the one opening has
  */
-function heldMessages(key, text) {
+function heldMessages(key, text, joinRoute) {
   const [heldId, askId] = heldMessageIds(key)
-  return [{id: heldId, kind: 'user', text}, {id: askId, kind: 'notice', text: HELD_PROMPT_NOTICE}]
+  return [{id: heldId, kind: 'user', text},
+    {id: askId, kind: 'notice', text: joinRoute === null ? HELD_PROMPT_NOTICE : HELD_OPENING_NOTICE}]
 }
 
 
@@ -656,7 +703,7 @@ function holdPrompt(text) {
   const ids = heldMessageIds(key)
   assistChat.update((chat) => ({
     ...chat,
-    messages: [...chat.messages.filter((m) => !ids.includes(m.id)), ...heldMessages(key, held)],
+    messages: [...chat.messages.filter((m) => !ids.includes(m.id)), ...heldMessages(key, held, entry.joinRoute)],
   }))
 }
 

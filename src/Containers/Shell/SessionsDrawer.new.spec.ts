@@ -177,6 +177,25 @@ async function openCaffeineFromEmptyView(page: Page) {
 }
 
 
+/**
+ * @param page
+ * @return every localStorage and sessionStorage entry, as `local:<key>` and
+ *   `session:<key>` keys to their values
+ */
+async function storageEntries(page: Page): Promise<Record<string, string>> {
+  return await page.evaluate(() => {
+    const entries: Record<string, string> = {}
+    for (const [prefix, store] of [['local', localStorage], ['session', sessionStorage]] as const) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i) as string
+        entries[`${prefix}:${key}`] = store.getItem(key) ?? ''
+      }
+    }
+    return entries
+  })
+}
+
+
 describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) => {
   test.beforeEach(async ({page, context}) => {
     test.setTimeout(TEST_TIMEOUT_MS)
@@ -235,11 +254,17 @@ describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) =
   test('a message typed before any model is held, then sent once the model is ready', async ({page}) => {
     await homeThenNew(page)
     await collapseDrawerIfOpen(page)
+    const keysBefore = Object.keys(await storageEntries(page)).sort()
     const input = page.getByTestId('EmptySession').getByTestId('Landing-PromptInput')
     await input.fill(PROMPT)
     await input.press('Enter')
     await expect(page.getByTestId('EmptySession-Held')).toBeVisible()
     await expect(input).toHaveValue('')
+    // Held in page memory only: the text is in no stored value, and holding
+    // it added no key (assistEmptySessions.js stores nothing).
+    const held = await storageEntries(page)
+    expect(Object.entries(held).filter(([, value]) => value.includes(PROMPT)).map(([key]) => key)).toEqual([])
+    expect(Object.keys(held).sort()).toEqual(keysBefore)
     // The chat holds it, asks for a model, and sends nothing.
     await page.getByTestId('BldChip-Button').click()
     const frame = chatFrame(page, ff.isMobile)
@@ -388,7 +413,7 @@ describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) =
     again = await drawerOpen(page)
     await expect(sessionRow(again, savedLabel)).toHaveAttribute('aria-current', 'page')
     await expect(sessionRow(again, NEW_SESSION)).toHaveCount(0)
-    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('bldrs.assist.empty')))).toEqual([])
+    expect(Object.keys(await storageEntries(page)).filter((key) => key.includes('bldrs.assist.empty'))).toEqual([])
 
     await page.reload({waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)

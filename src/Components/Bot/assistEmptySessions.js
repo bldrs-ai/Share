@@ -12,15 +12,19 @@
  * written before this change has to be read differently.
  *
  * An entry: `{key, scope, projectId, heldPrompt, conversationId, joinRoute,
- * backdropRoute, backdropGeneration}`.
+ * joinGeneration, backdropRoute}`.
  * - `projectId`: where it is listed, a project's id or null for Recents
  *   (it has no model to be placed by).
  * - `heldPrompt`: text the user sent before any model, held (never sent to
  *   the assistant) until its first model is ready; null for none.
  * - `conversationId`: its chat's, so a return to it shows the same chat.
  * - `joinRoute`: the model being opened into it (modelIdentity), or null.
- * - `backdropRoute`, `backdropGeneration`: the model left on screen behind
- *   the empty view when it was shown, which never joins it on its own.
+ * - `joinGeneration`: assistForward.js's model generation when `joinRoute`
+ *   was set (null with no `joinRoute`). Only a model the store gets after
+ *   that joins, so a model that finished loading before the open (the one
+ *   left on screen, still loading when New was pressed) never does.
+ * - `backdropRoute`: the model left on screen behind the empty view when it
+ *   was shown, which never joins it on its own.
  *
  * What it holds stays on the device, in memory: none of it goes to
  * analytics or Sentry.

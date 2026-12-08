@@ -43,6 +43,7 @@ import {
   listSavedAssistChats,
   moveAssistSession,
   startEmptyAssistSession,
+  startNewAssistSession,
   switchAssistSession,
 } from '../../Components/Bot/assistForward'
 import {assistEmptySessionList} from '../../Components/Bot/assistEmptySessions'
@@ -59,6 +60,7 @@ import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {PANEL_COLUMN_SESSIONS} from '../../store/ShellSlice'
+import {isSpaModelNavOn} from '../../utils/spaModelNavMode'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
@@ -214,6 +216,15 @@ export default function SessionsDrawer() {
 
 /** A session with no model and nothing said, and the menus' item that starts one. */
 const NEW_SESSION_LABEL = 'New session'
+
+
+/**
+ * @param {object} row a drawer row: a model row, or a session
+ * @return {string|undefined} its model's in-app path (a session's first), if any
+ */
+function rowModelPath(row) {
+  return row.kind === 'model' ? row.model.path : row.models[0]?.path
+}
 
 
 /** The drawer's open and close tween, the bars' own timing (§3.2). */
@@ -400,13 +411,46 @@ function OpenSessionsDrawer() {
     closeOnPhone()
     return true
   }
+  // With in-app model navigation off (the `disableSpaModelNav` rollback or
+  // its per-session kill switch, utils/spaModelNavMode.js), every open is a
+  // page load, and a session with no model lives only in this page's memory
+  // (assistEmptySessions.js): typed into, then given a model, it would be
+  // gone with the page, the typed text with it, and nothing would say so.
+  // So there no session with no model is ever started: New, and a project's
+  // New session, are what New was before Follow-up Z, a new chat on the
+  // model on screen, and a model row's New session is offered only for the
+  // model on screen, which needs no open.
+  const isInAppNav = isSpaModelNavOn()
+  // The pre-Follow-up Z New: an empty chat on the model on screen, opened
+  // with its input focused, listed in `place` ('' for Recents; undefined
+  // for wherever its model puts it). Stored on it only when its model alone
+  // wouldn't place it there (groupByProject.js).
+  const startOnScreen = (place) => {
+    disarmAssistSessionJoin()
+    const naturalPlace = workspaceProjects.find((project) =>
+      project.models.some((m) => m.path === currentModelPath))?.id ?? ''
+    const placement = place === undefined || place === naturalPlace ?
+      {} : {projectId: place === '' ? null : place}
+    if (!startNewAssistSession({modelRoute: saved.modelRoute, scope: saved.scope, ...placement})) {
+      return false
+    }
+    hostedSettingsView.set(false)
+    closeOnPhone()
+    openChat({focus: true})
+    return true
+  }
   const newSession = () => {
+    if (!isInAppNav) {
+      startOnScreen(currentPlace)
+      return
+    }
     startEmpty(currentPlace === undefined || currentPlace === '' ? null : currentPlace)
   }
   // A project's New session (Follow-up Z): a session with no model, listed
   // in that project, which is expanded so its row shows.
   const newSessionIn = (project) => {
-    if (startEmpty(project.id) && !expandedProjectIds.includes(project.id)) {
+    const isStarted = isInAppNav ? startEmpty(project.id) : startOnScreen(project.id)
+    if (isStarted && !expandedProjectIds.includes(project.id)) {
       toggleWorkspaceProjectExpanded(project.id)
     }
   }
@@ -415,13 +459,20 @@ function OpenSessionsDrawer() {
   // model on screen joins at once; another one is opened in the app, through
   // the in-app model switch, and joins when it is ready.
   const newSessionWith = (row, place) => {
-    const path = row.kind === 'model' ? row.model.path : row.models[0]?.path
+    const path = rowModelPath(row)
     if (!path) {
       return
     }
     // The model on screen by its route, as the other rows tell it; its key
     // is then the one the session is attached under.
     const isOnScreen = path === currentModelPath && saved.modelRoute !== null
+    if (!isInAppNav) {
+      // Offered only on the model on screen here (see `isInAppNav`).
+      if (isOnScreen) {
+        startOnScreen(place)
+      }
+      return
+    }
     const modelRoute = isOnScreen ? saved.modelRoute : keyOfPath(path)
     if (!modelRoute || !startEmpty(place === '' ? null : place, {modelRoute})) {
       return
@@ -620,8 +671,10 @@ function OpenSessionsDrawer() {
     // to the user until something is said.
     const isModelRow = row.kind === 'model' || row.session.isUnsaved === true ||
       (!isEmptySession && row.session.summary === null && row.session.models?.length === 1)
+    // Under the rollback, only the model on screen's (see `isInAppNav`).
+    const isNewSessionOffered = isInAppNav || (rowModelPath(row) === currentModelPath && saved.modelRoute !== null)
     return [
-      ...(isModelRow && isAssistOn ? [
+      ...(isModelRow && isAssistOn && isNewSessionOffered ? [
         <MenuItem
           key='newSession'
           onClick={() => {
@@ -936,8 +989,10 @@ function OpenSessionsDrawer() {
             aria-label='New session'
             icon={<AddIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>}
             onClick={newSession}
-            // No model needed: New starts a session with none (Follow-up Z).
-            disabled={!saved.scope || saved.isUndoPending}
+            // No model needed: New starts a session with none (Follow-up Z),
+            // unless in-app navigation is off, where it is a chat on the
+            // model on screen (see `isInAppNav`).
+            disabled={!saved.scope || saved.isUndoPending || (!isInAppNav && !saved.modelRoute)}
             metrics={metrics}
             kind='action'
             data-testid='SessionsDrawer-New'
@@ -996,7 +1051,7 @@ function OpenSessionsDrawer() {
                     onClose()
                     newSessionIn(project)
                   }}
-                  disabled={!saved.scope || saved.isUndoPending}
+                  disabled={!saved.scope || saved.isUndoPending || (!isInAppNav && !saved.modelRoute)}
                   sx={menuItemSx}
                   data-testid='SessionsDrawer-ProjectMenu-NewSession'
                 >

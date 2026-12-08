@@ -51,6 +51,12 @@ const mockAuth = {isAuthenticated: false, isLoading: false, user: null}
 jest.mock('../../Auth0/Auth0Proxy', () => ({
   useAuth0: () => mockAuth,
 }))
+// In-app model navigation, on unless a test turns on the rollback.
+let mockIsSpaModelNavOn = true
+jest.mock('../../utils/spaModelNavMode', () => ({
+  ...jest.requireActual('../../utils/spaModelNavMode'),
+  isSpaModelNavOn: () => mockIsSpaModelNavOn,
+}))
 jest.mock('../../session/modelSession', () => {
   const host = {closeRemoved: jest.fn(() => false), close: jest.fn()}
   return {getModelSessionHost: () => host}
@@ -216,6 +222,7 @@ describe('SessionsDrawer: saved chats', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockIsSpaModelNavOn = true
     localStorage.clear()
     resetAssistSessionMemory()
     resetAssistForward()
@@ -493,6 +500,66 @@ describe('SessionsDrawer: saved chats', () => {
     useStore.setState({modelPath: null})
     renderDrawer()
     expect(screen.getByRole('button', {name: 'New session'})).toBeEnabled()
+  })
+
+  describe('with in-app model navigation off (the disableSpaModelNav rollback)', () => {
+    // Every open is a page load there, and a session with no model lives
+    // only in page memory, so none is ever started: New is a chat on the
+    // model on screen, as before Follow-up Z.
+    beforeEach(() => {
+      mockIsSpaModelNavOn = false
+    })
+
+    it('New starts an empty chat on the model on screen, opened, never a session with no model', async () => {
+      const first = seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      const key = assistCurrentSession.get().key
+      expect(key).not.toBe(first)
+      expect(isEmptyAssistSessionKey(key)).toBe(false)
+      expect(parseAssistSessionKey(key)).toMatchObject({modelRoute: BOX_ID})
+      expect(readAssistSessionRow(key)).toMatchObject({summary: null})
+      expect(assistEmptySessionList.get()).toEqual([])
+      expect(useStore.getState().isBotVisible).toBe(true)
+    })
+
+    it('New needs a model on screen', () => {
+      useStore.setState({modelPath: null})
+      renderDrawer()
+      expect(screen.getByRole('button', {name: 'New session'})).toBeDisabled()
+    })
+
+    it('a project\'s New session is a chat on the model on screen, listed in that project', async () => {
+      const oak = {id: 'p2', name: 'Oak Lane', models: []}
+      useStore.setState({workspaceProjects: [MAPLE, oak], expandedProjectIds: ['p1']})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'More for Oak Lane'}))
+      fireEvent.click(within(await screen.findByRole('menu', {name: 'More for Oak Lane'}))
+        .getByRole('menuitem', {name: 'New session'}))
+      const key = assistCurrentSession.get().key
+      expect(parseAssistSessionKey(key)).toMatchObject({modelRoute: BOX_ID})
+      expect(readAssistSessionRow(key)).toMatchObject({projectId: 'p2'})
+      expect(assistEmptySessionList.get()).toEqual([])
+      await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['box.ifc', '1 model']]))
+    })
+
+    it('a model row\'s New session is offered only for the model on screen, and opens nothing', async () => {
+      useStore.setState({ungroupedModels: [{id: 'm2', label: 'wall.ifc', path: WALL_PATH}]})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'Actions for wall.ifc'}))
+      expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent))
+        .toEqual(['Move to project', 'Archive', 'Delete'])
+      fireEvent.keyDown(screen.getByRole('menu'), {key: 'Escape'})
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      await chooseFromMenu('box.ifc', 'New session')
+      const key = assistCurrentSession.get().key
+      expect(parseAssistSessionKey(key)).toMatchObject({modelRoute: BOX_ID})
+      expect(assistEmptySessionList.get()).toEqual([])
+      expect(navigateToModel).not.toHaveBeenCalled()
+    })
   })
 
   it('Add model joins the next opened model to the open session: same chat, both models under it', async () => {

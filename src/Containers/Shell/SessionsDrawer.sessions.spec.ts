@@ -324,15 +324,18 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expectShell2(page)
     await rememberShownModel(page, 'box')
 
-    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    // Both chats are on one model, so selecting the older one opens nothing
+    // (the case #2520 was about). Caffeine, because it is in the Open
+    // dialog's Samples: the newer chat is New's session with no model
+    // (Follow-up Z), a message held in it, and the model behind it opened
+    // again from the Samples, which joins it and sends the message.
+    await page.goto(`${CAFFEINE_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await expectShell2(page)
-    await rememberShownModel(page, 'home')
+    await rememberShownModel(page, 'caffeine')
     const older = await askAndClose(page, ff.isMobile, SCRIPT.markdownPrompt, /Project/) ?? MARKDOWN_SUMMARY
     await openDrawer(page)
     const drawer = page.getByTestId('SessionsDrawer')
-    // A newer chat: New (a session with no model, Follow-up Z), a message
-    // held in it, and Caffeine opened into it, which sends the message.
     await drawer.getByTestId('SessionsDrawer-New').click()
     await expect(page.getByTestId('EmptySession')).toBeVisible()
     await collapseDrawerIfOpen(page)
@@ -341,8 +344,7 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await page.getByTestId('Landing-Add').click()
     await page.getByTestId('tab-samples').click()
     await page.getByTestId('dialog-open-model-samples').getByText('Caffeine').click()
-    await waitForModelOtherThan(page, 'home')
-    await rememberShownModel(page, 'caffeine')
+    await expect(page.getByTestId('EmptySession')).toHaveCount(0)
     await expect(chatFrame(page, ff.isMobile).getByTestId('BotChat-Reply').last()).toHaveText(SCRIPT.fallback)
     await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
     await closeChatIfOpen(page, ff.isMobile)
@@ -353,20 +355,15 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     expect(before[1]).toBe(older)
     expect(before[2]).toBe('box.ifc')
 
-    // Select the older chat (its model opens): it keeps its place.
+    // Select the older chat (on the model on screen): it keeps its place.
     await sessionRow(drawer, older).click()
-    await waitForModelOtherThan(page, 'caffeine')
-    await closeChatIfOpen(page, ff.isMobile)
-    if (await drawer.count() === 0) {
-      await openDrawer(page)
-    }
+    await reopenDrawerOnPhone(page, ff.isMobile)
     await expect(sessionRow(drawer, older)).toHaveAttribute('aria-current', 'page')
     expect(await labelsIn(drawer)).toEqual(before)
 
     // Select the model with no chat: it opens, and keeps its place too.
-    await rememberShownModel(page, 'home')
     await sessionRow(drawer, 'box.ifc').click()
-    await waitForModelOtherThan(page, 'home')
+    await waitForModelOtherThan(page, 'caffeine')
     await closeChatIfOpen(page, ff.isMobile)
     if (await drawer.count() === 0) {
       await openDrawer(page)

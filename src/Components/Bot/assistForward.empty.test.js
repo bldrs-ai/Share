@@ -204,6 +204,67 @@ describe('Bot/assistForward: sessions with no model', () => {
     expect(tab.sends).toEqual(['what is this'])
   })
 
+  describe('a model ready before the open never joins (review of #2567)', () => {
+    it('New while the model on screen still loads: it finishes behind the view, then another is picked', async () => {
+      const tab = page()
+      // A is still loading when New is pressed.
+      tab.store.setState({model: null, isModelReady: false})
+      await routeTo(tab, A)
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('held')
+      // A finishes behind the empty view: a newer model than the session.
+      await loadModel(tab, 'a')
+      expect(tab.sends).toEqual([])
+      // B picked: the route is B's, the store still A's, ready.
+      await routeTo(tab, B)
+      expect(tab.sends).toEqual([])
+      expect(isEmptyAssistSessionKey(tab.forward.assistCurrentSession.get().key)).toBe(true)
+      expect(shown(tab)).toEqual([['user', 'held'], ['notice', tab.forward.HELD_PROMPT_NOTICE]])
+      await loadModel(tab, 'b')
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(B)
+      expect(tab.sends).toEqual(['held'])
+    })
+
+    it('shown again over a model still loading: it finishes behind the view, then another is picked', async () => {
+      const tab = page()
+      await routeTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const aKey = tab.forward.assistCurrentSession.get().key
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      const emptyKey = tab.forward.assistCurrentSession.get().key
+      await tab.forward.submitTurn('held')
+      tab.forward.switchAssistSession(aKey)
+      await flush()
+      // C opens, and the held session is shown again while C still loads.
+      await routeTo(tab, C)
+      tab.store.setState({isModelReady: false, model: null})
+      expect(tab.forward.switchAssistSession(emptyKey)).toBe('shown')
+      await loadModel(tab, 'c')
+      expect(tab.sends).toEqual(['about a'])
+      await routeTo(tab, B)
+      expect(tab.sends).toEqual(['about a'])
+      expect(isEmptyAssistSessionKey(tab.forward.assistCurrentSession.get().key)).toBe(true)
+      await loadModel(tab, 'b')
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(B)
+      expect(tab.sends).toEqual(['about a', 'held'])
+    })
+
+    it('a kept model returned to (workspace): its model, bound after the route, joins at once', async () => {
+      const tab = page()
+      await routeTo(tab, A)
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('held')
+      // The route first, then the kept session's bind writes its model,
+      // already ready, in one go (session/modelSession.js#activate_).
+      await routeTo(tab, B)
+      tab.store.setState({model: {id: 'kept-b'}, isModelReady: true})
+      await flush()
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(B)
+      expect(tab.sends).toEqual(['held'])
+    })
+  })
+
   it('a model that never gets ready leaves the message held; the next model opened takes it', async () => {
     const tab = page()
     await routeTo(tab, A)
@@ -314,9 +375,15 @@ describe('Bot/assistForward: sessions with no model', () => {
     tab.forward.startEmptyAssistSession({scope: SCOPE, projectId: null, modelRoute: B})
     // On its way: the empty view isn't drawn for it (EmptySession.jsx).
     expect(tab.empties.assistEmptySessionList.get()[0].joinRoute).toBe(B)
+    // Typed meanwhile: held, saying it goes once that model has opened,
+    // not asking for one.
+    await tab.forward.submitTurn('while it opens')
+    expect(shown(tab)).toEqual([['user', 'while it opens'], ['notice', tab.forward.HELD_OPENING_NOTICE]])
+    expect(tab.sends).toEqual([])
     await routeTo(tab, B)
     await loadModel(tab, 'b')
     expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(B)
+    expect(tab.sends).toEqual(['while it opens'])
   })
 
   it('a saved chat picked while it is shown opens as before, and the empty session goes', async () => {
@@ -428,6 +495,22 @@ describe('Bot/assistForward: sessions with no model', () => {
       expect(tab.empties.assistEmptySessionList.get()[0].joinRoute).toBe(ROUTE)
       expect(tab.sends).toEqual([])
       await loadModel(tab, 'a')
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(ROUTE)
+      expect(tab.sends).toEqual(['held'])
+    })
+
+    it('still loading with its model already in the store, not ready yet, it joins when ready', async () => {
+      const tab = page()
+      tab.store.setState({modelPath: {downloadUrl: ROUTE}, model: null, isModelReady: false})
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('held')
+      // CadView writes the model a moment before it says ready.
+      tab.store.setState({model: {id: 'a'}})
+      open(tab, PATH)
+      await flush()
+      expect(tab.sends).toEqual([])
+      tab.store.setState({isModelReady: true})
+      await flush()
       expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(ROUTE)
       expect(tab.sends).toEqual(['held'])
     })

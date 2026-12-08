@@ -17,9 +17,9 @@ import {barHeights} from './shellLayout'
 
 /**
  * A session with no model, on screen (design/new/interface-shell.md
- * "Follow-up Z", #2551; the owner, 2026-12-08): the Sessions drawer's New,
- * a project's New session, or a model's New session while that model is
- * still opening. Drawn in main between the bars, over the canvas, with the
+ * "Follow-up Z", #2551; the owner, 2026-12-08): the Sessions drawer's New
+ * or a project's New session. Not a model's New session: its model is
+ * already opening into the session (`joinRoute`), so this isn't drawn. Drawn in main between the bars, over the canvas, with the
  * landing page's own prompt box and ways to open a model (Landing.jsx's
  * PromptBox, LandingSamples and useModelDrop, not copies): the "+", GitHub
  * and Drive open the Open dialog on their tabs, a sample card opens its
