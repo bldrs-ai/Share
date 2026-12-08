@@ -1,6 +1,7 @@
 # Model edit — the create-300 substrate (Track `create-t300`)
 
-**Status:** L0 landed (#1915). L1 landing (#1916). L2–L3 planned.
+**Status:** L0 landed (#1915). L1 landed (#1916). GlobalId in the cached
+tree landed (#2347). L2–L3 planned.
 **Epics:** `create-300` (#1914), `create-310` (#1919), `create-320` (#1920).
 **Related:** #1913 (evict + rematerialize; the memory half builds on L0), #1710
 (S5 scoped application: the selection→ref wiring is shared),
@@ -142,45 +143,46 @@ and a list lets an op carry that set later without a schema change. L1 gives
 the list no meaning beyond "apply to each, or refuse them all if one does
 not resolve" (§6b).
 
-### 5.1 GlobalId on a cache-hit load: missing today
+### 5.1 GlobalId on a cache-hit load: carried since schema 0.27.0 (#2347)
 
-Checked against `public/index.ifc` (Conway parse in Jest, then the GLB writer's
-own capture, `engine/glbEngineCapture.js#captureEngineExtensions`):
+A cache-hit load reads its spatial tree from `BLDRS_spatial_tree`, not from
+Conway. Until artifact schema 0.27.0 that tree dropped `GlobalId`, so on a
+cache hit, which is the default reload path, every source `g` ref was
+unresolved. Measured then against `public/index.ifc` (Conway parse in Jest,
+then the GLB writer's own capture,
+`engine/glbEngineCapture.js#captureEngineExtensions`): 11 of 11 nodes carried
+a GlobalId on a fresh parse and 0 of 11 on a cache hit.
 
-| | fresh parse | cache hit |
-|---|---|---|
-| spatial-tree nodes | 11 | 11 |
-| nodes carrying `GlobalId` | 11 | **0** |
-| `SearchIndex.eltsByGlobalId` keys | 22 (11 GlobalIds and their lower-cased aliases) | **0** |
-| `getExpressIdByGlobalId('3hm2qpxcLC2QR6PjoCX$Ma')` | `'771'` | **`undefined`** |
-
-- **Why.** `CadView.jsx#installModelTree` builds the search index from the
-  spatial tree (`initSearch`). On a fresh parse that tree is Conway's `'names'`
-  mode, which carries Name, LongName and GlobalId. On a cache hit it is
-  `BLDRS_spatial_tree`, and `engine/bldrsSpatialTree.js#serializeNode` keeps
-  `expressID`, `type`, `Name`, `LongName`, the STEP fields and `children`,
-  but not `GlobalId`. `export/glbPortable.js#nodeNameOf` already notes this.
-- **The GlobalId is still in the artifact,** in `BLDRS_element_properties`:
-  #771's decodes from the container. But that payload is keyed by expressID
-  and inflated lazily, one block at a time. Going from GlobalId to expressID
-  would mean inflating every block, which is what its design avoids.
-- **Consequence.** On a cache hit, which is the default reload path, every
-  source `g` ref is unresolved. L1's resolver reports it rather than failing
-  silently (`editApply.test.js` pins this: the test flips when the artifact
-  carries GlobalId). The index answers **unknown** there, not absent (§6b):
-  it cannot see the source, so a miss proves nothing, and a `create` under a
-  source element's GlobalId is refused rather than allowed to overwrite it. Assist's `tools/refs.js` resolves `g` refs through
-  `SearchIndex` too, and has the same gap today.
-- **Proposed fix, for L2 (not done here, because it changes the artifact
-  payload).** Keep `GlobalId` in `serializeNode`. The live tree already has
-  it, so this is one field per node. It costs at least 16 bytes per node
-  compressed, since a GlobalId is 128 random bits and doesn't gzip: about
-  16 KB per 1,000 nodes. The field is additive, so readers that ignore it are
-  unaffected. Artifacts written before it lack it, and L2 needs one of two
-  answers for them:
-  - a cache-key bump, so they are rewritten; or
-  - a one-time reverse map built by inflating the element-properties blocks.
-  That choice is the owner's.
+- **The fix (owner's decision, 2026-11-24).**
+  `engine/bldrsSpatialTree.js#serializeNode` keeps each node's GlobalId as
+  `{value}`, and `BLDRS_GLB_SCHEMA_VERSION` went to 0.27.0
+  (`loader/glbCacheKey.js`), so an artifact without the field is no longer a
+  hit. The alternative, a reverse map inflated from every
+  `BLDRS_element_properties` block on the first edit, was turned down: that
+  payload is keyed by expressID and inflated lazily one block at a time, and
+  the map would undo that.
+- **Why a bump for an additive field.** `ifcGlobalIdIndex` proves a miss
+  absent only when every node of the tree carries a GlobalId (§6b). With the
+  bump, that holds for every cached artifact, so a `create` under a fresh
+  ref is allowed on a cache hit as on a fresh parse. Without it, an old
+  artifact would answer unknown for as long as it lived. It is recorded as
+  an exception to reading old artifacts in place in
+  [glb-export-premium.md](glb-export-premium.md) §1.1a.
+- **Cost.** Every cached artifact misses once and re-parses. In the
+  artifact, the field measured 21.1 bytes per node gzipped on
+  `public/index.ifc` (11 nodes) and 19.5 on `Momentum.ifc` (69 nodes): a
+  GlobalId is 128 random bits and doesn't compress. That is about 20 KB per
+  1,000 tree nodes.
+- **What still answers unknown.** A tree in which some node lacks a valid
+  GlobalId: a GLB an older build wrote and that is opened as a file (no
+  cache key, so no schema check), or a source whose exporter wrote a
+  malformed id. The index cannot see every source element there, so a miss
+  proves nothing, and a `create` under a source element's GlobalId is
+  refused rather than allowed to overwrite it.
+- **STEP.** STEP has no GUID and its tree gains nothing. A STEP edit ref is
+  the occurrence path the tree already carries (§5.2).
+- **Assist.** `SearchIndex` is built from the same tree, so the assistant's
+  `g` refs (`tools/refs.js`) resolve on a cache hit too.
 
 Two more things about `SearchIndex` as a resolver:
 
@@ -807,7 +809,6 @@ were captured against.
     `setBatchedInstanceMatrix`, `setGeometry` → `setBatchedInstanceGeometry`.
   - Add the resolver's expressID → instances leg and the created-ref
     registry.
-  - Make GlobalId resolvable on a cache hit (§5.1).
   - Install the context per model.
   - Ship the first UI behind `?feature=edit`. The flag exists, default off,
     and gates nothing in L1.

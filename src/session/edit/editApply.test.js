@@ -324,9 +324,9 @@ describe('session/edit/editApply', () => {
     })
 
     it.each([
-      ['a cache-hit load, whose index cannot see the source', () => makeFakeEditModel({cacheHit: true,
+      ['a tree without GlobalIds, whose index cannot see the source', () => makeFakeEditModel({noGlobalIds: true,
         elements: [{expressID: 771, globalId: WALL_GID}]}), WALL,
-      'this model\'s spatial tree carries no GlobalIds (a cache-hit load?)'],
+      'not every element of this model\'s spatial tree carries a GlobalId'],
       ['a GlobalId two source elements share', () => {
         const fake = makeFakeEditModel({elements: [{expressID: 771, globalId: WALL_GID}]})
         const shared = ifcGlobalIdIndex({children: [
@@ -516,18 +516,20 @@ describe('session/edit/editApply', () => {
       expect(ifcGlobalIdIndex(partial)(WALL_GID)).toEqual({status: 'live', expressID: 1})
     })
 
-    it('finds nothing in the tree a cache-hit load reads (BLDRS_spatial_tree drops GlobalId)', async () => {
-      // The tree the GLB writer stores, from the same live tree. A fresh
-      // parse's 'names' tree carries GlobalId on every node (public/index.ifc:
-      // 11 of 11); the artifact's carries none, so on a cache hit every
-      // source g ref is unresolved. model-edit.md §5.1. When the artifact
-      // gains GlobalId this test flips, and L2 can rely on it.
+    it('resolves through the tree a cache-hit load reads, and proves a miss absent (#2347)', async () => {
+      // The tree the GLB writer stores, from the same live tree. Since
+      // artifact schema 0.27.0 `BLDRS_spatial_tree` keeps each node's
+      // GlobalId, so a source g ref resolves on a cache hit as it does on a
+      // fresh parse (model-edit.md §5.1). Before it, every lookup here was
+      // unknown.
       const cached = await captureBldrsSpatialTree({getSpatialStructure: () => Promise.resolve(tree)}, 0)
       expect(cached.children.map((n) => n.expressID)).toEqual([771, 812])
-      // Unknown, not absent: the index cannot see the source, so a miss
-      // proves nothing and a create under this ref must be refused.
-      expect(ifcGlobalIdIndex(cached)(WALL_GID))
-        .toEqual({status: 'unknown', reason: 'this model\'s spatial tree carries no GlobalIds (a cache-hit load?)'})
+      const lookup = ifcGlobalIdIndex(cached)
+      expect(lookup(WALL_GID)).toEqual({status: 'live', expressID: 771})
+      // Absent, not unknown: every cached node carries its GlobalId, so the
+      // index covers the tree and a create under a fresh ref is allowed.
+      expect(lookup('1bbbbbbbbbbbbbbbbbbbbb'))
+        .toEqual({status: 'absent', reason: 'no element with this GlobalId in the loaded model'})
     })
   })
 })
