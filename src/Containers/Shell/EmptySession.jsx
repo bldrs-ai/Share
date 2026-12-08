@@ -60,7 +60,10 @@ export default function EmptySession() {
   if (!entry || entry.joinRoute !== null || !isLandingOff) {
     return null
   }
-  return <EmptySessionView entry={entry}/>
+  // Keyed by the session: the prompt box's text is the view's own state, so
+  // a different session gets a fresh box and an unsent draft is never sent
+  // into another session. Drag state resets with it, which is harmless.
+  return <EmptySessionView key={entry.key} entry={entry}/>
 }
 
 
