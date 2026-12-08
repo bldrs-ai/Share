@@ -57,7 +57,7 @@ export const metadata: Metadata = {
 // whichever scheme actually renders, instead of being locked to night.
 export const viewport: Viewport = {
   themeColor: [
-    {media: '(prefers-color-scheme: dark)', color: '#0A0A0A'},
+    {media: '(prefers-color-scheme: dark)', color: '#000000'},
     {media: '(prefers-color-scheme: light)', color: '#ffffff'},
   ],
   width: 'device-width',

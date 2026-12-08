@@ -1,0 +1,37 @@
+---
+title: "Dental scans, zip files and CT volumes"
+date: "2026-11-18"
+description: "Align ADF dental scans with their real crowns, any model inside a .zip or .ifczip from any source, coloured STLs, and a zip of DICOM slices rendered as a 3D volume."
+author: "Bldrs Team"
+category: "feature"
+tags: ["formats", "dental", "adf", "zip", "dicom", "medical", "stl"]
+update: "minor"
+social:
+  hook: "Half the files people couldn't open were zips. Now Share opens models inside .zip and .ifczip from any source, plus Align dental scans and CT/MR volumes from DICOM."
+---
+
+Since September we've been widening what Share can open. Some of this came from the files people actually drop on us.
+
+## Align ADF dental scans
+
+Align ClinCheck and Invisalign `.adf` files now open with **each tooth's real crown**. That needed a new decoder for the MetaStream 3 mesh format, written in plain JavaScript so it runs in your browser. We checked it against the reference implementation on every stream in our test file: positions are bit-identical and faces identical. The 27 crowns decode in about 160 ms. The landmark curves that drew a dashed "seam" are now hidden, and each tooth can be hidden or isolated on its own.
+
+## Zip files, opened by their contents
+
+We reviewed the uploads Share couldn't open. **Half were archives, and one in five was a Revit file.** So:
+
+- A dropped **.zip** or **.ifczip** opens the model inside. If the archive holds several models, a chooser appears.
+- Zips open from every source: local, drag and drop, GitHub, Drive and pasted URLs. `house.ifc.zip`, `part.step.zip` and `scan.zip` all work, and a hosted zip gets a shareable link like any model.
+- **Native formats** get directions instead of a generic error: Revit (export IFC, with a [help page](/help/native-cad-files)), AutoCAD, SolidWorks and CATIA (export STEP), and .rar or .7z (unpack first).
+
+## STL, the way printers make them
+
+Binary STLs with blank or unusual headers now open. Thanks to the Saturn V and Dodge Challenger models on printables.com for showing us the bug. STLs that carry Materialise colours render in them.
+
+## CT and MR volumes
+
+A zip of **DICOM slices** now opens as a 3D volume. Share groups the slices into a series, orders them by position, stacks them into one volume and renders it by ray marching, all in your browser. A tilted gantry is handled. A missing slice is refused rather than silently stacked. Cut planes slice straight through the volume.
+
+The Display menu has a **Volume** section: a two-thumb window slider in Hounsfield units (a CT opens at 150–900 HU), opacity from 0 to 200%, and Reset. These go into the link, so a colleague sees the same window. RLE Lossless and Deflated series are supported. JPEG-compressed series are refused by name for now. `.nrrd` files also open on their own.
+
+Share is not a diagnostic tool. It's a quick way to look at a scan and share a view of it.

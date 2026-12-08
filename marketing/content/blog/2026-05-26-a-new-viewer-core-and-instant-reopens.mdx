@@ -1,0 +1,43 @@
+---
+title: "A new viewer core, and models that reopen in about a second"
+date: "2026-05-26"
+description: "Five years of three.js in one upgrade, IFC built straight from the Conway engine with per-instance picking, and a GLB cache in your browser that skips the parse on every reopen."
+author: "Bldrs Team"
+category: "performance"
+tags: ["performance", "three.js", "conway", "glb", "cache", "ifc"]
+update: "major"
+social:
+  hook: "We replaced the core of our viewer: five years of three.js in one step, IFC built straight from our Conway engine, and a local GLB cache that reopens models in about a second."
+---
+
+This spring we replaced the core of the viewer. Most of it you shouldn't notice, except that things are faster and clicks land where you meant them to.
+
+## three.js r135 → r184
+
+Share had been pinned to a three.js release from 2021 through a fork of an older IFC viewer. We moved five years forward in one step and checked the colours with a colour meter until they matched the old renderer exactly. On its own the upgrade changes nothing you see. It unblocked everything below, and the better lighting that followed later in the year.
+
+## IFC straight from Conway, picked per instance
+
+Geometry is now built straight from the Conway engine's mesh stream, without the old adapter layer. The biggest visible change is in **picking**. A Revit model like Snowdon has about 12,900 placed instances of about 6,000 products. Before, clicking one copy of a shared shape selected every copy. Now:
+
+- a **click** selects the one instance under your pointer;
+- **Shift-click** selects the whole IFC element;
+- hover preselection works per instance;
+- glass renders translucent.
+
+## The GLB cache: parse once, reopen fast
+
+The slowest part of opening an IFC is parsing it. So the first time you open a model, Share now writes the rendered result as a compact GLB into your browser's private storage (OPFS). The next time you open the same file it skips the parse, and the model is back on screen in about a second.
+
+A cache is only useful if nothing goes missing, so the cached file carries more than the geometry:
+
+- **Picking** still lands on the element you clicked, not the whole floor.
+- **The model tree** comes back, through a `BLDRS_spatial_tree` glTF extension.
+- **Properties** come back, through `BLDRS_element_properties`. They are decoded the first time you open the panel, and shared property sets are stored once, which typically makes them 3–5× smaller.
+- **The project title** is kept.
+
+With Draco compression the cache is small: Bldrs Plaza went from **13.9 MB to 735 KB (−94.7%)**. The write waits for idle time and yields between phases, so it never blocks you. If a write runs longer than a moment, the Properties panel says *Caching for next load…*. Nothing leaves your machine: the cache is yours, in your browser.
+
+## Safari
+
+Several models failed to open in Safari, and some opened twice. Storage handles are now always closed, a file is renamed before it is handed over, and a theme listener no longer starts a second load. A load that fails shows an alert instead of a spinner that never stops.

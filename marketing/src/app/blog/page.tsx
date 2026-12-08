@@ -1,14 +1,14 @@
 import type {Metadata} from 'next'
-import Link from 'next/link'
-import {Box, Chip, Stack, Typography} from '@mui/material'
-import PageShell from '@/components/PageShell'
-import {listBlogPosts} from '@/lib/blog'
+import {Box, Typography} from '@mui/material'
+import NewsShell, {MonoLabel} from '@/components/news/NewsShell'
+import {PostCard} from '@/components/news/NewsCards'
+import {listBlogPosts, toSummary} from '@/lib/blog'
 import {SITE_NAME, SITE_URL} from '@/lib/site'
 
 
-const TITLE = 'Blog'
+const TITLE = 'News'
 const DESCRIPTION =
-  'Tech talks, AI updates for market events, and company news from Bldrs.ai.'
+  'What we\'ve shipped in Bldrs Share and the Conway engine: features, performance work, tech talks and company news.'
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -31,63 +31,90 @@ export const metadata: Metadata = {
 }
 
 
-function formatDate(iso: string): string {
-  // timeZone: 'UTC' keeps the rendered date deterministic. These pages are
-  // statically prerendered, so without it the output would depend on the
-  // build machine's local zone: `new Date('2024-12-05')` is UTC midnight, and
-  // a build west of UTC would render the previous day ('December 4').
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  })
-}
-
-
+/**
+ * The News index, in the shell2 landing page's look (NewsShell): a hero
+ * with the landing's mono overline and letterspaced title, the newest post
+ * as a wide card, then the rest grouped by year in a two-column grid.
+ */
 export default async function BlogIndexPage() {
-  const posts = await listBlogPosts()
+  const posts = (await listBlogPosts()).map(toSummary)
+  // Major updates are pinned above everything else: the newest as a wide
+  // card, the rest of them beside each other under it. Minor updates
+  // follow, grouped by year. (marketing/SOCIAL.md: the same split drives
+  // what is pinned on social and what goes out in the drip.)
+  const majors = posts.filter((p) => p.update === 'major')
+  const [latest, ...otherMajors] = majors
+  const rest = posts.filter((p) => p.update !== 'major')
+  const years = [...new Set(rest.map((p) => p.date.slice(0, 4)))]
   return (
-    <PageShell title={TITLE}>
-      <Typography variant="body1" sx={{mb: 5, opacity: 0.85}}>
-        {DESCRIPTION}
-      </Typography>
+    <NewsShell wide>
+      <Box sx={{textAlign: 'center', mb: {xs: 4, md: 6}}}>
+        <MonoLabel sx={{mb: 1.5}}>Fastest browser-based CAD</MonoLabel>
+        <Typography
+          component="h1"
+          sx={{
+            fontSize: {xs: 26, sm: 34},
+            fontWeight: 400,
+            letterSpacing: '0.22em',
+            textTransform: 'uppercase',
+          }}
+        >
+          Bldrs News
+        </Typography>
+        <Typography sx={{fontSize: 16, lineHeight: 1.5, mt: 1.5, mx: 'auto', maxWidth: 560, color: 'text.secondary'}}>
+          {DESCRIPTION}
+        </Typography>
+      </Box>
 
-      <Stack spacing={4} component="ul" sx={{listStyle: 'none', p: 0, m: 0}}>
-        {posts.map((post) => (
-          <Box
-            key={post.slug}
-            component="li"
-            sx={{borderBottom: 1, borderColor: 'divider', pb: 4, '&:last-child': {borderBottom: 0}}}
-          >
-            <Stack direction="row" spacing={2} alignItems="center" sx={{mb: 1}}>
-              <Typography variant="body2" sx={{opacity: 0.65}}>
-                {formatDate(post.date)}
-              </Typography>
-              <Chip
-                label={post.category}
-                size="small"
-                color={post.category === 'company' ? 'primary' : 'secondary'}
-                variant="outlined"
-              />
-            </Stack>
-            <Typography
-              variant="h3"
-              component="h2"
+      {latest && (
+        <Box component="section" aria-label="Major updates" sx={{mb: {xs: 4, md: 6}}}>
+          <MonoLabel component="h2" sx={{mb: 1}}>Major updates</MonoLabel>
+          <PostCard post={latest} isFeatured/>
+          {otherMajors.length > 0 && (
+            <Box
+              component="ul"
               sx={{
-                mb: 1,
-                '& a': {color: 'text.primary', textDecoration: 'none'},
-                '& a:hover': {color: 'primary.main'},
+                listStyle: 'none',
+                p: 0,
+                m: 0,
+                mt: 1.5,
+                display: 'grid',
+                gridTemplateColumns: {xs: '1fr', sm: '1fr 1fr'},
+                gap: 1.5,
               }}
             >
-              <Link href={`/blog/${post.slug}`}>{post.title}</Link>
-            </Typography>
-            <Typography variant="body1" sx={{opacity: 0.85}}>
-              {post.description}
-            </Typography>
+              {otherMajors.map((post) => (
+                <Box component="li" key={post.slug}><PostCard post={post}/></Box>
+              ))}
+            </Box>
+          )}
+        </Box>
+      )}
+
+      {rest.length > 0 && <MonoLabel component="h2" sx={{mb: 2, fontSize: 13}}>Updates</MonoLabel>}
+
+      {years.map((year) => (
+        <Box key={year} component="section" aria-label={year} sx={{mb: {xs: 4, md: 5}}}>
+          <MonoLabel component="h3" sx={{mb: 1, fontSize: 11}}>{year}</MonoLabel>
+          <Box
+            component="ul"
+            sx={{
+              listStyle: 'none',
+              p: 0,
+              m: 0,
+              display: 'grid',
+              gridTemplateColumns: {xs: '1fr', sm: '1fr 1fr'},
+              gap: 1.5,
+            }}
+          >
+            {rest.filter((p) => p.date.startsWith(year)).map((post) => (
+              <Box component="li" key={post.slug}>
+                <PostCard post={post}/>
+              </Box>
+            ))}
           </Box>
-        ))}
-      </Stack>
-    </PageShell>
+        </Box>
+      ))}
+    </NewsShell>
   )
 }

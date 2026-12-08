@@ -1,0 +1,39 @@
+---
+title: "Export GLB: from 23.5 MB to 0.7 MB, and portable everywhere"
+date: "2026-10-08"
+description: "Download any model you open in Share as a GLB, compressed with Draco or Meshopt, as a portable scene for other viewers, and up to 97% smaller than a naive export."
+author: "Bldrs Team"
+category: "feature"
+tags: ["glb", "export", "draco", "meshopt", "compression", "pro"]
+update: "major"
+social:
+  hook: "Export any model you open in Bldrs Share as a GLB, up to 97% smaller than a naive export and portable to any glTF viewer. 23.5 MB → 0.7 MB on a real building."
+---
+
+Every model you open in Share is already turned into a GLB for the browser cache. Now you can download it. **Export GLB** lives in the Save dialog's Export tab and is on for everyone. Signed-in users can export, and Share Pro removes the limits.
+
+## The options
+
+- **Compression**: None, Meshopt or Draco. Share measures each codec's real size in the background and picks the smallest, and the size it shows is the file you'll get.
+- **Quality**: Best, Balanced (the default) or Reduced.
+- **Portable**: a plain scene graph with named nodes and no instancing, so any glTF viewer can open it. Portable is the default. Turn it off to keep Share's instancing and metadata for the smallest file.
+- **Compress download** wraps the file as `.glb.gz`. Share opens these too.
+
+## Making it small
+
+We measured where the bytes in a GLB go, then removed what wasn't needed:
+
+1. **Deduplication.** Identical geometry and materials are stored once. The Snowdon artifact went from 67.8 MB to 53.1 MB (−21.7%), with nothing lost.
+2. **Tighter bookkeeping.** The file's JSON was rewritten compactly. A real export went from 22.1 MB to 18.3 MB (−17.2%).
+3. **Collapse.** Every element that's placed only once is merged into one shared mesh per material. Share keeps a table so each element still picks, hides and shows its properties on its own. Raw GLB for DSA2: **19.2 MB → 2.56 MB (−86.7%)**.
+4. **Better compression per mesh.** Draco now picks its method per primitive, and the merged meshes use its EDGEBREAKER mode. Draco export of DSA2: **23.56 MB → 0.68 MB (−97.1%)**. Snowdon: 17.2 MB → 11.95 MB (−30.3%).
+
+Meshopt's FILTER mode came out 39.1% smaller than QUANTIZE, and it keeps positions bit-exact.
+
+## Portable means it opens elsewhere
+
+A portable export writes **one node per element**. One STEP part with 28,674 rows went from 18.4 MB and 28,676 nodes to **2.56 MB and 3 nodes**, and it loads in 3dviewer.net in 306 ms instead of 4.1 s. The three.js editor used to hang past a 3 GB heap on DSA2. It now autosaves that model in 847 ms with a 200 MB heap.
+
+## Who gets what
+
+Export is on by default. Signed-in free accounts get an allowance of exports, Share Pro is unlimited, and signed-out visitors are asked to sign in. See [pricing](/pricing) for the current plans.

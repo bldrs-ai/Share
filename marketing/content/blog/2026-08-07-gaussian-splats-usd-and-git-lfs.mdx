@@ -1,0 +1,29 @@
+---
+title: "New formats: Gaussian splats, USD and Git LFS models"
+date: "2026-08-07"
+description: "Open .ply, .spz, .splat, .ksplat and .sog splats, the whole USD family including USDZ, and large models stored with Git LFS on GitHub."
+author: "Bldrs Team"
+category: "feature"
+tags: ["formats", "gaussian-splats", "usd", "usdz", "github", "lfs"]
+update: "major"
+social:
+  hook: "New in Share: Gaussian splats (.ply .spz .splat .ksplat .sog), USD and USDZ, and models stored with Git LFS on GitHub, all open in the browser."
+---
+
+Share started as an IFC viewer and has been collecting formats ever since. This week adds three of the most requested.
+
+## Gaussian splats
+
+Captured scenes now open next to designed ones. `.ply`, `.spz`, `.splat`, `.ksplat` and `.sog` files render through [Spark](https://sparkjs.dev). Share recognises a splat by its contents as well as its name, so drag and drop just works, and turns it upright to match the scene. Fit-to-frame, picking and placemarks all work, and the model tree shows the splat as one node. The splat renderer downloads only when you open a splat.
+
+## USD, USDA, USDC and USDZ
+
+The USD family opens through three.js's USD loader. The model tree shows the stage's prim hierarchy and parts can be picked for placemarks. We tested it on two jet-engine USDZ models of about 2 million vertices each. They open from GitHub, from a URL or by drag and drop.
+
+## Git LFS models on GitHub
+
+Large models in GitHub repositories are usually stored with **Git LFS**, and for those GitHub serves a small text pointer instead of the file. Share used to try to parse the pointer and fail. Now it follows the pointer to the real file. This fixed every format in our own test-models repository, including a 24.9 MB USDZ. If you paste a `raw.githubusercontent.com` link, you get a clear message that points you to the file's page instead.
+
+## And a STEP logo
+
+The Bldrs logo now exists as a STEP assembly too: 20 KB, seven blocks built from two reusable parts, and in the same world space as our IFC logo, so a camera link works on both. Its model tree reads *Bldrs → Build → Every → Thing → Together*.

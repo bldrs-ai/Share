@@ -1,0 +1,35 @@
+---
+title: "See your model while it loads"
+date: "2026-07-24"
+description: "Progressive loading puts geometry on screen during the parse, a residency slider trades detail for frame rate, colourless STEP assemblies get one colour per part, and every load writes a report you can read."
+author: "Bldrs Team"
+category: "performance"
+tags: ["performance", "streaming", "residency", "step", "load-report"]
+update: "minor"
+social:
+  hook: "Stop staring at progress bars: Share now draws a big IFC while it's still parsing. On an 860 MB model, total load went from 77 s to 57 s."
+---
+
+A big IFC can take a minute to open. Until now that minute was a progress bar. This release turns it into something you can look at.
+
+## Progressive geometry
+
+Share now shows a **preview of the model while the file is still parsing**. Final batches are assembled as they arrive, so there's no swap at the end, and the camera follows the model as it grows until you take over. On PSB, an 860 MB IFC, the total load went from **77 s to 57 s**, and the final assembly step from **27 s to 3.5 s**.
+
+Underneath, the Conway engine now builds its index in columns from the very first record (`streamOpen`). The old open first made one object per record, which on a million-record model held over 100 MB, and several times that on PSB-class files. That phase is gone.
+
+## A residency slider
+
+The Display controls gained a **residency** slider. It sets how much of the model is drawn, from 100% down, ordered by size on screen, memory budget or distance from your selection. The change is instant and reversible. On PSB at 25% residency the GPU frame went from **46.5 ms to 14.4 ms**.
+
+## Colour for colourless assemblies
+
+Many STEP files carry no colour at all and open as one grey blob. Share now gives each **part** its own colour: the Jet engine sample's 147 occurrences across 9 parts come up in 9 distinct colours. A model with any colours of its own is left alone.
+
+## Properties that don't hold memory hostage
+
+Properties are now loaded lazily. The model tree loads names only. The cache writer streams properties with fixed memory, where it used to build a multi-GB temporary heap on 100 MB-class files. And the raw source, about 450 MB on PSB, is released after the cache write, with properties paged back in through small windows.
+
+## A load report you can read
+
+Every load now writes one **report**: the Share and Conway versions, the model's format, size and authoring tool, and each stage's time and memory. Watch it live from the status bar's expando, open it from the "i" button, and copy it into a bug report. If a load stalls for 30 seconds, the report says so.

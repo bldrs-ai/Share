@@ -1,0 +1,34 @@
+---
+title: "Display controls, a ViewCube, and hide and isolate in every link"
+date: "2026-09-29"
+description: "One Display menu for shading, colour and residency; a navigation cube; and hide, isolate and multi-select that work on every format and travel with the link you share."
+author: "Bldrs Team"
+category: "feature"
+tags: ["display", "viewcube", "hide", "isolate", "permalinks", "step"]
+update: "minor"
+social:
+  hook: "Hide, isolate and multi-select now travel with the link you share, on every format. Plus a Display menu and a ViewCube."
+---
+
+Looking at a model is half of what Share is for. This month's work is about controlling *what* you see, and making sure the person you send a link to sees the same thing.
+
+## The Display menu
+
+The eyeball button is now a **Display** menu:
+
+- **Shading**: Shaded or Wireframe.
+- **Color**: *Auto* (Share's per-part palette) or *Source* (the file's own colours). Auto-colour shipped in July with no off switch, and this is it.
+- **Residency**: the detail-for-speed slider, moved here from the bottom bar.
+
+These settings go into the link as a `#d:` term. Only values that differ from the default are written, so ordinary links don't change. The Share dialog has a *Display settings* switch to leave them out. An isolated part now keeps its colour instead of turning grey.
+
+## A ViewCube
+
+A chamfered, labelled cube in the corner of the view. Click a face, edge or corner to snap to that view and fit the model. Drag the cube to orbit, or use the ring of step-rotation buttons, which includes a Home view. Right-click to move it to another corner. It's keyboard and screen-reader accessible, remembers its state, and is off until you turn it on from the toolbar.
+
+## Hide and isolate, everywhere
+
+- **Every format.** Hide and isolate now work element by element on scene-graph formats: dental ADF scans, OBJ, FBX, STL and third-party GLB. Hiding one tooth used to blank the whole model.
+- **STEP fixed.** Isolate used to blank STEP models. It now works per occurrence, as do hide and multi-select.
+- **Multi-select in the view.** Shift-double-click adds to the selection in the 3D view.
+- **In the link.** What you've hidden or isolated is written to the link: `#d:hide=…` or `#d:iso=…`. It uses IFC ids, STEP occurrence paths or tree name paths, so it survives a reload. A shared multi-selection reopens whole. If a part is no longer in the model, the link skips it instead of blanking the view.

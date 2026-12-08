@@ -21,8 +21,8 @@ import RocketIcon from '@mui/icons-material/Rocket'
 import SunIcon from '@mui/icons-material/WbSunny'
 import SiteNav from '@/components/SiteNav'
 import SiteFooter from '@/components/SiteFooter'
+import SiteGround from '@/components/SiteGround'
 import {OG_IMAGE, SITE_NAME, SITE_URL, SOCIAL, VIEWER_PATH} from '@/lib/site'
-import {CYAN, LIME, LIME_HOVER} from '@/lib/theme'
 
 
 const TITLE = 'Services'
@@ -67,7 +67,7 @@ export const metadata: Metadata = {
 const CORE_SERVICES = [
   {
     Icon: CodeIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'Digital Twin Integration',
     description: 'Seamlessly integrate Bldrs.ai into your existing workflows and toolchains',
     features: [
@@ -80,7 +80,7 @@ const CORE_SERVICES = [
   },
   {
     Icon: BuildIcon,
-    color: CYAN,
+    color: 'shell.accent',
     title: 'AI-Powered Customization',
     description: 'Extend Bldrs.ai with custom AI assistants and specialized tools for your industry',
     features: [
@@ -93,7 +93,7 @@ const CORE_SERVICES = [
   },
   {
     Icon: EmojiObjectsIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'Digital Transformation Consulting',
     description: 'Strategic guidance for Industry 4.0, AI integration, and modern manufacturing',
     features: [
@@ -106,7 +106,7 @@ const CORE_SERVICES = [
   },
   {
     Icon: GroupsIcon,
-    color: CYAN,
+    color: 'shell.accent',
     title: 'Enterprise Support & Training',
     description: 'Dedicated support to ensure your team maximizes Bldrs.ai capabilities',
     features: [
@@ -122,7 +122,7 @@ const CORE_SERVICES = [
 const INDUSTRIES = [
   {
     Icon: FactoryIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'New Manufacturing',
     description: 'Edge manufacturing, 3D printing, and advanced production labs',
     applications: [
@@ -134,7 +134,7 @@ const INDUSTRIES = [
   },
   {
     Icon: SunIcon,
-    color: CYAN,
+    color: 'shell.accent',
     title: 'New Energy',
     description: 'Solar, battery systems, and e-mobility infrastructure',
     applications: [
@@ -146,7 +146,7 @@ const INDUSTRIES = [
   },
   {
     Icon: EngineeringIcon,
-    color: LIME,
+    color: 'shell.accent',
     title: 'AEC & Construction',
     description: 'Commercial buildings, pre-fab, and datacenter infrastructure',
     applications: [
@@ -158,7 +158,7 @@ const INDUSTRIES = [
   },
   {
     Icon: FlightIcon,
-    color: CYAN,
+    color: 'shell.accent',
     title: 'Aerospace & Defense',
     description: 'Complex assemblies requiring precision and traceability',
     applications: [
@@ -203,9 +203,9 @@ const APPROACH_STEPS = [
 ]
 
 const WHY_US_STATS = [
-  {value: '15+', color: LIME, label: 'Years Combined CAD Experience'},
-  {value: '150K+', color: CYAN, label: 'Platform Users Worldwide'},
-  {value: '5x', color: LIME, label: 'Faster Than Competitors'},
+  {value: '15+', color: 'shell.accent', label: 'Years Combined CAD Experience'},
+  {value: '150K+', color: 'shell.accent', label: 'Platform Users Worldwide'},
+  {value: '5x', color: 'shell.accent', label: 'Faster Than Competitors'},
 ]
 
 
@@ -218,7 +218,7 @@ export default function ServicesPage() {
     'url': `${SITE_URL}/services`,
   }
   return (
-    <Box sx={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
+    <SiteGround>
       <SiteNav/>
       <script
         type="application/ld+json"
@@ -231,11 +231,10 @@ export default function ServicesPage() {
         <Box sx={{
           py: {xs: 8, md: 12},
           textAlign: 'center',
-          background: 'linear-gradient(180deg, rgba(0,240,255,0.05) 0%, transparent 60%)',
         }}>
           <Container maxWidth="md">
-            <Typography variant="h2" component="h1" sx={{fontWeight: 800, mb: 2}}>
-              Bldrs <Box component="span" sx={{color: CYAN}}>Services</Box>
+            <Typography variant="h2" component="h1" sx={{fontWeight: 600, mb: 2}}>
+              Bldrs <Box component="span" sx={{color: 'shell.accent'}}>Services</Box>
             </Typography>
             <Typography variant="h6" sx={{opacity: 0.8, fontWeight: 400, mb: 3}}>
               Expert consulting and integration services to accelerate your Digital Twin journey
@@ -256,10 +255,10 @@ export default function ServicesPage() {
                 <Grid item xs={12} md={6} key={title}>
                   <Card sx={{
                     height: '100%',
-                    bgcolor: 'rgba(255,255,255,0.03)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    bgcolor: 'shell.paper',
+                    border: 1, borderColor: 'shell.edge',
                     transition: 'border-color 0.2s',
-                    '&:hover': {borderColor: 'rgba(0,240,255,0.3)'},
+                    '&:hover': {borderColor: 'shell.accent'},
                   }}>
                     <CardContent sx={{p: 3}}>
                       <Box sx={{mb: 2}}><Icon sx={{fontSize: 40, color}}/></Box>
@@ -268,7 +267,7 @@ export default function ServicesPage() {
                       <Stack spacing={1}>
                         {features.map((feature) => (
                           <Stack key={feature} direction="row" spacing={1} alignItems="flex-start">
-                            <CheckIcon sx={{fontSize: 16, color: LIME, mt: 0.4, flexShrink: 0}}/>
+                            <CheckIcon sx={{fontSize: 16, color: 'shell.accent', mt: 0.4, flexShrink: 0}}/>
                             <Typography variant="body2" sx={{opacity: 0.8}}>{feature}</Typography>
                           </Stack>
                         ))}
@@ -282,16 +281,16 @@ export default function ServicesPage() {
         </Box>
 
         {/* Industry Expertise */}
-        <Box sx={{py: {xs: 8, md: 10}, borderTop: '1px solid rgba(255,255,255,0.05)'}}>
+        <Box sx={{py: {xs: 8, md: 10}, borderTop: 1, borderColor: 'shell.edge'}}>
           <Container maxWidth="lg">
             <Box sx={{textAlign: 'center', mb: 6}}>
-              <Typography variant="overline" sx={{color: CYAN}}>Industry Expertise</Typography>
+              <Typography variant="overline" sx={{color: 'text.secondary'}}>Industry Expertise</Typography>
               <Typography variant="h3" sx={{fontWeight: 700, mt: 1}}>Built for Your Industry</Typography>
             </Box>
             <Grid container spacing={3}>
               {INDUSTRIES.map(({Icon, color, title, description, applications}, i) => (
                 <Grid item xs={12} md={6} key={title}>
-                  <Card sx={{height: '100%', bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)'}}>
+                  <Card sx={{height: '100%', bgcolor: 'shell.paper', border: 1, borderColor: 'shell.edge'}}>
                     <CardContent sx={{p: 3}}>
                       <Stack direction="row" spacing={2} alignItems="center" sx={{mb: 2}}>
                         <Icon sx={{fontSize: 36, color}}/>
@@ -306,7 +305,7 @@ export default function ServicesPage() {
                       <Stack spacing={0.75}>
                         {applications.map((app) => (
                           <Stack key={app} direction="row" spacing={1} alignItems="center">
-                            <Box sx={{width: 5, height: 5, borderRadius: '50%', bgcolor: i % 2 === 0 ? LIME : CYAN, flexShrink: 0}}/>
+                            <Box sx={{width: 5, height: 5, borderRadius: '50%', bgcolor: 'shell.accent', flexShrink: 0}}/>
                             <Typography variant="body2" sx={{opacity: 0.8}}>{app}</Typography>
                           </Stack>
                         ))}
@@ -322,17 +321,16 @@ export default function ServicesPage() {
         {/* Case Studies */}
         <Box sx={{
           py: {xs: 8, md: 10},
-          background: 'linear-gradient(180deg, rgba(0,240,255,0.03) 0%, transparent 100%)',
         }}>
           <Container maxWidth="lg">
             <Box sx={{textAlign: 'center', mb: 6}}>
-              <Typography variant="overline" sx={{color: LIME}}>Success Stories</Typography>
+              <Typography variant="overline" sx={{color: 'text.secondary'}}>Success Stories</Typography>
               <Typography variant="h3" sx={{fontWeight: 700, mt: 1}}>Real Results from Real Teams</Typography>
             </Box>
             <Grid container spacing={4}>
               {CASE_STUDIES.map((study) => (
                 <Grid item xs={12} md={6} key={study.title}>
-                  <Card sx={{height: '100%', bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)'}}>
+                  <Card sx={{height: '100%', bgcolor: 'shell.paper', border: 1, borderColor: 'shell.edge'}}>
                     <CardContent sx={{p: 3}}>
                       <Typography variant="h5" sx={{fontWeight: 700, mb: 0.5}}>{study.title}</Typography>
                       <Typography variant="body2" sx={{opacity: 0.5, mb: 2}}>
@@ -349,7 +347,7 @@ export default function ServicesPage() {
                       <Stack spacing={0.5} sx={{mt: 0.5}}>
                         {study.results.map((result) => (
                           <Stack key={result} direction="row" spacing={1} alignItems="center">
-                            <CheckIcon sx={{fontSize: 16, color: LIME, flexShrink: 0}}/>
+                            <CheckIcon sx={{fontSize: 16, color: 'shell.accent', flexShrink: 0}}/>
                             <Typography variant="body2" sx={{fontWeight: 600}}>{result}</Typography>
                           </Stack>
                         ))}
@@ -363,17 +361,17 @@ export default function ServicesPage() {
         </Box>
 
         {/* Approach */}
-        <Box sx={{py: {xs: 8, md: 10}, borderTop: '1px solid rgba(255,255,255,0.05)'}}>
+        <Box sx={{py: {xs: 8, md: 10}, borderTop: 1, borderColor: 'shell.edge'}}>
           <Container maxWidth="lg">
             <Box sx={{textAlign: 'center', mb: 6}}>
-              <Typography variant="overline" sx={{color: LIME}}>Our Approach</Typography>
+              <Typography variant="overline" sx={{color: 'text.secondary'}}>Our Approach</Typography>
               <Typography variant="h3" sx={{fontWeight: 700, mt: 1}}>From Discovery to Delivery</Typography>
             </Box>
             <Grid container spacing={3}>
               {APPROACH_STEPS.map((step, i) => (
                 <Grid item xs={12} sm={6} md={3} key={step.num}>
                   <Box sx={{textAlign: 'center'}}>
-                    <Typography variant="h2" sx={{fontWeight: 800, color: i % 2 === 0 ? LIME : CYAN, opacity: 0.3, fontSize: '3.5rem', lineHeight: 1, mb: 1}}>
+                    <Typography variant="h2" sx={{fontWeight: 600, color: 'shell.accent', opacity: 0.3, fontSize: '3.5rem', lineHeight: 1, mb: 1}}>
                       {step.num}
                     </Typography>
                     <Typography variant="h6" sx={{fontWeight: 700, mb: 0.5}}>{step.title}</Typography>
@@ -386,13 +384,13 @@ export default function ServicesPage() {
         </Box>
 
         {/* Why Us */}
-        <Box sx={{py: 6, borderTop: '1px solid rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.05)'}}>
+        <Box sx={{py: 6, borderTop: 1, borderBottom: 1, borderColor: 'shell.edge'}}>
           <Container maxWidth="md">
             <Grid container spacing={4}>
               {WHY_US_STATS.map((stat) => (
                 <Grid item xs={12} sm={4} key={stat.label}>
                   <Box sx={{textAlign: 'center'}}>
-                    <Typography variant="h3" sx={{fontWeight: 800, color: stat.color, fontSize: {xs: '2rem', md: '2.5rem'}}}>
+                    <Typography variant="h3" sx={{fontWeight: 600, color: stat.color, fontSize: {xs: '2rem', md: '2.5rem'}}}>
                       {stat.value}
                     </Typography>
                     <Typography variant="body2" sx={{opacity: 0.7, mt: 0.5}}>{stat.label}</Typography>
@@ -407,7 +405,6 @@ export default function ServicesPage() {
         <Box sx={{
           py: {xs: 8, md: 10},
           textAlign: 'center',
-          background: 'linear-gradient(180deg, transparent 0%, rgba(0,255,0,0.05) 100%)',
         }}>
           <Container maxWidth="sm">
             <Typography variant="h3" sx={{fontWeight: 700, mb: 2}}>Ready to Transform Your Workflow?</Typography>
@@ -420,7 +417,7 @@ export default function ServicesPage() {
                 href={SOCIAL.services}
                 variant="contained"
                 size="large"
-                sx={{bgcolor: LIME, color: '#000', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: LIME_HOVER}}}
+                sx={{bgcolor: 'shell.accent', color: 'shell.accentContrast', fontWeight: 700, px: 4, py: 1.5, '&:hover': {bgcolor: 'shell.accent', opacity: 0.9}}}
               >
                 Schedule Consultation
               </Button>
@@ -429,7 +426,7 @@ export default function ServicesPage() {
                 variant="outlined"
                 size="large"
                 startIcon={<RocketIcon/>}
-                sx={{borderColor: 'rgba(255,255,255,0.3)', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: LIME, color: LIME}}}
+                sx={{borderColor: 'shell.edge', color: 'inherit', fontWeight: 600, px: 4, py: 1.5, '&:hover': {borderColor: 'shell.accent', color: 'shell.accent'}}}
               >
                 Try Bldrs Free
               </Button>
@@ -442,6 +439,6 @@ export default function ServicesPage() {
       </Box>
 
       <SiteFooter/>
-    </Box>
+    </SiteGround>
   )
 }

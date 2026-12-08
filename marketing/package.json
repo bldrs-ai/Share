@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "social-plan": "node scripts/socialPlanCli.mjs"
   },
   "dependencies": {
     "@emotion/cache": "^11.13.5",

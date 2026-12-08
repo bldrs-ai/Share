@@ -53,5 +53,5 @@ export const NAV_ITEMS: ReadonlyArray<{label: string; path: string}> = [
   {label: 'About', path: '/about'},
   {label: 'Pricing', path: '/pricing'},
   {label: 'Services', path: '/services'},
-  {label: 'Blog', path: '/blog'},
+  {label: 'News', path: '/blog'},
 ]
