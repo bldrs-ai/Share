@@ -56,7 +56,7 @@ import {
 } from './assistModelChoice'
 import {hostedSettingsView} from './assistChatView'
 import {assistDraftKey, readAssistDraft, writeAssistDraft} from './assistDraft'
-import {assistScope} from './assistSessionKey'
+import {assistScope, isEmptyAssistSessionKey} from './assistSessionKey'
 import {activeAssistSession} from './assistSessions'
 import {noteAssistUsage} from './assistUsage'
 import {
@@ -211,7 +211,10 @@ export default function BotChat({isHosted = false}) {
   // (assistForward.js attachAssistSession), not by no chat: text typed in
   // that gap must be found under the same key once it attaches, as it was
   // when the key was only the model and sign-in (#2496 review).
-  const isAttachedHere = current.modelRoute === modelRoute && current.scope === scope
+  // A session with no model (interface-shell.md "Follow-up Z") is attached
+  // over whatever model is behind it: its draft is its own, in memory.
+  const isAttachedHere = (current.modelRoute === modelRoute || isEmptyAssistSessionKey(current.key)) &&
+    current.scope === scope
   const sessionKey = useMemo(() => {
     if (isAttachedHere) {
       return current.key

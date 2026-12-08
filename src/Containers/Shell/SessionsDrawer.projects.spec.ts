@@ -240,10 +240,11 @@ describeMobileAndDesktop('SessionsDrawer projects, archive and model lists (?fea
     const url = page.url()
     const recents = drawer.getByRole('group', {name: 'Recents'})
 
-    // The menu: Move to project, Archive, then Delete (no longer "Delete session").
+    // The menu: a model's New session (Follow-up Z), Move to project,
+    // Archive, then Delete (no longer "Delete session").
     await page.getByRole('button', {name: 'Actions for index.ifc'}).click()
     const menu = page.getByRole('menu', {name: 'Actions for index.ifc'})
-    await expect(menu.getByRole('menuitem')).toHaveText(['Move to project', 'Archive', 'Delete'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['New session', 'Move to project', 'Archive', 'Delete'])
     await menu.getByRole('menuitem', {name: 'Archive'}).click()
 
     // Hidden, and nothing else: the same model, document and address.
@@ -334,9 +335,12 @@ describeMobileAndDesktop('SessionsDrawer projects, archive and model lists (?fea
     const drawer = await openHomeAndDrawer(page)
     const recents = drawer.getByRole('group', {name: 'Recents'})
     const chat = ff.isMobile ? page.locator('[data-testid="PanelSheet"][data-panel="chat"]') : page.getByTestId('ChatPanel')
-    // New, then the chat closed and the drawer back (a phone's closed on New).
+    // The model's own New session (the drawer's New starts a session with no
+    // model since Follow-up Z), then the chat closed and the drawer back (a
+    // phone's closed on it).
     const newSession = async () => {
-      await drawer.getByTestId('SessionsDrawer-New').click()
+      await drawer.getByRole('button', {name: 'Actions for index.ifc'}).click()
+      await page.getByRole('menuitem', {name: 'New session'}).click()
       await expect(chat.getByTestId('BotChat-Empty')).toBeVisible()
       await chat.getByRole('button', {name: 'Close bld'}).click()
       await expect(chat).toHaveCount(0)
@@ -344,14 +348,18 @@ describeMobileAndDesktop('SessionsDrawer projects, archive and model lists (?fea
         await openDrawer(page)
       }
     }
-    // An empty session, stored by New, archived while it is on screen.
+    // An empty session, stored by New session, archived while it is on screen.
     await newSession()
     await page.getByRole('button', {name: 'Actions for index.ifc'}).click()
     await page.getByRole('menuitem', {name: 'Archive'}).click()
     await expect(sessionRow(drawer, 'index.ifc')).toHaveCount(0)
 
-    // Another session open: the archived one is still there, hidden.
+    // Another session open, from the archived one's own New session (a
+    // search finds it): the archived one is still there, hidden.
+    const search = drawer.getByRole('textbox', {name: 'Search sessions'})
+    await search.fill('index')
     await newSession()
+    await search.fill('')
     await expect(sessionRow(recents, 'index.ifc')).toHaveCount(1)
     await expect(sessionRow(recents, 'index.ifc')).not.toHaveAttribute('data-archived')
     await setShowArchived(page, 'Recents', true)

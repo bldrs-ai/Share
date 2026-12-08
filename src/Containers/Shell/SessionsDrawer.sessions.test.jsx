@@ -5,9 +5,16 @@ import {
   assistCurrentSession,
   attachAssistSession,
   resetAssistForward,
+  submitTurn,
 } from '../../Components/Bot/assistForward'
+import {assistEmptySessionList} from '../../Components/Bot/assistEmptySessions'
 import {openAssistLog} from '../../Components/Bot/assistLog'
-import {assistSessionKey, newAssistSessionId} from '../../Components/Bot/assistSessionKey'
+import {
+  assistSessionKey,
+  isEmptyAssistSessionKey,
+  newAssistSessionId,
+  parseAssistSessionKey,
+} from '../../Components/Bot/assistSessionKey'
 import {
   activeAssistSession,
   noteAssistSession,
@@ -342,31 +349,117 @@ describe('SessionsDrawer: saved chats', () => {
     expect(within(drawer).getAllByRole('button', {name: 'New session'})).toHaveLength(1)
   })
 
-  it('New starts a chat on the model on screen and opens it with its input to be focused', async () => {
+  it('New starts a session with no model: listed as New session, current, with none of the model on screen', async () => {
     renderDrawer()
     await showModel(BOX_ID, ROUTE)
     const before = assistCurrentSession.get().key
     const focusRequests = useStore.getState().chatFocusRequest
     fireEvent.click(screen.getByRole('button', {name: 'New session'}))
-    expect(assistCurrentSession.get().key).not.toBe(before)
-    expect(activeAssistSession({scope: SCOPE, modelRoute: BOX_ID})).toBe(assistCurrentSession.get().key)
-    expect(useStore.getState().isBotVisible).toBe(true)
-    expect(useStore.getState().chatFocusRequest).not.toBe(focusRequests)
-    // A desktop's drawer stays.
+    const key = assistCurrentSession.get().key
+    expect(key).not.toBe(before)
+    expect(isEmptyAssistSessionKey(key)).toBe(true)
+    // The model on screen is not its own: its pointer still names its chat.
+    expect(activeAssistSession({scope: SCOPE, modelRoute: BOX_ID})).not.toBe(key)
+    // In the open session's group (box.ifc's, in Maple Street), first.
+    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['New session', '0 models'], ['box.ifc', '1 model']]))
+    expect(sessionNamed('New session')).toHaveAttribute('aria-current', 'page')
+    // The model behind the empty view is a model row again, not marked.
+    expect(sessionNamed('box.ifc')).toHaveAttribute('data-model-only')
+    expect(sessionNamed('box.ifc')).not.toHaveAttribute('aria-current')
+    // No models under it, and Add model opens the Open dialog straight away.
+    expect(openSessionModels()).toEqual([])
+    fireEvent.click(screen.getByTestId('SessionsDrawer-AddModel'))
+    expect(useStore.getState().isOpenModelVisible).toBe(true)
+    // The chat isn't opened: the empty view's prompt box is where to type.
+    expect(useStore.getState().isBotVisible).toBe(false)
+    expect(useStore.getState().chatFocusRequest).toBe(focusRequests)
     expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
+    // Nothing stored for it.
+    expect(Object.keys(localStorage).some((k) => k.includes(encodeURIComponent(key)) || k.includes(key))).toBe(false)
   })
 
-  it('New lands in the group of the session it was started from', async () => {
+  it('a session with no model: Move to project and Delete, no Archive; with nothing held it is gone once left', async () => {
+    const first = seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
+    renderDrawer()
+    await showModel(BOX_ID, ROUTE)
+    fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for New session'}))
+    expect(await screen.findByRole('menuitem', {name: 'Move to project'})).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', {name: 'Delete'})).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', {name: 'Archive'})).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    fireEvent.click(within(await screen.findByRole('menu', {name: 'Move to project'}))
+      .getByRole('menuitem', {name: 'Remove from Maple Street'}))
+    await waitFor(() => expect(rowsIn('Recents')).toEqual([['New session', '0 models']]))
+    // Left for another session, with nothing said: no row, no entry.
+    fireEvent.click(sessionNamed('Roof is steel'))
+    await waitFor(() => expect(assistCurrentSession.get().key).toBe(first))
+    expect(rowsIn('Recents')).toEqual([])
+    expect(assistEmptySessionList.get()).toEqual([])
+  })
+
+  it('a message held in it keeps its row, labelled with it, once left', async () => {
     seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
     renderDrawer()
     await showModel(BOX_ID, ROUTE)
-    // Moved out of the project its model is filed in.
-    await moveFromMenu('Roof is steel', 'Remove from Maple Street')
-    await waitFor(() => expect(rowsIn('Recents')).toEqual([['Roof is steel', '1 model']]))
     fireEvent.click(screen.getByRole('button', {name: 'New session'}))
-    // The new, empty session is listed while open, named after its model, in Recents too.
-    await waitFor(() => expect(rowsIn('Recents')).toEqual([['box.ifc', '1 model'], ['Roof is steel', '1 model']]))
-    expect(rowsIn('Maple Street')).toEqual([])
+    await act(() => submitTurn('which walls are load bearing?'))
+    await waitFor(() => expect(sessionNamed('You: which walls are load bearing?')).toHaveAttribute('aria-current', 'page'))
+    fireEvent.click(sessionNamed('Roof is steel'))
+    await waitFor(() => expect(sessionNamed('Roof is steel')).toHaveAttribute('aria-current', 'page'))
+    expect(sessionNamed('You: which walls are load bearing?')).not.toHaveAttribute('aria-current')
+    // Back to it: shown again, holding it.
+    fireEvent.click(sessionNamed('You: which walls are load bearing?'))
+    await waitFor(() => expect(isEmptyAssistSessionKey(assistCurrentSession.get().key)).toBe(true))
+    expect(assistChat.get().messages[0]).toMatchObject({kind: 'user', text: 'which walls are load bearing?'})
+  })
+
+  it('a project\'s menu: New session first, a session with no model listed in that project', async () => {
+    const oak = {id: 'p2', name: 'Oak Lane', models: []}
+    useStore.setState({workspaceProjects: [MAPLE, oak], expandedProjectIds: ['p1']})
+    renderDrawer()
+    await showModel(BOX_ID, ROUTE)
+    fireEvent.click(screen.getByRole('button', {name: 'More for Oak Lane'}))
+    const items = within(await screen.findByRole('menu', {name: 'More for Oak Lane'})).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['New session', 'Show', 'Delete project'])
+    fireEvent.click(items[0])
+    expect(isEmptyAssistSessionKey(assistCurrentSession.get().key)).toBe(true)
+    expect(assistEmptySessionList.get()[0].projectId).toBe('p2')
+    // Expanded, so its row shows.
+    await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['New session', '0 models']]))
+    expect(sessionNamed('New session')).toHaveAttribute('aria-current', 'page')
+    expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']])
+  })
+
+  it('a model\'s menu: New session first; the model on screen starts a new session holding it', async () => {
+    const first = seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
+    renderDrawer()
+    await showModel(BOX_ID, ROUTE)
+    // With its saved chat deleted, the model on screen's never-stored
+    // session stands in its row's place: the row a user sees as the model.
+    await chooseFromMenu('Roof is steel', 'Delete')
+    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']]))
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for box.ifc'}))
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    expect(items).toEqual(['New session', 'Move to project', 'Archive', 'Delete'])
+    fireEvent.click(screen.getByRole('menuitem', {name: 'New session'}))
+    const key = assistCurrentSession.get().key
+    expect(key).not.toBe(first)
+    expect(parseAssistSessionKey(key)).toMatchObject({modelRoute: BOX_ID})
+    expect(readAssistSessionRow(key)).toMatchObject({summary: null})
+    expect(navigateToModel).not.toHaveBeenCalled()
+    await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']]))
+    expect(sessionNamed('box.ifc')).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('a model row\'s New session for a model not on screen opens it in-app, the session placed where the row is', async () => {
+    useStore.setState({ungroupedModels: [{id: 'm2', label: 'wall.ifc', path: WALL_PATH}]})
+    renderDrawer()
+    await showModel(BOX_ID, ROUTE)
+    await chooseFromMenu('wall.ifc', 'New session')
+    expect(navigateToModel).toHaveBeenCalledWith(WALL_PATH, expect.any(Function))
+    expect(assistEmptySessionList.get()).toMatchObject([{projectId: null, joinRoute: modelKeyOfPath(WALL_PATH)}])
+    expect(useStore.getState().isBotVisible).toBe(true)
   })
 
   it('New lands with the session it was started from while a search hides that one', async () => {
@@ -383,23 +476,23 @@ describe('SessionsDrawer: saved chats', () => {
     fireEvent.click(screen.getByRole('button', {name: 'New session'}))
     const created = assistCurrentSession.get().key
     expect(created).not.toBe(first)
-    expect(readAssistSessionRow(created).projectId).toBe('p2')
+    expect(assistEmptySessionList.get()[0].projectId).toBe('p2')
     fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: ''}})
-    await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['box.ifc', '1 model'], ['Roof is steel', '1 model']]))
+    await waitFor(() => expect(rowsIn('Oak Lane')).toEqual([['New session', '0 models'], ['Roof is steel', '1 model']]))
   })
 
-  it('on a phone, New closes the drawer', async () => {
+  it('on a phone, New closes the drawer and opens nothing over the empty view', async () => {
     resizeTo(PHONE_WIDTH)
     renderDrawer()
     fireEvent.click(await screen.findByRole('button', {name: 'New session'}))
-    expect(useStore.getState().isBotVisible).toBe(true)
+    expect(useStore.getState().isBotVisible).toBe(false)
     expect(screen.queryByTestId('SessionsDrawer')).not.toBeInTheDocument()
   })
 
-  it('offers no New with no model on screen', () => {
+  it('offers New with no model on screen: it needs none', () => {
     useStore.setState({modelPath: null})
     renderDrawer()
-    expect(screen.getByRole('button', {name: 'New session'})).toBeDisabled()
+    expect(screen.getByRole('button', {name: 'New session'})).toBeEnabled()
   })
 
   it('Add model joins the next opened model to the open session: same chat, both models under it', async () => {
@@ -668,7 +761,8 @@ describe('SessionsDrawer: saved chats', () => {
     it('an empty session archived, then left: still listed, archived, by Show > Archived and a search', async () => {
       renderDrawer()
       await showModel(BOX_ID, ROUTE)
-      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      // An empty chat on the model: its New session (Follow-up Z).
+      await chooseFromMenu('box.ifc', 'New session')
       const key = assistCurrentSession.get().key
       await chooseFromMenu('box.ifc', 'Archive')
       await waitFor(() => expect(readAssistSessionRow(key)).toMatchObject({summary: null, archived: true}))
@@ -693,7 +787,8 @@ describe('SessionsDrawer: saved chats', () => {
     it('Delete on an archived empty session removes it and its model', async () => {
       renderDrawer()
       await showModel(BOX_ID, ROUTE)
-      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      // An empty chat on the model: its New session (Follow-up Z).
+      await chooseFromMenu('box.ifc', 'New session')
       const key = assistCurrentSession.get().key
       await chooseFromMenu('box.ifc', 'Archive')
       await switchToWall()
