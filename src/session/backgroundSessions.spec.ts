@@ -469,10 +469,10 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
 
   // Share#2451: comparing two models back and forth. The model left just
   // before is kept live, so each return shows it as it was, with no load and
-  // no engine started; a third model lets the first rest. Red with
+  // no engine started; a third model lets the other one rest. Red with
   // `disableSwapKeep`: A rests once its GLB is written, and the first return
   // is a cache-hit run.
-  test('the model left just before is kept for a swap back; a third model lets the first rest',
+  test('the model left just before is kept for a swap back; a third model lets the other one rest',
     async ({page}) => {
       const workers = watchEngineWorkers(page)
       await page.goto(`${BOX_PATH}${WORKSPACE}`, {waitUntil: 'domcontentloaded'})
@@ -500,11 +500,15 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       }
       expect(workers.length, 'no engine started for any return').toBe(workersAtB)
 
-      // A third model: B, left just before it, is the one kept now, and A
-      // rests.
+      // A third model, opened from A: A, left just before it, is the one
+      // kept now, and B lets its scene go: it rests, or on a phone, whose
+      // scene count is 2, goes dormant first (decision 13).
       await openNext(page, 'A', GLB_LINK, GLB_PATH)
-      await waitForRest(page, 0)
-      expect((await sessions(page))[1], 'B kept for a swap back')
+      await expect.poll(async () => {
+        const row = (await sessions(page))[1]
+        return row && {isLetGo: ['cached', 'dormant'].includes(row.loadState), hasScene: row.hasScene}
+      }, {message: 'B let go', timeout: REST_TIMEOUT_MS}).toEqual({isLetGo: true, hasScene: false})
+      expect((await sessions(page))[0], 'A kept for a swap back')
         .toEqual(expect.objectContaining({loadState: 'ready', hasScene: true}))
     })
 
@@ -759,7 +763,8 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
       expect(await isSameDocument(page), 'in-app').toBe(true)
       const atB = new URL(page.url())
       expect(atB.searchParams.get('q'), 'B\'s URL carries no search').toBeNull()
-      expect(atB.searchParams.get('feature'), 'but keeps the page\'s flags').toBe('workspace')
+      expect(atB.searchParams.get('feature'), 'but keeps the page\'s flags')
+        .toBe(new URLSearchParams(REST_ON_LEAVE).get('feature'))
       // Settled, and no search applied over B's kept (empty) selection.
       await expect.poll(() => modelView(page).then((view) => ({anchors: view.anchors, sceneSelected: view.sceneSelected})),
         {message: 'the selection B was left with: none'})
