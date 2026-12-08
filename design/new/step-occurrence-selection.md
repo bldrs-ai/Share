@@ -379,7 +379,7 @@ above that joins on them, are the main-thread ones. The tree's
   since resolving its ids by tree is the same set), a NavTree shift-click and
   a scene shift-pick (`selection.js#elementSelection` toggles the clicked
   occurrence; a selection without rows first becomes the rows it lights), a
-  `#sel:o…` link (`selectionHash.js#resolveSelectionOccurrences`), and the
+  `#sel:o…` link (`selectionHash.js#resolveSelection`), and the
   assistant's `view.select` with `o` refs. Who reads them: the highlight
   (`selectedOccurrences`), the NavTree rows in both trees and the path
   dropdown's list (`occurrencePaths.js#isNodeInOccurrenceRows`), the element

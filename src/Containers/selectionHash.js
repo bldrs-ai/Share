@@ -160,55 +160,76 @@ export function readSelectionHash(location) {
 
 
 /**
- * Resolve the token's `o` refs to the STEP occurrences they name, by the
- * tree alone (`resolveElementPathOccurrence`, the selection permalink's
- * reader): `{nodeId, occurrencePath, solidExpressId}` each, in the token's
- * order, the identity a multi-selection's rows have. A ref the tree doesn't
- * have is dropped, and so is one naming an anonymous geometry piece, which
- * has no row to select; `e` and `n` refs are resolveSelectionRefs'.
+ * One `o` ref's STEP occurrence, by the tree alone
+ * (`resolveElementPathOccurrence`, the selection permalink's reader). A ref
+ * the tree doesn't have has none, nor does one naming an anonymous geometry
+ * piece, which has no row to select.
  *
- * @param {Array<string>} refs
+ * @param {object|null} ref a parsed ref
  * @param {object|null} rootElement the spatial tree
- * @return {Array<object>}
+ * @return {object|null} `{nodeId, occurrencePath, solidExpressId}`, or null
  */
-export function resolveSelectionOccurrences(refs, rootElement) {
-  const rows = []
-  for (const text of refs) {
-    const ref = parseRef(text)
-    if (ref?.kind !== 'o' || !rootElement) {
-      continue
-    }
-    const {node, occurrencePath, solidExpressId} = resolveElementPathOccurrence({
-      rootNode: rootElement,
-      eltPathIds: ref.ids,
-      hasGeometryAtPath: () => false,
-    })
-    if (node && occurrencePath) {
-      rows.push({nodeId: Number(solidExpressId ?? node.expressID), occurrencePath, solidExpressId})
-    }
+function occurrenceOfRef(ref, rootElement) {
+  if (ref?.kind !== 'o' || !rootElement) {
+    return null
   }
-  return rows
+  const {node, occurrencePath, solidExpressId} = resolveElementPathOccurrence({
+    rootNode: rootElement,
+    eltPathIds: ref.ids,
+    hasGeometryAtPath: () => false,
+  })
+  return node && occurrencePath ?
+    {nodeId: Number(solidExpressId ?? node.expressID), occurrencePath, solidExpressId} : null
 }
 
 
 /**
- * Resolve the token's refs to row ids on the loaded model. Refs that don't
- * resolve are dropped; the caller checks the ids against the tree. `o` refs
- * are resolveSelectionOccurrences'.
+ * @param {object|null} ref a parsed ref
+ * @param {object|null} names name-path addressing (`namePaths`), for `n` refs
+ * @return {number|null} the row id an `e` or `n` ref names, or null
+ */
+function idOfRef(ref, names) {
+  const id = ref?.kind === 'e' ? ref.id : (ref?.kind === 'n' && names ? names.idOf(ref.segments) : null)
+  return id ?? null
+}
+
+
+/**
+ * Resolve the whole token to the selection it was written from: the anchors
+ * (row ids on the loaded model) in the token's own order, each once, and the
+ * occurrences its `o` refs name (`{nodeId, occurrencePath, solidExpressId}`,
+ * the identity a multi-selection's rows have). A ref that doesn't resolve is
+ * dropped.
+ *
+ * The order is the selection's. A STEP selection can mix a top-level product
+ * (no path, so an `e` ref) with occurrences, and its last anchor is the
+ * active element: Properties shows it and the element crumb and search scope
+ * are rooted on it. Resolving the two kinds apart and joining the lists moved
+ * every occurrence ahead of every id, so `#sel:e1,o20` reopened with the
+ * product active where the link was written with the occurrence active.
  *
  * @param {Array<string>} refs
  * @param {object} viewer ShareViewer
- * @return {Array<number>}
+ * @param {object|null} rootElement the spatial tree
+ * @param {Function} [hasRow] `(id) => boolean`, whether the tree has the row;
+ *   a ref whose row it lacks is dropped
+ * @return {{anchors: Array<number>, occurrenceRows: Array<object>}}
  */
-export function resolveSelectionRefs(refs, viewer) {
+export function resolveSelection(refs, viewer, rootElement, hasRow = () => true) {
   const names = namePaths(viewer)
-  const ids = []
+  const anchors = new Set()
+  const occurrenceRows = []
   for (const text of refs) {
     const ref = parseRef(text)
-    const id = ref?.kind === 'e' ? ref.id : (ref?.kind === 'n' && names ? names.idOf(ref.segments) : null)
-    if (id !== null && id !== undefined) {
-      ids.push(id)
+    const row = occurrenceOfRef(ref, rootElement)
+    const id = row ? row.nodeId : idOfRef(ref, names)
+    if (id === null || !hasRow(id)) {
+      continue
     }
+    if (row) {
+      occurrenceRows.push(row)
+    }
+    anchors.add(id)
   }
-  return ids
+  return {anchors: [...anchors], occurrenceRows}
 }

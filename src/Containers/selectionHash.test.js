@@ -3,8 +3,7 @@ import {Group, Mesh} from 'three'
 import {
   SELECTION_MAX_CHARS,
   readSelectionHash,
-  resolveSelectionOccurrences,
-  resolveSelectionRefs,
+  resolveSelection,
   selectionCount,
   selectionRefs,
   writeSelectionHash,
@@ -46,7 +45,7 @@ describe('Containers/selectionHash', () => {
     writeSelectionHash(location, viewerFor(), ['621', '396'])
     expect(location.hash).toBe('#c:1,2,3;n:;sel:e621,e396')
     expect(readSelectionHash(location)).toEqual(['e621', 'e396'])
-    expect(resolveSelectionRefs(readSelectionHash(location), viewerFor())).toEqual([621, 396])
+    expect(resolveSelection(readSelectionHash(location), viewerFor(), null).anchors).toEqual([621, 396])
     // Down to one row: the path carries it, the token goes.
     writeSelectionHash(location, viewerFor(), ['621'])
     expect(location.hash).toBe('#c:1,2,3;n:')
@@ -74,7 +73,7 @@ describe('Containers/selectionHash', () => {
     expect(selectionRefs([2, 3], viewer)).toEqual(['nUpper%20Jaw/Tooth_07', 'nUpper%20Jaw/Tooth_08'])
     const location = loc()
     writeSelectionHash(location, viewer, [2, 3])
-    expect(resolveSelectionRefs(readSelectionHash(location), viewer)).toEqual([2, 3])
+    expect(resolveSelection(readSelectionHash(location), viewer, null).anchors).toEqual([2, 3])
   })
 
   it('does nothing before the model loads, and leaves out a list too long for a link', () => {
@@ -87,7 +86,7 @@ describe('Containers/selectionHash', () => {
   })
 
   it('drops refs it can\'t resolve', () => {
-    expect(resolveSelectionRefs(['e5', 'bogus', 'nA', 'o1.2'], viewerFor())).toEqual([5])
+    expect(resolveSelection(['e5', 'bogus', 'nA', 'o1.2'], viewerFor(), null).anchors).toEqual([5])
   })
 
   // #2531: two copies (10, 11) of a sub-assembly holding part 20, which is a
@@ -119,11 +118,33 @@ describe('Containers/selectionHash', () => {
     })
 
     it('reads `o` refs back as those occurrences, dropping what the tree lacks', () => {
-      expect(resolveSelectionOccurrences(['o11.20', 'e1', 'o11.20.30', 'o99'], tree)).toEqual([
+      expect(resolveSelection(['o11.20', 'e1', 'o11.20.30', 'o99'], viewerFor(), tree).occurrenceRows).toEqual([
         {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null},
         {nodeId: 30, occurrencePath: [11, 20, 30], solidExpressId: 30},
       ])
-      expect(resolveSelectionOccurrences(['o11.20'], null)).toEqual([])
+      expect(resolveSelection(['o11.20'], viewerFor(), null)).toEqual({anchors: [], occurrenceRows: []})
+    })
+
+    // The last anchor is the active element (Properties, the element crumb,
+    // search scope), so a link must reopen with the order it was written in.
+    it('keeps a mixed token\'s anchors in the token\'s order, each once', () => {
+      expect(resolveSelection(['e1', 'o11.20'], viewerFor(), tree).anchors).toEqual([1, 20])
+      expect(resolveSelection(['o11.20', 'e1', 'o10.20', 'o11.20.30'], viewerFor(), tree)).toEqual({
+        anchors: [20, 1, 30],
+        occurrenceRows: [
+          under11,
+          {nodeId: 20, occurrencePath: [10, 20], solidExpressId: null},
+          body,
+        ],
+      })
+    })
+
+    it('drops a ref whose row the tree lacks, and its occurrence with it', () => {
+      const hasRow = (id) => id !== 20
+      expect(resolveSelection(['e1', 'o11.20', 'o11.20.30'], viewerFor(), tree, hasRow)).toEqual({
+        anchors: [1, 30],
+        occurrenceRows: [body],
+      })
     })
   })
 })

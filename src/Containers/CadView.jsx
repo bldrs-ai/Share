@@ -79,7 +79,7 @@ import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
 import SelectionHashWriter from './SelectionHashWriter'
 import {
-  readSelectionHash, resolveSelectionOccurrences, resolveSelectionRefs, selectionCount, selectionFitsLink,
+  readSelectionHash, resolveSelection, selectionCount, selectionFitsLink,
 } from './selectionHash'
 import ShellSwitch from './Shell/ShellSwitch'
 import {isPrefixSearch, searchSelection} from './Shell/pathDropdownState'
@@ -2042,11 +2042,10 @@ export default function CadView({
       return
     }
     // STEP occurrences (`o` refs, #2531) keep which copy of a reused part was
-    // selected; their ids join the anchors in the token's order, each once.
-    const rootElt = useStore.getState().rootElement
-    const occurrenceRows = resolveSelectionOccurrences(refs, rootElt).filter(({nodeId}) => elementsById[nodeId])
-    const byIdAnchors = resolveSelectionRefs(refs, viewer).filter((id) => elementsById[id])
-    const anchors = [...new Set([...occurrenceRows.map(({nodeId}) => nodeId), ...byIdAnchors])]
+    // selected; their ids join the anchors in the token's order, each once
+    // (`resolveSelection`: the last anchor is the active element).
+    const {anchors, occurrenceRows} = resolveSelection(
+      refs, viewer, useStore.getState().rootElement, (id) => Boolean(elementsById[id]))
     if (anchors.length === 0) {
       return
     }
