@@ -309,8 +309,36 @@ describe('assist/loop', () => {
     const confirm = jest.fn().mockResolvedValue(true)
     const approved = setup({extraProviders: [notes], policy: {confirm}}, reply)
     await collect(approved.session.send('post a note'))
-    expect(confirm).toHaveBeenCalledWith({name: 'notes.add', input: {text: 'hi'}, annotations: {mutatesDocument: true}})
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining(
+      {name: 'notes.add', input: {text: 'hi'}, annotations: {mutatesDocument: true}, callId: 'n1'}))
+    // The question names the call the `approval-request` event announced.
+    const [asked] = confirm.mock.calls[0]
+    expect(asked.stepId).toEqual(expect.any(String))
+    expect(asked.signal).toBeInstanceOf(AbortSignal)
     expect(posted).toEqual(['hi'])
+
+    // A question nobody answers does not hold a stopped turn: the abort
+    // ends the wait, the host hears it on the signal, and the tool never
+    // runs, even if the answer then comes back yes.
+    posted.length = 0
+    let answer
+    let heardAbort = false
+    const hanging = setup({extraProviders: [notes], policy: {confirm: ({signal}) => new Promise((resolve) => {
+      answer = resolve
+      signal.addEventListener('abort', () => {
+        heardAbort = true
+      })
+    })}}, reply)
+    const stopped = await collect(hanging.session.send('post a note'), (event) => {
+      if (event.type === 'approval-request') {
+        hanging.session.abort()
+      }
+    })
+    answer(true)
+    await Promise.resolve()
+    expect(heardAbort).toBe(true)
+    expect(posted).toEqual([])
+    expect(ofType(stopped, 'tool-result').every((event) => !event.ok)).toBe(true)
   })
 
   it('stops mid-stream on abort: fewer words than the reply, an aborted error, and only the prompt kept', async () => {

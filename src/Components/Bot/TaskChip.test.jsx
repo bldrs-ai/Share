@@ -88,6 +88,47 @@ describe('TaskChip, while a task runs', () => {
 })
 
 
+describe('applyEvent: a call that waits for approval', () => {
+  const write = {type: 'tool-call', stepId: '1.0', callId: 'w', name: 'edit.delete', input: {refs: ['e1']}}
+  const ask = {type: 'approval-request', stepId: '1.0', callId: 'w', name: 'edit.delete', input: {refs: ['e1']}}
+  const denied = {type: 'tool-result', stepId: '1.0', callId: 'w', name: 'edit.delete', ok: false, undoable: false,
+    error: {code: 'denied', message: 'no'}}
+
+  it('turns the task into the question, and a denial after it says the user declined', () => {
+    const asking = fold([[write, T0], [ask, T0]])
+    expect(asking[0].tasks).toEqual([expect.objectContaining({line: 'Delete 1 element?', awaiting: true, running: true})])
+    const after = applyEvent(asking, denied, 'turn-1', 'OpenRouter', {now: at(3)})
+    expect(after[0].tasks[0]).toMatchObject({line: 'Declined: Delete 1 element?', awaiting: false, running: false, ok: false})
+  })
+
+  it('keeps the question when it arrives before its tool-call, which the tool can outrun', () => {
+    const early = fold([[ask, T0]])
+    expect(early[0].tasks).toEqual([expect.objectContaining({callId: 'w', line: 'Delete 1 element?', awaiting: true})])
+    const after = fold([[ask, T0], [write, at(1)]])
+    expect(after[0].tasks).toEqual([expect.objectContaining({line: 'Delete 1 element?', awaiting: true, startedAt: T0})])
+  })
+
+  it('a denial nobody was asked about says what it needed', () => {
+    const [chip] = fold([[write, T0], [denied, at(1)]])
+    expect(chip.tasks[0].line).toBe('Didn\'t run edit.delete: it needs your approval')
+  })
+
+  it('shows Approve and Decline on the waiting task, even behind a newer one, and reports the answer', () => {
+    const messages = fold([[write, T0], [ask, T0], [call('b'), at(1)]])
+    const onAnswer = jest.fn()
+    render(<TaskChip message={messages[0]} undoTop={null} undoPending={false} onUndo={jest.fn()} onAnswer={onAnswer}/>,
+      {wrapper: ThemeCtx})
+    const card = screen.getByRole('group', {name: 'Delete 1 element?'})
+    // No spinner on a call that is waiting for the user, only on the running one.
+    expect(screen.getAllByTestId('BotChat-TaskRunning')).toHaveLength(1)
+    fireEvent.click(within(card).getByRole('button', {name: 'Approve'}))
+    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({callId: 'w'}), true)
+    fireEvent.click(within(card).getByRole('button', {name: 'Decline'}))
+    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({callId: 'w'}), false)
+  })
+})
+
+
 describe('TaskChip', () => {
   const finished = (extra = {}) => ({
     ...fold([

@@ -54,6 +54,9 @@ export default function RefChip({refText, children}) {
   const rootElement = useStore((state) => state.rootElement)
   const isModelReady = useStore((state) => state.isModelReady)
   const modelPath = useStore((state) => state.modelPath)
+  // Edits change what resolves: a created element appears, a deleted one goes.
+  const editContext = useStore((state) => state.editContext)
+  const editLog = useStore((state) => state.editLog)
   const messageModel = useContext(RefChipModelContext)
   const isOtherModel = typeof messageModel === 'string' && messageModel !== (modelPath ? modelIdentity(modelPath) : null)
   // describeRef reads the store itself; these are its re-resolve triggers.
@@ -61,7 +64,7 @@ export default function RefChip({refText, children}) {
     {ok: false, reason: 'This element is in another model of this session. Open that model to jump to it.'} :
     describeRef(refText)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [refText, viewer, model, rootElement, isModelReady, isOtherModel])
+  [refText, viewer, model, rootElement, isModelReady, isOtherModel, editContext, editLog])
 
   const onClick = (event) => {
     // Let the browser's own handling of a link win for open-in-new-tab.
