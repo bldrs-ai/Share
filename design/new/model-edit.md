@@ -1295,6 +1295,10 @@ user's: the Edit menu undoes it, L3 saves it, and the precondition table
 | `edit.move` | `transform` | `refs`, `by: [x, y, z]` | the elements' refs |
 | `edit.duplicate` | `duplicate` | `refs`, `by?` | the copies' refs |
 | `edit.createBox` | `create` (extrusion) | `size`, `center`, `name?` | the box's ref |
+| `edit.createExtrusion` | `create` (extrusion) | `profile`, `height`, `base`, `direction?`, `rotation?`, `name?`, `ifcClass?`, `color?` | the solid's ref |
+
+`edit.createExtrusion` is `create-320`'s Tier 1 generator; its frame and
+schema are in [create-engine.md](create-engine.md) §"As built".
 
 - **Behind `?feature=edit`.** `assistHost.js` adds the provider only then,
   so without the flag the tools are not on the wire and cost a turn

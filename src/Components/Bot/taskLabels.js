@@ -21,7 +21,11 @@ const RUNNING_LABELS = {
   'edit.move': 'Moving…',
   'edit.duplicate': 'Copying…',
   'edit.createBox': 'Adding a box…',
+  'edit.createExtrusion': 'Adding a solid…',
 }
+
+/** The most of a model's name for a new element that a question shows. */
+const MAX_NAME_CHARS = 40
 
 
 /**
@@ -60,8 +64,36 @@ export function approvalQuestion(name, input) {
       const at = isTriple(args.center) ? ` at ${triple(args.center)}` : ''
       return `Add a${size} box${at}?`
     }
+    case 'edit.createExtrusion': {
+      // The name is the model's text: shown as it is, React escapes it, and
+      // the schema caps its length once the call runs.
+      const named = typeof args.name === 'string' && args.name ? ` "${args.name.slice(0, MAX_NAME_CHARS)}"` : ''
+      const tall = Number.isFinite(args.height) ? `, ${round(args.height)} high` : ''
+      const at = isTriple(args.base) ? ` at ${triple(args.base)}` : ''
+      return `Add ${profileWords(args.profile)}${named}${tall}${at}?`
+    }
     default:
       return `Run ${name}?`
+  }
+}
+
+
+/**
+ * @param {unknown} profile an `edit.createExtrusion` profile, unvalidated
+ * @return {string} the solid it makes, with an article
+ */
+function profileWords(profile) {
+  const shape = profile && typeof profile === 'object' ? profile : {}
+  const sized = (n) => (Number.isFinite(n) ? round(n) : '?')
+  switch (shape.type) {
+    case 'rectangle':
+      return `a ${sized(shape.xDim)} × ${sized(shape.yDim)} rectangular solid`
+    case 'circle':
+      return `a cylinder of radius ${sized(shape.radius)}`
+    case 'polygon':
+      return Array.isArray(shape.points) ? `a ${shape.points.length}-sided solid` : 'a solid'
+    default:
+      return 'a solid'
   }
 }
 

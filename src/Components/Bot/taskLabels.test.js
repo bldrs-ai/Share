@@ -16,6 +16,20 @@ describe('taskLabels', () => {
     expect(approvalQuestion('edit.createBox', {size: [1, 1, 2], center: [4, 5, 6]})).toBe('Add a 1 × 1 × 2 box at (4, 5, 6)?')
   })
 
+  it('says which solid an extrusion would add', () => {
+    const base = [4, 5, 6]
+    expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'circle', radius: 0.25}, height: 3, base, name: 'Column'}))
+      .toBe('Add a cylinder of radius 0.25 "Column", 3 high at (4, 5, 6)?')
+    expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'rectangle', xDim: 5, yDim: 0.2}, height: 2.7, base}))
+      .toBe('Add a 5 × 0.2 rectangular solid, 2.7 high at (4, 5, 6)?')
+    expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'polygon', points: [[0, 0], [1, 0], [0, 1]]}, height: 1}))
+      .toBe('Add a 3-sided solid, 1 high?')
+    // Unvalidated input: a long name is cut, a profile it cannot read is "a solid".
+    expect(approvalQuestion('edit.createExtrusion', {profile: 'round', name: 'n'.repeat(500)}))
+      .toBe(`Add a solid "${'n'.repeat(40)}"?`)
+    expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'rectangle'}})).toBe('Add a ? × ? rectangular solid?')
+  })
+
   it('still asks when the model\'s input is not the shape the tool wants', () => {
     expect(approvalQuestion('edit.move', {refs: 'e1', by: ['a', 1]})).toBe('Move 0 elements?')
     expect(approvalQuestion('edit.createBox', null)).toBe('Add a box?')

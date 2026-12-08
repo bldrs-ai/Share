@@ -49,6 +49,48 @@ with a reference) or **[I]** (inferred or recommended).
    Express ids are allocated only at export and never stored in the log. [I]
 
 
+## As built
+
+What has landed against the recommendation. The research below stays as
+written.
+
+### Tier 1: `edit.createExtrusion` (#2574)
+
+The backend's extrusion generator (`model/extrusionGeometry.js`, from
+`create-300` L2) is offered to the assistant as one tool in
+`src/tools/editTools.js`, beside `edit.createBox`. It builds a `create` op
+with the payload `{generator: 'extrusion', profile, depth, matrix, name,
+ifcClass?, color?}` and goes through `applyEdit`, so it gets the approval
+card, the log, undo and the saved log from `create-310` and `create-300`
+with no code of its own.
+
+- **Profile.** A rectangle (`xDim`, `yDim`), a circle (`radius`) or a
+  polygon (`points`, one outline, no holes). The tool's schema is one flat
+  object because Assist's validator has no `oneOf`; the tool copies only the
+  fields the profile's `type` reads into the op, and the generator's own
+  `extrusionError` is the check on the values.
+- **Frame.** The tool takes scene coordinates: `base` is where the
+  profile's origin lands and the sweep starts, `direction` (up when
+  omitted) is the sweep, and `rotation` turns the profile about it.
+  `Components/Edit/editActions.js#sceneExtrusionMatrix` turns that into the
+  payload's matrix: local Z is the direction, local X is the scene's X made
+  perpendicular to it (the scene's Z when the direction is the scene's X),
+  local Y is Z × X. For the default that is profile x along scene X and
+  profile y along scene −Z, a plan seen from above with north as −Z.
+- **Class.** `ifcClass` is checked as an IFC entity name and stored on the
+  element; the tree and Properties show it. Nothing checks it against a
+  schema's entity list, and no pset is written yet.
+- **Not built:** holes in a profile, the `IfcProfileDef` kinds beyond these
+  three (I, L, T shapes), psets, and IFC export (Part B).
+
+### Tier 2: OpenSCAD
+
+Not built. Which WASM build to ship is an open owner decision: the official
+builds are not on npm, and the npm packages are repackagings by individual
+publishers (one of them is GPL-2.0-only, which Share's AGPL-3.0 cannot
+take).
+
+
 ## Part A: CADAM
 
 ### A1. License [V]

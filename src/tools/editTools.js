@@ -4,9 +4,11 @@ import {
   dropDeadSelection,
   editFailure,
   sceneBoxShape,
+  sceneExtrusionMatrix,
   sceneMoveMatrix,
 } from '../Components/Edit/editActions'
 import {appliedOps} from '../session/edit/editLog'
+import {MAX_POLYGON_POINTS, extrusionError} from '../model/extrusionGeometry'
 import {EditLayer, EditOpKind, makeEditOp} from '../session/edit/editOps'
 import useStore from '../store/useStore'
 import {assertResolved, resolveRefs} from './refs'
@@ -15,7 +17,9 @@ import {asViewTool} from './viewTools'
 
 /**
  * The assistant's write tools (create-310, #1919; design/new/model-edit.md
- * §6g): delete, move, duplicate and add a box.
+ * §6g): delete, move, duplicate and add a box; and create-320's first
+ * generator (#2574, design/new/create-engine.md Tier 1): add an extruded
+ * solid.
  *
  * **The agent writes ops, never scene code.** Each tool builds one
  * create-300 op and hands it to the store's `applyEdit`, the door the Edit
@@ -58,6 +62,42 @@ const VECTOR_SCHEMA = {
 const COORDINATES = 'Scene coordinates and units, as view.focus and model.measure report them; Y is up.'
 
 const MAX_NAME_CHARS = 120
+
+/**
+ * A length. The validator (assist/schema.ts) has no exclusive minimum, so
+ * zero passes here and the generator's own check refuses it.
+ */
+const LENGTH = {type: 'number', minimum: 0}
+
+/**
+ * The extrusion generator's three profiles (model/extrusionGeometry.js) as
+ * one flat object, because the validator has no `oneOf`: `type` picks which
+ * of the other fields are read, and {@link profileOf} drops the rest.
+ */
+const PROFILE_SCHEMA = {
+  type: 'object',
+  properties: {
+    type: {type: 'string', enum: ['rectangle', 'circle', 'polygon']},
+    xDim: LENGTH,
+    yDim: LENGTH,
+    radius: LENGTH,
+    points: {
+      type: 'array',
+      items: {type: 'array', items: {type: 'number'}, minItems: 2, maxItems: 2},
+      minItems: 3,
+      maxItems: MAX_POLYGON_POINTS,
+    },
+  },
+  required: ['type'],
+  additionalProperties: false,
+}
+
+/** An IFC entity name, as the Properties panel shows it for the element. */
+const IFC_CLASS = /^Ifc[A-Za-z0-9]{1,60}$/
+
+const MAX_IFC_CLASS_CHARS = 64
+
+const UP = Object.freeze([0, 1, 0])
 
 
 /**
@@ -124,6 +164,37 @@ export function createEditToolProvider() {
       },
       annotations: {mutatesDocument: true},
       run: asViewTool('edit.createBox', createBox),
+    },
+    {
+      name: 'edit.createExtrusion',
+      description:
+        'Add a solid: a flat `profile` swept `height` along `direction`. Use it for slabs, walls, ' +
+        'columns, beams and any prism. The profile is a rectangle ({type, xDim, yDim}, centred on ' +
+        '`base`), a circle ({type, radius}, centred on `base`) or a polygon ({type, points: [[x, y], ' +
+        '...]}, one closed outline without holes, relative to `base`). `base` is where the profile\'s ' +
+        'origin sits and the sweep starts. `direction` defaults to up, [0, 1, 0]; then profile x runs ' +
+        'along scene X and profile y along scene -Z. For another direction, profile x is scene X made ' +
+        'perpendicular to it and profile y is direction × x. `rotation` turns the profile about the ' +
+        'direction, in degrees. `ifcClass` is the IFC entity it is (IfcWall, IfcSlab, IfcColumn, ' +
+        '...; IfcBuildingElementProxy when omitted). `color` is [r, g, b, a], each 0 to 1. ' +
+        `${COORDINATES} Returns the new element's ref. The user is asked to approve first.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          profile: PROFILE_SCHEMA,
+          height: LENGTH,
+          base: VECTOR_SCHEMA,
+          direction: VECTOR_SCHEMA,
+          rotation: {type: 'number'},
+          name: {type: 'string', minLength: 1, maxLength: MAX_NAME_CHARS},
+          ifcClass: {type: 'string', minLength: 1, maxLength: MAX_IFC_CLASS_CHARS},
+          color: {type: 'array', items: {type: 'number', minimum: 0, maximum: 1}, minItems: 4, maxItems: 4},
+        },
+        required: ['profile', 'height', 'base'],
+        additionalProperties: false,
+      },
+      annotations: {mutatesDocument: true},
+      run: asViewTool('edit.createExtrusion', createExtrusion),
     },
   ]
   return {id: 'edit', tools: () => tools}
@@ -305,4 +376,61 @@ function createBox({size, center, name}) {
   const undo = apply(state, op)
   const [ref] = op.targets
   return {content: {ref}, echo: `Added ${name ?? 'a box'}`, refs: [ref], undo}
+}
+
+
+/**
+ * @param {object} profile the tool's flat profile object
+ * @return {object} the generator's profile: only the fields its `type` reads,
+ *   so what the op records is the shape and nothing the model sent beside it
+ */
+function profileOf(profile) {
+  switch (profile.type) {
+    case 'rectangle':
+      return {type: profile.type, xDim: profile.xDim, yDim: profile.yDim}
+    case 'circle':
+      return {type: profile.type, radius: profile.radius}
+    default:
+      return {type: profile.type, points: profile.points}
+  }
+}
+
+
+/**
+ * @param {object} input `{profile, height, base, direction?, rotation?,
+ *   name?, ifcClass?, color?}`
+ * @return {object} ToolResult
+ */
+function createExtrusion({profile: asked, height, base, direction = UP, rotation = 0, name, ifcClass, color}) {
+  const state = editState()
+  const profile = profileOf(asked)
+  // The generator's own check, so a shape it would refuse (a polygon with
+  // no area) is told to the model in its words before an op is made.
+  const shapeError = extrusionError({profile, depth: height})
+  if (shapeError) {
+    throw new ToolError('rejected', `${shapeError}. Nothing was changed.`)
+  }
+  if (direction.every((part) => part === 0)) {
+    throw new ToolError('rejected', 'direction cannot be [0, 0, 0]. Nothing was changed.')
+  }
+  if (ifcClass !== undefined && !IFC_CLASS.test(ifcClass)) {
+    throw new ToolError('rejected', 'ifcClass is an IFC entity name, like IfcWall. Nothing was changed.')
+  }
+  const payload = {
+    generator: 'extrusion',
+    profile,
+    depth: height,
+    matrix: sceneExtrusionMatrix(state.model, base, direction, rotation),
+    name: name ?? 'Extrusion',
+  }
+  if (ifcClass !== undefined) {
+    payload.ifcClass = ifcClass
+  }
+  if (color !== undefined) {
+    payload.color = color
+  }
+  const op = makeEditOp({kind: EditOpKind.CREATE, layer: EditLayer.DOCUMENT, payload})
+  const undo = apply(state, op)
+  const [ref] = op.targets
+  return {content: {ref}, echo: `Added ${name ?? 'an extrusion'}`, refs: [ref], undo}
 }
