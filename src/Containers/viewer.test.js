@@ -235,6 +235,53 @@ describe('Containers/viewer', () => {
       expect(canvas.removeEventListener).toHaveBeenCalledWith('mouseleave', leave)
     })
 
+    it('ignores a mouseup whose target is not the canvas (#2425)', () => {
+      let frameHook = null
+      jest.spyOn(ThreeContext.prototype, 'onFrame').mockImplementation((fn) => {
+        frameHook = fn
+        return jest.fn()
+      })
+      const canvas = {setAttribute: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn()}
+      jest.spyOn(ThreeContext.prototype, 'getDomElement').mockReturnValue(canvas)
+      const viewer = initViewer('/share/v/p')
+      viewer.context.getNormalizedMousePosition = () => ({x: 0, y: 0})
+      viewer.highlightIfcItem = jest.fn()
+      const up = windowAddSpy.mock.calls.filter(([n]) => n === 'mouseup').pop()[1]
+      // The first click of the page, on a button drawn over the canvas.
+      up({target: {}})
+      frameHook()
+      expect(viewer.highlightIfcItem).not.toHaveBeenCalled()
+      // Let go over the canvas itself, it picks.
+      up({target: canvas})
+      frameHook()
+      expect(viewer.highlightIfcItem).toHaveBeenCalledTimes(1)
+      disposeViewer()
+    })
+
+    it('ignores a move whose target is not the canvas (#2425)', () => {
+      let frameHook = null
+      jest.spyOn(ThreeContext.prototype, 'onFrame').mockImplementation((fn) => {
+        frameHook = fn
+        return jest.fn()
+      })
+      const canvas = {setAttribute: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn()}
+      jest.spyOn(ThreeContext.prototype, 'getDomElement').mockReturnValue(canvas)
+      const viewer = initViewer('/share/v/p')
+      // The canvas pointer's start value: its centre.
+      viewer.context.getNormalizedMousePosition = () => ({x: 0, y: 0})
+      viewer.highlightIfcItem = jest.fn()
+      const move = windowAddSpy.mock.calls.filter(([n]) => n === 'mousemove').pop()[1]
+      // The first move of the page, onto a button drawn over the canvas.
+      move({target: {}, clientX: 10, clientY: 10, timeStamp: 1})
+      frameHook()
+      expect(viewer.highlightIfcItem).not.toHaveBeenCalled()
+      // The same move over the canvas itself picks.
+      move({target: canvas, clientX: 10, clientY: 10, timeStamp: 2})
+      frameHook()
+      expect(viewer.highlightIfcItem).toHaveBeenCalledTimes(1)
+      disposeViewer()
+    })
+
     it('with disableFrameHover, hover-picks in the mousemove on the timer scheduler, as #2127 shipped', () => {
       // Fake timers fake `performance.now` too, so the interval is the
       // test's to step through.

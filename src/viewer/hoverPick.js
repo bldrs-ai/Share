@@ -43,6 +43,11 @@
  *    UI being pointed at (Share#2544). `Containers/viewer.js` calls
  *    `onLeave` on the canvas's mouseleave, which drops a pick still pending
  *    for that position, and takes the hover off (`ShareViewer#clearHover`).
+ *    And only a move or mouseup whose target is the canvas marks the
+ *    pointer at all (`Containers/viewer.js`): before the pointer has been
+ *    over the canvas its position there is the start value, the centre, and
+ *    the first move onto a bar button, or click on one, picked mid-screen
+ *    (Share#2425).
  *  - **Less often when picks are dear.** The interval after a pick is
  *    `COST_FACTOR` times the median of the last `COST_SAMPLES` picks' cost
  *    (capped at `MAX_INTERVAL_MS`), so hover's own synchronous work takes at

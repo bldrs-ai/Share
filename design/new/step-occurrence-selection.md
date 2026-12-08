@@ -229,10 +229,28 @@ a body row in the shell2 path dropdown and in the old NavTree, opens the
 written link cold, clicks the part's row again (all three bodies), and picks
 the body, on desktop and phone.
 
-**Follow-up (conway).** The engine should push no segment for the complex
-relationship, as for a plain SRR, so the two walks agree and the fallback goes
-idle. Until an engine with that fix is pinned and the GLB schema bumped,
-artifacts keep the drifted paths, so the fallback stays.
+**A body selected inside its isolated part keeps its colour.** Isolating
+the selection takes the selection's colour off, since the whole isolated set
+would otherwise be one block of it, and keeps it off while the selection is
+still the isolated one (`IfcIsolator#isSelectionPaintSuppressed`, Share#1806).
+The isolator used to assume that whatever it isolated *was* the selection. A
+link breaks that: pick a pin inside an isolated connector and the link says
+`#sel:` the pin and `#d:iso=` the connector, and the one restore step applies
+the selection first and the isolation after it, so the isolation dropped the
+pin's colour and then held it off. Live, the pick comes after the isolation
+and paints; cold, nothing was selected on screen. The isolator now takes the
+colour off only when the selection covers everything isolated
+(`_selectionCoversIsolated_`: by instance for occurrences, by id otherwise),
+which is what the live Isolate does and what a link to an isolated selection
+restores. A selection that is a part of the isolated set, or outside it,
+keeps its paint. This is the isolator's rule, not STEP's: IFC's by-id branch
+reads the same test. `navTreeSolidRow.spec.ts` picks a body inside its
+isolated part and opens the link cold; `IfcIsolator.test.js` has both cases.
+
+**Follow-up (conway).** conway#851. The engine should push no segment for
+the complex relationship, as for a plain SRR, so the two walks agree and the
+fallback goes idle. Until an engine with that fix is pinned and the GLB
+schema bumped, artifacts keep the drifted paths, so the fallback stays.
 
 ### The id-space mismatch (why scalar `expressID` can't join the two sides)
 

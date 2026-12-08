@@ -6,7 +6,8 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../tests/e2e/util
 
 /**
  * Share#2544, item 2: the hover comes off when the pointer leaves the canvas
- * (viewer/hoverPick.js, "Off when the pointer leaves the canvas").
+ * (viewer/hoverPick.js, "Off when the pointer leaves the canvas"), and a
+ * move over a control on top of the canvas picks nothing (Share#2425).
  *
  * The ray is cast from the pointer's last position over the canvas, and the
  * new shell's bars and path dropdown sit over it. So a pointer that crossed
@@ -55,6 +56,31 @@ describeMobileAndDesktop('Hover is taken off when the pointer leaves the canvas 
     const row = page.getByTestId('PathDropdown').locator('[data-testid="NavTreeNode"]').last()
     await row.hover()
     // Settled: nothing re-picks the stale position while the pointer is on the UI.
+    await page.waitForTimeout(SETTLE_MS)
+    expect(await hoveredInstances(page)).toEqual([])
+  })
+
+  // Share#2425: before the pointer has been over the canvas, its canvas
+  // position is the start value, the canvas's centre, where this board
+  // sits. The first move onto a control drawn over the canvas then picked
+  // there and tinted the model as hovered.
+  test('a pointer that has only been on a control over the canvas hovers nothing', async ({page}) => {
+    test.setTimeout(READY_TIMEOUT_MS * 2)
+    await homepageSetup(page)
+    await setIsReturningUser(page.context())
+    await setupVirtualPathIntercept(page, MODEL, '')
+    await openLinkCold(page, MODEL)
+    await waitForModelReady(page, READY_TIMEOUT_MS)
+
+    const control = page.getByTestId('control-button-residency')
+    await control.hover()
+    await page.waitForTimeout(SETTLE_MS)
+    expect(await hoveredInstances(page)).toEqual([])
+
+    // Nor does a click on it: the mouseup that catches a hover up after a
+    // drag is the window's, and one let go on a control is not over the model.
+    await control.click()
+    await page.keyboard.press('Escape')
     await page.waitForTimeout(SETTLE_MS)
     expect(await hoveredInstances(page)).toEqual([])
   })

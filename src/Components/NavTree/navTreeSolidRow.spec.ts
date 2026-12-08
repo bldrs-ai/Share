@@ -76,6 +76,45 @@ describeMobileAndDesktop('STEP body rows select their body (#2544)', (ff) => {
   })
 
 
+  // The owner's check of the fix: a connector isolated, one of its pins
+  // picked, and the link pasted into a new tab showed the connector with no
+  // pin selected. The isolation is applied after the selection when a link
+  // opens, and it dropped the selection's paint as if the pin were what was
+  // isolated (IfcIsolator#_selectionCoversIsolated_).
+  test('a body picked inside its isolated part is still selected from the link cold', async ({page}) => {
+    test.setTimeout(TEST_TIMEOUT_MS)
+    await openLinkCold(page, `${MODEL}/${ROOT_ID}/${J1}${SHELL2}`)
+    await waitForModelReady(page, READY_TIMEOUT_MS)
+    const part = await instancesOfPart(page, J1)
+    const body = await instancesOfBody(page, J1, BODY_2)
+    await expectScene(page, part)
+
+    await page.getByTestId('SelectionChip-Button').click()
+    await page.getByRole('menu', {name: 'The selection'}).getByRole('menuitemcheckbox', {name: /Isolate/}).click()
+    await page.keyboard.press('Escape')
+    // Isolated, the part shows its own colours: the selection is unpainted.
+    await expect.poll(() => paintedInstances(page)).toBe(0)
+
+    const point = await screenPointOf(page, body[0])
+    if (ff.isMobile) {
+      await page.touchscreen.tap(point.x, point.y)
+      await page.touchscreen.tap(point.x, point.y)
+    } else {
+      await page.mouse.dblclick(point.x, point.y)
+    }
+    await expectBodySelected(page, body)
+    expect(new URL(page.url()).hash).toContain(`iso=o${J1}`)
+
+    // The link, cold: the part still isolated, and the body selected in it.
+    await openLinkCold(page, page.url())
+    await waitForModelReady(page, READY_TIMEOUT_MS)
+    await expect.poll(() => page.evaluate(() =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      Boolean((window as any).useStore.getState().isTempIsolationModeOn))).toBe(true)
+    await expectBodySelected(page, body)
+  })
+
+
   test('in the old shell\'s NavTree, and a pick of the body agrees with its row', async ({page}) => {
     test.setTimeout(TEST_TIMEOUT_MS)
     await openLinkCold(page, `${MODEL}/${ROOT_ID}/${J1}`)
@@ -89,23 +128,32 @@ describeMobileAndDesktop('STEP body rows select their body (#2544)', (ff) => {
     await expectBodySelected(page, body)
     await expect(row).toHaveAttribute('data-is-selected', 'true')
 
-    // On a phone the Nav drawer covers the lower canvas, where the board sits,
-    // so a pick there lands on the drawer. The pick's path is unit-tested in
-    // occurrencePaths.test.js; the row legs above ran on the phone.
-    if (ff.isMobile) {
-      return
-    }
     // A pick of the same body, from the part's selection: the geometry's path
     // is trimmed to the part and the body found below it, and the selection
     // carries the row's path, so the row highlights and the link is the row's.
     await panel.locator(`[data-testid="NavTreeNode"][data-occurrence-path="${J1}"]`)
       .getByTestId('NavTreeNodeLabel').click()
     await expectScene(page, await instancesOfPart(page, J1))
+    // On a phone the Nav drawer covers the lower canvas, where the board
+    // sits, so a tap there would land on the drawer: close it for the pick
+    // and open it again to read the row.
+    if (ff.isMobile) {
+      await page.getByTestId('control-button-navigation').click()
+      await expect(panel).toBeHidden()
+    }
     const point = await screenPointOf(page, body[0])
-    await page.mouse.dblclick(point.x, point.y)
+    if (ff.isMobile) {
+      await page.touchscreen.tap(point.x, point.y)
+      await page.touchscreen.tap(point.x, point.y)
+    } else {
+      await page.mouse.dblclick(point.x, point.y)
+    }
     await expectBodySelected(page, body)
-    await expect(row).toHaveAttribute('data-is-selected', 'true')
     expect(new URL(page.url()).pathname).toBe(`${MODEL}/${ROOT_ID}/${J1}/${BODY_2}`)
+    if (ff.isMobile) {
+      await page.getByTestId('control-button-navigation').click()
+    }
+    await expect(row).toHaveAttribute('data-is-selected', 'true')
   })
 })
 

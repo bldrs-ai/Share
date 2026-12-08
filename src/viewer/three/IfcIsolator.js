@@ -215,6 +215,8 @@ export default class IfcIsolator {
   // paint (batched path), so it stays dropped until the selection changes
   // (`isSelectionPaintSuppressed`).
   _isolatedSelection = null
+  // Set while `isolateSelectedElements` runs (`_selectionCoversIsolated_`).
+  _isIsolatingSelection = false
   tempIsolationModeOn = false
   revealHiddenElementsMode = false
   hiddenMaterial = null
@@ -1202,9 +1204,20 @@ export default class IfcIsolator {
       // `selectedElements` / `selectedInstanceIds`), and `resetTempIsolation`
       // repaints from it via `_rebuildSelectionVisualFromStore`, so a click
       // made while isolated still highlights normally.
-      this._clearSelectionVisualOnly()
+      //
+      // Only when the selection IS what is isolated, though. A link can
+      // carry an isolation and a selection inside it (a connector isolated,
+      // one of its pins selected), and the restore applies the isolation
+      // after the selection is in the store: dropping the paint then, and
+      // holding it dropped (`isSelectionPaintSuppressed`), opened the link
+      // with nothing selected on screen while the path named the pin
+      // (Share#2544).
+      const isSelectionIsolated = this._selectionCoversIsolated_(includedIds, isolatedInstances)
+      if (isSelectionIsolated) {
+        this._clearSelectionVisualOnly()
+      }
       if (this.tempIsolationModeOn) {
-        this._isolatedSelection = this.statePort.get().selectedElements ?? null
+        this._isolatedSelection = isSelectionIsolated ? (this.statePort.get().selectedElements ?? null) : null
       }
       this._applyBatchedVisibility(isolatedInstances ? {isolatedInstances} : {isolatedIds: includedIds})
       // No subset Mesh exists to outline. Point the effect at the batch meshes
@@ -2022,6 +2035,44 @@ export default class IfcIsolator {
   }
 
   /**
+   * Whether the selection holds everything an isolation is about to show, so
+   * painting it would tint the whole isolated view (Share#1806). True for
+   * the live Isolate, which isolates the selection (`isolateSelectedElements`
+   * says so). False for a selection that is only part of what is isolated,
+   * or apart from it, which keeps its paint (`initTemporaryIsolationSubset`).
+   * The comparison is for the other callers, which isolate what a link, a
+   * kept model's state or the assistant names.
+   *
+   * By instance where the isolation is by instance (STEP occurrences: a
+   * whole product is isolated as its rows, so ids wouldn't compare), by
+   * element id otherwise. With nothing selected yet (a restore that isolates
+   * before it selects) there is no paint to drop, and the answer is false.
+   *
+   * @param {Array<number>|null} includedIds the isolated element ids
+   * @param {Set<number>|null} isolatedInstances or the isolated instances
+   * @return {boolean}
+   * @private
+   */
+  _selectionCoversIsolated_(includedIds, isolatedInstances) {
+    if (this._isIsolatingSelection) {
+      return true
+    }
+    if (isolatedInstances) {
+      const selected = new Set()
+      for (const occurrence of this.splitProductOccurrences(this._selectionOccurrences())) {
+        for (const id of this._occurrenceInstanceIds(occurrence)) {
+          selected.add(id)
+        }
+      }
+      return selected.size > 0 && [...isolatedInstances].every((id) => selected.has(id))
+    }
+    const selected = new Set((this.statePort.get().selectedElements ?? []).map(Number))
+    const isolated = includedIds ?? []
+    return selected.size > 0 && isolated.length > 0 && isolated.every((id) => selected.has(Number(id)))
+  }
+
+
+  /**
    * Whether the viewer should leave the selection unpainted: isolating (on
    * the batched path) drops the selection's cyan so the isolated parts show
    * their own colours (Share#1806), and that holds until the selection
@@ -2088,12 +2139,19 @@ export default class IfcIsolator {
     // STEP: isolate the selected occurrences' own instances. Their tree ids
     // own no geometry, so isolating them by id showed nothing at all. A whole
     // product is isolated as its rows, as it is hidden (`hideSelectedElements`).
-    const occurrences = this.splitProductOccurrences(this._selectionOccurrences())
-    if (occurrences.length > 0) {
-      this.isolateOccurrences(occurrences)
-      return
+    // What is isolated here is the selection, by construction: said outright
+    // rather than left to `_selectionCoversIsolated_` to work out.
+    this._isIsolatingSelection = true
+    try {
+      const occurrences = this.splitProductOccurrences(this._selectionOccurrences())
+      if (occurrences.length > 0) {
+        this.isolateOccurrences(occurrences)
+        return
+      }
+      this.isolateElementsById(this.viewer.getSelectedIds())
+    } finally {
+      this._isIsolatingSelection = false
     }
-    this.isolateElementsById(this.viewer.getSelectedIds())
   }
 
 
