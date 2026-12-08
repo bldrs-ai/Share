@@ -161,3 +161,29 @@ export function withBvhPrototypes(raycast, fn) {
     BatchedMesh.prototype.disposeBoundsTree = original.disposeBoundsTree
   }
 }
+
+
+/** GlobalIds of {@link decoratedIfcTree}'s nodes. */
+export const IFC_TREE_GLOBAL_IDS = Object.freeze({
+  project: '0aaaaaaaaaaaaaaaaaaaaa',
+  storey: '0bbbbbbbbbbbbbbbbbbbbb',
+  wall: '3hm2qpxcLC2QR6PjoCX$Ma',
+  door: '1Bd8Kc$Pr2ExS0vV8q9Zz0',
+  window: '2ccccccccccccccccccccc',
+})
+
+
+/**
+ * A spatial tree for {@link decoratedIfcModel}: a project and a storey with
+ * no geometry (express ids 1 and 900, the largest) over its three elements
+ * (100 the wall, 200 the door, 300 the glazed window).
+ *
+ * @return {object} the tree's root
+ */
+export function decoratedIfcTree() {
+  const node = (expressID, globalId, children = []) => ({expressID, GlobalId: {value: globalId}, children})
+  const ids = IFC_TREE_GLOBAL_IDS
+  return node(1, ids.project, [
+    node(900, ids.storey, [node(100, ids.wall), node(200, ids.door), node(300, ids.window)]),
+  ])
+}

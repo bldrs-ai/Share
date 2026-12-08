@@ -1,5 +1,7 @@
 import {ElementStatus, makeBatchedEditBackend} from '../../model/batchedEditBackend'
 import {RefStatus, ifcGlobalIdIndex, makeEditRefResolver} from './editApply'
+import {globalIdRef} from './editRefs'
+import {isGlobalId} from './globalId'
 
 
 /**
@@ -40,7 +42,11 @@ import {RefStatus, ifcGlobalIdIndex, makeEditRefResolver} from './editApply'
  * @param {object|null} [options.spatialTree] the model's spatial tree
  *   root, with `GlobalId: {value}` on its nodes; without one no source
  *   element resolves
- * @return {object} `{backend, resolver}` (editApply.js)
+ * @return {object} `{backend, resolver, refOf}`: the pair editApply.js
+ *   takes, and `refOf(elementId)`, the other direction, for a caller that
+ *   holds an element id (a pick, the selection) and needs the ref an op
+ *   names it by; null when the element has none (no GlobalId, a
+ *   malformed one, or one another element shares)
  */
 export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
   const backend = makeBatchedEditBackend(model, {firstFreeElementId: firstFreeIdAfter(spatialTree)})
@@ -74,7 +80,53 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
       }
     },
   })
-  return {backend, resolver}
+
+  // expressID → GlobalId over the tree, built at the first ask: only a
+  // session that edits pays for the walk. An element whose GlobalId another
+  // shares has no entry: the resolver answers unknown for that id (it names
+  // neither), so a ref built from it could only be refused.
+  let globalIdByExpressId = null
+  const refOf = (elementId) => {
+    const created = backend.createdElement(elementId)
+    if (created) {
+      return created.ref
+    }
+    if (globalIdByExpressId === null) {
+      globalIdByExpressId = new Map()
+      const holders = new Map()
+      forEachNode(spatialTree, (node) => {
+        const globalId = node.GlobalId?.value
+        if (isGlobalId(globalId) && Number.isInteger(node.expressID)) {
+          globalIdByExpressId.set(node.expressID, globalId)
+          holders.set(globalId, (holders.get(globalId) ?? new Set()).add(node.expressID))
+        }
+      })
+      for (const [expressID, globalId] of [...globalIdByExpressId]) {
+        if (holders.get(globalId).size > 1) {
+          globalIdByExpressId.delete(expressID)
+        }
+      }
+    }
+    const globalId = globalIdByExpressId.get(elementId)
+    return globalId === undefined ? null : globalIdRef(globalId)
+  }
+  return {backend, resolver, refOf}
+}
+
+
+/**
+ * @param {object|null} root a spatial tree
+ * @param {function(object): void} visit called with every node
+ */
+function forEachNode(root, visit) {
+  const stack = root ? [root] : []
+  while (stack.length > 0) {
+    const node = stack.pop()
+    visit(node)
+    for (const child of node.children ?? []) {
+      stack.push(child)
+    }
+  }
 }
 
 
@@ -88,15 +140,10 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
  */
 function firstFreeIdAfter(root) {
   let max = -1
-  const stack = root ? [root] : []
-  while (stack.length > 0) {
-    const node = stack.pop()
+  forEachNode(root, (node) => {
     if (Number.isInteger(node.expressID) && node.expressID > max) {
       max = node.expressID
     }
-    for (const child of node.children ?? []) {
-      stack.push(child)
-    }
-  }
+  })
   return max + 1
 }
