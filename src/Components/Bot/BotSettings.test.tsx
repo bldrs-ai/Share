@@ -5,12 +5,79 @@ import BotSettings, {
 } from './BotSettings'
 
 
+// Made up, in OpenRouter's shape (sk-or-v1- and 64 characters), and built
+// here rather than written out: a literal shaped like a real key is refused
+// by GitHub's push protection.
+const MIDDLE_CHARS = 56
+const FAKE_KEY = `sk-or-v1-657b${'x'.repeat(MIDDLE_CHARS)}9231`
+
+
 describe('BotSettings', () => {
-  it('renders the current API key value', () => {
-    render(<BotSettings apiKey='existing-key' onApiKeyChange={jest.fn()} onClose={jest.fn()}/>)
+  // #2549: a saved key is shown as its mask; the key itself is not in the page.
+  it('shows a saved key as its mask, with the key nowhere in the DOM', () => {
+    const key = FAKE_KEY
+    const {container} = render(<BotSettings apiKey={key} onApiKeyChange={jest.fn()} onClose={jest.fn()}/>)
 
     const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
-    expect(input.value).toBe('existing-key')
+    expect(input.value).toBe('sk-or-v1-657b***********9231')
+    expect(container.innerHTML).not.toContain(key)
+    expect(container.innerHTML).not.toContain('e6f708192a3b4c5d6e7f8')
+    expect(input).toHaveAttribute('autocomplete', 'off')
+  })
+
+  it('focus starts a new key from empty; leaving it untouched brings the mask back and keeps the key', () => {
+    const handleChange = jest.fn()
+    render(<BotSettings apiKey='sk-or-v1-abcdefghijklmnop' onApiKeyChange={handleChange} onClose={jest.fn()}/>)
+    const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
+    const mask = input.value
+
+    fireEvent.focus(input)
+    expect(input.value).toBe('')
+    fireEvent.blur(input)
+    expect(input.value).toBe(mask)
+    fireEvent.click(screen.getByTestId('BotSettings-OkButton'))
+    expect(handleChange).not.toHaveBeenCalled()
+  })
+
+  it('a key that was typed survives the blur a click on OK causes, and is applied', () => {
+    const handleChange = jest.fn()
+    render(<BotSettings apiKey='sk-or-v1-abcdefghijklmnop' onApiKeyChange={handleChange} onClose={jest.fn()}/>)
+    const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, {target: {value: 'sk-or-v1-new'}})
+    fireEvent.blur(input)
+    expect(input.value).toBe('sk-or-v1-new')
+    expect(input.type).toBe('password')
+    fireEvent.click(screen.getByTestId('BotSettings-OkButton'))
+    expect(handleChange).toHaveBeenCalledWith('sk-or-v1-new')
+  })
+
+  it('emptying the field and confirming forgets the key, even through the blur', () => {
+    const handleChange = jest.fn()
+    render(<BotSettings apiKey='sk-or-v1-abcdefghijklmnop' onApiKeyChange={handleChange} onClose={jest.fn()}/>)
+    const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, {target: {value: 'x'}})
+    fireEvent.change(input, {target: {value: ''}})
+    fireEvent.blur(input)
+    expect(input.value).toBe('')
+    fireEvent.click(screen.getByTestId('BotSettings-OkButton'))
+    expect(handleChange).toHaveBeenCalledWith('')
+  })
+
+  it('Forget removes a saved key at once, and only shows while one is saved', () => {
+    const handleChange = jest.fn()
+    const {rerender} = render(<BotSettings apiKey='sk-or-v1-abcdefghijklmnop' onApiKeyChange={handleChange} onClose={jest.fn()}/>)
+    fireEvent.click(screen.getByTestId('BotSettings-ForgetKeyButton'))
+    expect(handleChange).toHaveBeenCalledWith('')
+    rerender(<BotSettings apiKey='' onApiKeyChange={handleChange} onClose={jest.fn()}/>)
+    expect((screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByTestId('BotSettings-ForgetKeyButton')).toBeNull()
+  })
+
+  it('says the key is kept in this browser until forgotten', () => {
+    render(<BotSettings apiKey='' onApiKeyChange={jest.fn()} onClose={jest.fn()}/>)
+    expect(screen.getByText(/kept in this browser until you forget it/)).toBeInTheDocument()
   })
 
   // A key is optional now (#1932): clearing it and saving is how a user goes
@@ -243,6 +310,17 @@ describe('BotSettings hosted by the new shell', () => {
     renderHosted({apiKey: 'sk-or-own'})
     expect(screen.getByTestId('BotSettings-ModelByokNote')).toHaveTextContent('Your key answers with')
     expect(screen.queryByRole('checkbox', {name: 'Free models (experimental)'})).toBeNull()
+  })
+
+  it('shows a saved key masked, not in the DOM, with Forget beside it', () => {
+    const key = FAKE_KEY
+    const {onApiKeyChange} = renderHosted({apiKey: key})
+    const input = screen.getByTestId('BotSettings-ApiKeyInput') as HTMLInputElement
+    expect(input.value).toBe('sk-or-v1-657b***********9231')
+    expect(screen.getByTestId('BotSettings').innerHTML).not.toContain(key)
+    expect(HOSTED_TEXT.keyHelp).toBe('Optional. Kept in this browser until you forget it.')
+    fireEvent.click(screen.getByRole('button', {name: HOSTED_TEXT.keyForget}))
+    expect(onApiKeyChange).toHaveBeenCalledWith('')
   })
 
   it('applies the switch and the trimmed key on OK', () => {

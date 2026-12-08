@@ -1,5 +1,5 @@
 import {v4 as uuid} from 'uuid'
-import {createMemoryConversationStore, createSessionKeyStore} from '../../assist'
+import {createDeviceKeyStore, createMemoryConversationStore} from '../../assist'
 import {AI_TIERS} from '../../quota/aiCredits'
 import {METER_TOKEN_KEY, forgetMeterLink} from '../../quota/meterToken'
 import {resetAssistDrafts} from './assistDraft'
@@ -13,8 +13,11 @@ import {assistModelChoice, hostedModelFor} from './assistModelChoice'
  * the component would be lost the moment the user looks at the tree to check
  * what the assistant did. Here it survives until the page reloads.
  *
- * - The key: Assist's session key store, memory only (#1675). #1930 swaps in
- *   one that can remember a key on the device.
+ * - The key: Assist's device key store (assist/deviceKeyStore.ts). Since
+ *   2026-12-08 a key the user enters is remembered on this device until they
+ *   Forget it, so it survives a reload and is the one exception to "until the
+ *   page reloads". Signing out does not forget it: a key is entered without
+ *   an account.
  * - The conversation: Assist's in-memory store. Keeping it on the device is
  *   #1662, and conversations that belong to a session are the session store
  *   (workspace-sessions.md §7); until then the page has one conversation.
@@ -25,7 +28,7 @@ import {assistModelChoice, hostedModelFor} from './assistModelChoice'
  * device (assistLog.js, driven by assistForward.js), so a reload restores
  * them and a paused turn is sent once its credits are back.
  */
-export const assistKeyStore = createSessionKeyStore()
+export const assistKeyStore = createDeviceKeyStore()
 export const assistConversationStore = createMemoryConversationStore()
 
 
