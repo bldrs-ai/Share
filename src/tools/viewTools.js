@@ -10,6 +10,7 @@ import {
   findRootLevelProductNode,
   findSoleRootNode,
   occurrenceElementPathIds,
+  occurrenceKey,
   rootLevelInstancesOfProduct,
   selectedOccurrences,
 } from '../utils/occurrencePaths'
@@ -637,6 +638,9 @@ function captureSelection(state) {
     instances: [...(state.selectedInstanceIds ?? [])],
     occurrencePath: state.selectedOccurrencePath ?? null,
     solid: state.selectedSolidExpressId ?? null,
+    // A multi-selection's own STEP occurrences (#2531), which the funnel
+    // clears unless it is handed them back.
+    rows: state.selectedOccurrenceRows ?? null,
     // A scene pick's narrowing (NavTreeSlice#selectedInstancesExact): the
     // funnel clears it, so a restore puts it back.
     exact: state.selectedInstancesExact === true,
@@ -660,9 +664,18 @@ function restoreSelection(before) {
     return
   }
   restore(before.elements.map(Number), true, before.instances, before.occurrencePath, before.solid,
-    before.anchors.map(Number))
+    before.anchors.map(Number), false, {occurrenceRows: before.rows})
   useStore.getState().setSelectedInstancesExact?.(before.exact)
   useStore.getState().setSelectedRootGeometryId?.(before.rootGeometry)
+}
+
+
+/**
+ * @param {Array<object>|null} rows a captured selection's occurrence rows
+ * @return {Array<string>} their keys, in order
+ */
+function rowKeys(rows) {
+  return (rows ?? []).map(({occurrencePath, solidExpressId}) => occurrenceKey(occurrencePath, solidExpressId ?? null))
 }
 
 
@@ -676,7 +689,8 @@ function selectionUnchanged(before) {
   return same(now.elements, before.elements) && same(now.anchors, before.anchors) &&
     same(now.instances, before.instances) && now.solid === before.solid && now.exact === before.exact &&
     now.rootGeometry === before.rootGeometry &&
-    same(now.occurrencePath ?? [], before.occurrencePath ?? [])
+    same(now.occurrencePath ?? [], before.occurrencePath ?? []) &&
+    same(rowKeys(now.rows), rowKeys(before.rows))
 }
 
 
@@ -686,16 +700,27 @@ function selectionUnchanged(before) {
  *   occurrence selection is named by its occurrence ref: its anchor is the
  *   row id, which the copies of a reused sub-assembly share, so `e<row>`
  *   would name every copy and a follow-up hide or isolate would hit them
- *   all (Codex review round 4 on #1946). Rows of a multi-selection keep
- *   their row refs, which is what such a selection holds (selectionHash.js).
+ *   all (Codex review round 4 on #1946). A multi-selection that carries
+ *   its occurrences (store `selectedOccurrenceRows`, #2531) is named by
+ *   them the same way, each in its anchor's place; its other rows, and a
+ *   multi-selection made by id, keep their row refs (selectionHash.js).
  */
 export function selectionRefs(viewer) {
-  const {selectedAnchorIds, selectedOccurrencePath, selectedSolidExpressId} = useStore.getState()
+  const {selectedAnchorIds, selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows} = useStore.getState()
   if (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) {
     return [occurrenceRef(occurrenceElementPathIds(0, selectedOccurrencePath, selectedSolidExpressId ?? null).slice(1))]
   }
   const refOf = refMaker(viewer)
-  return (selectedAnchorIds ?? []).map((id) => refOf(Number(id)))
+  const rowsOf = new Map()
+  for (const row of (Array.isArray(selectedOccurrenceRows) ? selectedOccurrenceRows : [])) {
+    rowsOf.set(Number(row.nodeId), [...(rowsOf.get(Number(row.nodeId)) ?? []), row])
+  }
+  return (selectedAnchorIds ?? []).flatMap((id) => {
+    const rows = rowsOf.get(Number(id))
+    return rows ?
+      rows.map((row) => occurrenceRef(occurrenceElementPathIds(0, row.occurrencePath, row.solidExpressId ?? null).slice(1))) :
+      [refOf(Number(id))]
+  })
 }
 
 
@@ -735,7 +760,8 @@ function select({refs, mode = 'replace'}) {
     if (anchors.length === 0) {
       funnel([])
     } else {
-      funnel([...ids], true, [], null, null, anchors)
+      funnel([...ids], true, [], null, null, anchors, false,
+        {occurrenceRows: occurrenceRowsFor(occurrenceTargets, targets, held, before, rootElement)})
     }
   }
   const after = useStore.getState().selectedAnchorIds ?? []
@@ -751,6 +777,53 @@ function select({refs, mode = 'replace'}) {
     refs: listed,
     undo: undoWhileLoaded(state, () => restoreSelection(before)),
   }
+}
+
+
+/**
+ * The occurrence rows (store `selectedOccurrenceRows`, #2531) of a
+ * multi-selection `select` makes, when an `o` ref is among its targets: an
+ * `o` ref names one copy of a reused part, and its id alone would select
+ * every copy. The rows then have to be all of the selection's pathful
+ * occurrences: the held selection's (in `add` mode), each `o` target's, and
+ * every occurrence of an `e` target's id, as resolving it by id would. Null
+ * without an `o` target: the funnel resolves the ids itself, as before.
+ *
+ * @param {Array<object>} occurrenceTargets the targets that are occurrences
+ * @param {Array<object>} targets every target
+ * @param {Array<number>} held the anchors kept (`add` mode), else empty
+ * @param {object} before the selection before, from {@link captureSelection}
+ * @param {object} rootElement the spatial tree
+ * @return {Array<object>|null}
+ */
+function occurrenceRowsFor(occurrenceTargets, targets, held, before, rootElement) {
+  if (occurrenceTargets.length === 0) {
+    return null
+  }
+  const heldRows = held.length === 0 ? [] : selectedOccurrences({
+    rootNode: rootElement,
+    anchorIds: held,
+    occurrencePath: before.occurrencePath,
+    solidExpressId: before.solid,
+    rows: before.rows,
+  })
+  const named = occurrenceTargets.map(({occurrence}) => ({
+    nodeId: Number(occurrence.nodeId),
+    occurrencePath: occurrence.occurrencePath,
+    solidExpressId: occurrence.solidExpressId ?? null,
+  }))
+  const byId = selectedOccurrences({
+    rootNode: rootElement,
+    anchorIds: targets.filter(({kind}) => kind === 'id').map(({id}) => id),
+  })
+  const rows = new Map()
+  for (const row of [...heldRows, ...named, ...byId]) {
+    const key = occurrenceKey(row.occurrencePath, row.solidExpressId ?? null)
+    if (!rows.has(key)) {
+      rows.set(key, row)
+    }
+  }
+  return [...rows.values()]
 }
 
 

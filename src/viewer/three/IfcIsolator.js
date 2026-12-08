@@ -1266,9 +1266,10 @@ export default class IfcIsolator {
 
   /**
    * The STEP occurrences the current selection names (`selectedOccurrences`):
-   * the funnel's exact occurrence for a single selection, the selected rows'
-   * occurrences for a multi-selection on an occurrence-keyed model. Empty for
-   * IFC and scene-graph models.
+   * the funnel's exact occurrence for a single selection, and for a
+   * multi-selection on an occurrence-keyed model its own rows
+   * (`selectedOccurrenceRows`) or, without them, the selected ids'
+   * occurrences. Empty for IFC and scene-graph models.
    *
    * @return {Array<object>} `{nodeId, occurrencePath, solidExpressId}`
    * @private
@@ -1289,6 +1290,9 @@ export default class IfcIsolator {
       anchorIds: anchors ?? [],
       occurrencePath: single ? path : null,
       solidExpressId: state.selectedSolidExpressId ?? null,
+      // A multi-selection's own occurrences, when its source named them
+      // (#2531): hide and isolate act on just those, as the highlight does.
+      rows: single ? null : (state.selectedOccurrenceRows ?? null),
     })
     const roots = single ? [] : this._wholeRootOccurrences(state, anchors ?? [])
     return [...occurrences, ...roots]

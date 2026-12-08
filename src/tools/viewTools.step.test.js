@@ -327,6 +327,18 @@ describe('tools on a reused STEP sub-assembly', () => {
     expect((await registry.call('view.focus', {refs: ['o40.10.11']})).content.center).toEqual([10.5, 0.5, 0])
   })
 
+  // #2531: two occurrences selected together keep which copies they are.
+  // Break-it: pass no rows from `select` (or read none in selectionRefs),
+  // and the refs come back as `e` ids naming every copy.
+  it('selects several occurrences as themselves, and returns each one\'s ref', async () => {
+    const selected = await registry.call('view.select', {refs: ['o30.10.11', 'o40.10']})
+    expect(selected.content.refs).toEqual(['o30.10.11', 'o40.10'])
+    expect(useStore.getState().selectedOccurrenceRows.map(({occurrencePath}) => occurrencePath))
+      .toEqual([[30, 10, 11], [40, 10]])
+    await selected.undo()
+    expect(useStore.getState().selectedOccurrenceRows).toBeNull()
+  })
+
   it('lists each copy by its own occurrence ref in model.query', async () => {
     expect((await registry.call('model.query', {name: 'Bolt'})).refs).toEqual(['o30.10.11', 'o40.10.11'])
   })

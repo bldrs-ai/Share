@@ -3,7 +3,9 @@ import {Group, Mesh} from 'three'
 import {
   SELECTION_MAX_CHARS,
   readSelectionHash,
+  resolveSelectionOccurrences,
   resolveSelectionRefs,
+  selectionCount,
   selectionRefs,
   writeSelectionHash,
 } from './selectionHash'
@@ -86,5 +88,42 @@ describe('Containers/selectionHash', () => {
 
   it('drops refs it can\'t resolve', () => {
     expect(resolveSelectionRefs(['e5', 'bogus', 'nA', 'o1.2'], viewerFor())).toEqual([5])
+  })
+
+  // #2531: two copies (10, 11) of a sub-assembly holding part 20, which is a
+  // body (30) in the second copy too.
+  describe('STEP occurrences', () => {
+    const tree = {expressID: 1, occurrencePath: [], children: [
+      {expressID: 10, occurrencePath: [10], children: [{expressID: 20, occurrencePath: [10, 20], children: []}]},
+      {expressID: 11, occurrencePath: [11], children: [
+        {expressID: 20, occurrencePath: [11, 20], children: [
+          {expressID: 30, occurrencePath: [11, 20, 30], ephemeral: true, children: []},
+        ]},
+      ]},
+    ]}
+    const under11 = {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null}
+    const body = {nodeId: 30, occurrencePath: [11, 20, 30], solidExpressId: 30}
+
+    it('writes a row that carries its occurrence by path, in its anchor\'s place', () => {
+      expect(selectionRefs(['1', '20', '30'], viewerFor(), [under11, body])).toEqual(['e1', 'o11.20', 'o11.20.30'])
+      const location = loc('')
+      writeSelectionHash(location, viewerFor(), ['20'], true, [under11, {...under11, occurrencePath: [10, 20]}])
+      expect(location.hash).toBe('#sel:o11.20,o10.20')
+    })
+
+    it('counts occurrences, so one id under two parents is two', () => {
+      expect(selectionCount(['20'], [under11, {...under11, occurrencePath: [10, 20]}])).toBe(2)
+      expect(selectionCount(['1', '20'], [under11])).toBe(2)
+      expect(selectionCount(['1', '20'])).toBe(2)
+      expect(selectionCount(['20'], null)).toBe(1)
+    })
+
+    it('reads `o` refs back as those occurrences, dropping what the tree lacks', () => {
+      expect(resolveSelectionOccurrences(['o11.20', 'e1', 'o11.20.30', 'o99'], tree)).toEqual([
+        {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null},
+        {nodeId: 30, occurrencePath: [11, 20, 30], solidExpressId: 30},
+      ])
+      expect(resolveSelectionOccurrences(['o11.20'], null)).toEqual([])
+    })
   })
 })

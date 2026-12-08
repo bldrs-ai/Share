@@ -5,17 +5,21 @@ import {
   findRootLevelOwnerNode,
   findRootLevelProductNode,
   findSoleRootNode,
+  isNodeInOccurrenceRows,
   occurrenceElementPathIds,
   occurrenceOwnerIndex,
   occurrencePathKey,
   occurrencePathKeySetForTree,
   occurrencePathsEqual,
+  occurrenceRowKeySet,
+  occurrenceRowOfNode,
   resolveElementPathOccurrence,
   resolvePickedOccurrenceNode,
   resolveRootOnlyElementPath,
   rootLevelInstancesOfProduct,
   rootLevelSelectionForAnchors,
   selectedOccurrences,
+  toggleOccurrenceRow,
   toggleRootLevelInstanceSelection,
   trimToTreeOccurrencePath,
 } from './occurrencePaths'
@@ -935,6 +939,57 @@ describe('utils/occurrencePaths', () => {
       const ifc = {expressID: 1, children: [{expressID: 10, children: []}]}
       expect(selectedOccurrences({rootNode: ifc, anchorIds: [10]})).toEqual([])
       expect(selectedOccurrences({rootNode: null, anchorIds: [10]})).toEqual([])
+    })
+
+    it('takes a multi-selection\'s own rows as they are, not every node of their ids (#2531)', () => {
+      // Row 20 under parent 11 only: its twin under 10 shares the id.
+      const rows = [{nodeId: '20', occurrencePath: [11, 20], solidExpressId: null}]
+      expect(selectedOccurrences({rootNode: tree, anchorIds: ['20'], rows}))
+        .toEqual([{nodeId: 20, occurrencePath: [11, 20], solidExpressId: null}])
+      // A single selection's occurrence still wins, and empty rows are none.
+      expect(selectedOccurrences({rootNode: tree, anchorIds: ['20'], occurrencePath: [10, 20], rows}))
+        .toEqual([{nodeId: 20, occurrencePath: [10, 20], solidExpressId: null}])
+      expect(selectedOccurrences({rootNode: tree, anchorIds: ['20'], rows: []})).toHaveLength(2)
+    })
+  })
+
+  describe('occurrence rows of a multi-selection (#2531)', () => {
+    const twin = {expressID: 20, occurrencePath: [10, 20]}
+    const mine = {expressID: 20, occurrencePath: [11, 20]}
+    const body = {expressID: 30, occurrencePath: [11, 20], ephemeral: true}
+
+    it('reads a tree node as the row selectedOccurrences gives it, or null without a path', () => {
+      expect(occurrenceRowOfNode(mine)).toEqual({nodeId: 20, occurrencePath: [11, 20], solidExpressId: null})
+      expect(occurrenceRowOfNode(body)).toEqual({nodeId: 30, occurrencePath: [11, 20], solidExpressId: 30})
+      expect(occurrenceRowOfNode({expressID: 1, occurrencePath: []})).toBeNull()
+      expect(occurrenceRowOfNode({expressID: 5})).toBeNull()
+      expect(occurrenceRowOfNode(null)).toBeNull()
+    })
+
+    it('tells one occurrence of a reused id from its twin, and a body from its part', () => {
+      const keys = occurrenceRowKeySet([occurrenceRowOfNode(mine)])
+      expect(isNodeInOccurrenceRows(mine, keys)).toBe(true)
+      expect(isNodeInOccurrenceRows(twin, keys)).toBe(false)
+      expect(isNodeInOccurrenceRows(body, keys)).toBe(false)
+    })
+
+    it('leaves the answer to the id test without rows or without a path', () => {
+      expect(occurrenceRowKeySet(null)).toBeNull()
+      expect(occurrenceRowKeySet([])).toBeNull()
+      expect(isNodeInOccurrenceRows(mine, null)).toBeUndefined()
+      const keys = occurrenceRowKeySet([occurrenceRowOfNode(mine)])
+      expect(isNodeInOccurrenceRows({expressID: 1, occurrencePath: []}, keys)).toBeUndefined()
+      expect(isNodeInOccurrenceRows({expressID: 7}, keys)).toBeUndefined()
+    })
+
+    it('toggles one occurrence, leaving its twin', () => {
+      const first = toggleOccurrenceRow(null, {nodeId: 20, occurrencePath: [11, 20]})
+      expect(first).toEqual({rows: [{nodeId: 20, occurrencePath: [11, 20], solidExpressId: null}], isAdded: true})
+      const both = toggleOccurrenceRow(first.rows, {nodeId: 20, occurrencePath: [10, 20], solidExpressId: null})
+      expect(both.isAdded).toBe(true)
+      expect(both.rows.map((row) => occurrencePathKey(row.occurrencePath))).toEqual(['11/20', '10/20'])
+      const back = toggleOccurrenceRow(both.rows, {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null})
+      expect(back).toEqual({rows: [{nodeId: 20, occurrencePath: [10, 20], solidExpressId: null}], isAdded: false})
     })
   })
 })

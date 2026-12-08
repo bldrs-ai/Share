@@ -143,7 +143,7 @@ for (const {label, query, worker} of ENGINES) {
       const selected = await selection(page)
       expect(selected.instances).toHaveLength(2)
       // The path names one element; the rest ride `#sel:`.
-      await expect.poll(() => hashToken(page, 'sel')).toMatch(/^e\d+,e\d+$/)
+      await expect.poll(() => hashToken(page, 'sel')).toMatch(/^o[\d.]+,o[\d.]+$/)
 
       await page.reload()
       await waitForModelReady(page)

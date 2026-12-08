@@ -1,7 +1,7 @@
 import {reifyName} from '@bldrs-ai/ifclib'
 import {findTreePath, selectionRootKey, treeNodeKey} from '../../Components/NavTree/treeRoot'
 import {prettyType} from '../../utils/ifc'
-import {occurrencePathKey} from '../../utils/occurrencePaths'
+import {isNodeInOccurrenceRows, occurrencePathKey, occurrenceRowKeySet, occurrenceRowOfNode} from '../../utils/occurrencePaths'
 import {isShell2On} from '../../utils/shell2Mode'
 
 
@@ -362,7 +362,8 @@ function typeNamesById(elementTypesMap) {
 /**
  * What a search's Enter selects (CadView#applySearchQuery, #2519): the ids
  * of the hits the list shows for the same query and scope (searchHits), so
- * the selection and the list come from one rule and cannot drift.
+ * the selection and the list come from one rule and cannot drift. The ids
+ * alone; searchSelection has the occurrences too, which is what Enter uses.
  *
  * - The model's scope (`scopeKey` null, the default, and every search but
  *   the new shell's element scope: the old shell's SearchBar, a `?q=` link
@@ -386,11 +387,40 @@ function typeNamesById(elementTypesMap) {
  * @return {Array<number>} the ids to select
  */
 export function searchSelectionIds({searchIndex, query, rootElement, scopeKey = null, isPrefix = false}) {
+  return searchSelection({searchIndex, query, rootElement, scopeKey, isPrefix}).ids
+}
+
+
+/**
+ * What a search's Enter selects, as the selection funnel takes it
+ * (CadView#applySearchQuery): searchSelectionIds' ids, and in an element's
+ * scope on a STEP tree the hits' own occurrences (#2531).
+ *
+ * The ids can't say which occurrence of a reused part a scoped hit is: a
+ * STEP tree repeats the part's ids under each occurrence of the
+ * sub-assembly that holds it, so a nut listed once under `o:20` has the
+ * same id as its twin under `o:21`, and the funnel, resolving ids over the
+ * whole tree, selected both. The rows are the hits' nodes as occurrences
+ * (occurrencePaths.js#occurrenceRowOfNode), so Enter, a cold `?q=…&in=…`
+ * link and the list agree: the funnel resolves the highlight from them, and
+ * the tree rows, hide, isolate and `#sel:` read them from the store.
+ *
+ * The model's scope gives no rows: its hits are every node with each id,
+ * which is what resolving the ids over the tree already selects, and a
+ * broad prefix query would pay a tree walk for nothing (#2532). An IFC or
+ * scene-graph tree gives none either: its nodes have no path.
+ *
+ * @param {object} args As for searchSelectionIds
+ * @return {object} `{ids, occurrenceRows}`: the ids to select, and the
+ *   hits' occurrences or null
+ */
+export function searchSelection({searchIndex, query, rootElement, scopeKey = null, isPrefix = false}) {
   if (scopeKey === null) {
-    return searchIndex.search(query, {prefix: isPrefix})
+    return {ids: searchIndex.search(query, {prefix: isPrefix}), occurrenceRows: null}
   }
   const hits = searchHits({searchIndex, query, rootElement, elementTypesMap: [], scopeKey, isPrefix})
-  return [...new Set(hits.map((hit) => hit.id))]
+  const rows = hits.map((hit) => occurrenceRowOfNode(hit.node)).filter(Boolean)
+  return {ids: [...new Set(hits.map((hit) => hit.id))], occurrenceRows: rows.length > 0 ? rows : null}
 }
 
 
@@ -485,6 +515,9 @@ export function hitSelection(state) {
   const ids = new Set((selectedAnchorIds && selectedAnchorIds.length > 0) ? selectedAnchorIds : (selectedElements ?? []))
   const pathKey = (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) ?
     occurrencePathKey(selectedOccurrencePath) : null
+  // A multi-selection's own occurrences (#2531), so a scoped search's hit
+  // under one parent doesn't show as selected under the other.
+  const rowKeys = occurrenceRowKeySet(state.selectedOccurrenceRows)
   return (hit) => {
     const node = hit.node
     if (pathKey !== null && Array.isArray(node?.occurrencePath)) {
@@ -495,7 +528,7 @@ export function hitSelection(state) {
       return (selectedSolidExpressId ?? null) !== null ?
         (isSolid && node.expressID === selectedSolidExpressId) : !isSolid
     }
-    return ids.has(String(hit.id))
+    return isNodeInOccurrenceRows(node, rowKeys) ?? ids.has(String(hit.id))
   }
 }
 

@@ -47,6 +47,7 @@ import {
   occurrencePathKey,
   occurrencePathKeySetForTree,
   occurrencePathsEqual,
+  occurrenceRowKeySet,
   resolveElementPathOccurrence,
   resolvePickedOccurrenceNode,
   resolveRootOnlyElementPath,
@@ -77,9 +78,11 @@ import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
 import SelectionHashWriter from './SelectionHashWriter'
-import {readSelectionHash, resolveSelectionRefs, selectionFitsLink} from './selectionHash'
+import {
+  readSelectionHash, resolveSelectionOccurrences, resolveSelectionRefs, selectionCount, selectionFitsLink,
+} from './selectionHash'
 import ShellSwitch from './Shell/ShellSwitch'
-import {isPrefixSearch, searchSelectionIds} from './Shell/pathDropdownState'
+import {isPrefixSearch, searchSelection} from './Shell/pathDropdownState'
 import ViewerContainer from './ViewerContainer'
 import {
   AUTH_SETTLE_GRACE_MS,
@@ -2019,7 +2022,8 @@ export default function CadView({
         isExact = true
       }
     }
-    selectItemsInScene(selected.map(Number), false, instanceIds, occurrencePath, solidExpressId, anchors)
+    selectItemsInScene(selected.map(Number), false, instanceIds, occurrencePath, solidExpressId, anchors, false,
+      {occurrenceRows: state.selectedOccurrenceRows ?? null})
     useStore.getState().setSelectedInstancesExact(isExact)
     useStore.getState().setSelectedRootGeometryId(rootGeometryId)
   }
@@ -2037,14 +2041,24 @@ export default function CadView({
     if (!refs) {
       return
     }
-    const anchors = resolveSelectionRefs(refs, viewer).filter((id) => elementsById[id])
+    // STEP occurrences (`o` refs, #2531) keep which copy of a reused part was
+    // selected; their ids join the anchors in the token's order, each once.
+    const rootElt = useStore.getState().rootElement
+    const occurrenceRows = resolveSelectionOccurrences(refs, rootElt).filter(({nodeId}) => elementsById[nodeId])
+    const byIdAnchors = resolveSelectionRefs(refs, viewer).filter((id) => elementsById[id])
+    const anchors = [...new Set([...occurrenceRows.map(({nodeId}) => nodeId), ...byIdAnchors])]
     if (anchors.length === 0) {
       return
     }
     // Already the selection (the token was written from it): leave it, with
     // its per-instance highlight.
-    const current = new Set((useStore.getState().selectedAnchorIds ?? []).map(String))
-    if (current.size === anchors.length && anchors.every((id) => current.has(String(id)))) {
+    const state = useStore.getState()
+    const current = new Set((state.selectedAnchorIds ?? []).map(String))
+    const heldKeys = occurrenceRowKeySet(state.selectedOccurrenceRows)
+    const wantedKeys = occurrenceRowKeySet(occurrenceRows)
+    const isSameRows = (heldKeys?.size ?? 0) === (wantedKeys?.size ?? 0) &&
+      [...(wantedKeys ?? [])].every((key) => heldKeys.has(key))
+    if (isSameRows && current.size === anchors.length && anchors.every((id) => current.has(String(id)))) {
       return
     }
     const ids = new Set()
@@ -2052,7 +2066,8 @@ export default function CadView({
       ids.add(id)
       getDescendantExpressIds(elementsById[id]).forEach((descendant) => ids.add(descendant))
     }
-    selectItemsInScene([...ids], false, [], null, null, anchors)
+    selectItemsInScene([...ids], false, [], null, null, anchors, false,
+      {occurrenceRows: occurrenceRows.length > 0 ? occurrenceRows : null})
   }
 
 
@@ -2475,8 +2490,11 @@ export default function CadView({
       const rowId = rootRow ? rootRow.expressID :
         (occurrencePath && occurrencePath.length > 0) ?
           (solidExpressId ?? occurrencePath[occurrencePath.length - 1]) : targetId
+      // The picked occurrence goes with its row, so the toggle is that
+      // occurrence's, not every reuse of the part's (#2531).
       if (transientGeometryId === null) {
-        elementSelection(viewer, elementsById, selectItemsInScene, true, rowId)
+        elementSelection(viewer, elementsById, selectItemsInScene, true, rowId,
+          (!rootRow && occurrencePath && occurrencePath.length > 0) ? {occurrencePath, solidExpressId} : null)
       }
       return
     }
@@ -2536,7 +2554,15 @@ export default function CadView({
       rootInstanceIds: rootLevel.instanceIds,
       rootOwnerIds: rootLevel.ownerIds,
     })
-    selectItemsInScene(next.elements, false, next.instances, null, null, next.anchors)
+    // The selection's other occurrences keep their own rows (#2531), as they
+    // keep their anchors and instances: a single occurrence becomes its row,
+    // as `occurrenceRow` re-expresses its anchor.
+    const heldRows = Array.isArray(state.selectedOccurrenceRows) && state.selectedOccurrenceRows.length > 0 ?
+      state.selectedOccurrenceRows :
+      (occurrenceRow === null ? null :
+        [{nodeId: Number(occurrenceRow), occurrencePath: path, solidExpressId: state.selectedSolidExpressId ?? null}])
+    selectItemsInScene(next.elements, false, next.instances, null, null, next.anchors, false,
+      {occurrenceRows: heldRows})
     useStore.getState().setSelectedInstancesExact(next.instances.length > 0)
   }
 
@@ -2574,7 +2600,7 @@ export default function CadView({
    * Select the URL's search query's matches (`?q=`), if it has one: the
    * whole model's, or with a scope (`&in=`, the new shell's element crumb,
    * #2519) only those under that element, as the path dropdown lists them
-   * (Shell/pathDropdownState.js#searchSelectionIds, whose `scopeKey`
+   * (Shell/pathDropdownState.js#searchSelection, whose `scopeKey`
    * defaults to the whole model). Both terms are read here, the one place
    * a load, a return and a search within the model all reach
    * (applyViewTerms, onSearchParams), so no path applies one without the
@@ -2593,7 +2619,7 @@ export default function CadView({
       throw new Error('IllegalState: empty search query')
     }
     const {scopeKey} = readSearchTerms(sp)
-    const resultIDs = searchSelectionIds({
+    const {ids: resultIDs, occurrenceRows} = searchSelection({
       searchIndex,
       query,
       rootElement: useStore.getState().rootElement,
@@ -2604,7 +2630,10 @@ export default function CadView({
       // until the owner flips it. Read from this URL, as the query is.
       isPrefix: isPrefixSearch(window.location.search),
     })
-    selectItemsInScene(resultIDs, false)
+    // In an element's scope on a STEP tree, the hits' own occurrences: a
+    // reused part's id also names its occurrences outside the scope, which
+    // the list doesn't show and Enter must not select (#2531).
+    selectItemsInScene(resultIDs, false, [], null, null, null, false, {occurrenceRows})
     setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
     // The store's, not this render's: a load's end and a return run from a
     // render before the model's types went up. A Set, not `includes`: a
@@ -2715,10 +2744,23 @@ export default function CadView({
    * @param {boolean} keepRootNarrowing a shift-click: when the instances are
    *   resolved from the anchors, keep the root-level instances already
    *   selected rather than widen them to the whole product.
+   * @param {object} [options]
+   * @param {Array<object>|null} [options.occurrenceRows] a STEP
+   *   multi-selection's own occurrences, `{nodeId, occurrencePath,
+   *   solidExpressId}` each (store `selectedOccurrenceRows`, #2531), from a
+   *   source that knew which occurrences it meant: a scoped search's hits, a
+   *   shift-click, a `#sel:o…` link. When given, the scene highlight is
+   *   resolved from exactly these rather than from every tree node sharing
+   *   the rows' ids. Null (the default) clears them: IFC, a single selection
+   *   (its occurrence is `occurrencePath`) and every source that has only
+   *   ids. An options object, so the positional list doesn't grow.
    */
   function selectItemsInScene(
     resultIDs, updateNavigation = true, instanceIds = [], occurrencePath = null,
-    solidExpressId = null, anchorIds = null, keepRootNarrowing = false) {
+    solidExpressId = null, anchorIds = null, keepRootNarrowing = false, {occurrenceRows = null} = {}) {
+    // A single selection's occurrence is its path; rows are a multi-selection's.
+    const rows = (occurrencePath === null && Array.isArray(occurrenceRows) && occurrenceRows.length > 0) ?
+      occurrenceRows : null
     // NOTE: we might want to compare with previous selection to avoid unnecessary updates
     if (!viewer) {
       return
@@ -2743,11 +2785,13 @@ export default function CadView({
       // STEP, selected by row rather than by pick (a shift-click
       // multi-selection, a search): the rows' ids are NAUOs and solids, which
       // own no geometry, so without instances the scene highlighted nothing.
-      // Resolve the rows to their occurrences' instances. Empty for IFC.
+      // Resolve the rows to their occurrences' instances: the ones the source
+      // named when it passed them, else every node with each id. Empty for IFC.
       if (instanceIds.length === 0 && occurrencePath === null && resultIDs.length > 0) {
         const occurrences = selectedOccurrences({
           rootNode: useStore.getState().rootElement,
           anchorIds: anchorIds ?? resultIDs,
+          rows,
         })
         if (occurrences.length > 0) {
           instanceIds = [...new Set(occurrences.flatMap(({occurrencePath: path, solidExpressId: solid}) =>
@@ -2788,6 +2832,7 @@ export default function CadView({
       // Every non-occurrence caller passes null, clearing any stale path.
       setSelectedOccurrencePath(occurrencePath)
       setSelectedSolidExpressId(solidExpressId)
+      useStore.getState().setSelectedOccurrenceRows(rows)
       // Sets the url to the first selected element path.
       if (resultIDs.length > 0 && updateNavigation) {
         // The row the selection is anchored on, when the caller named one:
@@ -3327,9 +3372,10 @@ export default function CadView({
         // selection again. Forced, because that element is still among the
         // selected and would otherwise be skipped.
         const anchors = useStore.getState().selectedAnchorIds ?? []
-        const isMultiBack = anchors.length > 1 &&
+        const rows = useStore.getState().selectedOccurrenceRows ?? null
+        const isMultiBack = selectionCount(anchors, rows) > 1 &&
           !new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM) &&
-          selectionFitsLink(anchors, viewer)
+          selectionFitsLink(anchors, viewer, rows)
         // Otherwise only a new path (or tree) selects. A hash-only change —
         // a panel toggled, a hide, the `#sel:` token dropped as a shift-click
         // emptied the selection — leaves the selection as it is: re-selecting
@@ -3582,9 +3628,8 @@ export default function CadView({
                 // highlight (selectedOccurrencePath) all key off it.
                 //
                 // Shift-click falls through to elementSelection instead, which
-                // toggles/accumulates against the current selection (multi-select);
-                // the per-occurrence scene highlight is single-selection only, so
-                // shift keeps its legacy type-level accumulate behavior.
+                // toggles this occurrence in the multi-selection's own rows
+                // (store `selectedOccurrenceRows`, #2531).
                 // An ephemeral solid node's own express id
                 // (= PlacedGeometry.geometryExpressID) narrows the resolution
                 // to the one clicked body — necessary for a pre-conway#628
@@ -3596,7 +3641,11 @@ export default function CadView({
                 selectItemsInScene(
                   [expressIdOrIds], true, instanceIds, occurrencePath, solidExpressId)
               } else {
-                elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressIdOrIds)
+                // A shift-click on a STEP row toggles that occurrence, not
+                // every node sharing its id (#2531).
+                elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressIdOrIds,
+                  (occurrencePath && occurrencePath.length > 0) ?
+                    {occurrencePath, solidExpressId: isEphemeralSolid ? parseInt(expressIdOrIds, 10) : null} : null)
               }
             }}
           deselectItems={deselectItems}

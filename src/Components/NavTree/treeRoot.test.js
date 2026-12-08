@@ -100,4 +100,20 @@ describe('NavTree/treeRoot', () => {
       .toBe('o:11/20')
     expect(selectionRootKey({selectedOccurrencePath: [], selectedAnchorIds: [], selectedElements: []})).toBeNull()
   })
+
+  // #2531: the last anchor of a multi-selection that carries its
+  // occurrences is its own occurrence, not the first node with its id
+  // (which for a reused part can be the twin under the other parent).
+  it('roots a multi-selection with occurrences at the last anchor\'s own occurrence', () => {
+    const rows = [
+      {nodeId: 20, occurrencePath: [10, 20], solidExpressId: null},
+      {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null},
+      {nodeId: 5, occurrencePath: [5], solidExpressId: null},
+    ]
+    expect(selectionRootKey({selectedOccurrencePath: null, selectedAnchorIds: ['5', '20'], selectedOccurrenceRows: rows}))
+      .toBe('o:11/20')
+    // An anchor without a row (a top-level product) stays its id.
+    expect(selectionRootKey({selectedOccurrencePath: null, selectedAnchorIds: ['20', '1'], selectedOccurrenceRows: rows}))
+      .toBe('1')
+  })
 })
