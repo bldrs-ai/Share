@@ -234,10 +234,8 @@ describeMobileAndDesktop('Path crumbs, one X, Properties with a selection (?feat
       await expect(field).toBeFocused()
       await page.keyboard.type('xyz')
       await expect(field).toHaveValue('xyz')
-      // Typing opened the field's own popup, which takes the first Escape
-      // (the ladder PathDropdown.test.jsx checks); the next is the dropdown's.
-      await page.keyboard.press('Escape')
-      await expect(dropdown).toBeVisible()
+      // The field opens no popup of its own to take the first Escape
+      // (Follow-up V, #2543), so the one below closes the dropdown.
     } else {
       // A phone's switch puts focus on the dropdown, not in the field.
       await model.click()
