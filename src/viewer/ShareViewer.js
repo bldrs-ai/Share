@@ -55,8 +55,11 @@ import {
   applyBatchedSelection,
   clearBatchedPreselection,
   clearBatchedSelection,
+  isBatchedModel,
   resolveBatchedHighlight,
 } from '../model/batchedHighlight'
+import {batchEditRevision} from '../model/batchedEdit'
+import {eachBatch} from '../model/batchedModel'
 
 
 // Minimum index-buffer capacity for the preselection pool. 256 u32
@@ -226,6 +229,10 @@ export class ShareViewer {
   // Whether the hover showing was painted by a full paint `_askForHoverPaint`
   // asked for, so taking it off needs one too (with the hover overlay only).
   _isHoverPaintedInFull = false
+  // Whether the hover showing is a tree row's preview (`previewTreeRow`),
+  // so `clearTreeRowPreview` takes off only its own and never a hover the
+  // scene's picker has put up since.
+  _isRowPreviewShown = false
   // The Render panel (LightingGui), built the first time the debug dock
   // mounts it (`mountLookPanel`; debugPanels.js has when it's shown).
   _lookGui = null
@@ -1978,6 +1985,89 @@ export class ShareViewer {
 
 
   /**
+   * Preview a tree row's element in the scene, as a hover (the path
+   * dropdown's tree under `?feature=shell2`, design/new/interface-shell.md
+   * Follow-up Y, #2555; the UI side is Components/NavTree/rowHoverPreview.js).
+   *
+   * One hover at a time: the preview replaces whatever hover is showing, and
+   * the scene's picker takes the hover back on its next pick over the canvas
+   * (`highlightIfcItem`). It goes through the very paths the scene's hover
+   * does, so it changes nothing a hover doesn't: no selection, no store, no
+   * URL. Drawn by the hover overlay on a cached frame in `look`; where the
+   * overlay can't draw it (off, or a batch it can't draw) the hover recolour
+   * draws it instead, in the fill look. An instance hidden by Hide, Isolate
+   * or residency is never drawn: the overlay draws only what its batch draws
+   * (hoverOverlay.js#isDrawable), and a recolour of a hidden instance shows
+   * nothing.
+   *
+   * Batched models only (IFC and STEP both load batched), as the ids are
+   * the batched tables' (parent express ids, or global occurrence ids).
+   *
+   * @param {{ids: Array<number>, byOccurrence: boolean}|null} target the
+   *   row's parent express ids, or its occurrence ids when `byOccurrence`
+   * @param {string} [look] a hoverOverlay.js `HoverLook`
+   * @return {boolean} whether anything was put up
+   */
+  previewTreeRow(target, look) {
+    if (this._isHoverSuspended || !target || !Array.isArray(target.ids) || target.ids.length === 0) {
+      return false
+    }
+    const model = this._modelOrStreamingTables_(0)
+    if (!model || !isBatchedModel(model)) {
+      return false
+    }
+    // Take the scene's hover (or a previous row's) off first, which also
+    // resets the picker's dedup key, so a pick of the same instance after
+    // the preview is drawn again rather than skipped as unchanged.
+    this.clearHover()
+    const {ids, byOccurrence} = target
+    const color = this.selector.getPreselectionMaterial()?.color
+    const overlay = this.highlighter?.hoverOverlay ?? null
+    const isOverlaid = overlay !== null &&
+      overlay.setHover(() => resolveBatchedHighlight(model, ids, byOccurrence), color, look)
+    if (!isOverlaid) {
+      if (byOccurrence) {
+        applyBatchedInstancePreselection(model, ids, color)
+      } else {
+        applyBatchedPreselection(model, ids, color)
+      }
+      this._isHoverRecoloured = true
+      this._askForHoverPaint()
+    }
+    this._isRowPreviewShown = true
+    return true
+  }
+
+
+  /** Take a tree row's preview off, if it is still the hover showing. */
+  clearTreeRowPreview() {
+    if (this._isRowPreviewShown) {
+      this._isRowPreviewShown = false
+      this.clearHover()
+    }
+  }
+
+
+  /**
+   * What a tree row's resolved instances depend on, for the row memo
+   * (rowHoverPreview.js): the model, and every edit since its load (each
+   * edit bumps its batch's revision, model/batchedEdit.js).
+   *
+   * @return {Array<*>} compared element by element
+   */
+  treeRowPreviewGeneration() {
+    const model = this._modelOrStreamingTables_(0)
+    let revisions = 0
+    if (model) {
+      eachBatch(model, (mesh) => {
+        revisions += batchEditRevision(mesh)
+      })
+    }
+    return [model, revisions]
+  }
+
+
+  /**
    * Stop or restart hover highlighting (Street View mode stops it while
    * walking). Stopping takes the current hover off.
    *
@@ -1996,6 +2086,9 @@ export class ShareViewer {
    *
    */
   async highlightIfcItem() {
+    // A pick over the canvas: the hover is the scene's again (a row preview
+    // it replaces is the row's to forget, previewTreeRow).
+    this._isRowPreviewShown = false
     // Street View mode (viewer/walk/WalkController.js): the pointer is locked
     // or drives the look, so what's under it isn't being pointed at.
     const found = this._isHoverSuspended ? null : this.context.castRayIfc()

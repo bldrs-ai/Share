@@ -18,6 +18,7 @@ import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
+import useTreeRowHover from './useTreeRowHover'
 import {
   PATH_CRUMB_ATTR,
   PATH_DROPDOWN_ID,
@@ -421,6 +422,10 @@ function TreeBody({
   const modelPath = useStore((state) => state.modelPath)
   const isStructure = navigationMode === NAV_MODE_SPATIAL
   const path = useMemo(() => findTreePath(rootElement, rootKey), [rootElement, rootKey])
+  // A row previews its element in the scene while the pointer rests on it
+  // (#2555, Follow-up Y); null on a phone. Held by the tree's body, so
+  // closing the dropdown (which unmounts it) takes the preview off.
+  const rowHover = useTreeRowHover()
 
   // The tree opens expanded (Follow-up T, #2533; NavTreePanel's `isPaged`),
   // so a rooted tree shows its children and stepping up shows where the
@@ -496,6 +501,7 @@ function TreeBody({
             // The owner (Follow-up T, #2533): an outline you scroll through,
             // expanded, paged on scroll and dropped at both ends far away.
             isPaged
+            rowHover={rowHover}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>

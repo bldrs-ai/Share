@@ -2,6 +2,7 @@ import {NormalPass, Pass, RenderPass} from 'postprocessing'
 import {DepthTexture, NearestFilter, UnsignedShortType, WebGLRenderTarget} from 'three'
 import {gtagEvent} from '../../privacy/analytics'
 import {PaintKind, requestOverlayPaint, requestPaint} from './renderDemand'
+import XrayOutline from './xrayOutline'
 
 
 /**
@@ -91,6 +92,16 @@ import {PaintKind, requestOverlayPaint, requestPaint} from './renderDemand'
  * full paint, dropped on a resize (and made again at the next full paint) and
  * on dispose.
  */
+
+
+/**
+ * How a hover is drawn. `FILL` is the scene's own hover: the instances in the
+ * hover colour, depth-tested against the cached frame. `OUTLINE` is the
+ * x-ray outline (xrayOutline.js): their edges, seen through what is in front
+ * of them, which a tree row's preview asks for (interface-shell.md
+ * Follow-up Y, #2555). An outline over its budget is drawn as the fill.
+ */
+export const HoverLook = Object.freeze({FILL: 'fill', OUTLINE: 'outline'})
 
 
 /**
@@ -611,10 +622,21 @@ export default class HoverOverlay {
    * @param {Function} [options.makeTarget] `makeCacheTarget`; tests pass a stand-in
    * @param {Function} [options.checkCache] `checkCacheComplete`; tests pass a stand-in
    * @param {Function} [options.drawOnTop] `drawControls`; tests pass a stand-in
+   * @param {Function} [options.drawOutline] draws the outline look, returning
+   *   false to have the fill drawn instead (`XrayOutline#draw`, made on first
+   *   use); tests pass a stand-in
    */
   constructor(composer, {canvas = null, copy = blitColorAndDepth, draw = drawInstances,
-    makeTarget = makeCacheTarget, checkCache = checkCacheComplete, drawOnTop = drawControls} = {}) {
+    makeTarget = makeCacheTarget, checkCache = checkCacheComplete, drawOnTop = drawControls,
+    drawOutline = null} = {}) {
     this.composer = composer
+    this.xray = null
+    this.drawOutline = drawOutline ?? ((...args) => {
+      // Made on the first outline, so a session that never previews a tree
+      // row allocates nothing for it.
+      this.xray = this.xray ?? new XrayOutline()
+      return this.xray.draw(...args)
+    })
     this.copy = copy
     this.drawOnTop = drawOnTop
     // The controls `paint` took out of the scene passes for this frame.
@@ -624,7 +646,7 @@ export default class HoverOverlay {
     this.draw = draw
     this.makeTarget = makeTarget
     this.enabled = true
-    // `{resolve, color}`: `resolve()` names the batches and batch ids to draw
+    // `{resolve, color, look}`: `resolve()` names the batches and batch ids to draw
     // at the time of the draw, so an edit since the hover started (a deleted
     // id, an id three handed to a paste) is followed rather than drawn stale.
     this.hover = null
@@ -672,17 +694,18 @@ export default class HoverOverlay {
    *
    * @param {Function} resolve returns `[{mesh, batchIds}]` for the hover now
    * @param {{r: number, g: number, b: number}} color the hover colour
+   * @param {string} [look] a `HoverLook`; the scene's hover is the fill
    * @return {boolean} false when the overlay can't draw it (the caller
    *   recolours instead); the overlay then shows nothing
    */
-  setHover(resolve, color) {
+  setHover(resolve, color, look = HoverLook.FILL) {
     const targets = this.enabled ? resolve() : []
     const canDraw = targets.length > 0 && targets.every(({mesh}) => isEligible(mesh))
     if (!canDraw) {
       this.clear()
       return false
     }
-    this.hover = {resolve, color: color ?? DEFAULT_HOVER_COLOR}
+    this.hover = {resolve, color: color ?? DEFAULT_HOVER_COLOR, look}
     requestOverlayPaint()
     return true
   }
@@ -861,9 +884,15 @@ export default class HoverOverlay {
         live.push({mesh, ids})
       }
     }
-    if (live.length > 0) {
-      this.draw(renderer, scene, this.renderPass.camera, input, live, this.hover.color)
+    if (live.length === 0) {
+      return
     }
+    const camera = this.renderPass.camera
+    if (this.hover.look === HoverLook.OUTLINE &&
+        this.drawOutline(renderer, camera, input, live, this.hover.color)) {
+      return
+    }
+    this.draw(renderer, scene, camera, input, live, this.hover.color)
   }
 
 
@@ -904,6 +933,8 @@ export default class HoverOverlay {
   /** For a disposed viewer: free the cache and stop listening. */
   dispose() {
     this.releaseCache_()
+    this.xray?.dispose()
+    this.xray = null
     this.hover = null
     this.canvas?.removeEventListener?.('webglcontextlost', this.onContextLost)
     this.canvas = null

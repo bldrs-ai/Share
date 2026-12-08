@@ -324,6 +324,11 @@ export const flags = [
   // runs while the viewer paints on demand; hoverOverlayMode.js is the one
   // predicate. DESIGN.md §"Render loop & perf monitor", "Overlay paints".
   {name: 'disableHoverOverlay', isActive: false},
+  // The new shell's tree row preview (#2555, interface-shell.md Follow-up
+  // Y) drawn as the scene's hover fill instead of the x-ray outline
+  // (viewer/three/rowHoverLook.js), so the owner can compare the two looks.
+  // Not a rollback: either look is the same preview through the same seam.
+  {name: 'rowHoverFill', isActive: false},
   // OFF-switch for antialiasing (#2525; viewer/display/antialiasMode.js):
   // with it on, multisampling and edge smoothing are both off whatever the
   // device's setting, and the Display menu's Antialiasing controls are

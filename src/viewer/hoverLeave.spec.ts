@@ -53,11 +53,17 @@ describeMobileAndDesktop('Hover is taken off when the pointer leaves the canvas 
     await expect.poll(() => hoveredInstances(page)).toEqual([])
 
     await page.mouse.click(center.x, center.y)
-    const row = page.getByTestId('PathDropdown').locator('[data-testid="NavTreeNode"]').last()
-    await row.hover()
-    // Settled: nothing re-picks the stale position while the pointer is on the UI.
+    // Settled: nothing re-picks the stale position while the pointer is on
+    // the UI, here the dropdown's field.
+    await page.getByTestId('PathDropdown-Field').hover()
     await page.waitForTimeout(SETTLE_MS)
     expect(await hoveredInstances(page)).toEqual([])
+    // A row of the tree previews its own element on a desktop (#2555,
+    // PathDropdownRowHover.spec.ts), but never brings the chip back.
+    const row = page.getByTestId('PathDropdown').locator('[data-testid="NavTreeNode"]').last()
+    await row.hover()
+    await page.waitForTimeout(SETTLE_MS)
+    expect(await hoveredInstances(page)).not.toContain(CHIP_INSTANCE)
   })
 
   // Share#2425: before the pointer has been over the canvas, its canvas

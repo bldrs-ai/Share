@@ -896,6 +896,72 @@ describe('viewer/ShareViewer highlightIfcItem — batched hover', () => {
     await ShareViewer.prototype.highlightIfcItem.call(viewer)
     expect(hoverPainted(model)).toEqual([true, true, true])
   })
+
+  // A tree row's preview (#2555, interface-shell.md Follow-up Y): the same
+  // hover paths, keyed by what the row resolved to.
+  describe('previewTreeRow', () => {
+    it('previews one body by its occurrence id, and takes it off', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      // Without the overlay (the recolour it falls back to).
+      expect(viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[2]], byOccurrence: true})).toBe(true)
+      expect(hoverPainted(model)).toEqual([false, false, true])
+      viewer.clearTreeRowPreview()
+      expect(hoverPainted(model)).toEqual([false, false, false])
+    })
+
+    it('replaces the scene\'s hover, and hands the hover back to the scene\'s next pick', async () => {
+      const model = noNauoMultibodyModel()
+      const hit = {object: model, batchId: 0, faceIndex: 0}
+      const viewer = makeHoverViewer(model, hit)
+      await ShareViewer.prototype.highlightIfcItem.call(viewer)
+      viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[1]], byOccurrence: true})
+      expect(hoverPainted(model)).toEqual([false, true, false])
+      // The pointer back on the same body: drawn again, not skipped as the
+      // unchanged hover of before the preview.
+      await ShareViewer.prototype.highlightIfcItem.call(viewer)
+      expect(hoverPainted(model)).toEqual([true, false, false])
+      // The row's late clear leaves the scene's hover alone.
+      viewer.clearTreeRowPreview()
+      expect(hoverPainted(model)).toEqual([true, false, false])
+    })
+
+    it('draws through the hover overlay in the look asked, and changes no selection', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      const setHover = jest.fn(() => true)
+      viewer.highlighter = {hoverOverlay: {setHover, clear: jest.fn()}}
+      viewer.setSelection = jest.fn()
+      viewer.setInstanceSelection = jest.fn()
+      expect(viewer.previewTreeRow({ids: [1020254], byOccurrence: false}, 'outline')).toBe(true)
+      const [resolve, color, look] = setHover.mock.calls[0]
+      expect(look).toBe('outline')
+      expect(color).toBe(HOVER)
+      expect(resolve()).toEqual([{mesh: model, batchIds: [0, 1, 2]}])
+      // Drawn by the overlay: nothing recoloured.
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      expect(viewer.setSelection).not.toHaveBeenCalled()
+      expect(viewer.setInstanceSelection).not.toHaveBeenCalled()
+    })
+
+    it('previews nothing for no ids, while walking, or on a model that is not batched', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      expect(viewer.previewTreeRow({ids: [], byOccurrence: true})).toBe(false)
+      expect(viewer.previewTreeRow(null)).toBe(false)
+      viewer.setHoverSuspended(true)
+      expect(viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[0]], byOccurrence: true})).toBe(false)
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      const plain = makeHoverViewer(new Group(), null)
+      expect(plain.previewTreeRow({ids: [1], byOccurrence: false})).toBe(false)
+    })
+
+    it('names its memo\'s generation by the model and its edits', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      expect(viewer.treeRowPreviewGeneration()).toEqual([model, 0])
+    })
+  })
 })
 
 

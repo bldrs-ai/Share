@@ -4,7 +4,7 @@ import {
   MeshLambertMaterial, MeshPhysicalMaterial, PerspectiveCamera, Plane, Scene, Vector3, Vector4,
 } from 'three'
 import HoverOverlay, {
-  OVERLAY_LAYER, drawControls, drawInstances, installDrawList, isDrawnOverHover, isEligible, requestControlsPaint, swapInColor,
+  HoverLook, OVERLAY_LAYER, drawControls, drawInstances, installDrawList, isDrawnOverHover, isEligible, requestControlsPaint, swapInColor,
 } from './hoverOverlay'
 import {newUpdateFunction} from './IfcHighlighter'
 import RenderDemand, {
@@ -632,6 +632,37 @@ describe('viewer/three/hoverOverlay: HoverOverlay', () => {
     overlay.setHover(() => [{mesh: batch, batchIds: [0, 1, 2]}, {mesh: away, batchIds: [0]}], {r: 1, g: 0, b: 0})
     overlay.paint(false)
     expect(draws).toEqual([[{mesh: batch, ids: [0]}]])
+  })
+
+  // A tree row's preview (#2555): the outline look draws the edges in place
+  // of the fill, with the same live instances, and falls back to the fill
+  // where the outline declines (over its budget).
+  it('draws the outline look in place of the fill, and the fill where the outline declines', () => {
+    const outlines = []
+    let isDrawn = true
+    const {overlay, composer, draws} = makeOverlay({
+      drawOutline: (renderer, camera, target, live) => {
+        outlines.push(live)
+        return isDrawn
+      },
+    })
+    const batch = makeBatch()
+    composer.scene.add(batch)
+    batch.setVisibleAt(1, false)
+    expect(overlay.setHover(() => [{mesh: batch, batchIds: [0, 1]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE))
+      .toBe(true)
+    overlay.paint(false)
+    // The hidden instance is left out of the outline as of the fill.
+    expect(outlines).toEqual([[{mesh: batch, ids: [0]}]])
+    expect(draws).toEqual([])
+    isDrawn = false
+    overlay.paint(true)
+    expect(draws).toEqual([[{mesh: batch, ids: [0]}]])
+    // The scene's hover (no look) is the fill, and never asks the outline.
+    overlay.setHover(() => [{mesh: batch, batchIds: [2]}], {r: 1, g: 0, b: 0})
+    overlay.paint(true)
+    expect(outlines).toHaveLength(2)
+    expect(draws[1]).toEqual([{mesh: batch, ids: [2]}])
   })
 
   it('declines a hover it can\'t draw, so the caller recolours', () => {

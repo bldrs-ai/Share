@@ -14,6 +14,7 @@ import Panel from '../SideDrawer/Panel'
 import NavTreeNode from './NavTreeNode'
 import {removeHashParams} from './hashState'
 import {PagedTree, ROW_ALLOTMENT} from './pagedTree'
+import {rowPreviewKey} from './rowHoverPreview'
 import {findTreePath} from './treeRoot'
 import {compareNodeLabels, spatialChildren, spatialExtraRows, spatialRowFields} from './treeRows'
 
@@ -90,6 +91,11 @@ export const NAV_MODE_TYPES = 'element-types'
  *   and flattens as the old one does.
  * @property {number} [rowAllotment] Paged only: rows held built before far
  *   pages are dropped (pagedTree.js#ROW_ALLOTMENT; tests pass a small one)
+ * @property {{enter: Function, leave: Function}|null} [rowHover] Hosted
+ *   only: preview a row's element in the scene while a mouse rests on it
+ *   (#2555, interface-shell.md Follow-up Y; rowHoverPreview.js). The host
+ *   passes it where there is hover (Shell/useTreeRowHover.js); without it,
+ *   as in the old shell, a row does nothing on hover.
  * @return {ReactElement}
  */
 export default function NavTreePanel({
@@ -104,6 +110,7 @@ export default function NavTreePanel({
   filter: hostFilter = null,
   isPaged: hostIsPaged = false,
   rowAllotment = ROW_ALLOTMENT,
+  rowHover: hostRowHover = null,
 }) {
   assertDefined(model, pathPrefix, selectWithShiftClickEvents)
 
@@ -134,6 +141,7 @@ export default function NavTreePanel({
   const rowLayout = isHosted ? hostRowLayout : undefined
   const filter = isHosted ? hostFilter : null
   const isPaged = isHosted && hostIsPaged
+  const rowHover = isHosted ? hostRowHover : null
   const hasKinds = rowLayout !== undefined
 
   // Canonical key of the selected occurrence path, computed once per render and
@@ -464,6 +472,7 @@ export default function NavTreePanel({
     rowMinHeight,
     rowLayout,
     pagedVersion,
+    rowHover,
   }
   const pagedRowHeight = rowMinHeight || itemDefaultHeight
   const listHeight = containerWidth > 0 ? containerRef.current.clientHeight : 0
@@ -684,11 +693,34 @@ const RenderRow = ({index, style, data}) => {
     isHosted,
     rowMinHeight,
     rowLayout,
+    rowHover,
   } = data
 
-  const {node, depth} = rowAt(index)
+  const {node, depth, rec} = rowAt(index)
   const nodeId = node.nodeId
   const isExpanded = isOpenId(nodeId)
+
+  // The scene preview while a mouse rests on the row (hosted, where the
+  // host passes `rowHover`; rowHoverPreview.js). Pointer events, not mouse
+  // events: a touch's tap emulates mouseenter, and a phone has no hover. The
+  // cleanup is what keeps a preview from outliving its row: the list
+  // unmounts a row scrolled away, closing the dropdown unmounts them all,
+  // and a recycled row that now draws another node leaves the old one.
+  const previewKey = rowHover ? rowPreviewKey(node, isNavTree) : null
+  useEffect(() => {
+    if (!rowHover || previewKey === null) {
+      return undefined
+    }
+    return () => rowHover.leave(previewKey)
+  }, [rowHover, previewKey])
+  const previewHandlers = (rowHover && previewKey !== null) ? {
+    onPointerEnter: (event) => {
+      if (event.pointerType === 'mouse') {
+        rowHover.enter(previewKey, {node, raw: rec?.raw, isNavTree})
+      }
+    },
+    onPointerLeave: () => rowHover.leave(previewKey),
+  } : {}
 
   // "N more…" expansion row for anonymous below-product geometry
   // (conway#387): clicking materializes the next batch of pieces from the
@@ -858,7 +890,7 @@ const RenderRow = ({index, style, data}) => {
   }
 
   return (
-    <div ref={rowRef} style={{...style}} {...rowAttrs}>
+    <div ref={rowRef} style={{...style}} {...rowAttrs} {...previewHandlers}>
       <NavTreeNode
         node={node}
         depth={depth}
@@ -987,4 +1019,5 @@ NavTreePanel.propTypes = {
   }),
   isPaged: PropTypes.bool,
   rowAllotment: PropTypes.number,
+  rowHover: PropTypes.object,
 }
