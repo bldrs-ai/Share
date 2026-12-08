@@ -21,7 +21,9 @@ import {BAR_MENU_ATTR, useBarEdge} from './presentModeState'
  *   click is the toggle (otherwise that click would close and reopen it).
  * - On open, focus moves inside (to the first thing that takes it on its
  *   own, e.g. a MenuList's `autoFocusItem`, else the dropdown itself), so
- *   Escape reaches it after a mouse click too.
+ *   Escape reaches it after a mouse click too. If the element holding
+ *   focus inside is removed (a tenant redrew it), the dropdown itself takes
+ *   focus, so Escape still reaches it.
  *
  * Non-modal and portalled: the bars sit in ShellRoot-Main, which is
  * `pointer-events: none`, and a dropdown inside it would inherit that. No
@@ -86,6 +88,37 @@ export default function BarDropdown({
   useEffect(() => {
     if (isOpen && paper && !paper.contains(document.activeElement)) {
       paper.focus()
+    }
+  }, [isOpen, paper])
+
+  // A tenant can redraw the element that holds focus: the path dropdown's
+  // tree remounts a clicked row once its selection settles, some hundred
+  // milliseconds after the click. A removed element drops focus to the
+  // body, where no key reaches this dropdown, so its Escape did nothing
+  // (#2562: caught as a spec that failed only when the redraw won the race
+  // with the key). When the element that last held focus in here is gone
+  // and nothing else has taken focus, the paper takes it back. Focus that
+  // moved somewhere else on purpose is left there.
+  useEffect(() => {
+    if (!isOpen || !paper) {
+      return undefined
+    }
+    let lastFocused = paper.contains(document.activeElement) ? document.activeElement : null
+    const onFocusIn = (event) => {
+      lastFocused = event.target
+    }
+    paper.addEventListener('focusin', onFocusIn)
+    const observer = new MutationObserver(() => {
+      const active = document.activeElement
+      if (lastFocused && !lastFocused.isConnected && (!active || active === document.body)) {
+        lastFocused = null
+        paper.focus({preventScroll: true})
+      }
+    })
+    observer.observe(paper, {childList: true, subtree: true})
+    return () => {
+      paper.removeEventListener('focusin', onFocusIn)
+      observer.disconnect()
     }
   }, [isOpen, paper])
 
