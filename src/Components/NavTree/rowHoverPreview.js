@@ -1,4 +1,4 @@
-import {occurrencePathKey} from '../../utils/occurrencePaths'
+import {findSoleRootNode, occurrencePathKey, rootLevelSelectionForAnchors} from '../../utils/occurrencePaths'
 
 
 /**
@@ -16,6 +16,10 @@ import {occurrencePathKey} from '../../utils/occurrencePaths'
  *   what a click would select. A STEP row resolves through its occurrence
  *   path (`getInstanceIdsForOccurrencePath`): one placement of a reused
  *   part, and a body row, by its own geometry id, to that one body (#2554).
+ *   A top-level product's row (an empty path: the root, or a part of a
+ *   multi-root file) resolves as its click does, as the whole product
+ *   (`rootLevelSelectionForAnchors`), and by its ids where that finds no
+ *   root-level geometry (a plain assembly), as the click then selects.
  *   An IFC row is its element and the elements under it (what selecting a
  *   container lights), a Type group its elements. The two formats differ
  *   only in data: STEP's geometry is keyed by occurrence (its tree ids are
@@ -26,6 +30,12 @@ import {occurrencePathKey} from '../../utils/occurrencePaths'
  *   occurrence keys (a STEP assembly), or a walk of its subtree (an IFC
  *   storey). Dropped whenever `generation` changes: another model, or an
  *   edit to this one (ShareViewer#treeRowPreviewGeneration).
+ * - **No preview lands on another model**: the model the viewer shows when
+ *   the pointer enters a row rides on the target (`model`), and the viewer
+ *   drops a target whose model is no longer the one it shows
+ *   (ShareViewer#previewTreeRow). A switch of model in-app attaches the new
+ *   one before React re-renders the rows, so a timer pending across it would
+ *   otherwise resolve the old tree's row and draw its ids on the new model.
  * - **No preview outlives its row**: leaving the row, its unmounting (a
  *   virtualised list drops rows scrolled away, closing the dropdown drops
  *   them all) and `dispose` (the host unmounting, a switch of model) all
@@ -64,11 +74,21 @@ export function rowPreviewKey(node, isNavTree) {
  * @param {{node: object, raw: (object|undefined), isNavTree: boolean}} row
  *   the row's node, and in the Structure tab the tree node it was made from
  *   (its children, which a paged row leaves out)
+ * @param {object|null} [rootNode] the model's tree (the store's
+ *   `rootElement`), for a top-level STEP product's row
  * @return {{ids: Array<number>, byOccurrence: boolean}|null}
  */
-export function rowPreviewTarget(viewer, {node, raw, isNavTree}) {
+export function rowPreviewTarget(viewer, {node, raw, isNavTree}, rootNode = null) {
   if (!node || node.isMoreRow === true) {
     return null
+  }
+  if (Array.isArray(node.occurrencePath) && node.occurrencePath.length === 0) {
+    const whole = topLevelProductInstanceIds(viewer, rootNode, node)
+    if (whole !== null) {
+      return {ids: whole, byOccurrence: true}
+    }
+    // No root-level geometry to claim: its click selects the row and its
+    // descendants' ids, which the express-id branch below previews too.
   }
   if (Array.isArray(node.occurrencePath) && node.occurrencePath.length > 0) {
     if (typeof viewer?.getInstanceIdsForOccurrencePath !== 'function') {
@@ -91,6 +111,50 @@ export function rowPreviewTarget(viewer, {node, raw, isNavTree}) {
     return null
   }
   return {ids: subtreeIds(isNavTree ? (raw ?? node) : node), byOccurrence: false}
+}
+
+
+/**
+ * A top-level STEP product's row as its click selects it (CadView's
+ * `selectItemsInScene`, through `rootLevelSelectionForAnchors`, #1909): its
+ * root-level instances and every descendant occurrence's, built from the
+ * same inputs CadView#rootLevelInstances builds them from. The empty path is
+ * no key for the occurrence lookup, so without this the row resolved by
+ * express id to the root's own geometry alone.
+ *
+ * @param {object} viewer has `getRootLevelInstances` and
+ *   `getInstanceIdsForOccurrencePath`
+ * @param {object|null} rootNode the model's tree
+ * @param {object} node the product's row
+ * @return {Array<number>|null} global occurrence ids, or null where the
+ *   product claims no root-level geometry (a plain assembly) or the viewer
+ *   can't say
+ */
+function topLevelProductInstanceIds(viewer, rootNode, node) {
+  if (!rootNode || typeof viewer?.getRootLevelInstances !== 'function' ||
+      typeof viewer.getInstanceIdsForOccurrencePath !== 'function') {
+    return null
+  }
+  const descendantsOf = (product) => [...new Set((product?.children ?? []).flatMap((child) =>
+    (Array.isArray(child.occurrencePath) && child.occurrencePath.length > 0) ?
+      viewer.getInstanceIdsForOccurrencePath(0, child.occurrencePath, {
+        includeDescendants: true,
+        geometryExpressId: child.ephemeral === true ? Number(child.expressID) : null,
+      }) :
+      []))]
+  const rootLevel = viewer.getRootLevelInstances(0)
+  const sole = findSoleRootNode(rootNode)
+  const selection = rootLevelSelectionForAnchors({
+    rootNode,
+    anchorIds: [node.expressID],
+    rootLevel: {
+      ...rootLevel,
+      descendantInstanceIds: (sole && rootLevel.instanceIds.length > 0) ? descendantsOf(sole) : [],
+      descendantInstanceIdsOf: descendantsOf,
+    },
+    current: {anchors: [], instances: []},
+  })
+  return selection?.instanceIds ?? null
 }
 
 
@@ -135,16 +199,20 @@ function isSameGeneration(a, b) {
  * @param {object} deps
  * @param {function(object): ({ids: Array<number>, byOccurrence: boolean}|null)} deps.resolve
  *   a row (`enter`'s) to its target
- * @param {function(object): boolean} deps.show puts a target up; whether it did
+ * @param {function(object): boolean} deps.show puts a target up (with its
+ *   `model`); whether it did
  * @param {function(): void} deps.clear takes it off
  * @param {function(): *} [deps.generation] what the memo depends on
+ * @param {function(): *} [deps.currentModel] the model the viewer shows now,
+ *   read when the pointer enters a row and handed to `show` on the target
+ *   as `model` (module doc, "No preview lands on another model")
  * @param {number} [deps.delayMs]
  * @param {Function} [deps.setTimer] `setTimeout`; tests pass a stand-in
  * @param {Function} [deps.clearTimer] `clearTimeout`
  * @return {{enter: Function, leave: Function, dispose: Function}}
  */
 export function createRowHoverPreview({
-  resolve, show, clear, generation = () => null, delayMs = ROW_HOVER_DELAY_MS,
+  resolve, show, clear, generation = () => null, currentModel = () => null, delayMs = ROW_HOVER_DELAY_MS,
   setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let pending = null
@@ -194,10 +262,18 @@ export function createRowHoverPreview({
       }
       cancel()
       hide()
+      // The row's model: the one shown as the row is entered, which a switch
+      // during the delay leaves behind.
+      const model = currentModel()
       const timer = setTimer(() => {
         pending = null
+        // Nor resolved: the memo would keep the old tree's answer under a
+        // key the new tree's rows may share (node ids repeat across models).
+        if (currentModel() !== model) {
+          return
+        }
         const target = lookup(key, row)
-        if (target && target.ids.length > 0 && show(target)) {
+        if (target && target.ids.length > 0 && show({...target, model})) {
           shownKey = key
         }
       }, delayMs)

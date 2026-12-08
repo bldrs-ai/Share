@@ -14,12 +14,13 @@ jest.mock('./useShell2', () => jest.fn(() => true))
 /* eslint-disable no-magic-numbers */
 
 
-/** @return {object} a viewer with the preview's three methods, recorded */
+/** @return {object} a viewer with the preview's methods, recorded */
 function makeViewer() {
   return {
     previewTreeRow: jest.fn(() => true),
     clearTreeRowPreview: jest.fn(),
     treeRowPreviewGeneration: () => ['model', 0],
+    treeRowPreviewModel: () => 'model',
     getInstanceIdsForOccurrencePath: () => [5],
   }
 }
@@ -54,7 +55,8 @@ describe('Shell/useTreeRowHover', () => {
     const {result} = renderHook(() => useTreeRowHover())
     result.current.enter('k', STEP_ROW)
     act(() => jest.advanceTimersByTime(ROW_HOVER_DELAY_MS))
-    expect(viewer.previewTreeRow).toHaveBeenCalledWith({ids: [5], byOccurrence: true}, 'outline')
+    // The model the row was entered on rides along (rowHoverPreview.js).
+    expect(viewer.previewTreeRow).toHaveBeenCalledWith({ids: [5], byOccurrence: true, model: 'model'}, 'outline')
   })
 
   // The dev and test builds run under StrictMode (index.jsx), which runs the

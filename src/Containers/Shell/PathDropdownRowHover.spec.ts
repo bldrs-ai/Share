@@ -27,6 +27,8 @@ const STEP_MODEL = '/share/v/gh/bldrs-ai/test-models/main/step/multibodyBoard.st
 const STEP_ROOT = 676
 const J1 = 688
 const BODY_2 = 485
+// The chip's instance (global occurrence id; hoverLeave.spec.ts).
+const CHIP_INSTANCE = 0
 const READY_TIMEOUT_MS = 90_000
 const TEST_TIMEOUT_MS = 180_000
 // Longer than the row delay (rowHoverPreview.js ROW_HOVER_DELAY_MS) plus a
@@ -104,6 +106,25 @@ describeMobileAndDesktop('The path tree previews a hovered row in the scene (#25
       await expect(dropdown).toHaveCount(0)
       await expect.poll(() => hovered(page)).toEqual([])
       expect((await untouched(page)).selectedInstanceIds).toEqual(before.selectedInstanceIds)
+    })
+
+    test('the scene\'s hover takes over from a row\'s preview, which does not come back', async ({page}) => {
+      test.setTimeout(TEST_TIMEOUT_MS)
+      await setupVirtualPathIntercept(page, STEP_MODEL, '')
+      await openLinkCold(page, `${STEP_MODEL}/${STEP_ROOT}/${J1}${SHELL2}`)
+      await waitForModelReady(page, READY_TIMEOUT_MS)
+      const body = await stepInstances(page, J1, BODY_2)
+      const dropdown = await openTree(page, 'element')
+      await dropdown.locator(`[data-testid="NavTreeNode"][data-occurrence-path="${J1}/${BODY_2}"]`)
+        .getByTestId('NavTreeNodeLabel').hover()
+      await expect.poll(() => hovered(page)).toEqual(body)
+      const chip = await chipOnCanvas(page)
+      expect(body).not.toContain(chip.key)
+      await page.mouse.move(chip.x, chip.y, {steps: 4})
+      await expect.poll(() => hovered(page)).toEqual([chip.key])
+      expect(await hoverLook(page)).toBe('fill')
+      await page.waitForTimeout(SETTLE_MS)
+      expect(await hovered(page)).toEqual([chip.key])
     })
 
     test('with rowHoverFill the preview is the scene\'s hover fill', async ({page}) => {
@@ -323,4 +344,45 @@ function stepInstances(page: Page, part: number, geometryId: number | null): Pro
     /* eslint-enable @typescript-eslint/no-explicit-any */
     return out.sort()
   }, [part, geometryId] as const)
+}
+
+
+/**
+ * @param page Playwright page
+ * @return the client point at the centre of the chip's box, checked to be
+ *   on the canvas (not under the open dropdown), and its instance as
+ *   `batch:batchId`
+ */
+async function chipOnCanvas(page: Page): Promise<{x: number, y: number, key: string}> {
+  const point = await page.evaluate((wanted) => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const state = (window as any).useStore.getState()
+    const camera = state.viewer.context.getCamera()
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement
+    const rect = canvas.getBoundingClientRect()
+    let out: {x: number, y: number, key: string, isOnCanvas: boolean} | null = null
+    state.viewer.isolator.ifcModel.traverse((obj: any) => {
+      if (out || !obj.isBatchedMesh || !obj.instanceOccurrenceIds) {
+        return
+      }
+      const batchId = Array.from(obj.instanceOccurrenceIds as ArrayLike<number>).indexOf(wanted)
+      if (batchId < 0) {
+        return
+      }
+      const box = obj.getBoundingBoxAt(obj.getGeometryIdAt(batchId), obj.boundingBox.clone())
+      const matrix = obj.matrixWorld.clone()
+      obj.getMatrixAt(batchId, matrix)
+      matrix.premultiply(obj.matrixWorld)
+      const ndc = box.getCenter(box.min.clone()).applyMatrix4(matrix).project(camera)
+      const x = rect.left + (((ndc.x + 1) / 2) * rect.width)
+      const y = rect.top + (((1 - ndc.y) / 2) * rect.height)
+      out = {x, y, key: `${obj.id}:${batchId}`, isOnCanvas: document.elementFromPoint(x, y) === canvas}
+    })
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    return out
+  }, CHIP_INSTANCE)
+  expect(point, 'the chip is in the model').not.toBeNull()
+  const found = point as unknown as {x: number, y: number, key: string, isOnCanvas: boolean}
+  expect(found.isOnCanvas, 'the chip is on the canvas, clear of the dropdown').toBe(true)
+  return found
 }

@@ -25,12 +25,15 @@ const MODEL = '/share/v/gh/bldrs-ai/test-models/main/step/multibodyBoard.step'
 const LINK = `${MODEL}/676/688?feature=shell2`
 // The chip's instance (global occurrence id) in `multibodyBoard.step`.
 const CHIP_INSTANCE = 0
+// A body row of the header's J1 placement (PathDropdownRowHover.spec.ts).
+const J1 = 688
+const BODY_2 = 485
 const READY_TIMEOUT_MS = 90_000
 // Several frames: a stale re-pick would have landed by then.
 const SETTLE_MS = 500
 
 
-describeMobileAndDesktop('Hover is taken off when the pointer leaves the canvas (#2544)', () => {
+describeMobileAndDesktop('Hover is taken off when the pointer leaves the canvas (#2544)', (ff) => {
   test('a hovered part is not left lit while the pointer is on the path crumb and dropdown', async ({page}) => {
     test.setTimeout(READY_TIMEOUT_MS * 2)
     await homepageSetup(page)
@@ -58,12 +61,27 @@ describeMobileAndDesktop('Hover is taken off when the pointer leaves the canvas 
     await page.getByTestId('PathDropdown-Field').hover()
     await page.waitForTimeout(SETTLE_MS)
     expect(await hoveredInstances(page)).toEqual([])
-    // A row of the tree previews its own element on a desktop (#2555,
-    // PathDropdownRowHover.spec.ts), but never brings the chip back.
-    const row = page.getByTestId('PathDropdown').locator('[data-testid="NavTreeNode"]').last()
-    await row.hover()
-    await page.waitForTimeout(SETTLE_MS)
-    expect(await hoveredInstances(page)).not.toContain(CHIP_INSTANCE)
+    // A row of the tree shows its own element and nothing else: on a
+    // desktop its preview (#2555, PathDropdownRowHover.spec.ts), on a phone
+    // nothing. Never the chip's stale hover.
+    const dropdown = page.getByTestId('PathDropdown')
+    const showTree = dropdown.getByTestId('PathDropdown-ShowTree')
+    if (await showTree.getAttribute('aria-pressed') !== 'true') {
+      await showTree.click()
+    }
+    const body = await bodyInstances(page, J1, BODY_2)
+    expect(body, 'the body has one instance in J1, not the chip').toHaveLength(1)
+    expect(body).not.toContain(CHIP_INSTANCE)
+    await dropdown.locator(`[data-testid="NavTreeNode"][data-occurrence-path="${J1}/${BODY_2}"]`)
+      .getByTestId('NavTreeNodeLabel').hover()
+    if (ff.isMobile) {
+      await page.waitForTimeout(SETTLE_MS)
+      expect(await hoveredInstances(page)).toEqual([])
+    } else {
+      await expect.poll(() => hoveredInstances(page)).toEqual(body)
+      await page.waitForTimeout(SETTLE_MS)
+      expect(await hoveredInstances(page)).toEqual(body)
+    }
   })
 
   // Share#2425: before the pointer has been over the canvas, its canvas
@@ -114,6 +132,33 @@ function hoveredInstances(page: Page): Promise<number[]> {
     /* eslint-enable @typescript-eslint/no-explicit-any */
     return [...out].sort((a, b) => a - b)
   })
+}
+
+
+/**
+ * @param page Playwright page
+ * @param part the part occurrence's NAUO id (the path's first segment)
+ * @param geometryId the body's express id
+ * @return the body's instances in that placement, as global occurrence ids,
+ *   read off the batch tables (not through the row resolver)
+ */
+function bodyInstances(page: Page, part: number, geometryId: number): Promise<number[]> {
+  return page.evaluate(([top, geometry]) => {
+    const out: number[] = []
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    ;(window as any).useStore.getState().viewer.isolator.ifcModel.traverse((obj: any) => {
+      if (!obj.isBatchedMesh || !obj.instanceOccurrencePaths) {
+        return
+      }
+      obj.instanceOccurrencePaths.forEach((path: number[] | null, batchId: number) => {
+        if (path?.[0] === top && obj.instanceGeometryIds?.[batchId] === geometry) {
+          out.push(Number(obj.instanceOccurrenceIds[batchId]))
+        }
+      })
+    })
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    return out.sort((a, b) => a - b)
+  }, [part, geometryId] as const)
 }
 
 

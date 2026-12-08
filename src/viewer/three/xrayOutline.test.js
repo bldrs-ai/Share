@@ -1,8 +1,12 @@
-import {BatchedMesh, BoxGeometry, Matrix4, MeshLambertMaterial, PerspectiveCamera} from 'three'
+import {
+  BatchedMesh, BoxGeometry, BufferAttribute, BufferGeometry, Matrix4, MeshLambertMaterial, PerspectiveCamera,
+} from 'three'
 import {setBatchedInstanceMatrix} from '../../model/batchedEdit'
+import {addGeometryRanges} from '../../model/batchedGeometryRanges'
 import {decoratedStepBatch} from '../../model/batchedModel.fixture'
 import XrayOutline, {
-  HIDDEN_OPACITY, LINE_WIDTH_CSS_PX, OUTLINE_TRIANGLE_BUDGET, geometryEdges, instanceEdges, uncachedTriangles,
+  HIDDEN_OPACITY, LINE_WIDTH_CSS_PX, OUTLINE_SEGMENT_BUDGET, OUTLINE_TRIANGLE_BUDGET,
+  geometryEdges, instanceEdges, outlineSegments, uncachedTriangles,
 } from './xrayOutline'
 
 
@@ -11,6 +15,9 @@ import XrayOutline, {
 
 // A box's feature edges: its 12 sides, each a pair of points (6 floats).
 const BOX_EDGE_FLOATS = 12 * 6
+// A flat quad's: its 4 sides (the diagonal joins coplanar faces), and a
+// boundary edge has one face, which EdgesGeometry keeps.
+const QUAD_EDGE_FLOATS = 4 * 6
 
 
 /**
@@ -20,6 +27,41 @@ const BOX_EDGE_FLOATS = 12 * 6
 function makeBatch(instances = 3) {
   const batch = new BatchedMesh(instances, 1024, 2048, new MeshLambertMaterial())
   const geometryId = batch.addGeometry(new BoxGeometry())
+  for (let i = 0; i < instances; i++) {
+    batch.addInstance(geometryId)
+  }
+  return batch
+}
+
+
+/** @return {object} a unit box, positions and index only */
+function boxShape() {
+  const box = new BoxGeometry()
+  const shape = new BufferGeometry()
+  shape.setAttribute('position', box.getAttribute('position'))
+  shape.setIndex(box.getIndex())
+  return shape
+}
+
+
+/** @return {object} a flat unit quad in z = 0, two triangles */
+function quadShape() {
+  const shape = new BufferGeometry()
+  shape.setAttribute('position', new BufferAttribute(new Float32Array([
+    0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0,
+  ]), 3))
+  shape.setIndex(new BufferAttribute(new Uint32Array([0, 1, 2, 0, 2, 3]), 1))
+  return shape
+}
+
+
+/**
+ * @param {number} instances
+ * @return {object} a BatchedMesh of `instances` placements of one quad
+ */
+function makeQuadBatch(instances) {
+  const batch = new BatchedMesh(instances, 4, 6, new MeshLambertMaterial())
+  const geometryId = batch.addGeometry(quadShape())
   for (let i = 0; i < instances; i++) {
     batch.addInstance(geometryId)
   }
@@ -54,6 +96,46 @@ describe('viewer/three/xrayOutline', () => {
     expect(edges).toHaveLength(BOX_EDGE_FLOATS)
     expect(geometryEdges(batch, 0)).toBe(edges)
     expect(uncachedTriangles([{mesh: batch, ids: [0, 1, 2]}])).toBe(0)
+  })
+
+  // The whole batch index would give both geometries 16 sides.
+  it('takes each geometry\'s edges from its own index range, in a batch of two', () => {
+    const batch = new BatchedMesh(2, 64, 64, new MeshLambertMaterial())
+    const box = batch.addGeometry(boxShape())
+    const quad = batch.addGeometry(quadShape())
+    batch.addInstance(box)
+    batch.addInstance(quad)
+    expect(geometryEdges(batch, box)).toHaveLength(BOX_EDGE_FLOATS)
+    expect(geometryEdges(batch, quad)).toHaveLength(QUAD_EDGE_FLOATS)
+    expect(outlineSegments([{mesh: batch, ids: [0, 1]}])).toBe(12 + 4)
+  })
+
+  // A collapsed artifact's batch (glb-export-premium.md §1.1d): one upload,
+  // each element a range of it registered as its own geometry id.
+  it('takes each range\'s edges from its own slice, in a collapsed range batch', () => {
+    const box = boxShape()
+    const quad = quadShape()
+    const boxVertices = box.getAttribute('position').count
+    const boxIndices = box.getIndex().count
+    const positions = new Float32Array((boxVertices + 4) * 3)
+    positions.set(box.getAttribute('position').array, 0)
+    positions.set(quad.getAttribute('position').array, boxVertices * 3)
+    const indices = new Uint32Array(boxIndices + 6)
+    indices.set(box.getIndex().array, 0)
+    quad.getIndex().array.forEach((v, i) => {
+      indices[boxIndices + i] = v + boxVertices
+    })
+    const merged = new BufferGeometry()
+    merged.setAttribute('position', new BufferAttribute(positions, 3))
+    merged.setIndex(new BufferAttribute(indices, 1))
+    const batch = new BatchedMesh(2, boxVertices + 4, boxIndices + 6, new MeshLambertMaterial())
+    const ids = addGeometryRanges(batch, merged, [
+      {vertexStart: 0, vertexCount: boxVertices, indexStart: 0, indexCount: boxIndices},
+      {vertexStart: boxVertices, vertexCount: 4, indexStart: boxIndices, indexCount: 6},
+    ])
+    expect(ids).toHaveLength(2)
+    expect(geometryEdges(batch, ids[0])).toHaveLength(BOX_EDGE_FLOATS)
+    expect(geometryEdges(batch, ids[1])).toHaveLength(QUAD_EDGE_FLOATS)
   })
 
   it('counts a geometry\'s triangles once while its edges are not memoised', () => {
@@ -151,8 +233,87 @@ describe('viewer/three/xrayOutline', () => {
       .toBe(false)
     expect(renderer.renders).toHaveLength(0)
     info.count = count
+    // A decline is remembered for its hover (a range only changes through an
+    // edit, which bumps the key's revision); the hover coming off forgets it.
+    outline.release()
     expect(outline.draw(renderer, new PerspectiveCamera(), {width: 4, height: 4}, live, {r: 1, g: 0, b: 0}))
       .toBe(true)
+    outline.dispose()
+  })
+
+  // A Type group of many placements of one small geometry: few triangles,
+  // but the lines copy its edges once per instance.
+  it('declines past its segment budget, and draws under it', () => {
+    const quadSegments = 4
+    const over = Math.floor(OUTLINE_SEGMENT_BUDGET / quadSegments) + 1
+    const batch = makeQuadBatch(over)
+    const all = Array.from({length: over}, (_, i) => i)
+    const outline = new XrayOutline()
+    const renderer = makeRenderer()
+    const camera = new PerspectiveCamera()
+    const target = {width: 4, height: 4}
+    expect(uncachedTriangles([{mesh: batch, ids: all}])).toBeLessThan(OUTLINE_TRIANGLE_BUDGET)
+    expect(outline.draw(renderer, camera, target, [{mesh: batch, ids: all}], {r: 1, g: 0, b: 0})).toBe(false)
+    expect(renderer.renders).toHaveLength(0)
+    expect(outline.entries).toHaveLength(0)
+    // Remembered: the same hover next frame neither rebuilds nor draws.
+    expect(outline.draw(renderer, camera, target, [{mesh: batch, ids: all}], {r: 1, g: 0, b: 0})).toBe(false)
+    expect(outline.rebuilds).toBe(0)
+    const under = all.slice(0, over - 1)
+    expect(outline.draw(renderer, camera, target, [{mesh: batch, ids: under}], {r: 1, g: 0, b: 0})).toBe(true)
+    expect(renderer.renders).toHaveLength(1)
+    expect(outline.entries[0].geometry.getAttribute('instanceStart').count).toBe(OUTLINE_SEGMENT_BUDGET)
+    outline.dispose()
+  })
+
+  it('does not rebuild an unchanged hover across frames, and rebuilds when its drawn instances change', () => {
+    const batch = makeBatch(3)
+    const outline = new XrayOutline()
+    const renderer = makeRenderer()
+    const camera = new PerspectiveCamera()
+    const target = {width: 4, height: 4}
+    // A fresh array each frame, as the overlay resolves and filters the
+    // hover each frame.
+    for (let frame = 0; frame < 5; frame++) {
+      outline.draw(renderer, camera, target, [{mesh: batch, ids: [0, 2]}], {r: 1, g: 0, b: 0})
+    }
+    expect(outline.rebuilds).toBe(1)
+    expect(renderer.renders).toHaveLength(5)
+    // Residency hid instance 2: the overlay hands over [0] alone, once.
+    for (let frame = 0; frame < 3; frame++) {
+      outline.draw(renderer, camera, target, [{mesh: batch, ids: [0]}], {r: 1, g: 0, b: 0})
+    }
+    expect(outline.rebuilds).toBe(2)
+  })
+
+  it('drops its lines and every batch reference on release, and rebuilds after', () => {
+    const batch = makeBatch(2)
+    const outline = new XrayOutline()
+    const renderer = makeRenderer()
+    const live = [{mesh: batch, ids: [0]}]
+    outline.draw(renderer, new PerspectiveCamera(), {width: 4, height: 4}, live, {r: 1, g: 0, b: 0})
+    expect(outline.entries[0].mesh).toBe(batch)
+    outline.release()
+    expect(outline.entries).toEqual([])
+    expect(outline.key).toBeNull()
+    expect(outline.scene.children).toHaveLength(0)
+    outline.draw(renderer, new PerspectiveCamera(), {width: 4, height: 4}, live, {r: 1, g: 0, b: 0})
+    expect(outline.rebuilds).toBe(2)
+    outline.dispose()
+  })
+
+  // three's EdgesGeometry ignores a draw range, so a non-indexed slice
+  // would be outlined as the whole batch.
+  it('declines a non-indexed batch', () => {
+    const batch = new BatchedMesh(1, 64, 0, new MeshLambertMaterial())
+    batch.addInstance(batch.addGeometry(new BoxGeometry().toNonIndexed()))
+    expect(batch.geometry.getIndex()).toBeNull()
+    const outline = new XrayOutline()
+    const renderer = makeRenderer()
+    expect(outline.draw(renderer, new PerspectiveCamera(), {width: 4, height: 4}, [{mesh: batch, ids: [0]}],
+      {r: 1, g: 0, b: 0})).toBe(false)
+    expect(renderer.renders).toHaveLength(0)
+    expect(geometryEdges(batch, 0)).toHaveLength(0)
     outline.dispose()
   })
 })

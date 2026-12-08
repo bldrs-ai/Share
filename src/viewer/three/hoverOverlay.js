@@ -1,3 +1,4 @@
+import {captureException} from '@sentry/react'
 import {NormalPass, Pass, RenderPass} from 'postprocessing'
 import {DepthTexture, NearestFilter, UnsignedShortType, WebGLRenderTarget} from 'three'
 import {gtagEvent} from '../../privacy/analytics'
@@ -99,7 +100,9 @@ import XrayOutline from './xrayOutline'
  * hover colour, depth-tested against the cached frame. `OUTLINE` is the
  * x-ray outline (xrayOutline.js): their edges, seen through what is in front
  * of them, which a tree row's preview asks for (interface-shell.md
- * Follow-up Y, #2555). An outline over its budget is drawn as the fill.
+ * Follow-up Y, #2555). An outline that declines (over its budgets, a
+ * non-indexed batch) is drawn as the fill, and so is every outline once one
+ * has thrown (`HoverOverlay#outlineFailed_`).
  */
 export const HoverLook = Object.freeze({FILL: 'fill', OUTLINE: 'outline'})
 
@@ -623,20 +626,28 @@ export default class HoverOverlay {
    * @param {Function} [options.checkCache] `checkCacheComplete`; tests pass a stand-in
    * @param {Function} [options.drawOnTop] `drawControls`; tests pass a stand-in
    * @param {Function} [options.drawOutline] draws the outline look, returning
-   *   false to have the fill drawn instead (`XrayOutline#draw`, made on first
-   *   use); tests pass a stand-in
+   *   false to have the fill drawn instead (`XrayOutline#draw` on the outline
+   *   `makeOutline` makes); tests pass a stand-in
+   * @param {Function} [options.makeOutline] makes the XrayOutline, on first
+   *   use; tests pass a stand-in
+   * @param {Function} [options.report] `(error, context)`: Sentry's
+   *   captureException, for an outline that threw (`outlineFailed_`)
    */
   constructor(composer, {canvas = null, copy = blitColorAndDepth, draw = drawInstances,
     makeTarget = makeCacheTarget, checkCache = checkCacheComplete, drawOnTop = drawControls,
-    drawOutline = null} = {}) {
+    drawOutline = null, makeOutline = () => new XrayOutline(), report = captureException} = {}) {
     this.composer = composer
     this.xray = null
     this.drawOutline = drawOutline ?? ((...args) => {
       // Made on the first outline, so a session that never previews a tree
       // row allocates nothing for it.
-      this.xray = this.xray ?? new XrayOutline()
+      this.xray = this.xray ?? makeOutline()
       return this.xray.draw(...args)
     })
+    // Off for the rest of this viewer's life once an outline throws: its
+    // hovers are drawn as the fill (`outlineFailed_`).
+    this.isOutlineOn = true
+    this.report = report
     this.copy = copy
     this.drawOnTop = drawOnTop
     // The controls `paint` took out of the scene passes for this frame.
@@ -705,6 +716,9 @@ export default class HoverOverlay {
       this.clear()
       return false
     }
+    if (look !== HoverLook.OUTLINE) {
+      this.releaseOutline_()
+    }
     this.hover = {resolve, color: color ?? DEFAULT_HOVER_COLOR, look}
     requestOverlayPaint()
     return true
@@ -713,6 +727,7 @@ export default class HoverOverlay {
 
   /** Drop the hover overlay, painting its absence. */
   clear() {
+    this.releaseOutline_()
     if (this.hover !== null) {
       this.hover = null
       requestOverlayPaint()
@@ -720,9 +735,30 @@ export default class HoverOverlay {
   }
 
 
-  /** The cached frame is no longer the scene: the next paint must be full. */
+  /**
+   * The cached frame is no longer the scene: the next paint must be full.
+   * Also a context loss: the outline's lines go too (`releaseOutline_`) and
+   * are rebuilt from the memoised edges at the next outline.
+   */
   invalidate() {
     this.hasBase = false
+    this.releaseOutline_()
+  }
+
+
+  /**
+   * Let the outline drop its lines and the batches they were built for
+   * (XrayOutline#release): kept past its hover, they would keep the
+   * previewed model's BatchedMesh reachable, under one viewer for the page
+   * past a switch to another model, until the next outline replaced them.
+   */
+  releaseOutline_() {
+    try {
+      this.xray?.release()
+    } catch (e) {
+      // Only GL buffers' disposal; nothing to put back.
+      console.warn('[hoverOverlay] releasing the outline threw', e)
+    }
   }
 
 
@@ -888,11 +924,48 @@ export default class HoverOverlay {
       return
     }
     const camera = this.renderPass.camera
-    if (this.hover.look === HoverLook.OUTLINE &&
-        this.drawOutline(renderer, camera, input, live, this.hover.color)) {
-      return
+    if (this.hover.look === HoverLook.OUTLINE && this.isOutlineOn) {
+      // Caught here, not by `compose_`: a throw there turns the whole overlay
+      // off (`fail_`), the scene's own hover included, for a look only a tree
+      // row's preview asks for.
+      try {
+        if (this.drawOutline(renderer, camera, input, live, this.hover.color)) {
+          return
+        }
+      } catch (e) {
+        this.outlineFailed_(e)
+      }
     }
     this.draw(renderer, scene, camera, input, live, this.hover.color)
+  }
+
+
+  /**
+   * The outline threw: turn the outline look off for the rest of this
+   * viewer's life, and draw its hovers as the fill (this one included,
+   * `drawHover_` goes on to it), so the scene's hover overlay keeps working.
+   * Reported once, to Sentry as a warning: the outline is this module's own
+   * drawing over three's line classes, so a throw is a defect someone should
+   * fix, while the user still sees the row previewed, as the fill. Not to GA
+   * as well (one failure, one event; browser GA is off since #2354 anyway).
+   * Fixed fingerprint and a tag, no free text of ours: nothing about the
+   * model reaches the report, and three's own messages name none.
+   *
+   * @param {Error} error
+   */
+  outlineFailed_(error) {
+    this.isOutlineOn = false
+    this.releaseOutline_()
+    console.warn('[hoverOverlay] x-ray outline off after a failure; a tree row\'s preview is the fill', error)
+    try {
+      this.report(error, {
+        level: 'warning',
+        fingerprint: ['hover-outline-failed'],
+        tags: {hover_outline: 'failed'},
+      })
+    } catch {
+      // best-effort
+    }
   }
 
 
@@ -911,6 +984,7 @@ export default class HoverOverlay {
     this.enabled = false
     this.hasBase = false
     this.hover = null
+    this.releaseOutline_()
     console.warn(`[hoverOverlay] off after a failure in ${stage}; hover recolours instead`, error)
     try {
       gtagEvent('hover_overlay_disabled', {stage})

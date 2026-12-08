@@ -956,6 +956,20 @@ describe('viewer/ShareViewer highlightIfcItem — batched hover', () => {
       expect(plain.previewTreeRow({ids: [1], byOccurrence: false})).toBe(false)
     })
 
+    // A row entered on one model whose timer fires after an in-app switch
+    // attached another (rowHoverPreview.js, "No preview lands on another
+    // model").
+    it('drops a target resolved for a model it no longer shows', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      const ids = [model.instanceOccurrenceIds[2]]
+      expect(viewer.treeRowPreviewModel()).toBe(model)
+      expect(viewer.previewTreeRow({ids, byOccurrence: true, model: {}})).toBe(false)
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      expect(viewer.previewTreeRow({ids, byOccurrence: true, model})).toBe(true)
+      expect(hoverPainted(model)).toEqual([false, false, true])
+    })
+
     it('names its memo\'s generation by the model and its edits', () => {
       const model = noNauoMultibodyModel()
       const viewer = makeHoverViewer(model, null)

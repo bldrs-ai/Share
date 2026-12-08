@@ -42,11 +42,24 @@ import {batchEditRevision} from '../../model/batchedEdit'
  * own world matrix rides on the line object (not baked in float32 world
  * coordinates, which would jitter on a georeferenced model).
  *
- * **Budget.** Computing edges is a pass over the triangles. A row that
- * stands for much of a model (its root, a big storey) would make the first
- * hover a long frame, so when the triangles not yet memoised exceed
- * `OUTLINE_TRIANGLE_BUDGET` the outline declines (`draw` returns false) and
- * the overlay draws its fill instead.
+ * **Budget.** Two costs grow with a row: computing edges is a pass over the
+ * triangles not yet memoised, and assembling the lines copies a geometry's
+ * edges once per INSTANCE, so a Type group or a storey of thousands of
+ * placements of one small geometry costs instances × edges however few
+ * triangles it has. A row that stands for much of a model would make the
+ * hover a long frame, so the outline declines (`draw` returns false, and the
+ * overlay draws its fill instead) when the triangles not yet memoised exceed
+ * `OUTLINE_TRIANGLE_BUDGET`, or when the segments the lines would hold exceed
+ * `OUTLINE_SEGMENT_BUDGET`. The segment count is exact: the triangle budget
+ * is checked first, so extracting the edges it needs is already bounded, and
+ * the count then reads each geometry's memoised edges. A decline is
+ * remembered with the hover, so a declined row costs nothing per frame.
+ *
+ * **Indexed batches only.** A geometry's slice of a non-indexed batch is a
+ * vertex range, and three's EdgesGeometry ignores a draw range (r187: it
+ * walks the whole position attribute), so its edges would be the whole
+ * batch's. Every batch the loaders build is indexed today, so the outline
+ * declines a non-indexed one rather than carry an unused copy path.
  */
 
 
@@ -59,33 +72,52 @@ export const EDGE_THRESHOLD_DEGREES = 30
  * about 150 ms there, once: the edges are memoised.
  */
 export const OUTLINE_TRIANGLE_BUDGET = 50_000
-/** The width of an edge, in CSS pixels. */
+/**
+ * Line segments a single outline may hold, summed over its instances. A
+ * rebuild (`instanceEdges` placing each instance's edges, then three's
+ * `LineSegmentsGeometry#setPositions`, which also bounds them) took about
+ * 0.09 µs a segment in Node on a shared 4-core box (120 k segments 11.5 ms,
+ * 600 k 53 ms, 1.2 M 97 ms; a unit box's 12 edges placed per instance), so
+ * this keeps a rebuild near 10 ms of CPU there, plus a 2.4 MB upload (24
+ * bytes a segment) and two draws of 2 triangles a segment. A rebuild runs
+ * when the hover changes and when its drawn instances do (`isCurrent_`).
+ */
+export const OUTLINE_SEGMENT_BUDGET = 100_000
 export const LINE_WIDTH_CSS_PX = 2
 /** The strength of the edges drawn through other geometry. */
 export const HIDDEN_OPACITY = 0.45
 
 const TRIANGLE = 3
+// Two points of three floats.
+const SEGMENT_FLOATS = 6
 
 // batch -> Map(geometryIndex -> {start, count, edges: Float32Array})
 const edgeCache = new WeakMap()
 
 
 /**
- * A geometry's index range in its batch: indexed, or its vertex range.
+ * A geometry's index range in its batch.
  *
  * @param {object} mesh BatchedMesh
  * @param {number} geometryIndex
- * @return {{start: number, count: number}|null}
+ * @return {{start: number, count: number}|null} null for a geometry no
+ *   longer live, or a non-indexed batch (module doc, "Indexed batches only")
  */
 function geometryRange(mesh, geometryIndex) {
   const info = mesh._geometryInfo?.[geometryIndex]
-  if (!info || info.active === false) {
+  if (!info || info.active === false || !isIndexed(mesh)) {
     return null
   }
-  const isIndexed = mesh.geometry.getIndex() !== null
-  return isIndexed ?
-    {start: info.start, count: info.count} :
-    {start: info.vertexStart, count: info.vertexCount}
+  return {start: info.start, count: info.count}
+}
+
+
+/**
+ * @param {object} mesh BatchedMesh
+ * @return {boolean}
+ */
+function isIndexed(mesh) {
+  return mesh.geometry.getIndex() !== null
 }
 
 
@@ -108,7 +140,8 @@ function isCached(mesh, geometryIndex) {
  *
  * @param {object} mesh BatchedMesh
  * @param {number} geometryIndex
- * @return {Float32Array} empty for a geometry no longer live
+ * @return {Float32Array} empty for a geometry no longer live, or in a
+ *   non-indexed batch
  */
 export function geometryEdges(mesh, geometryIndex) {
   const range = geometryRange(mesh, geometryIndex)
@@ -129,11 +162,7 @@ export function geometryEdges(mesh, geometryIndex) {
   const source = new BufferGeometry()
   source.setAttribute('position', mesh.geometry.getAttribute('position'))
   const index = mesh.geometry.getIndex()
-  if (index !== null) {
-    source.setIndex(new BufferAttribute(index.array.subarray(range.start, range.start + range.count), 1))
-  } else {
-    source.setDrawRange(range.start, range.count)
-  }
+  source.setIndex(new BufferAttribute(index.array.subarray(range.start, range.start + range.count), 1))
   let edges
   try {
     const edgesGeometry = new EdgesGeometry(source, EDGE_THRESHOLD_DEGREES)
@@ -170,6 +199,47 @@ export function uncachedTriangles(live) {
 
 
 /**
+ * The segments the lines for `live` would hold: each instance's geometry's
+ * feature edges, counted once per instance. Extracts (and memoises) the
+ * edges of any geometry not yet memoised, so call it only once
+ * `uncachedTriangles` is within its budget.
+ *
+ * @param {Array<{mesh: object, ids: Array<number>}>} live
+ * @return {number}
+ */
+export function outlineSegments(live) {
+  let segments = 0
+  for (const {mesh, ids} of live) {
+    const perGeometry = new Map()
+    for (const id of ids) {
+      const geometryIndex = mesh._instanceInfo[id].geometryIndex
+      let count = perGeometry.get(geometryIndex)
+      if (count === undefined) {
+        count = geometryEdges(mesh, geometryIndex).length / SEGMENT_FLOATS
+        perGeometry.set(geometryIndex, count)
+      }
+      segments += count
+    }
+  }
+  return segments
+}
+
+
+/**
+ * Whether the outline draws `live` (module doc, "Budget" and "Indexed
+ * batches only"); false has the overlay draw its fill.
+ *
+ * @param {Array<{mesh: object, ids: Array<number>}>} live
+ * @return {boolean}
+ */
+export function isWithinBudget(live) {
+  return live.every(({mesh}) => isIndexed(mesh)) &&
+    uncachedTriangles(live) <= OUTLINE_TRIANGLE_BUDGET &&
+    outlineSegments(live) <= OUTLINE_SEGMENT_BUDGET
+}
+
+
+/**
  * The edges of `ids` in their batch's space: each instance's geometry edges
  * placed by its instance matrix.
  *
@@ -202,15 +272,39 @@ export function instanceEdges(mesh, ids) {
 
 /**
  * One outline's lines and their two materials, kept by the overlay across
- * frames: rebuilt only when the hover names other instances, so a full paint
- * while a preview is up (the camera moving under a row the pointer rests on)
- * redraws the lines without re-placing them. The batch's world matrix is
- * read on every draw; an instance's own matrix is read at the rebuild, so
- * the rebuild key carries each batch's edit revision (`liveKey`): an edit
- * that moves or re-shapes an instance re-places the lines at the next draw.
- * The overlay only draws while a hover is up and nothing wakes it on an edit,
- * so a row hovered at the very moment of the edit keeps its old lines until
- * the pointer next moves.
+ * frames: rebuilt only when what it draws changes, so a full paint while a
+ * preview is up (the camera moving under a row the pointer rests on)
+ * redraws the lines without re-placing them.
+ *
+ * **What a rebuild is keyed on** (`isCurrent_`, checked on every drawn
+ * frame, so it compares and never builds anything): per batch, the batch,
+ * its edit revision, and the drawn ids element by element against the ones
+ * the lines were built from (a copy kept at the rebuild).
+ *
+ * - The edit revision (`batchedEdit.js#batchEditRevision`), because the
+ *   lines bake each instance's matrix and its geometry's edges in at the
+ *   rebuild, and every edit that moves, re-shapes, adds or deletes an
+ *   instance bumps it. Without it a previewed row would be redrawn at its
+ *   pre-edit place for as long as its ids repeat. The overlay only draws
+ *   while a hover is up and nothing wakes it on an edit, so a row hovered at
+ *   the very moment of the edit keeps its old lines until the pointer next
+ *   moves.
+ * - The drawn ids are the ones the overlay hands over: its hover's resolved
+ *   ids less those the batch doesn't draw (hoverOverlay.js#isDrawable), so
+ *   an instance hidden by Hide, Isolate or residency is never outlined.
+ *   That makes a visibility change of a previewed instance a rebuild. The
+ *   batch keeps no visibility revision to key on (three's
+ *   `_visibilityChanged` is cleared by its own next draw), so the ids are
+ *   compared instead: a rebuild happens only on the frames where the drawn
+ *   set really changed. Motion residency changes it on a gesture's first
+ *   frame, at each of Auto's steps and at rest (MotionResidency.js), not on
+ *   every moving frame, and each rebuild is bounded by
+ *   `OUTLINE_SEGMENT_BUDGET`. Drawing hidden instances' lines masked out
+ *   instead would need a per-segment visibility attribute and a patched
+ *   line shader, for a cost the budget already bounds.
+ *
+ * A decline is remembered under the same key, so a row over budget is
+ * neither re-counted nor redrawn as lines frame after frame.
  */
 export default class XrayOutline {
   /** */
@@ -219,7 +313,12 @@ export default class XrayOutline {
     this.scene.matrixWorldAutoUpdate = false
     // Per batch: a hidden (x-ray) and a visible line object over one geometry.
     this.entries = []
+    // What the lines (or the decline) were made for: `[{mesh, revision,
+    // ids}]`, or null for nothing (`isCurrent_`).
     this.key = null
+    this.isDeclined = false
+    // How many times the lines were rebuilt, for tests.
+    this.rebuilds = 0
     this.hidden = new LineMaterial({
       linewidth: LINE_WIDTH_CSS_PX,
       depthTest: false,
@@ -244,19 +343,24 @@ export default class XrayOutline {
    * @param {object} renderer WebGLRenderer
    * @param {object} camera the camera the base pass used
    * @param {object} target the render target to draw into
-   * @param {Array<{mesh: object, ids: Array<number>}>} live what to draw
+   * @param {Array<{mesh: object, ids: Array<number>}>} live what to draw:
+   *   drawable ids only
    * @param {{r: number, g: number, b: number}} color the hover colour
-   * @return {boolean} false, drawing nothing, when the outline is over its
-   *   budget (module doc): the caller draws the fill instead
+   * @return {boolean} false, drawing nothing, when the outline declines
+   *   (module doc, "Budget", "Indexed batches only"): the caller draws the
+   *   fill instead
    */
   draw(renderer, camera, target, live, color) {
-    const key = liveKey(live)
-    if (key !== this.key) {
-      if (uncachedTriangles(live) > OUTLINE_TRIANGLE_BUDGET) {
-        return false
+    if (!this.isCurrent_(live)) {
+      this.clear_()
+      this.isDeclined = !isWithinBudget(live)
+      if (!this.isDeclined) {
+        this.rebuild_(live)
       }
-      this.rebuild_(live)
-      this.key = key
+      this.key = live.map(({mesh, ids}) => ({mesh, revision: batchEditRevision(mesh), ids: ids.slice()}))
+    }
+    if (this.isDeclined) {
+      return false
     }
     const pixelRatio = renderer.getPixelRatio()
     this.size.set(target.width, target.height)
@@ -292,9 +396,35 @@ export default class XrayOutline {
 
   /**
    * @param {Array<{mesh: object, ids: Array<number>}>} live
+   * @return {boolean} whether the lines (or the decline) are for `live`
+   *   as it is now (class doc, "What a rebuild is keyed on")
+   */
+  isCurrent_(live) {
+    const key = this.key
+    if (key === null || key.length !== live.length) {
+      return false
+    }
+    for (let i = 0; i < key.length; i++) {
+      const {mesh, ids} = live[i]
+      const held = key[i]
+      if (held.mesh !== mesh || held.revision !== batchEditRevision(mesh) || held.ids.length !== ids.length) {
+        return false
+      }
+      for (let j = 0; j < ids.length; j++) {
+        if (held.ids[j] !== ids[j]) {
+          return false
+        }
+      }
+    }
+    return true
+  }
+
+
+  /**
+   * @param {Array<{mesh: object, ids: Array<number>}>} live
    */
   rebuild_(live) {
-    this.clear_()
+    this.rebuilds++
     for (const {mesh, ids} of live) {
       const positions = instanceEdges(mesh, ids)
       if (positions.length === 0) {
@@ -319,7 +449,19 @@ export default class XrayOutline {
   }
 
 
-  /** Drop the lines; the materials stay for the next outline. */
+  /**
+   * Drop the lines and what they were built for, so nothing here keeps a
+   * batch (and so its model) reachable once the hover is gone: the overlay
+   * calls it whenever its hover comes off (hoverOverlay.js#clear). The edge
+   * memo is a WeakMap on the batch, so the next preview rebuilds the lines
+   * from it without extracting edges again. The materials stay.
+   */
+  release() {
+    this.clear_()
+  }
+
+
+  /** Drop the lines, the key and a remembered decline. */
   clear_() {
     for (const {geometry, hidden, visible} of this.entries) {
       this.scene.remove(hidden, visible)
@@ -327,6 +469,7 @@ export default class XrayOutline {
     }
     this.entries = []
     this.key = null
+    this.isDeclined = false
   }
 
 
@@ -336,22 +479,4 @@ export default class XrayOutline {
     this.hidden.dispose()
     this.visible.dispose()
   }
-}
-
-
-/**
- * What the lines were built for: the batches, their ids and their edit
- * revisions. The revision is load-bearing: the cached lines bake each
- * instance's matrix (and its geometry's edges) in at the rebuild, and
- * `batchedEdit.js` bumps one revision per batch on every edit that moves,
- * re-shapes, adds or deletes an instance, so without it a previewed row
- * would be redrawn at its pre-edit place for as long as the ids repeat.
- * A string, as the hover's ids are few (a row's instances) and it is
- * compared once per drawn frame.
- *
- * @param {Array<{mesh: object, ids: Array<number>}>} live
- * @return {string}
- */
-function liveKey(live) {
-  return live.map(({mesh, ids}) => `${mesh.id}@${batchEditRevision(mesh)}:${ids.join(',')}`).join(';')
 }

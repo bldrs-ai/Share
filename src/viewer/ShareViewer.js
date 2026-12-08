@@ -2003,13 +2003,19 @@ export class ShareViewer {
    * Batched models only (IFC and STEP both load batched), as the ids are
    * the batched tables' (parent express ids, or global occurrence ids).
    *
-   * @param {{ids: Array<number>, byOccurrence: boolean}|null} target the
-   *   row's parent express ids, or its occurrence ids when `byOccurrence`
+   * @param {{ids: Array<number>, byOccurrence: boolean, model: *}|null} target
+   *   the row's parent express ids, or its occurrence ids when
+   *   `byOccurrence`; `model`, when given, is `treeRowPreviewModel()` as the
+   *   row was entered, and a target for a model no longer shown is dropped
+   *   (rowHoverPreview.js, "No preview lands on another model")
    * @param {string} [look] a hoverOverlay.js `HoverLook`
    * @return {boolean} whether anything was put up
    */
   previewTreeRow(target, look) {
     if (this._isHoverSuspended || !target || !Array.isArray(target.ids) || target.ids.length === 0) {
+      return false
+    }
+    if ('model' in target && target.model !== this.treeRowPreviewModel()) {
       return false
     }
     const model = this._modelOrStreamingTables_(0)
@@ -2045,6 +2051,19 @@ export class ShareViewer {
       this._isRowPreviewShown = false
       this.clearHover()
     }
+  }
+
+
+  /**
+   * Which model a tree row's preview is for: the session root shown (one
+   * object for a model's whole load, streaming or finished, where the model
+   * object itself changes; another model's open attaches another root), or
+   * the model where nothing is attached.
+   *
+   * @return {object|null}
+   */
+  treeRowPreviewModel() {
+    return this.attached ?? this._modelById(0) ?? null
   }
 
 

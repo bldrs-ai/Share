@@ -25,14 +25,15 @@ export default function useTreeRowHover() {
   const rootElement = useStore((state) => state.rootElement)
   const isOn = !isMobile && isShell2 && typeof viewer?.previewTreeRow === 'function'
   const controller = useMemo(() => (isOn ? createRowHoverPreview({
-    resolve: (row) => rowPreviewTarget(viewer, row),
+    resolve: (row) => rowPreviewTarget(viewer, row, rootElement),
     show: (target) => viewer.previewTreeRow(target, treeRowHoverLook()),
     clear: () => viewer.clearTreeRowPreview(),
     generation: () => viewer.treeRowPreviewGeneration(),
+    currentModel: () => viewer.treeRowPreviewModel(),
   }) : null),
   // rootElement: a new model's tree is a new controller, so the old one's
-  // preview and memo go with the old model.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // preview and memo go with the old model (and a top-level STEP product's
+  // row resolves against its own tree).
   [isOn, viewer, rootElement])
   useEffect(() => () => controller?.dispose(), [controller])
   return controller

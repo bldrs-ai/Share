@@ -59,6 +59,35 @@ describe('NavTree/rowHoverPreview: which instances a row previews', () => {
     ])
   })
 
+  // A top-level product's empty path is no key for the occurrence lookup:
+  // its click selects the whole product (rootLevelSelectionForAnchors).
+  it('resolves a STEP root row as its click does: its root-level instances and every descendant\'s', () => {
+    const child = {expressID: 20, occurrencePath: [20], children: []}
+    const body = {expressID: 30, occurrencePath: [21], ephemeral: true, children: []}
+    const root = {expressID: 10, occurrencePath: [], children: [child, body]}
+    const calls = []
+    const viewer = {
+      getRootLevelInstances: () => ({
+        instanceIds: [1, 2], parentExpressIds: [10], instanceOwners: [10, 10], instanceGeometryIds: [5, 6],
+      }),
+      getInstanceIdsForOccurrencePath: (modelID, path, opts) => {
+        calls.push([path, opts])
+        return path[0] === 20 ? [7, 8] : [9]
+      },
+    }
+    const target = rowPreviewTarget(viewer, {node: {...root, children: undefined}, raw: root, isNavTree: true}, root)
+    expect(target.byOccurrence).toBe(true)
+    expect(target.ids.sort((a, b) => a - b)).toEqual([1, 2, 7, 8, 9])
+    expect(calls).toEqual([
+      [[20], {includeDescendants: true, geometryExpressId: null}],
+      [[21], {includeDescendants: true, geometryExpressId: 30}],
+    ])
+    // A plain assembly (no root-level geometry): its ids, as its click selects.
+    const plain = {...viewer, getRootLevelInstances: () => ({instanceIds: [], parentExpressIds: [], instanceOwners: []})}
+    expect(rowPreviewTarget(plain, {node: root, raw: root, isNavTree: true}, root))
+      .toEqual({ids: expect.arrayContaining([10, 20, 30]), byOccurrence: false})
+  })
+
   it('resolves an IFC row to its element and every element under it, from the tree node', () => {
     const raw = {expressID: 1, children: [{expressID: 2, children: [{expressID: 4, children: []}]}, {expressID: 3}]}
     // A paged row carries no children; the tree node it was made from does.
@@ -186,6 +215,30 @@ describe('NavTree/rowHoverPreview: the preview', () => {
     preview.enter('r0', {id: 0})
     jest.advanceTimersByTime(ROW_HOVER_DELAY_MS)
     expect(resolved.filter((id) => id === 0)).toHaveLength(2)
+  })
+
+  // An in-app switch attaches the new model before React re-renders the
+  // old tree's rows, so their timer could fire on the new model.
+  it('hands show the model the row was entered on, and drops a row whose model changed during its delay', () => {
+    let model = 'A'
+    const targets = []
+    const {preview, resolved} = makePreview({
+      currentModel: () => model,
+      show: (target) => {
+        targets.push(target)
+        return true
+      },
+    })
+    preview.enter('a', {id: 1})
+    jest.advanceTimersByTime(ROW_HOVER_DELAY_MS)
+    expect(targets).toEqual([{ids: [1], byOccurrence: false, model: 'A'}])
+    preview.leave('a')
+    preview.enter('b', {id: 2})
+    model = 'B'
+    jest.advanceTimersByTime(ROW_HOVER_DELAY_MS)
+    // Neither shown nor resolved into the memo.
+    expect(targets).toHaveLength(1)
+    expect(resolved).toEqual([1])
   })
 
   it('shows nothing for a row with no instances (none drawn, all hidden from it)', () => {
