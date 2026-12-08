@@ -1,4 +1,14 @@
+import {
+  copySelected,
+  deleteSelected,
+  editToolsState,
+  pasteCopied,
+  redoEdit,
+  undoEdit,
+} from '../Components/Edit/editActions'
 import {noteUserDisplayChange} from '../Components/Share/viewLink'
+import {isFeatureEnabled} from '../FeatureFlags'
+import useStore from '../store/useStore'
 
 
 /**
@@ -27,6 +37,10 @@ export function setKeydownListeners(viewer, selectItemsInScene) {
     // Q no longer adds a cut plane (the cut plane menu does), W no longer
     // deletes one (Delete does) and A no longer deselects (Esc does). Owner,
     // 2026-12-02.
+    if (isFeatureEnabled('edit') && handleEditKey(event)) {
+      event.preventDefault()
+      return
+    }
     if (event.code === 'Delete' || event.code === 'Backspace') {
       viewer.clipper.deletePlane()
     } else if (event.code === 'Escape') {
@@ -43,5 +57,62 @@ export function setKeydownListeners(viewer, selectItemsInScene) {
     } else if (event.code === 'KeyR') {
       viewer.isolator.toggleRevealHiddenElements()
     }
+  }
+}
+
+
+/**
+ * The edit keys (create-300 L2, #1917; `?feature=edit`), tried before the
+ * view keys:
+ *
+ * - Delete / Backspace: delete the selection. With nothing selected the key
+ *   is left to the cut plane it has always deleted.
+ * - Cmd/Ctrl+C, Cmd/Ctrl+V: copy the selection; paste a copy of it.
+ * - Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z (and Ctrl+Y): undo, redo.
+ *
+ * Nothing is handled for a model with no edit context (a format the
+ * backend cannot edit), so its keys behave as they do without the flag.
+ *
+ * @param {KeyboardEvent} event a keydown on the canvas
+ * @return {boolean} whether the key was an edit key and was handled
+ */
+function handleEditKey(event) {
+  const tools = editToolsState(useStore.getState())
+  if (!tools.isEditable) {
+    return false
+  }
+  const isCommand = event.metaKey || event.ctrlKey
+  if (!isCommand && (event.code === 'Delete' || event.code === 'Backspace')) {
+    if (!tools.hasSelection) {
+      return false
+    }
+    deleteSelected()
+    return true
+  }
+  if (!isCommand) {
+    return false
+  }
+  switch (event.code) {
+    case 'KeyC':
+      if (!tools.hasSelection) {
+        return false
+      }
+      copySelected()
+      return true
+    case 'KeyV':
+      pasteCopied()
+      return true
+    case 'KeyZ':
+      if (event.shiftKey) {
+        redoEdit()
+      } else {
+        undoEdit()
+      }
+      return true
+    case 'KeyY':
+      redoEdit()
+      return true
+    default:
+      return false
   }
 }

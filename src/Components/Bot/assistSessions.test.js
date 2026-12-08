@@ -422,4 +422,48 @@ describe('Bot/assistSessions', () => {
       expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})[0].projectId).toBeNull()
     })
   })
+
+  // Follow-up W (#2547): archiving only hides a session in the drawer.
+  describe('archived', () => {
+    it('stores archived on the row, keeps it on later writes, and an unarchive drops the field', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      noteAssistSession(key, {...fields(NOW, 'chat'), projectId: 'p1'})
+      noteAssistSession(key, {...fields(NOW, 'chat'), archived: true})
+      expect(readAssistSessionRow(key).archived).toBe(true)
+      // Nothing else on the row changes: its project stays.
+      expect(readAssistSessionRow(key).projectId).toBe('p1')
+      noteAssistSession(key, fields(NOW + 1, 'chat again'))
+      expect(readAssistSessionRow(key).archived).toBe(true)
+      expect(listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})[0].archived).toBe(true)
+      noteAssistSession(key, {...fields(NOW + 1, 'chat again'), archived: false})
+      expect(Object.prototype.hasOwnProperty.call(readAssistSessionRow(key), 'archived')).toBe(false)
+      expect(Object.prototype.hasOwnProperty.call(
+        listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})[0], 'archived')).toBe(false)
+    })
+
+    it('a row written before reads as not archived, and is still listed', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      localStorage.setItem(assistSessionRowKey(key), JSON.stringify({
+        v: 1, key, modelRoute: A, path: null, summary: 'old chat', updatedAt: NOW, expiresAt: NOW + 3600000,
+      }))
+      const [row] = listAssistSessions({scope: 'anonymous', adopt: noAdopt}, {now: () => NOW})
+      expect(row.key).toBe(key)
+      expect(row.archived).toBeUndefined()
+      // A malformed flag makes the row unreadable, as any malformed field does.
+      localStorage.setItem(assistSessionRowKey(key), JSON.stringify({
+        v: 1, key, modelRoute: A, path: null, summary: 'old chat', updatedAt: NOW, expiresAt: NOW + 3600000,
+        archived: 'yes',
+      }))
+      expect(readAssistSessionRow(key)).toBeNull()
+    })
+
+    it('archiving and unarchiving keep the session\'s place in the order', () => {
+      const key = assistSessionKey({modelRoute: A, scope: 'anonymous'})
+      noteAssistSession(key, fields(NOW, 'chat'), {now: () => NOW})
+      noteAssistSession(key, {...fields(NOW, 'chat'), archived: true}, {now: () => LATER})
+      expect(sessionOrderTime(readAssistSessionRow(key))).toBe(NOW)
+      noteAssistSession(key, {...fields(NOW, 'chat'), archived: false}, {now: () => LATER})
+      expect(sessionOrderTime(readAssistSessionRow(key))).toBe(NOW)
+    })
+  })
 })

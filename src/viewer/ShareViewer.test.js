@@ -1249,3 +1249,40 @@ describe('viewer/ShareViewer the Earth layer\'s ground', () => {
     expect(viewer._groundPlane.visible).toBe(true)
   })
 })
+
+
+describe('viewer/ShareViewer the layers control\'s Earth', () => {
+  it('hides and shows the Earth, gives the ground back while hidden, and tells its listeners', () => {
+    const viewer = new ShareViewer()
+    viewer._groundPlane = {visible: false, material: {}}
+    viewer._shadowEnabled = true
+    viewer._shadowLevel = 1
+    const layer = {model: new Group(), credits: [{text: 'OSM'}], setShown: jest.fn(), dispose: jest.fn()}
+    viewer._earth = layer
+    const listener = jest.fn()
+    const unsubscribe = viewer.onEarthChange(listener)
+    viewer._emitEarth()
+    const shownState = viewer.earthState()
+    expect(shownState).toEqual({available: true, shown: true, credits: [{text: 'OSM'}]})
+    // The same object until something changes (a useSyncExternalStore snapshot).
+    expect(viewer.earthState()).toBe(shownState)
+
+    viewer.setEarthShown(false)
+    expect(layer.setShown).toHaveBeenLastCalledWith(false)
+    expect(viewer._groundPlane.visible).toBe(true)
+    expect(viewer.earthState()).toEqual({available: true, shown: false, credits: [{text: 'OSM'}]})
+    expect(viewer.earthState()).not.toBe(shownState)
+
+    viewer.setEarthShown(true)
+    expect(layer.setShown).toHaveBeenLastCalledWith(true)
+    expect(viewer._groundPlane.visible).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(3)
+
+    // A failed guest takes the control away.
+    viewer._dropFailedEarth(layer)
+    expect(viewer.earthState().available).toBe(false)
+    unsubscribe()
+    viewer.setEarthShown(false)
+    expect(listener).toHaveBeenCalledTimes(4)
+  })
+})

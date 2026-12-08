@@ -526,15 +526,49 @@ describe('PathDropdown', () => {
       .toEqual(['PathDropdown-ShowTree', 'PathDropdown-ShowList'])
   })
 
+  // Follow-up X (#2552): the tree pins on the left from its own Pin, on a
+  // desktop and in tree mode only.
+  it('pins the tree from tree mode on a desktop, closing the dropdown', async () => {
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    expect(screen.getByRole('button', {name: 'Pin Model tree'})).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('PathDropdown-ShowList'))
+    await settle()
+    expect(screen.queryByRole('button', {name: 'Pin Model tree'})).toBeNull()
+    fireEvent.click(screen.getByTestId('PathDropdown-ShowTree'))
+    await settle()
+    fireEvent.click(screen.getByRole('button', {name: 'Pin Model tree'}))
+    await settle()
+    const {openPanels, pinnedPanels} = useStore.getState()
+    expect(openPanels).toEqual(['tree'])
+    expect(pinnedPanels).toEqual(['tree'])
+    expect(flags()).toEqual({isSearchBarVisible: false, isNavTreeVisible: false})
+  })
+
+  it('offers no Pin on a phone', async () => {
+    mockIsMobile.mockReturnValue(true)
+    await renderBar()
+    fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
+    await settle()
+    expect(screen.queryByRole('button', {name: 'Pin Model tree'})).toBeNull()
+  })
+
   // Follow-up M (#2515): one X in the field row.
   it('has one X, which clears the text while there is some and closes when there is none', async () => {
     await renderBar()
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     const field = searchField()
-    const header = screen.getByTestId('PathDropdown-Field')
+    const header = screen.getByTestId('PathDropdown-FieldRow')
     expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)
     expect(screen.getByTestId('PathDropdown-Close')).toHaveAccessibleName('Close')
+    // Beside the field, not inside it (the owner, 2026-12-08): the field's
+    // box holds the switch and the input only.
+    const box = screen.getByTestId('PathDropdown-Field')
+    expect(box).toContainElement(field)
+    expect(box).toContainElement(screen.getByTestId('PathDropdown-ShowTree'))
+    expect(box).not.toContainElement(screen.getByTestId('PathDropdown-Close'))
     fireEvent.change(field, {target: {value: 'wal'}})
     // SearchBar's own clear button is off here.
     expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)

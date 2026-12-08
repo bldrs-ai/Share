@@ -76,10 +76,13 @@ export default function createWorkspaceSlice(set, get) {
     workspaceProjects: initialContents.projects,
 
     // A just-created project is empty, and the only useful next action —
-    // Add model — lives inside it, so it opens expanded.
-    createWorkspaceProject: (name) =>
+    // Add model — lives inside it, so it opens expanded. Returns its id, so
+    // the Sessions drawer's Move to project > New project can move the
+    // session into it (interface-shell.md "Follow-up W", #2547).
+    createWorkspaceProject: (name) => {
+      const id = newWorkspaceId()
       set((state) => {
-        const project = {id: newWorkspaceId(), name: name, models: []}
+        const project = {id, name: name, models: []}
         return {
           ...persist(state, {projects: [...state.workspaceProjects, project]}),
           ...persistUi({
@@ -87,7 +90,9 @@ export default function createWorkspaceSlice(set, get) {
             isDrawerCollapsed: state.isWorkspaceDrawerCollapsed,
           }),
         }
-      }),
+      })
+      return id
+    },
 
     removeWorkspaceProject: (projectId) =>
       set((state) => persist(state, {
@@ -95,17 +100,20 @@ export default function createWorkspaceSlice(set, get) {
       })),
 
     // Dedup by path within the project: re-adding an already-listed model
-    // refreshes its label instead of creating a second row.
-    addWorkspaceModel: (projectId, {label, path}) =>
+    // refreshes its label instead of creating a second row. `archived`
+    // (Follow-up W, #2547) is given by a move, so an archived model stays
+    // archived in its new place; it never unarchives one.
+    addWorkspaceModel: (projectId, {label, path, archived}) =>
       set((state) => persist(state, {
         projects: state.workspaceProjects.map((p) => {
           if (p.id !== projectId) {
             return p
           }
           const existing = p.models.find((m) => m.path === path)
+          const flag = archived === true ? {archived: true} : {}
           const models = existing ?
-            p.models.map((m) => m.path === path ? {...m, label: label} : m) :
-            [...p.models, {id: newWorkspaceId(), label: label, path: path}]
+            p.models.map((m) => m.path === path ? {...m, label: label, ...flag} : m) :
+            [...p.models, {id: newWorkspaceId(), label: label, path: path, ...flag}]
           return {...p, models: models}
         }),
         // Filing a model under a project settles it.
@@ -125,7 +133,10 @@ export default function createWorkspaceSlice(set, get) {
     // they're reachable and can be filed later rather than being lost.
     ungroupedModels: initialContents.ungrouped,
 
-    addUngroupedModel: ({label, path}) =>
+    // `archived` as addWorkspaceModel's: given by a move, never unarchives.
+    // The recorder (useRecordOpenedModel) gives none, so opening an
+    // archived model leaves it archived.
+    addUngroupedModel: ({label, path, archived}) =>
       set((state) => {
         const isInProject = state.workspaceProjects.some(
           (p) => p.models.some((m) => m.path === path))
@@ -133,10 +144,34 @@ export default function createWorkspaceSlice(set, get) {
         if (isInProject) {
           return {}
         }
+        const flag = archived === true ? {archived: true} : {}
         return persist(state, {
           ungrouped: existing ?
-            state.ungroupedModels.map((m) => m.path === path ? {...m, label: label} : m) :
-            [...state.ungroupedModels, {id: newWorkspaceId(), label: label, path: path}],
+            state.ungroupedModels.map((m) => m.path === path ? {...m, label: label, ...flag} : m) :
+            [...state.ungroupedModels, {id: newWorkspaceId(), label: label, path: path, ...flag}],
+        })
+      }),
+
+    // Archive or unarchive a model's every entry, projects' and Recents'
+    // (the new shell's Sessions drawer, Follow-up W, #2547): it hides the
+    // model's row there, nothing more. Stored only while true, as
+    // persistence.ts reads it.
+    setWorkspaceModelArchived: (path, isArchived) =>
+      set((state) => {
+        const mark = (m) => {
+          if (m.path !== path) {
+            return m
+          }
+          if (isArchived) {
+            return {...m, archived: true}
+          }
+          const rest = {...m}
+          delete rest.archived
+          return rest
+        }
+        return persist(state, {
+          projects: state.workspaceProjects.map((p) => ({...p, models: p.models.map(mark)})),
+          ungrouped: state.ungroupedModels.map(mark),
         })
       }),
 

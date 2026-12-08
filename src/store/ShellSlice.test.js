@@ -7,6 +7,7 @@ import createShellSlice, {
   PANEL_WIDTH_MIN,
   CHAT_WIDTH_MIN,
   PANEL_COLUMN_CHAT,
+  PANEL_COLUMN_LEFT,
   PANEL_COLUMN_SESSIONS,
   SHEET_FULL,
   SHEET_HALF,
@@ -177,6 +178,17 @@ describe('store/ShellSlice', () => {
       expect(store.getState().panelWidths[PANEL_COLUMN_CHAT]).toBe(CHAT_WIDTH_MIN + 1)
       store.getState().setPanelWidth(PANEL_COLUMN_RIGHT, PANEL_WIDTH_MIN)
       expect(store.getState().panelWidths[PANEL_COLUMN_RIGHT]).toBe(PANEL_WIDTH_MIN)
+    })
+  })
+
+
+  describe('the stacked panels\' split (Follow-up X, #2552)', () => {
+    it('starts with no split kept, and keeps one per column, rounded', () => {
+      const store = makeStore()
+      expect(store.getState().panelSplits).toEqual({})
+      store.getState().setPanelSplit(PANEL_COLUMN_LEFT, 250.6)
+      store.getState().setPanelSplit(PANEL_COLUMN_RIGHT, 300)
+      expect(store.getState().panelSplits).toEqual({[PANEL_COLUMN_LEFT]: 251, [PANEL_COLUMN_RIGHT]: 300})
     })
   })
 

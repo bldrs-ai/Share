@@ -9,9 +9,13 @@ import BarDropdown from './BarDropdown'
  *
  * @property {Function} onClose Spied on, then closes it
  * @property {string} [keepOpenOn] BarDropdown's
+ * @property {boolean} [isRowShown] Draws a second button inside, which a
+ *   rerender without it removes, as a tenant redrawing its content does
+ * @property {boolean} [isExtraShown] Draws another child inside, so a
+ *   rerender can change the content without touching the button
  * @return {React.ReactElement}
  */
-function Harness({onClose, keepOpenOn}) {
+function Harness({onClose, keepOpenOn, isRowShown = false, isExtraShown = false}) {
   const [anchorEl, setAnchorEl] = useState(null)
   const [open, setOpen] = useState(false)
   return (
@@ -31,6 +35,8 @@ function Harness({onClose, keepOpenOn}) {
         id='things-dropdown'
       >
         <button>Inside</button>
+        {isRowShown && <button>Row</button>}
+        {isExtraShown && <span>Extra</span>}
       </BarDropdown>
     </>
   )
@@ -85,6 +91,58 @@ describe('BarDropdown', () => {
     expect(document.activeElement).toBe(anchor)
     // Taken by the dropdown: it doesn't go on to the page's own keys.
     expect(onWindowKey).not.toHaveBeenCalled()
+  })
+
+  it('takes focus back when the element holding it is removed, so Escape still closes it', async () => {
+    const onClose = jest.fn()
+    const {rerender} = render(<ShareMock><Harness onClose={onClose} isRowShown/></ShareMock>)
+    const anchor = screen.getByRole('button', {name: 'Anchor'})
+    fireEvent.click(anchor)
+    const row = screen.getByRole('button', {name: 'Row'})
+    act(() => row.focus())
+    expect(document.activeElement).toBe(row)
+    rerender(<ShareMock><Harness onClose={onClose}/></ShareMock>)
+    // The observer is told of the removal in a microtask.
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const dropdown = screen.getByRole('dialog', {name: 'Things'})
+    expect(row.isConnected).toBe(false)
+    expect(document.activeElement).toBe(dropdown)
+    fireEvent.keyDown(document.activeElement, {key: 'Escape'})
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(anchor)
+  })
+
+  it('leaves focus that moved outside where it is when what held it inside is removed', async () => {
+    const {rerender} = render(<ShareMock><Harness onClose={jest.fn()} isRowShown/></ShareMock>)
+    fireEvent.click(screen.getByRole('button', {name: 'Anchor'}))
+    act(() => screen.getByRole('button', {name: 'Row'}).focus())
+    const elsewhere = screen.getByRole('button', {name: 'Elsewhere'})
+    act(() => elsewhere.focus())
+    rerender(<ShareMock><Harness onClose={jest.fn()}/></ShareMock>)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('button', {name: 'Row'})).toBeNull()
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('leaves focus the user took off an element that is still there, whatever else is redrawn', async () => {
+    const {rerender} = render(<ShareMock><Harness onClose={jest.fn()} isRowShown isExtraShown/></ShareMock>)
+    fireEvent.click(screen.getByRole('button', {name: 'Anchor'}))
+    const row = screen.getByRole('button', {name: 'Row'})
+    act(() => row.focus())
+    act(() => row.blur())
+    expect(document.activeElement).toBe(document.body)
+    // Something else inside goes; the row that last held focus stays.
+    rerender(<ShareMock><Harness onClose={jest.fn()} isRowShown/></ShareMock>)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('Extra')).toBeNull()
+    expect(row.isConnected).toBe(true)
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('leaves other keys alone', () => {

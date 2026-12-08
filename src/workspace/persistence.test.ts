@@ -1,7 +1,9 @@
 import {
+  loadEditLogText,
   loadWorkspaceCapture,
   loadWorkspaceContents,
   newWorkspaceId,
+  saveEditLogText,
   saveWorkspaceCapture,
   saveWorkspaceContents,
 } from './persistence'
@@ -96,6 +98,32 @@ describe('workspace/persistence', () => {
     expect(loadWorkspaceContents().ungrouped).toEqual([])
   })
 
+  // Follow-up W (#2547): a model ref's archived flag, with no version bump.
+  it('keeps an archived model ref archived, and reads refs written before as not archived', () => {
+    localStorage.setItem(
+      'bldrs:workspace-projects',
+      JSON.stringify({
+        version: 1,
+        projects: [{id: 'p1', name: 'x', models: [
+          {id: 'm1', label: 'a.ifc', path: '/share/v/p/a.ifc', archived: true},
+          // Written before the flag existed.
+          {id: 'm2', label: 'b.ifc', path: '/share/v/p/b.ifc'},
+        ]}],
+        // Anything but true is not archived, and the field goes.
+        ungrouped: [{id: 'u1', label: 'c.ifc', path: '/share/v/p/c.ifc', archived: 'yes'}],
+      }),
+    )
+    const loaded = loadWorkspaceContents()
+    expect(loaded.projects[0].models).toEqual([
+      {id: 'm1', label: 'a.ifc', path: '/share/v/p/a.ifc', archived: true},
+      {id: 'm2', label: 'b.ifc', path: '/share/v/p/b.ifc'},
+    ])
+    expect(loaded.ungrouped).toEqual([{id: 'u1', label: 'c.ifc', path: '/share/v/p/c.ifc'}])
+    // And through a save.
+    saveWorkspaceContents(loaded)
+    expect(loadWorkspaceContents()).toEqual(loaded)
+  })
+
   it('generates distinct ids', () => {
     expect(newWorkspaceId()).not.toBe(newWorkspaceId())
   })
@@ -137,5 +165,47 @@ describe('workspace capture persistence', () => {
     expect(loadWorkspaceCapture()).toBeNull()
     localStorage.setItem('bldrs:workspace-capture', JSON.stringify({nope: true}))
     expect(loadWorkspaceCapture()).toBeNull()
+  })
+})
+
+
+describe('workspace/persistence edit logs', () => {
+  const MODEL = 'https://example.test/a.ifc'
+  const OTHER = 'https://example.test/b.ifc'
+
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('keeps one text per model, and null forgets it', () => {
+    expect(loadEditLogText(MODEL)).toBeNull()
+    expect(saveEditLogText(MODEL, 'one')).toBe(true)
+    expect(saveEditLogText(OTHER, 'two')).toBe(true)
+    expect(loadEditLogText(MODEL)).toBe('one')
+    expect(loadEditLogText(OTHER)).toBe('two')
+
+    expect(saveEditLogText(MODEL, null)).toBe(true)
+    expect(loadEditLogText(MODEL)).toBeNull()
+    expect(loadEditLogText(OTHER)).toBe('two')
+  })
+
+  it('stores under its own prefix, apart from the workspace\'s keys', () => {
+    saveEditLogText(MODEL, 'one')
+    expect(Object.keys(localStorage)).toEqual([`bldrs:edit-log:v1|${MODEL}`])
+  })
+
+  it('answers false when storage refuses the write, and null when it refuses the read', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    expect(saveEditLogText(MODEL, 'one')).toBe(false)
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError')
+    })
+    expect(loadEditLogText(MODEL)).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import {decodeIFCString} from '@bldrs-ai/ifclib'
 import {ToolError} from '../assist'
 import {resolveOccurrence} from '../Components/Residency/visibilityHash'
+import {RefStatus} from '../session/edit/editApply'
 import {elementRef, parseRef, sceneGraphNamePaths} from '../model/visibilityRefs'
 
 
@@ -165,14 +166,15 @@ export function nodeType(node) {
  * Resolve refs against the loaded model.
  *
  * @param {Array<string>} refs
- * @param {object} state `{viewer, rootElement, searchIndex}`
+ * @param {object} state `{viewer, rootElement, searchIndex}`, and
+ *   `editContext` when the model has one, for elements it created
  * @return {{targets: Array<object>, unresolved: Array<object>}} `targets` in
  *   input order (duplicates dropped): `{ref, kind: 'id', id}` or
  *   `{ref, kind: 'occurrence', occurrence}` where `occurrence` is
  *   `{nodeId, instanceIds, occurrencePath, solidExpressId}`; `unresolved` is
  *   `{ref, reason}`
  */
-export function resolveRefs(refs, {viewer, rootElement, searchIndex}) {
+export function resolveRefs(refs, {viewer, rootElement, searchIndex, editContext}) {
   const nodes = nodesById(rootElement)
   const geometryIds = new Set(viewer?.isolator?.visualElementsIds ?? [])
   const known = (id) => nodes.has(id) || geometryIds.has(id)
@@ -189,6 +191,21 @@ export function resolveRefs(refs, {viewer, rootElement, searchIndex}) {
     const globalId = typeof ref === 'string' && GLOBAL_ID.test(ref) ? ref :
       (typeof ref === 'string' && ref[0] === 'g' && GLOBAL_ID.test(ref.substring(1)) ? ref.substring(1) : null)
     if (globalId) {
+      // A model being edited (create-300) answers for its own elements:
+      // one the user or the assistant created is in no index of the source,
+      // and a deleted one must not resolve from the index as if it were
+      // still there.
+      if (editContext) {
+        const {status, target} = editContext.resolver.resolve(`g${globalId}`)
+        if (status === RefStatus.LIVE) {
+          targets.push({ref, kind: 'id', id: target})
+          continue
+        }
+        if (status === RefStatus.ABSENT) {
+          fail('this element was deleted')
+          continue
+        }
+      }
       const id = Number(searchIndex?.getExpressIdByGlobalId?.(globalId))
       if (Number.isFinite(id) && known(id)) {
         targets.push({ref, kind: 'id', id})

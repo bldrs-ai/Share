@@ -16,18 +16,30 @@
 import {
   iframeTransport, makeNetGLHostReceiver, reprojection,
 } from '@pablo-mayrgundter/portal-netgl/core'
+import {MathUtils} from 'three'
+import {geodeticToEcef} from '../../utils/wgs84'
 import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestView'
 
 
-/** The hosted guest, at the protocol this module speaks (design/CesiumGuestAPI.md, "Versions"). */
-export const HOSTED_GUEST = 'https://pablo-mayrgundter.github.io/cesium-portal/v9/cesium-guest.html'
+/**
+ * The hosted guest, at the protocol this module speaks (design/CesiumGuestAPI.md, "Versions").
+ *
+ * At its own address, never `pablo-mayrgundter.github.io/cesium-portal/`: that
+ * site took the `pmy.party` domain (2026-12) and answers 301 there, so a guest
+ * loaded from the old address runs on `https://pmy.party`, while the transport
+ * accepts messages only from the origin of the URL it was given (`page.origin`
+ * below). The guest's handshake was then dropped and the Earth failed after
+ * NO_ANSWER_MS. celestiary made the same move (celestiary/web#417).
+ */
+export const HOSTED_GUEST = 'https://pmy.party/cesium-portal/v10/cesium-guest.html'
 /** celestiary's data, which the guest's Earth is drawn from (the Blue Marble). */
 export const CELESTIARY_DATA = 'https://celestiary.org/'
 /**
- * The guest protocol this module needs: 9, Bldrs Share's origins as hosts and
- * `tiles` (8 added the day frame's `continues`).
+ * The guest protocol this module needs: 10, `tiles=free` (celestiary/web#416);
+ * 9 added Bldrs Share's origins as hosts and `tiles`, 8 the day frame's
+ * `continues`. The wire is unchanged from 9.
  */
-export const MIN_GUEST_VERSION = 9
+export const MIN_GUEST_VERSION = 10
 // A guest page that never answers: not allowed (it posts nothing to a host it
 // refuses), or down. celestiary's example host waits as long.
 const NO_ANSWER_MS = 45000
@@ -49,8 +61,9 @@ const VIEWS_KEPT = 64
  * @param {string} [opts.guestUrl] The guest page; HOSTED_GUEST by default
  * @param {string} [opts.body] 'earth' (the Moon and Mars need ion)
  * @param {string} [opts.data] celestiary's data base, on the guest's allow-list
- * @param {string} [opts.tiles] 'open' (OpenStreetMap, no ion) or 'ion' (Bldrs' own ion token): the
- *   guest's `tiles` (CesiumGuestAPI.md, "The URL")
+ * @param {string} [opts.tiles] 'free' (Blue Marble, USGS orthoimagery in the US and
+ *   Mapterhorn terrain; no ion, no account), 'open' (OpenStreetMap) or 'ion' (Bldrs' own
+ *   ion token): the guest's `tiles` (CesiumGuestAPI.md, "The URL")
  * @param {boolean} [opts.reproject] Correct late frames to the camera (default true)
  * @param {function(): void} [opts.onFrame] A frame is in: paint
  * @param {function(Array<object>): void} [opts.onCredits] The credits changed: [{text?, href?, img?}]
@@ -59,7 +72,7 @@ const VIEWS_KEPT = 64
  * @param {HTMLElement} [opts.container] Where the hidden iframe goes
  * @return {object} The host: {ready, setCamera, drain, depth, stats, status, credits, receiver, iframe, dispose}
  */
-export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body = 'earth', data = CELESTIARY_DATA, tiles = 'open',
+export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body = 'earth', data = CELESTIARY_DATA, tiles = 'free',
   reproject = true, onFrame = noop, onCredits = noop, onStatus = noop, onError = (e) => console.error(e),
   container = document.body}) {
   const page = new URL(guestUrl, location.href)
@@ -97,8 +110,13 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
   let status = null
   let credits = []
   let settleUntil = 0
+  // setPaused's: no views go out, and frames ask for no paints.
+  let paused = false
   let failed = false
   let drainedFrames = 0
+  // cesium:height's asks out, by id: their resolves.
+  const heightAsks = new Map()
+  let heightId = 0
   let resolveReady
   let rejectReady
   const ready = new Promise((resolve, reject) => {
@@ -160,6 +178,11 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
     if (end.viewId === waiting) {
       waiting = null
     }
+    // Paused (the layer hidden): the frame is kept, but nothing is painted
+    // for it and no view follows it, so the guest goes idle.
+    if (paused) {
+      return
+    }
     onFrame()
     post()
   })
@@ -187,7 +210,7 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
 
   /** Post the camera's view, if none is out and there's a reason to. */
   function post() {
-    if (failed || waiting !== null || !now || !receiver.ready) {
+    if (failed || paused || waiting !== null || !now || !receiver.ready) {
       return
     }
     const loading = status ? !status.tilesLoaded || performance.now() < settleUntil : true
@@ -240,6 +263,10 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       onStatus(msg)
       // Still loading: another frame, with the camera where it is.
       post()
+    } else if (msg?.type === 'cesium:height') {
+      const resolve = heightAsks.get(msg.id)
+      heightAsks.delete(msg.id)
+      resolve?.(Number.isFinite(msg.height) ? msg.height : null)
     } else if (msg?.type === 'cesium:error') {
       fail(new Error(`the Cesium guest page failed: ${String(msg.message).slice(0, MAX_MESSAGE_CHARS)}`))
     }
@@ -265,6 +292,22 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
     /** @return {?object} The last day frame drained: the view and projection Cesium drew it with */
     get lastFrame() {
       return lastDay
+    },
+
+    /**
+     * Stop sending views (and asking for paints) while the host doesn't
+     * draw the guest, or start again. The guest renders and fetches tiles
+     * only for views it's sent, so a paused guest goes idle, its page and
+     * tiles kept for when it's resumed. Its status still comes in.
+     *
+     * @param {boolean} isPaused
+     */
+    setPaused(isPaused) {
+      paused = isPaused === true
+      if (!paused) {
+        nowPosted = false
+        post()
+      }
     },
 
     /**
@@ -344,8 +387,38 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       return texture && nf ? {texture, ...nf, logRange: Math.log2(nf.far - nf.near + 1)} : null
     },
 
+    /**
+     * The terrain's height at a place, from the tiles the guest has loaded so
+     * far (CesiumGuestAPI.md, `cesium:height`): metres over the ellipsoid, or
+     * null where no tile is loaded there yet, the guest isn't ready or the
+     * host is closed. The guest takes the place on a sphere and looks the
+     * height up where its ray from the centre meets the ellipsoid, so the
+     * point is sent as its own geocentric latitude and radius: the same place.
+     *
+     * @param {number} latDeg geodetic latitude, degrees
+     * @param {number} lonDeg longitude, degrees east
+     * @return {Promise<?number>}
+     */
+    heightAt(latDeg, lonDeg) {
+      if (failed || !receiver.ready) {
+        return Promise.resolve(null)
+      }
+      const [x, y, z] = geodeticToEcef(latDeg, lonDeg, 0)
+      const id = ++heightId
+      const radius = Math.hypot(x, y, z)
+      const lat = MathUtils.radToDeg(Math.asin(z / radius))
+      return new Promise((resolve) => {
+        heightAsks.set(id, resolve)
+        receiver.post({type: 'cesium:height', id, lat, lng: lonDeg, radius})
+      })
+    },
+
     /** Stop, and remove the iframe. */
     dispose() {
+      for (const resolve of heightAsks.values()) {
+        resolve(null)
+      }
+      heightAsks.clear()
       clearTimeout(timer)
       failed = true
       receiver.stop()
