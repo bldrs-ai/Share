@@ -131,6 +131,22 @@ const PROFILE_KEYS = Object.freeze({
 
 
 /**
+ * A table's entry for a kind named in a tree, or null. The name must be a
+ * string and the table's own key: a plain lookup would coerce `["union"]`
+ * to `"union"` (which the evaluator's switch then does not match, after
+ * building the children), and find `constructor` on the prototype (codex on
+ * #2577).
+ *
+ * @param {object} table
+ * @param {*} name
+ * @return {Array<string>|null}
+ */
+function ownEntry(table, name) {
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : null
+}
+
+
+/**
  * @param {*} value
  * @return {boolean} a finite length above zero and within {@link MAX_LENGTH}
  */
@@ -194,7 +210,7 @@ function profileError(profile) {
   if (profile === null || typeof profile !== 'object' || Array.isArray(profile)) {
     return 'extrude needs a profile object'
   }
-  const keys = PROFILE_KEYS[profile.type]
+  const keys = ownEntry(PROFILE_KEYS, profile.type)
   if (!keys) {
     return `unknown profile type ${JSON.stringify(profile.type)}; one of ${Object.values(PartProfile).join(', ')}`
   }
@@ -326,7 +342,7 @@ export function partTreeError(tree) {
     if (node === null || typeof node !== 'object' || Array.isArray(node)) {
       return `${path}: a node is an object with an op`
     }
-    const own = OWN_KEYS[node.op]
+    const own = ownEntry(OWN_KEYS, node.op)
     if (!own) {
       return `${path}: unknown op ${JSON.stringify(node.op)}; one of ${Object.values(PartOp).join(', ')}`
     }

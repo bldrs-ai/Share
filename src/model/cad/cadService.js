@@ -53,23 +53,30 @@ function defaultMakeWorker() {
  * @return {object} `{build(tree, name), dispose()}`
  */
 export function createCadService({makeWorker = defaultMakeWorker, now = () => performance.now()} = {}) {
-  let worker = null
-  let ready = null
+  // The live worker's lifecycle, or null. Everything that can end it (its
+  // load timer, its error event, a build's timeout, dispose) checks it is
+  // still the current one first, so a callback from a worker already
+  // replaced cannot end its replacement (codex on #2577).
+  let current = null
   let loadMs = null
   let nextId = 1
   const pending = new Map()
 
   /**
-   * Drop the worker and fail whatever was waiting on it.
+   * End the current worker and fail everything waiting on it: a build
+   * waiting for the kernel to load as well as builds already sent.
    *
    * @param {Error} error what each waiting build rejects with
    */
   function reset(error) {
-    if (worker) {
-      worker.terminate()
+    const ending = current
+    current = null
+    if (ending) {
+      clearTimeout(ending.loadTimer)
+      ending.worker.terminate()
+      // Settles a load still in flight; a no-op on one that already resolved.
+      ending.rejectReady(error)
     }
-    worker = null
-    ready = null
     for (const {reject, timer} of pending.values()) {
       clearTimeout(timer)
       reject(error)
@@ -77,23 +84,29 @@ export function createCadService({makeWorker = defaultMakeWorker, now = () => pe
     pending.clear()
   }
 
-  /** @return {Promise<void>} once the worker's kernel has loaded */
+  /** @return {object} the current lifecycle, made if there is none: `{worker, ready}` */
   function ensureWorker() {
-    if (ready) {
-      return ready
+    if (current) {
+      return current
     }
     const started = now()
     const created = makeWorker()
-    worker = created
-    ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reset(new CadBuildError('The CAD kernel did not load in time.', 'load'))
-        reject(new CadBuildError('The CAD kernel did not load in time.', 'load'))
+    const life = {worker: created, ready: null, rejectReady: null, loadTimer: null}
+    const isCurrent = () => current === life
+    life.ready = new Promise((resolve, reject) => {
+      life.rejectReady = reject
+      life.loadTimer = setTimeout(() => {
+        if (isCurrent()) {
+          reset(new CadBuildError('The CAD kernel did not load in time.', 'load'))
+        }
       }, LOAD_TIMEOUT_MS)
       created.addEventListener('message', (event) => {
+        if (!isCurrent()) {
+          return
+        }
         const msg = event.data ?? {}
         if (msg.ready) {
-          clearTimeout(timer)
+          clearTimeout(life.loadTimer)
           loadMs = Math.round(now() - started)
           resolve()
           return
@@ -113,13 +126,16 @@ export function createCadService({makeWorker = defaultMakeWorker, now = () => pe
       created.addEventListener('error', (event) => {
         // A failed import (the wasm could not be fetched or compiled) lands
         // here, before `ready`; after it, an uncaught error in the worker.
-        clearTimeout(timer)
-        const error = new CadBuildError(`The CAD kernel failed: ${event?.message ?? 'unknown error'}`, 'load')
-        reset(error)
-        reject(error)
+        if (isCurrent()) {
+          reset(new CadBuildError(`The CAD kernel failed: ${event?.message ?? 'unknown error'}`, 'load'))
+        }
       })
     })
-    return ready
+    // A load nobody is waiting for any more (disposed) must not surface as
+    // an unhandled rejection; every build awaits `ready` itself.
+    life.ready.catch(() => undefined)
+    current = life
+    return life
   }
 
   return {
@@ -130,18 +146,25 @@ export function createCadService({makeWorker = defaultMakeWorker, now = () => pe
      *   `buildMs` and `loadMs` (the kernel's load, on the build that paid it; else null)
      */
     async build(tree, name) {
-      const isFirst = ready === null
-      await ensureWorker()
+      const isFirst = current === null
+      const life = ensureWorker()
+      await life.ready
+      if (current !== life) {
+        // Ended between its load and this build (dispose, another build's timeout).
+        throw new CadBuildError('The CAD kernel was restarted.', 'disposed')
+      }
       const id = nextId++
       const started = now()
       const result = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id)
           reject(new CadBuildError(`The build ran past ${BUILD_TIMEOUT_MS / MS_PER_S} s and was stopped.`, 'timeout'))
-          reset(new CadBuildError('The CAD kernel was restarted.', 'timeout'))
+          if (current === life) {
+            reset(new CadBuildError('The CAD kernel was restarted.', 'timeout'))
+          }
         }, BUILD_TIMEOUT_MS)
         pending.set(id, {resolve, reject, timer})
-        worker.postMessage({id, tree, name})
+        life.worker.postMessage({id, tree, name})
       })
       return {...result, buildMs: Math.round(now() - started), loadMs: isFirst ? loadMs : null}
     },

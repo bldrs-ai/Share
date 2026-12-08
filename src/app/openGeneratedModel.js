@@ -1,9 +1,10 @@
-import {checkOPFSAvailability, saveDnDFileToOpfs} from '../OPFS/utils'
+import {checkOPFSAvailability, deleteUploadFromOPFS, saveDnDFileToOpfs} from '../OPFS/utils'
 import {addRecentFileEntry, setPendingModelNameUpdate} from '../connections/persistence'
 import {registerInMemoryUpload} from '../loader/inMemoryUploads'
 import {localOnlyPath} from '../routes/localOnly'
 import useStore from '../store/useStore'
 import {navigateToInMemoryModel, navigateToModel} from './navigate'
+import debug, {WARN} from '../utils/debug'
 
 
 /**
@@ -50,10 +51,16 @@ export function canOpenGeneratedModel() {
 /**
  * @param {File} file named with its extension, which is its type
  * @param {string} type the extension, e.g. 'step'
- * @return {Promise<string>} the storage id it was opened under
+ * @param {object} [options]
+ * @param {Function} [options.shouldCommit] asked just before the model is
+ *   opened, after the store's write: false, and nothing opens and the stored
+ *   copy is deleted. For a caller whose user can stop it while the write is
+ *   in flight (an assistant tool's `ctx.shouldCommit`, assist/types.ts).
+ * @return {Promise<string|null>} the storage id it was opened under, or null
+ *   when `shouldCommit` said no
  * @throws {Error} when no viewer is mounted to open it in
  */
-export async function openGeneratedModel(file, type) {
+export async function openGeneratedModel(file, type, {shouldCommit = () => true} = {}) {
   if (!registered) {
     throw new Error('openGeneratedModel: no viewer is mounted')
   }
@@ -62,6 +69,9 @@ export async function openGeneratedModel(file, type) {
   const hasOpfs = storeSays === null || storeSays === undefined ? await checkOPFSAvailability() : storeSays
 
   const inMemory = () => {
+    if (!shouldCommit()) {
+      return null
+    }
     const storageId = registerInMemoryUpload(file, type)
     navigateToInMemoryModel(localOnlyPath(appPrefix, storageId), navigate)
     return storageId
@@ -72,6 +82,14 @@ export async function openGeneratedModel(file, type) {
   return new Promise((resolve) => {
     // A failed store opens from memory instead, as a drop does (#2042).
     saveDnDFileToOpfs(file, type, (storageId) => {
+      if (!shouldCommit()) {
+        // Stopped while the write was in flight (codex on #2577): open
+        // nothing, and take the stored copy back out, as a refused drop is.
+        deleteUploadFromOPFS(storageId).catch((err) =>
+          debug(WARN).warn('openGeneratedModel: could not delete the stopped upload', storageId, err))
+        resolve(null)
+        return
+      }
       const key = localOnlyPath(appPrefix, storageId)
       navigateToModel(key, navigate)
       addRecentFileEntry({

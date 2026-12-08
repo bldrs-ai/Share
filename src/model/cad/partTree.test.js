@@ -82,6 +82,14 @@ describe('model/cad/partTree', () => {
     expect(partTreeError(deep)).toMatch(new RegExp(`deeper than ${MAX_PART_DEPTH}$`))
   })
 
+  it('refuses an op or profile type that is not exactly a kind\'s name', () => {
+    // A lookup would coerce the array to "union", and find constructor on the prototype.
+    expect(partTreeError({op: ['union'], children: [box, box]})).toMatch(/^tree: unknown op \["union"\]/)
+    expect(partTreeError({op: 'constructor'})).toMatch(/^tree: unknown op "constructor"/)
+    expect(partTreeError({op: 'extrude', depth: 1, profile: {type: ['circle'], radius: 1}}))
+      .toMatch(/^tree: unknown profile type \["circle"\]/)
+  })
+
   it('refuses what is not a node', () => {
     expect(partTreeError(null)).toBe('tree: a node is an object with an op')
     expect(partTreeError([box])).toBe('tree: a node is an object with an op')

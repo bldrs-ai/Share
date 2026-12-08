@@ -147,13 +147,19 @@ async function buildPart({name, tree}, ctx = {}) {
     }
     throw new ToolError('not_ready', `${e.message} Nothing was opened.`)
   }
-  if (typeof ctx.shouldCommit === 'function' && !ctx.shouldCommit()) {
-    throw new ToolError('rolled_back',
-      'cad.buildPart was not applied: the user stopped the reply. Nothing was opened.')
+  const shouldCommit = typeof ctx.shouldCommit === 'function' ? ctx.shouldCommit : () => true
+  const stopped = () => new ToolError('rolled_back',
+    'cad.buildPart was not applied: the user stopped the reply. Nothing was opened.')
+  if (!shouldCommit()) {
+    throw stopped()
   }
   const fileName = `${stem}.step`
   const file = new File([built.step], fileName, {type: 'model/step', lastModified: Date.now()})
-  await openGeneratedModel(file, 'step')
+  // Asked again after the file is stored, before it opens: the store is a
+  // worker round trip the user can stop the turn during.
+  if (await openGeneratedModel(file, 'step', {shouldCommit}) === null) {
+    throw stopped()
+  }
   return {
     content: {
       file: fileName,

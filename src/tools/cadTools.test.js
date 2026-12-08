@@ -89,6 +89,14 @@ describe('tools/cadTools', () => {
     expect(openGeneratedModel).not.toHaveBeenCalled()
   })
 
+  it('passes the stop check on, and opens nothing when it says no after the store', async () => {
+    let calls = 0
+    const shouldCommit = () => ++calls === 1
+    openGeneratedModel.mockImplementationOnce((file, type, options) => Promise.resolve(options.shouldCommit() ? 'id' : null))
+    await expect(tool().run({name: 'X', tree}, {shouldCommit})).rejects.toMatchObject({code: 'rolled_back'})
+    expect(calls).toBe(2)
+  })
+
   it('is not ready without a mounted viewer to open the part in', async () => {
     canOpenGeneratedModel.mockReturnValueOnce(false)
     await expect(tool().run({name: 'X', tree}, {})).rejects.toMatchObject({code: 'not_ready'})
