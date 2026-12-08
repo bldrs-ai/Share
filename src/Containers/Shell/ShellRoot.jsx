@@ -6,6 +6,7 @@ import {LANDING_COVERING, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import AppsDrawer from './AppsDrawer'
 import BottomBar2 from './BottomBar2'
+import EmptySession from './EmptySession'
 import Landing from './Landing'
 import LeftPanelHost from './LeftPanelHost'
 import ChatPanel from './ChatPanel'
@@ -139,6 +140,9 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
               }}
               data-testid='ShellRoot-Main'
             >
+              {/* First in main, so the bars, the chat and the panels paint
+                  over it: a session with no model (Follow-up Z). */}
+              {isAssistOn && <EmptySession/>}
               <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
               {isAssistOn && <ChatPanel/>}
               {/* The pinned tree (Follow-up X, #2552): the left column, over

@@ -3,6 +3,7 @@ import {isLocalOnlyPath} from '../routes/localOnly'
 import {pageSearch} from '../routes/pageQuery'
 import {disablePageReloadApprovalCheck} from '../utils/event'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
+import {noteInAppModelOpen} from './modelOpenSignal'
 
 
 /**
@@ -205,6 +206,7 @@ export function navigateToModel(target, navigate) {
   // In tests, prefer SPA navigate to keep assertions stable
   if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test') {
     if (typeof navigate === 'function') {
+      noteInAppModelOpen(path)
       navigate(path)
       return
     }
@@ -218,6 +220,10 @@ export function navigateToModel(target, navigate) {
   // URL, so an in-app open there would run as the kill switch's page-load
   // path (no abort, no store reset) without the page load (codex on #2222).
   if (typeof navigate === 'function' && isSpaModelNavOn() && !namesKillSwitch(path)) {
+    // Before navigating, so a listener sees the model still on screen. Only
+    // here and not on the page-load path below: that page is gone before a
+    // listener could act on it (app/modelOpenSignal.js).
+    noteInAppModelOpen(path)
     navigate(path)
     return
   }

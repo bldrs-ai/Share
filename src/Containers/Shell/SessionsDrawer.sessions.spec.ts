@@ -22,8 +22,8 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  * takes the bld chip's summary once there is a reply. Add model under the
  * open session joins the next opened model to it, keeping the chat; a click
  * on one of its models shows that model with the chat kept. New, the body's
- * first row, starts an empty chat on the model on screen, in the same group;
- * a session moves to a project from its row menu. A click on a saved chat
+ * first row, starts a session with no model in the same group (Follow-up Z;
+ * SessionsDrawer.new.spec.ts); a session moves to a project from its row menu. A click on a saved chat
  * about another model opens that model first. The chat's own header has no
  * New chat.
  *
@@ -291,16 +291,17 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expect(chatFrame(page, ff.isMobile).getByTestId('HostedMessage')).toHaveCount(2)
     await closeChatIfOpen(page, ff.isMobile)
 
-    // New: a second session, in the same group.
+    // New: a second session, with no model yet, in the same group
+    // (Follow-up Z; SessionsDrawer.new.spec.ts has the rest of it).
     await openDrawer(page)
     await drawer.getByTestId('SessionsDrawer-New').click()
-    await expect(chatFrame(page, ff.isMobile).getByTestId('BotChat-Empty')).toBeVisible()
-    await closeChatIfOpen(page, ff.isMobile)
+    await expect(page.getByTestId('EmptySession')).toBeVisible()
+    await expect(chatFrame(page, ff.isMobile)).toHaveCount(0)
     if (ff.isMobile) {
       await openDrawer(page)
     }
-    expect(await labelsIn(recents)).toEqual(['index.ifc', label])
-    await expect(sessionRow(recents, 'index.ifc')).toHaveAttribute('aria-current', 'page')
+    expect(await labelsIn(recents)).toEqual(['New session', label])
+    await expect(sessionRow(recents, 'New session')).toHaveAttribute('aria-current', 'page')
 
     // Move the first session to the project, and find it there.
     await recents.getByRole('button', {name: `Actions for ${label}`}).click()
@@ -323,18 +324,40 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expectShell2(page)
     await rememberShownModel(page, 'box')
 
-    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    // Both chats are on one model, so selecting the older one opens nothing
+    // (the case #2520 was about). Caffeine, because it is in the Open
+    // dialog's Samples: the newer chat is New's session with no model
+    // (Follow-up Z), a message held in it, and the model behind it opened
+    // again from the Samples, which joins it and sends the message.
+    //
+    // The intercept is for this cold load, the page's second: MSW's worker
+    // already controls the new page, but it passes every request through
+    // until the page's own worker.start() has sent MOCK_ACTIVATE
+    // (index/msw.js does not wait for it), so the Contents API request can
+    // reach the network and fail on the fake test host. The load then ends in
+    // "HttpError: Failed to fetch" and the model is never ready (CI, PR #2567,
+    // shard 3, both tries). The helper's context route answers that request
+    // when MSW misses it; models.ts#setupVirtualPathIntercept says more.
+    await setupVirtualPathIntercept(page, CAFFEINE_PATH, 'caffeine.pdb')
+    await page.goto(`${CAFFEINE_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
     await waitForModelSettled(page)
     await expectShell2(page)
-    await rememberShownModel(page, 'home')
+    await rememberShownModel(page, 'caffeine')
     const older = await askAndClose(page, ff.isMobile, SCRIPT.markdownPrompt, /Project/) ?? MARKDOWN_SUMMARY
     await openDrawer(page)
     const drawer = page.getByTestId('SessionsDrawer')
     await drawer.getByTestId('SessionsDrawer-New').click()
-    await expect(chatFrame(page, ff.isMobile).getByTestId('BotChat-Empty')).toBeVisible()
-    await closeChatIfOpen(page, ff.isMobile)
+    await expect(page.getByTestId('EmptySession')).toBeVisible()
     await collapseDrawerIfOpen(page)
-    await askAndClose(page, ff.isMobile, ORDER_PROMPT, SCRIPT.fallback)
+    await page.getByTestId('Landing-PromptInput').fill(ORDER_PROMPT)
+    await page.getByTestId('Landing-PromptInput').press('Enter')
+    await page.getByTestId('Landing-Add').click()
+    await page.getByTestId('tab-samples').click()
+    await page.getByTestId('dialog-open-model-samples').getByText('Caffeine').click()
+    await expect(page.getByTestId('EmptySession')).toHaveCount(0)
+    await expect(chatFrame(page, ff.isMobile).getByTestId('BotChat-Reply').last()).toHaveText(SCRIPT.fallback)
+    await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+    await closeChatIfOpen(page, ff.isMobile)
     await openDrawer(page)
     const before = await labelsIn(drawer)
     // The newer chat, the older one, then the model with no chat.
@@ -350,7 +373,7 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
 
     // Select the model with no chat: it opens, and keeps its place too.
     await sessionRow(drawer, 'box.ifc').click()
-    await waitForModelOtherThan(page, 'home')
+    await waitForModelOtherThan(page, 'caffeine')
     await closeChatIfOpen(page, ff.isMobile)
     if (await drawer.count() === 0) {
       await openDrawer(page)
