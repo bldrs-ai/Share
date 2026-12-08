@@ -22,8 +22,8 @@ import {BAR_MENU_ATTR, useBarEdge} from './presentModeState'
  * - On open, focus moves inside (to the first thing that takes it on its
  *   own, e.g. a MenuList's `autoFocusItem`, else the dropdown itself), so
  *   Escape reaches it after a mouse click too. If the element holding
- *   focus inside is removed (a tenant redrew it), the dropdown itself takes
- *   focus, so Escape still reaches it.
+ *   focus inside is removed (a tenant redrew it) and nothing else has taken
+ *   focus, the dropdown itself takes it, so Escape still reaches it.
  *
  * Non-modal and portalled: the bars sit in ShellRoot-Main, which is
  * `pointer-events: none`, and a dropdown inside it would inherit that. No
@@ -98,7 +98,10 @@ export default function BarDropdown({
   // (#2562: caught as a spec that failed only when the redraw won the race
   // with the key). When the element that last held focus in here is gone
   // and nothing else has taken focus, the paper takes it back. Focus that
-  // moved somewhere else on purpose is left there.
+  // moved somewhere else on purpose is left there, and so is focus the
+  // user took off an element that is still here: only a removal is undone.
+  // Not covered: an element React moves instead of removing, or one that is
+  // disabled or hidden while focused. No tenant does either today.
   useEffect(() => {
     if (!isOpen || !paper) {
       return undefined
