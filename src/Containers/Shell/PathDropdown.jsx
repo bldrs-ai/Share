@@ -4,10 +4,10 @@ import {reifyName} from '@bldrs-ai/ifclib'
 import {Box, ButtonBase, MenuItem, MenuList, Tab, Tabs, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
+  Abc as TextSearchIcon,
   AccountTree as TreeIcon,
   ArrowUpward as UpIcon,
   Close as CloseIcon,
-  FormatListBulleted as ListIcon,
 } from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
@@ -48,6 +48,7 @@ import {
   PATH_TREE_CARET_WIDTH_PHONE,
   PATH_TREE_INDENT,
   PATH_TREE_INDENT_PHONE,
+  PATH_TREE_PAD,
   TOUCH_TARGET,
 } from './shellLayout'
 
@@ -96,8 +97,7 @@ import {
 export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClickEvents}) {
   const isMobile = useIsMobile()
   const mode = useStore(pathDropdownMode)
-  const isTree = mode === PATH_MODE_TREE
-  const height = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
+  const maxHeight = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
   const onClose = useCallback(() => setPathMode(useStore.getState(), null), [])
   // BarDropdown already returns focus on Escape and calls plain onClose for
   // a pointer down outside; Close and accepting a row use this one.
@@ -115,9 +115,10 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
       keepOpenOn={`[${PATH_CRUMB_ATTR}]`}
       sx={{
         width: isMobile ? `calc(100vw - ${2 * BAR_INSET}px)` : PATH_DROPDOWN_WIDTH,
-        // The tree's virtualized list measures its box, so the tree gets the
-        // whole height; results shrink to fit.
-        ...(isTree ? {height} : {maxHeight: height}),
+        // Both modes fit their content up to the cap (Follow-up V, #2543):
+        // results by their own height, the tree by the box TreeBody derives
+        // from its row count, which shrinks to the cap and scrolls.
+        maxHeight,
       }}
       data-testid='PathDropdown'
     >
@@ -302,7 +303,9 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
                 size={buttonSize}
                 data-testid='PathDropdown-ShowList'
               >
-                <ListIcon className='icon-share' sx={iconSx}/>
+                {/* A text glyph, not a list (the owner, Follow-up V, #2543):
+                    this mode is the search for typed text and ids. */}
+                <TextSearchIcon className='icon-share' sx={iconSx}/>
               </ShellIconButton>
             </Box>
           )}
@@ -429,6 +432,23 @@ function TreeBody({
   // effect added the root to `expandedElements` on every open.)
 
   const hasTree = Boolean(model && rootElement)
+  const rowHeight = isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT
+  // The tree's rows as NavTreePanel counts them (its `onRowCount`, reported
+  // in a layout effect, so the box below is fitted before the first paint).
+  const [rowCount, setRowCount] = useState(null)
+  const isNoMatches = hasTree && query !== '' &&
+    (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))
+  const isListShown = hasTree && !isNoMatches
+  // The tree's box (Follow-up V, #2543). With the list, as tall as its rows
+  // (treeBoxHeight): derived from the count, never measured from the list,
+  // which measures this box itself. The dropdown's maxHeight caps it, and
+  // `flex-shrink` gives it what is left there, so a long tree scrolls in
+  // the box as before. Until the first count arrives, the cap (the old
+  // fixed height). Without the list (no matches, or no model yet), its text
+  // sizes it.
+  const treeHeight = !isListShown ? undefined : (rowCount === null ?
+    (isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT) :
+    treeBoxHeight(rowCount, rowHeight))
   // The hosted tree's rows (NavTreePanel's `rowLayout`, NavTreeNode's
   // HostedNavTreeNode): the mocks' indent and caret column, and the caret's
   // size (16px, the Mobile board's 20px by its 44px rows).
@@ -477,8 +497,19 @@ function TreeBody({
       {(hasTree && isStructure && path !== null && path.length > 1) && (
         <UpToParent path={path} model={model} setRootKey={setRootKey} onRootReached={onRootReached}/>
       )}
-      <Box sx={{flex: '1 1 auto', minHeight: 0, display: 'flex', px: 0.5, pb: 0.5}}>
-        {(hasTree && query !== '' && (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))) ? (
+      <Box
+        sx={{
+          flex: '0 1 auto',
+          height: treeHeight,
+          boxSizing: 'border-box',
+          minHeight: 0,
+          display: 'flex',
+          px: `${PATH_TREE_PAD}px`,
+          pb: `${PATH_TREE_PAD}px`,
+        }}
+        data-testid='PathDropdown-TreeBox'
+      >
+        {isNoMatches ? (
           <ResultsNote text={noMatchesText(query, isScoped)}/>
         ) : hasTree ? (
           <NavTreePanel
@@ -489,13 +520,14 @@ function TreeBody({
             isHosted
             // A phone's rows are touch targets (§3.4); a desktop's are the
             // mocks' one-line rows. Both are the list's item size too.
-            rowMinHeight={isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT}
+            rowMinHeight={rowHeight}
             rowLayout={rowLayout}
             navigationMode={navigationMode}
             filter={filter}
             // The owner (Follow-up T, #2533): an outline you scroll through,
             // expanded, paged on scroll and dropped at both ends far away.
             isPaged
+            onRowCount={setRowCount}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>
@@ -505,6 +537,22 @@ function TreeBody({
       </Box>
     </>
   )
+}
+
+
+/**
+ * The tree's box height for `rowCount` rows (Follow-up V, #2543): the rows
+ * at the list's own item size, and the inset under them (the box is
+ * border-box, so its padding is inside this). The rest of the dropdown
+ * (field, tabs, "Up to parent") sizes itself, and the dropdown's maxHeight
+ * caps the sum, so neither the cap nor the chrome is part of this.
+ *
+ * @param {number} rowCount Rows the list holds, its whole length
+ * @param {number} rowHeight Each row's height, px (the list's item size)
+ * @return {number} px
+ */
+export function treeBoxHeight(rowCount, rowHeight) {
+  return (rowCount * rowHeight) + PATH_TREE_PAD
 }
 
 
@@ -591,8 +639,8 @@ export function UpToParent({path, model, setRootKey, onRootReached}) {
       sx={{
         'flex': '0 0 auto',
         'height': isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT,
-        'mx': 0.5,
-        'mt': 0.5,
+        'mx': `${PATH_TREE_PAD}px`,
+        'mt': `${PATH_TREE_PAD}px`,
         'pl': 0,
         'pr': 1,
         'gap': 1,
