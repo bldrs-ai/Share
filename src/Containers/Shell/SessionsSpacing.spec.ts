@@ -144,7 +144,8 @@ describeMobileAndDesktop('Sessions drawer type and spacing (?feature=shell2)', (
     const sessionLabel = session.getByTestId('SessionsDrawer-RowLabel')
     await expect(sessionLabel).toHaveCSS('font-size', `${m.text}px`)
     await expect(sessionLabel).toHaveCSS('font-weight', MEDIUM)
-    await expect(session.getByTestId('SessionsDrawer-ModelCount').locator('span').last())
+    // A session's count is a button beside its row's (Follow-up W, #2547).
+    await expect(session.locator('..').getByTestId('SessionsDrawer-CountNumber'))
       .toHaveCSS('font-size', `${m.small}px`)
 
     // Its model and Add model: the mock's text; the model's name light.
@@ -203,10 +204,11 @@ describeMobileAndDesktop('Sessions drawer type and spacing (?feature=shell2)', (
     await expect(icon).toHaveCSS('opacity', '1')
     expect(Math.abs(await heightOf(icon) - m.modelIcon)).toBeLessThanOrEqual(BOX_TOLERANCE)
 
-    const count = drawer.getByTestId('SessionsDrawer-Session').first().getByTestId('SessionsDrawer-ModelCount')
+    // A session's count is a button beside its row's (Follow-up W, #2547).
+    const count = drawer.getByTestId('SessionsDrawer-Session').first().locator('..').getByTestId('SessionsDrawer-ModelCount')
     const countIcon = count.getByTestId('SessionsDrawer-CountIcon')
     expect(Math.abs(await heightOf(countIcon) - m.countIcon)).toBeLessThanOrEqual(BOX_TOLERANCE)
-    const number = count.locator('span').last()
+    const number = count.getByTestId('SessionsDrawer-CountNumber')
     await expect(countIcon).toHaveCSS('color', await number.evaluate((el) => getComputedStyle(el).color))
     // The box before the number, as the mock draws it.
     const iconBox = await countIcon.boundingBox()
