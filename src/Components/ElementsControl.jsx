@@ -117,11 +117,12 @@ export default function ElementsControl({deselectItems}) {
 
         {/*
          * Edit (create-300 L2, #1917; `?feature=edit`): add, duplicate,
-         * delete, undo, redo. Self-gates on a model it can edit. Not during
-         * isolation: an isolated subset is a view of the model, and a copy
-         * or a new box would land outside it, unseen.
+         * delete, undo, redo. Self-gates on a model it can edit. Hidden
+         * during isolation: an isolated subset is a view of the model, and
+         * a copy or a new box would land outside it, unseen. Still mounted
+         * then, because it is also what replays the model's saved edits.
          */}
-        {isEditEnabled && !isTempIsolationModeOn && <EditControl/>}
+        {isEditEnabled && <EditControl isHidden={isTempIsolationModeOn}/>}
 
         {/*
          * Isolate toggle. Visible whenever there's something to

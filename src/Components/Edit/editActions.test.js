@@ -211,6 +211,22 @@ describe('Components/Edit/editActions', () => {
       expect(after[copyId].map(round)).toEqual([21.55])
     })
 
+    it('offers no paste in another model\'s scene, though it holds the same GlobalId', () => {
+      select(DOOR)
+      copySelected()
+      // Another version of the model: same GlobalIds, its own scene.
+      const other = decoratedIfcModel().model
+      const state = useStore.getState()
+      expect(state.setEditContext(editContextFor(other, decoratedIfcTree()))).toEqual({ok: true})
+      useStore.setState({model: other, selectedElements: []})
+      const before = scene(other)
+
+      expect(editToolsState(useStore.getState()).canPaste).toBe(false)
+      expect(pasteCopied().ok).toBe(false)
+      expect(scene(other)).toEqual(before)
+      expect(scene(model)).toEqual(scene(decoratedIfcModel().model))
+    })
+
     it('refuses a paste of an element deleted since, and says so', () => {
       const before = scene(model)
       select(DOOR)
