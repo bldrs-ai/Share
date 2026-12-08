@@ -252,6 +252,20 @@ the complex relationship, as for a plain SRR, so the two walks agree and the
 fallback goes idle. Until an engine with that fix is pinned and the GLB
 schema bumped, artifacts keep the drifted paths, so the fallback stays.
 
+**A hovered body row previews that body (Share#2555).** The new shell's
+path tree previews a row in the scene while the pointer rests on it
+(interface-shell.md Follow-up Y). A STEP row resolves exactly as its click
+does, through `getInstanceIdsForOccurrencePath` with the row's path, the
+descendant scan for a row with children, and a body row's own geometry id,
+so the drift fallback above serves the hover too, and a body row previews
+one body while its part's row previews every body of that placement. Nothing
+else was needed for bodies: the preview is keyed by the resolved global
+occurrence ids (`byOccurrence`), the table the scene's own hover reads. A
+reused part's placements and a body and its part are told apart in the row
+memo by path and by the body marker (`rowHoverPreview.js#rowPreviewKey`),
+since they share a node id. `PathDropdownRowHover.spec.ts` hovers the body
+row and the part row on `multibodyBoard.step`.
+
 ### The id-space mismatch (why scalar `expressID` can't join the two sides)
 
 The two surfaces speak **different express-id spaces** for STEP:

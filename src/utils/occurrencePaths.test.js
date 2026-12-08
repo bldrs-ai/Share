@@ -17,6 +17,7 @@ import {
   resolvePickedOccurrenceNode,
   resolveRootOnlyElementPath,
   rootLevelInstancesOfProduct,
+  rootLevelInstancesWithDescendants,
   rootLevelSelectionForAnchors,
   selectedOccurrences,
   toggleOccurrenceRow,
@@ -1002,6 +1003,73 @@ describe('utils/occurrencePaths', () => {
       expect(both.rows.map((row) => occurrencePathKey(row.occurrencePath))).toEqual(['11/20', '10/20'])
       const back = toggleOccurrenceRow(both.rows, {nodeId: 20, occurrencePath: [11, 20], solidExpressId: null})
       expect(back).toEqual({rows: [{nodeId: 20, occurrencePath: [10, 20], solidExpressId: null}], isAdded: false})
+    })
+  })
+
+  // CadView's click and the path dropdown's row preview both take a
+  // top-level product's `rootLevel` from here (#2555 review: the preview's
+  // copy had drifted to converting a body row's id).
+  describe('rootLevelInstancesWithDescendants', () => {
+    /**
+     * @param {object} [root] the viewer's root-level instances
+     * @return {object} a viewer whose occurrence lookup records its calls
+     */
+    function makeViewer(root = {instanceIds: [1, 2], parentExpressIds: [5, 5], instanceOwners: [5, 5],
+      instanceGeometryIds: [50, 51]}) {
+      return {
+        getRootLevelInstances: jest.fn(() => root),
+        getInstanceIdsForOccurrencePath: jest.fn((modelId, path, {geometryExpressId}) =>
+          geometryExpressId === null ? [path[0] * 10, (path[0] * 10) + 1] : [path[0] * 10]),
+      }
+    }
+
+    // A sole root over an assembly occurrence, a body row under it with a
+    // STRING id (as a transient row may carry), and a second occurrence that
+    // resolves to an id the first already gave (deduplicated).
+    const body = {expressID: '77', ephemeral: true, occurrencePath: [3], children: []}
+    const tree = {
+      expressID: 5, occurrencePath: [], children: [
+        {expressID: 20, occurrencePath: [2], children: []},
+        body,
+        {expressID: 21, occurrencePath: [2], children: []},
+        {expressID: 22, children: []},
+      ],
+    }
+
+    it('gives the root-level instances and every descendant occurrence\'s, in order', () => {
+      const viewer = makeViewer()
+      const rootLevel = rootLevelInstancesWithDescendants(viewer, tree)
+      expect(rootLevel.instanceIds).toEqual([1, 2])
+      expect(rootLevel.instanceOwners).toEqual([5, 5])
+      expect(rootLevel.instanceGeometryIds).toEqual([50, 51])
+      expect(rootLevel.descendantInstanceIds).toEqual([20, 21, 30])
+      expect(rootLevel.descendantInstanceIdsOf(tree)).toEqual([20, 21, 30])
+      expect(viewer.getRootLevelInstances).toHaveBeenCalledWith(0)
+    })
+
+    it('passes a body row\'s id to the occurrence lookup as the tree holds it', () => {
+      const viewer = makeViewer()
+      rootLevelInstancesWithDescendants(viewer, tree)
+      const calls = viewer.getInstanceIdsForOccurrencePath.mock.calls
+      expect(calls).toContainEqual([0, [3], {includeDescendants: true, geometryExpressId: '77'}])
+      expect(calls).toContainEqual([0, [2], {includeDescendants: true, geometryExpressId: null}])
+    })
+
+    it('skips the descendants where the root has no geometry of its own, or no root is sole', () => {
+      const viewer = makeViewer({instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: []})
+      expect(rootLevelInstancesWithDescendants(viewer, tree).descendantInstanceIds).toEqual([])
+      const twoRoots = {expressID: 0, children: [{expressID: 1, occurrencePath: []}, {expressID: 2, occurrencePath: []}]}
+      expect(rootLevelInstancesWithDescendants(makeViewer(), twoRoots).descendantInstanceIds).toEqual([])
+    })
+
+    it('is empty where the viewer can\'t say', () => {
+      const empty = rootLevelInstancesWithDescendants({}, tree)
+      expect(empty).toEqual(expect.objectContaining({
+        instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: [], descendantInstanceIds: [],
+      }))
+      expect(empty.descendantInstanceIdsOf(tree)).toEqual([])
+      const noLookup = {getRootLevelInstances: () => ({instanceIds: [1], parentExpressIds: [5], instanceOwners: [5]})}
+      expect(rootLevelInstancesWithDescendants(noLookup, tree).descendantInstanceIds).toEqual([])
     })
   })
 })

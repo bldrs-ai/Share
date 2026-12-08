@@ -751,6 +751,54 @@ export function rootLevelSelectionForAnchors({rootNode, anchorIds, rootLevel, cu
 
 
 /**
+ * The `rootLevel` input `rootLevelSelectionForAnchors` takes, read off the
+ * viewer: the model's root-level instances (an empty path), the ids that own
+ * them (`instanceOwners`) and their geometry ids (`instanceGeometryIds`), from
+ * `ShareViewer#getRootLevelInstances`; plus the instances of every occurrence
+ * below the sole root (`descendantInstanceIds`), or below a given part of a
+ * multi-root file (`descendantInstanceIdsOf`). Empty where the viewer can't
+ * say.
+ *
+ * One function for every caller that resolves a top-level product's row as
+ * its click selects it: CadView's tree funnel and the path dropdown's row
+ * preview (NavTree/rowHoverPreview.js, #2555), which had a copy that drifted.
+ * A descendant row's `expressID` is passed to the occurrence lookup as the
+ * tree holds it, unconverted: `getInstanceIdsForOccurrencePath` filters by it
+ * with `===` against the batch's geometry ids, so a converted id in one
+ * caller and not the other would make a hover and a click disagree.
+ *
+ * @param {object|null|undefined} viewer has `getRootLevelInstances` and
+ *   `getInstanceIdsForOccurrencePath`; either may be missing
+ * @param {object|null|undefined} rootNode the model's tree
+ * @return {{instanceIds: Array<number>, parentExpressIds: Array<number>,
+ *   instanceOwners: Array<number>, instanceGeometryIds: Array<number|null>,
+ *   descendantInstanceIds: Array<number>, descendantInstanceIdsOf: Function}}
+ */
+export function rootLevelInstancesWithDescendants(viewer, rootNode) {
+  const occurrenceIds = (path, geometryExpressId) =>
+    typeof viewer?.getInstanceIdsForOccurrencePath === 'function' ?
+      viewer.getInstanceIdsForOccurrencePath(0, path, {includeDescendants: true, geometryExpressId}) :
+      []
+  const descendantsOf = (product) => [...new Set((product?.children ?? []).flatMap((child) =>
+    (Array.isArray(child.occurrencePath) && child.occurrencePath.length > 0) ?
+      occurrenceIds(child.occurrencePath, child.ephemeral === true ? child.expressID : null) :
+      []))]
+  if (typeof viewer?.getRootLevelInstances !== 'function') {
+    return {
+      instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: [],
+      descendantInstanceIds: [], descendantInstanceIdsOf: () => [],
+    }
+  }
+  const rootLevel = viewer.getRootLevelInstances(0)
+  // The whole product is the root's own geometry and every occurrence below
+  // it. Only worth resolving when the root has geometry of its own.
+  const root = findSoleRootNode(rootNode)
+  const descendantInstanceIds = (root && rootLevel.instanceIds.length > 0) ? descendantsOf(root) : []
+  return {...rootLevel, descendantInstanceIds, descendantInstanceIdsOf: descendantsOf}
+}
+
+
+/**
  * The selection after a shift-pick of one root-level STEP shell (#1909): the
  * instance joins, or leaves if it is already in. Pure; `CadView` supplies the
  * store's selection and the model's root-level instances.

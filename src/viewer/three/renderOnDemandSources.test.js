@@ -81,6 +81,8 @@ const AUDITED = {
   'viewer/three/CustomPostProcessor.js': 'N8AO intensity, set only from LightingGui, whose onChange asks',
   'viewer/three/hoverOverlay.js':
     'layers, background and the controls\' `visible` changed for its own draw, inside a paint, and put back before it returns',
+  'viewer/three/xrayOutline.js':
+    'its own line objects and materials, in a private scene the hover overlay draws inside a paint; asked for by setHover',
   'viewer/three/context/context.js': 'the clipping-plane array at construction; the probe reads it each frame',
   'viewer/three/context/renderer/postproduction.js': 'never activated (offscreen-rendering.md inventory #10)',
   'model/parsePreviewMesh.js': 'materials set up before the mesh is added, which the hooked add covers',
