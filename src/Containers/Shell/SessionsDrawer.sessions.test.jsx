@@ -496,6 +496,53 @@ describe('SessionsDrawer: saved chats', () => {
     expect(screen.queryByTestId('SessionsDrawer')).not.toBeInTheDocument()
   })
 
+  describe('an open chat would cover the empty view, so it is closed', () => {
+    it('New closes it', async () => {
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      useStore.setState({isBotVisible: true})
+      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      expect(isEmptyAssistSessionKey(assistCurrentSession.get().key)).toBe(true)
+      expect(useStore.getState().isBotVisible).toBe(false)
+    })
+
+    it('a project\'s New session closes it', async () => {
+      const oak = {id: 'p2', name: 'Oak Lane', models: []}
+      useStore.setState({workspaceProjects: [MAPLE, oak], expandedProjectIds: ['p1']})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      useStore.setState({isBotVisible: true})
+      fireEvent.click(screen.getByRole('button', {name: 'More for Oak Lane'}))
+      fireEvent.click((await screen.findAllByRole('menuitem', {name: 'New session'}))[0])
+      expect(isEmptyAssistSessionKey(assistCurrentSession.get().key)).toBe(true)
+      expect(useStore.getState().isBotVisible).toBe(false)
+    })
+
+    it('a model row\'s New session leaves it open', async () => {
+      useStore.setState({ungroupedModels: [{id: 'm2', label: 'wall.ifc', path: WALL_PATH}]})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      useStore.setState({isBotVisible: true})
+      await chooseFromMenu('wall.ifc', 'New session')
+      expect(useStore.getState().isBotVisible).toBe(true)
+    })
+
+    it('showing a held empty session again closes it', async () => {
+      seed(BOX_ID, 'Roof is steel', 1000, ROUTE, true)
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      await act(() => submitTurn('which walls are load bearing?'))
+      await waitFor(() => expect(sessionNamed('You: which walls are load bearing?')).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(sessionNamed('Roof is steel'))
+      await waitFor(() => expect(sessionNamed('Roof is steel')).toHaveAttribute('aria-current', 'page'))
+      useStore.setState({isBotVisible: true})
+      fireEvent.click(sessionNamed('You: which walls are load bearing?'))
+      await waitFor(() => expect(isEmptyAssistSessionKey(assistCurrentSession.get().key)).toBe(true))
+      expect(useStore.getState().isBotVisible).toBe(false)
+    })
+  })
+
   it('offers New with no model on screen: it needs none', () => {
     useStore.setState({modelPath: null})
     renderDrawer()

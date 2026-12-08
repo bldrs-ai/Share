@@ -239,6 +239,21 @@ describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) =
   })
 
 
+  test('New with the chat open closes it, so the empty view\'s prompt box is reachable', async ({page}) => {
+    await page.goto(`${HOME_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    await page.getByTestId('BldChip-Button').click()
+    await expect(chatFrame(page, ff.isMobile)).toBeVisible()
+    const drawer = await openDrawer(page)
+    await drawer.getByTestId('SessionsDrawer-New').click()
+    await expect(page.getByTestId('EmptySession')).toBeVisible()
+    await expect(chatFrame(page, ff.isMobile)).toHaveCount(0)
+    await collapseDrawerIfOpen(page)
+    await expect(page.getByTestId('EmptySession').getByTestId('Landing-PromptInput')).toBeVisible()
+  })
+
+
   test('the first model opened joins the session', async ({page}) => {
     await homeThenNew(page)
     await openCaffeineFromEmptyView(page)

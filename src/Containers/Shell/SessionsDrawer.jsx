@@ -401,11 +401,18 @@ function OpenSessionsDrawer() {
   // (assistForward.js). It lands in the group of the session it was started
   // from; with no model to be placed by, that place is held on it. The chat
   // isn't opened: the empty view's prompt box is where to type, and on a
-  // phone nothing takes focus, so no keyboard comes up on its own.
+  // phone nothing takes focus, so no keyboard comes up on its own. One
+  // already open is closed, since it would cover the view (a sheet on a
+  // phone); it opens again when a held message is sent (EmptySession.jsx).
+  // A start with a model (`modelRoute`) shows no empty view, and its caller
+  // opens the chat.
   const startEmpty = (projectId, {modelRoute = null} = {}) => {
     disarmAssistSessionJoin()
     if (!startEmptyAssistSession({scope: saved.scope, projectId, modelRoute})) {
       return false
+    }
+    if (modelRoute === null) {
+      useStore.getState().setIsBotVisible(false)
     }
     hostedSettingsView.set(false)
     closeOnPhone()
@@ -504,6 +511,11 @@ function OpenSessionsDrawer() {
     }
     hostedSettingsView.set(false)
     closeOnPhone()
+    if (isEmptyAssistSessionKey(session.key)) {
+      // A session with no model shows the empty view, which the chat covers.
+      useStore.getState().setIsBotVisible(false)
+      return
+    }
     openChat({focus: !isMobile})
   }
   // One of the open session's models: shown, and the chat stays this
