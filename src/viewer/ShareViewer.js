@@ -1499,7 +1499,28 @@ export class ShareViewer {
       // only under an extended key — the SolidWorks SRR-bridged multibody
       // case, e.g. the NEMA motor — which the scan then finds.)
     }
-    return collect(true)
+    const found = collect(true)
+    // A conway#628 body's tree path is its part's path plus its own id, and
+    // the geometry's is meant to be the same. When the two drift the body's
+    // own key matches nothing and its row selected, hid and linked nothing
+    // while its part's row lit every body (Share#2544). Two drifts are seen:
+    // a segment between the part and the body (a body representation bound
+    // by a relationship that carries a transformation, which the geometry
+    // walk stamps with the relationship's id: [NAUO, rel, body] against the
+    // tree's [NAUO, body]), and no body segment at all (geometry reached by a
+    // route that doesn't stamp it, e.g. a mapped item). Either way the
+    // (part path, body id) pair still names it, as it did before conway#628:
+    // the part's instances at or under its path, kept to this body.
+    // Only a path that ends with the body's own id, and only on a miss, so a
+    // body whose key does match is untouched. The part's subtree is scanned
+    // prefix-inclusively, as the drifted key is deeper than the part's.
+    // design/new/step-occurrence-selection.md §"When a body's path drifts".
+    if (found.length === 0 && geometryExpressId !== null && occurrencePath.length > 1 &&
+        Number(occurrencePath[occurrencePath.length - 1]) === Number(geometryExpressId)) {
+      return this.getInstanceIdsForOccurrencePath(
+        modelID, occurrencePath.slice(0, -1), {includeDescendants: true, geometryExpressId})
+    }
+    return found
   }
 
 

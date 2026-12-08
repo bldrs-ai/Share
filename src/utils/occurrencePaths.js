@@ -129,14 +129,21 @@ export function findNodeByOccurrencePath(rootNode, path) {
  *   fallback selection when the pick resolves to no body
  * @param {Function} args.instanceCountAtPath `(path) => number` instances
  *   placed exactly at a path (no descendants); only case 3 calls it
- * @return {object} `{targetId, solidExpressId, transientGeometryId}` — a
- *   non-null `transientGeometryId` asks the caller to materialize a transient
- *   NavTree row for that piece
+ * @return {object} `{targetId, solidExpressId, transientGeometryId,
+ *   occurrencePath}` — a non-null `transientGeometryId` asks the caller to
+ *   materialize a transient NavTree row for that piece. `occurrencePath` is
+ *   the path the selection carries: the selected body's own tree path when a
+ *   body resolves, else the path given. They differ when the geometry's path
+ *   has drifted from the body row's (Share#2544: the pick trims to the part,
+ *   shape 2 finds the body below it), and the selection must carry the row's,
+ *   so the row highlights and a pick, a click and its link are one selection.
  */
 export function resolvePickedOccurrenceNode({
   rootNode, occurrencePath, pickedGeometryId, parentExpressId, instanceCountAtPath,
 }) {
-  const partLevel = {targetId: parentExpressId, solidExpressId: null, transientGeometryId: null}
+  const partLevel = {
+    targetId: parentExpressId, solidExpressId: null, transientGeometryId: null, occurrencePath: occurrencePath ?? null,
+  }
   if (!Array.isArray(occurrencePath) || occurrencePath.length === 0) {
     return partLevel
   }
@@ -145,7 +152,7 @@ export function resolvePickedOccurrenceNode({
     return partLevel
   }
   if (pathNode.ephemeral === true) {
-    return {targetId: pathNode.expressID, solidExpressId: pathNode.expressID, transientGeometryId: null}
+    return {targetId: pathNode.expressID, solidExpressId: pathNode.expressID, transientGeometryId: null, occurrencePath}
   }
   if (pickedGeometryId === null) {
     return partLevel
@@ -153,13 +160,21 @@ export function resolvePickedOccurrenceNode({
   const solidNode = pathNode.children?.find?.(
     (child) => child.ephemeral === true && child.expressID === pickedGeometryId)
   if (solidNode) {
-    return {targetId: solidNode.expressID, solidExpressId: solidNode.expressID, transientGeometryId: null}
+    return {
+      targetId: solidNode.expressID,
+      solidExpressId: solidNode.expressID,
+      transientGeometryId: null,
+      // A conway#628 body's own path (the part's plus its id); a pre-#628
+      // solid's is the part's, the same as the one given.
+      occurrencePath: Array.isArray(solidNode.occurrencePath) ? solidNode.occurrencePath : occurrencePath,
+    }
   }
   if (instanceCountAtPath(occurrencePath) > 1) {
     return {
       targetId: pickedGeometryId,
       solidExpressId: pickedGeometryId,
       transientGeometryId: pickedGeometryId,
+      occurrencePath,
     }
   }
   return partLevel

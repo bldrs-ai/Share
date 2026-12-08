@@ -693,6 +693,85 @@ describe('viewer/ShareViewer getInstanceIdsForOccurrencePath', () => {
     expect(ShareViewer.prototype.getInstanceIdsForOccurrencePath.call(
       viewer, 0, [367891], {geometryExpressId: 367891})).toEqual([1])
   })
+
+  describe('a body whose geometry path drifted from its row\'s (Share#2544)', () => {
+    // The tree's body rows are [part, body] (conway#628); here the geometry
+    // has a segment between the two (660, the id of a relationship carrying
+    // a transformation, as tests/fixtures/.../step/multibodyBoard.step), or
+    // none for the body at all. Two occurrences of the part (20 and 30), so
+    // the fallback must stay inside the row's own occurrence.
+    const PART_A = 20
+    const PART_B = 30
+    const REL = 660
+    const BODY_1 = 327
+    const BODY_2 = 485
+
+    /**
+     * @param {Array<number>} between segments between the part and the body
+     * @return {object} a viewer over a merged mesh with two bodies per part
+     */
+    function driftedViewer(between) {
+      const pathOf = (part, body) => (between === null ? [part] : [part, ...between, body])
+      return makeResolverViewer(makeOccurrenceMesh([
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_A, BODY_1), geometryExpressId: BODY_1},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_A, BODY_2), geometryExpressId: BODY_2},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_B, BODY_1), geometryExpressId: BODY_1},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_B, BODY_2), geometryExpressId: BODY_2},
+      ]))
+    }
+
+    /**
+     * @param {object} viewer
+     * @param {Array<number>} path
+     * @param {object} opts
+     * @return {Array<number>} the resolved instances
+     */
+    const resolve = (viewer, path, opts) =>
+      ShareViewer.prototype.getInstanceIdsForOccurrencePath.call(viewer, 0, path, opts)
+
+    it('resolves the row\'s (part, body) pair through a segment between them', () => {
+      const viewer = driftedViewer([REL])
+      // The row click and the link (exact-first), and Hide/Isolate and the
+      // highlight of rows (prefix scan): each the one body in its occurrence.
+      expect(resolve(viewer, [PART_A, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([1])
+      expect(resolve(viewer, [PART_B, BODY_1], {includeDescendants: true, geometryExpressId: BODY_1})).toEqual([2])
+      // The part's row is unchanged: every body under it.
+      expect(resolve(viewer, [PART_A], {includeDescendants: true})).toEqual([0, 1])
+    })
+
+    it('resolves the pair when the geometry carries no body segment', () => {
+      const viewer = driftedViewer(null)
+      expect(resolve(viewer, [PART_B, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([3])
+    })
+
+    it('falls back only for a body\'s own key, and only on a miss', () => {
+      const viewer = driftedViewer([REL])
+      // No geometry id: the path alone names nothing, and nothing is guessed.
+      expect(resolve(viewer, [PART_A, BODY_2], {includeDescendants: true})).toEqual([])
+      // A path that doesn't end with the body's id is no body row.
+      expect(resolve(viewer, [PART_A, 999], {includeDescendants: true, geometryExpressId: BODY_2})).toEqual([])
+      // A body whose key matches is answered by it, not by its part.
+      const aligned = driftedViewer([])
+      expect(resolve(aligned, [PART_A, BODY_1], {includeDescendants: false, geometryExpressId: BODY_1})).toEqual([0])
+    })
+
+    it('does the same on the batched render path', () => {
+      const view = {
+        isBatchedMesh: true,
+        instanceOccurrenceIds: [40, 41, 42, 43],
+        instanceGeometryIds: [BODY_1, BODY_2, BODY_1, BODY_2],
+        occurrencePathToBatchIds: new Map([
+          [occurrencePathKey([PART_A, REL, BODY_1]), [0]],
+          [occurrencePathKey([PART_A, REL, BODY_2]), [1]],
+          [occurrencePathKey([PART_B, REL, BODY_1]), [2]],
+          [occurrencePathKey([PART_B, REL, BODY_2]), [3]],
+        ]),
+      }
+      const viewer = makeResolverViewer({traverse: (visit) => visit(view)})
+      expect(resolve(viewer, [PART_B, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([43])
+      expect(resolve(viewer, [PART_A], {includeDescendants: true})).toEqual([40, 41])
+    })
+  })
 })
 
 

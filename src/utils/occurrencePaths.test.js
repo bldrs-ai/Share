@@ -755,9 +755,9 @@ describe('utils/occurrencePaths', () => {
       // parentExpressId here is the reported bug (every part one selection).
       const tree = makeNoNauoMultibodyTree()
       expect(resolve({rootNode: tree, occurrencePath: [367733], pickedGeometryId: 367733}))
-        .toEqual({targetId: 367733, solidExpressId: 367733, transientGeometryId: null})
+        .toEqual({targetId: 367733, solidExpressId: 367733, transientGeometryId: null, occurrencePath: [367733]})
       expect(resolve({rootNode: tree, occurrencePath: [367891], pickedGeometryId: 367891}))
-        .toEqual({targetId: 367891, solidExpressId: 367891, transientGeometryId: null})
+        .toEqual({targetId: 367891, solidExpressId: 367891, transientGeometryId: null, occurrencePath: [367891]})
     })
 
     it('selects a body whose path the tree knows even with no geometry id', () => {
@@ -765,7 +765,7 @@ describe('utils/occurrencePaths', () => {
       // PlacedGeometry.geometryExpressID (older cache artifact) still resolves.
       const tree = makeNoNauoMultibodyTree()
       expect(resolve({rootNode: tree, occurrencePath: [367891], pickedGeometryId: null}))
-        .toEqual({targetId: 367891, solidExpressId: 367891, transientGeometryId: null})
+        .toEqual({targetId: 367891, solidExpressId: 367891, transientGeometryId: null, occurrencePath: [367891]})
     })
 
     it('selects a pre-conway#628 solid child by its geometry id', () => {
@@ -775,7 +775,19 @@ describe('utils/occurrencePaths', () => {
       const part = {expressID: 10, occurrencePath: [10], children: [solid]}
       const tree = {expressID: 1, occurrencePath: [], children: [part]}
       expect(resolve({rootNode: tree, occurrencePath: [10], pickedGeometryId: 250}))
-        .toEqual({targetId: 250, solidExpressId: 250, transientGeometryId: null})
+        .toEqual({targetId: 250, solidExpressId: 250, transientGeometryId: null, occurrencePath: [10]})
+    })
+
+    it('carries a body row\'s own path when the pick trimmed to its part (Share#2544)', () => {
+      // The geometry path drifted from the body row's ([20, 660, 327] against
+      // [20, 327]), so the pick trims to the part [20] and finds the body
+      // among its children by geometry id. The selection must carry the
+      // row's path: the row's highlight and the link's read-back key on it.
+      const body = {expressID: 327, occurrencePath: [20, 327], ephemeral: true, children: []}
+      const part = {expressID: 20, occurrencePath: [20], children: [body]}
+      const tree = {expressID: 1, occurrencePath: [], children: [part]}
+      expect(resolve({rootNode: tree, occurrencePath: [20], pickedGeometryId: 327}))
+        .toEqual({targetId: 327, solidExpressId: 327, transientGeometryId: null, occurrencePath: [20, 327]})
     })
 
     it('materializes an anonymous piece of a multi-piece part (conway#387)', () => {
@@ -783,7 +795,7 @@ describe('utils/occurrencePaths', () => {
       const tree = {expressID: 1, occurrencePath: [], children: [part]}
       expect(resolve({
         rootNode: tree, occurrencePath: [10], pickedGeometryId: 6321, instanceCount: 4,
-      })).toEqual({targetId: 6321, solidExpressId: 6321, transientGeometryId: 6321})
+      })).toEqual({targetId: 6321, solidExpressId: 6321, transientGeometryId: 6321, occurrencePath: [10]})
     })
 
     it('stays part-level for a single-solid part, and for an unknown path', () => {
@@ -793,12 +805,12 @@ describe('utils/occurrencePaths', () => {
       const partLevel = {targetId: PDS_ID, solidExpressId: null, transientGeometryId: null}
       expect(resolve({
         rootNode: tree, occurrencePath: [10], pickedGeometryId: 6321, instanceCount: 1,
-      })).toEqual(partLevel)
+      })).toEqual({...partLevel, occurrencePath: [10]})
       // No tree node for the path (IFC, engine skew) and no path at all.
       expect(resolve({rootNode: tree, occurrencePath: [99], pickedGeometryId: 6321}))
-        .toEqual(partLevel)
+        .toEqual({...partLevel, occurrencePath: [99]})
       expect(resolve({rootNode: tree, occurrencePath: null, pickedGeometryId: 6321}))
-        .toEqual(partLevel)
+        .toEqual({...partLevel, occurrencePath: null})
     })
   })
 
