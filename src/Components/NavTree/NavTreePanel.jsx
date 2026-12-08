@@ -9,7 +9,7 @@ import useStore from '../../store/useStore'
 import {assertDefined} from '../../utils/assert'
 import {prettyType} from '../../utils/ifc'
 import {labelForGeometryId} from '../../utils/geometryLabels'
-import {occurrencePathKey} from '../../utils/occurrencePaths'
+import {isNodeInOccurrenceRows, occurrencePathKey, occurrenceRowKeySet} from '../../utils/occurrencePaths'
 import Panel from '../SideDrawer/Panel'
 import NavTreeNode from './NavTreeNode'
 import {removeHashParams} from './hashState'
@@ -143,6 +143,20 @@ export default function NavTreePanel({
   const selectedOccurrencePathKey =
     selectedOccurrencePath && selectedOccurrencePath.length > 0 ?
       occurrencePathKey(selectedOccurrencePath) : null
+  // A STEP multi-selection's own occurrences (#2531), keyed once per change
+  // like the path above: each row asks whether it is one of them, so a
+  // reused part selected under one parent doesn't light its twin under the
+  // other. Null without rows: rows are then selected by id.
+  const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
+  const selectedOccurrenceRowKeys = useMemo(
+    () => occurrenceRowKeySet(selectedOccurrenceRows), [selectedOccurrenceRows])
+  // What the list scrolls to: the single selection's occurrence, else a
+  // multi-selection's first row, by the same (path, solid) rule.
+  const firstRow = selectedOccurrenceRows?.[0] ?? null
+  const scrollPathKey = selectedOccurrencePathKey ??
+    (firstRow ? occurrencePathKey(firstRow.occurrencePath) : null)
+  const scrollSolidId = selectedOccurrencePathKey !== null ? selectedSolidExpressId :
+    (firstRow ? (firstRow.solidExpressId ?? null) : null)
 
   const [ownNavigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
   const navigationMode = hostNavigationMode ?? ownNavigationMode
@@ -282,8 +296,8 @@ export default function NavTreePanel({
     if (pagedTree) {
       // The same rule, by the paged tree's lookups: the row needn't be built.
       const index = pagedTree.selectedIndex({
-        pathKey: selectedOccurrencePathKey,
-        solidId: selectedSolidExpressId,
+        pathKey: scrollPathKey,
+        solidId: scrollSolidId,
         expressId: selectedElements[0],
       })
       if (index >= 0 && listRef.current) {
@@ -300,12 +314,12 @@ export default function NavTreePanel({
     // row. That tie-break is what a pre-conway#628 solid row needs (it shares
     // its part's path) and what a transient anonymous-piece row still needs
     // today. Falls back to expressID for IFC and when no occurrence is set.
-    if (selectedOccurrencePathKey !== null) {
+    if (scrollPathKey !== null) {
       index = visibleNodes.findIndex(
         ({node}) => Array.isArray(node.occurrencePath) &&
-          occurrencePathKey(node.occurrencePath) === selectedOccurrencePathKey &&
-          (selectedSolidExpressId !== null ?
-            (node.ephemeral === true && node.expressID === selectedSolidExpressId) :
+          occurrencePathKey(node.occurrencePath) === scrollPathKey &&
+          (scrollSolidId !== null ?
+            (node.ephemeral === true && node.expressID === scrollSolidId) :
             node.ephemeral !== true),
       )
     }
@@ -323,7 +337,7 @@ export default function NavTreePanel({
     // The list is drawn once the panel has a width: a selection made before
     // that (a cold link) scrolls when it is. The old tree gets the same rerun
     // from its rows, which are set after the first render.
-  }, [selectedElements, selectedOccurrencePathKey, selectedSolidExpressId, visibleNodes, pagedTree, pagedVersion,
+  }, [selectedElements, scrollPathKey, scrollSolidId, visibleNodes, pagedTree, pagedVersion,
     isListDrawn])
 
   // Function to get item size
@@ -438,6 +452,7 @@ export default function NavTreePanel({
     selectedNodeIds: selectedRowIds,
     selectedOccurrencePathKey,
     selectedSolidExpressId,
+    selectedOccurrenceRowKeys,
     selectWithShiftClickEvents,
     addTransientTreeNodes,
     model,
@@ -659,6 +674,7 @@ const RenderRow = ({index, style, data}) => {
     selectedNodeIds,
     selectedOccurrencePathKey,
     selectedSolidExpressId,
+    selectedOccurrenceRowKeys,
     selectWithShiftClickEvents,
     addTransientTreeNodes,
     model,
@@ -722,7 +738,11 @@ const RenderRow = ({index, style, data}) => {
       (node.ephemeral === true && node.expressID === selectedSolidExpressId) :
       node.ephemeral !== true)
   } else if (node.expressID !== undefined) {
-    isSelected = selectedNodeIds.includes(node.expressID.toString())
+    // A multi-selection that carries its occurrences (#2531) answers for a
+    // row with a path; anything else (IFC, a top-level product's row, a
+    // selection made by id) by the row's id.
+    isSelected = isNodeInOccurrenceRows(node, selectedOccurrenceRowKeys ?? null) ??
+      selectedNodeIds.includes(node.expressID.toString())
   }
 
   // Hosted only: the row's ARIA tree item (levels are 1-based), and its

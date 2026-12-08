@@ -187,6 +187,7 @@ export function selectionModelState() {
     selectedRootGeometryId: null,
     selectedOccurrencePath: null,
     selectedSolidExpressId: null,
+    selectedOccurrenceRows: null,
   }
 }
 

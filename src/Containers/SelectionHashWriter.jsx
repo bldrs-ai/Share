@@ -3,7 +3,7 @@ import {useLocation} from 'react-router-dom'
 import {fileSuffixBoundaryRegex} from '../Filetype'
 import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
 import useStore from '../store/useStore'
-import {writeSelectionHash} from './selectionHash'
+import {selectionCount, writeSelectionHash} from './selectionHash'
 
 
 /**
@@ -46,6 +46,7 @@ export default function SelectionHashWriter() {
   const isModelReady = useStore((state) => state.isModelReady)
   const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
+  const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
   // Re-checked when the path changes: a single selection's navigation can
   // land after the selection itself.
   const {pathname} = useLocation()
@@ -71,12 +72,17 @@ export default function SelectionHashWriter() {
     // Does the path name a single selection's row? A single occurrence
     // selection is written to the path from its occurrence path (and may be
     // keyed by the geometry's product id, which the path doesn't carry), so
-    // it always does; otherwise the path's last element must be the row.
-    const pathNamesSelection = anchors.length !== 1 ||
+    // it always does; otherwise the path's last element must be the row. A
+    // multi-selection's one remaining occurrence (store
+    // `selectedOccurrenceRows`) never does: the path holds the first pick's,
+    // which can be its twin under another parent, so the token is written.
+    const rows = isSearch ? null : selectedOccurrenceRows
+    const hasRows = Array.isArray(rows) && rows.length > 0
+    const pathNamesSelection = selectionCount(anchors, rows) !== 1 ||
       (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) ||
-      pathElementId() === Number(anchors[0])
-    writeSelectionHash(window.location, viewer, anchors, pathNamesSelection)
-  }, [viewer, model, isModelReady, selectedAnchorIds, selectedOccurrencePath, pathname])
+      (!hasRows && pathElementId() === Number(anchors[0]))
+    writeSelectionHash(window.location, viewer, anchors, pathNamesSelection, rows)
+  }, [viewer, model, isModelReady, selectedAnchorIds, selectedOccurrencePath, selectedOccurrenceRows, pathname])
 
   return null
 }

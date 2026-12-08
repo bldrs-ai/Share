@@ -220,4 +220,34 @@ describe('NavTreePanel, hosted and paged', () => {
     expect(useStore.getState().collapsedElements).toEqual([])
     expect(tree()).toHaveAttribute('data-row-count', '1')
   })
+
+  // #2531: a STEP tree repeats a reused part's id under each copy of the
+  // sub-assembly holding it. A multi-selection that carries its occurrences
+  // lights only the rows it names; one made by id lights every copy, as
+  // before. Break-it: drop the occurrence-row test in RenderRow and both
+  // nuts light up.
+  it('lights a multi-selection\'s own occurrences of a reused part, not their twins', () => {
+    const nut = (parent) => ({expressID: 30, type: 'PART', Name: {value: 'Nut'}, occurrencePath: [parent, 30], children: []})
+    const bracket = (id) => ({expressID: id, type: 'ASSEMBLY', Name: {value: `Bracket ${id}`},
+      occurrencePath: [id], children: [nut(id)]})
+    const step = {expressID: 1, type: 'ASSEMBLY', Name: {value: 'Board'}, occurrencePath: [],
+      children: [bracket(20), bracket(21)]}
+    useStore.setState({rootElement: step, elementTypesMap: []})
+    renderPanel()
+    const nutRows = () => [...document.querySelectorAll('[data-express-id="30"]')]
+      .map((row) => row.getAttribute('data-is-selected'))
+    act(() => useStore.setState({
+      selectedElements: ['30', '20'],
+      selectedAnchorIds: ['30', '20'],
+      selectedOccurrenceRows: [
+        {nodeId: 30, occurrencePath: [21, 30], solidExpressId: null},
+        {nodeId: 20, occurrencePath: [20], solidExpressId: null},
+      ],
+    }))
+    expect(nutRows()).toEqual(['false', 'true'])
+    expect(document.querySelector('[data-express-id="20"]')).toHaveAttribute('data-is-selected', 'true')
+    expect(document.querySelector('[data-express-id="21"]')).toHaveAttribute('data-is-selected', 'false')
+    act(() => useStore.setState({selectedOccurrenceRows: null}))
+    expect(nutRows()).toEqual(['true', 'true'])
+  })
 })

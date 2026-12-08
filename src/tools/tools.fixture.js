@@ -564,9 +564,11 @@ export function makeCameraControls() {
  */
 export function makeStoreFunnel() {
   return jest.fn((resultIDs, updateNavigation = true, instanceIds = [], occurrencePath = null,
-    solidExpressId = null, anchorIds = null) => {
+    solidExpressId = null, anchorIds = null, keepRootNarrowing = false, {occurrenceRows = null} = {}) => {
     const resIds = resultIDs.map((id) => `${id}`)
     useStore.setState({
+      // A multi-selection's own occurrences (#2531); a single selection's is its path.
+      selectedOccurrenceRows: (occurrencePath === null && occurrenceRows?.length > 0) ? occurrenceRows : null,
       selectedElements: resIds,
       selectedAnchorIds: anchorIds === null ? resIds : anchorIds.map((id) => `${id}`),
       selectedInstanceIds: instanceIds,

@@ -843,10 +843,18 @@ export function trimToTreeOccurrencePath(path, treeKeys) {
  * (`ShareViewer.getInstanceIdsForOccurrencePath`).
  *
  * A single selection carries its exact occurrence (`occurrencePath` /
- * `solidExpressId`, from the selection funnel). A multi-selection doesn't — a
- * shift-click adds ids, the way it does for IFC — so its anchors are looked up
- * in the tree, taking every node with that id: the duplicates of a reused
- * sub-assembly share NAUO ids, and the tree can't tell which was meant.
+ * `solidExpressId`, from the selection funnel). A multi-selection carries
+ * its occurrences as rows (`rows`, store `selectedOccurrenceRows`) when its
+ * source knew them: a scoped search's hits, a shift-click on a row or a pick,
+ * a `#sel:o…` link (#2531). Those are taken as they are. Without rows (an
+ * IFC tree, a model-wide search, a `#sel:e…` link written before #2531, an
+ * assistant tool's row ids), the anchors are looked up in the tree, taking
+ * every node with that id: the duplicates of a reused sub-assembly share
+ * NAUO ids, and the ids alone can't tell which was meant.
+ *
+ * Rows, when given, are the whole of the selection's pathful occurrences: an
+ * anchor with no row of its own is one with no path (a top-level product,
+ * which `rootLevelSelectionForAnchors` resolves), not one to look up by id.
  *
  * Empty for IFC and scene-graph trees, whose nodes carry no occurrence path.
  *
@@ -855,16 +863,22 @@ export function trimToTreeOccurrencePath(path, treeKeys) {
  * @param {Array<number|string>} args.anchorIds the ids the user selected
  * @param {Array<number>|null} [args.occurrencePath] the single selection's path
  * @param {number|null} [args.solidExpressId] the single selection's solid
+ * @param {Array<object>|null} [args.rows] a multi-selection's own
+ *   occurrences, `{nodeId, occurrencePath, solidExpressId}` each
  * @return {Array<object>} `{nodeId, occurrencePath, solidExpressId}`, one per
  *   occurrence (solidExpressId null unless a named body is meant)
  */
-export function selectedOccurrences({rootNode, anchorIds, occurrencePath = null, solidExpressId = null}) {
+export function selectedOccurrences({rootNode, anchorIds, occurrencePath = null, solidExpressId = null, rows = null}) {
   if (Array.isArray(occurrencePath) && occurrencePath.length > 0) {
     return [{
       nodeId: solidExpressId ?? occurrencePath[occurrencePath.length - 1],
       occurrencePath,
       solidExpressId: solidExpressId ?? null,
     }]
+  }
+  if (Array.isArray(rows) && rows.length > 0) {
+    return rows.map(({nodeId, occurrencePath: path, solidExpressId: solid}) =>
+      ({nodeId: Number(nodeId), occurrencePath: path, solidExpressId: solid ?? null}))
   }
   const wanted = new Set((anchorIds ?? []).map(Number).filter(Number.isFinite))
   if (!rootNode || wanted.size === 0 || !(occurrencePathKeySetForTree(rootNode)?.size > 0)) {
@@ -989,4 +1003,83 @@ export function occurrenceKey(occurrencePath, solidExpressId = null, nodeId = un
   return Array.isArray(occurrencePath) && occurrencePath.length > 0 ?
     `${occurrencePathKey(occurrencePath)}#${solidExpressId ?? ''}` :
     `#${nodeId}`
+}
+
+
+/**
+ * The occurrence row a tree node is, in the identity `selectedOccurrences`
+ * gives a multi-selection's rows: the node's path, and its own id as the
+ * solid when it is a named body (an ephemeral solid row). Null for a node
+ * with no path (IFC, scene graphs, a top-level product), which is selected by
+ * its id.
+ *
+ * @param {object} node a spatial-tree node, or a NavTree row mapped from one
+ * @return {object|null} `{nodeId, occurrencePath, solidExpressId}`
+ */
+export function occurrenceRowOfNode(node) {
+  if (!node || !Array.isArray(node.occurrencePath) || node.occurrencePath.length === 0) {
+    return null
+  }
+  const id = Number(node.expressID)
+  return {nodeId: id, occurrencePath: node.occurrencePath, solidExpressId: node.ephemeral === true ? id : null}
+}
+
+
+/**
+ * The keys (`occurrenceKey`) of a multi-selection's occurrence rows, for the
+ * readers that ask "is this tree node selected?" (NavTree rows, the path
+ * dropdown's hits). Null without rows: the reader then decides by id, as it
+ * always has (IFC, a selection made without its occurrences).
+ *
+ * @param {Array<object>|null|undefined} rows store `selectedOccurrenceRows`
+ * @return {Set<string>|null}
+ */
+export function occurrenceRowKeySet(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return null
+  }
+  return new Set(rows.map(({occurrencePath, solidExpressId}) => occurrenceKey(occurrencePath, solidExpressId ?? null)))
+}
+
+
+/**
+ * Whether a tree node is one of a multi-selection's occurrence rows.
+ * Undefined when the rows can't say (no rows, or a node with no path), so
+ * the caller falls back to its id test.
+ *
+ * @param {object} node a spatial-tree node, or a NavTree row mapped from one
+ * @param {Set<string>|null} rowKeys from `occurrenceRowKeySet`
+ * @return {boolean|undefined}
+ */
+export function isNodeInOccurrenceRows(node, rowKeys) {
+  if (rowKeys === null || rowKeys === undefined) {
+    return undefined
+  }
+  const row = occurrenceRowOfNode(node)
+  return row === null ? undefined : rowKeys.has(occurrenceKey(row.occurrencePath, row.solidExpressId))
+}
+
+
+/**
+ * A multi-selection's rows after a shift-click or shift-pick on one
+ * occurrence (#2531): it joins at the end, or leaves when it is already in.
+ * The unit is the occurrence, not the id: a reused part's other occurrences,
+ * which share its id, are left as they are. Pure.
+ *
+ * @param {Array<object>} rows the rows held now
+ * @param {object} row the clicked occurrence, `{nodeId, occurrencePath, solidExpressId}`
+ * @return {{rows: Array<object>, isAdded: boolean}}
+ */
+export function toggleOccurrenceRow(rows, row) {
+  const key = occurrenceKey(row.occurrencePath, row.solidExpressId ?? null)
+  const held = Array.isArray(rows) ? rows : []
+  const kept = held.filter(({occurrencePath, solidExpressId}) =>
+    occurrenceKey(occurrencePath, solidExpressId ?? null) !== key)
+  if (kept.length < held.length) {
+    return {rows: kept, isAdded: false}
+  }
+  return {
+    rows: [...held, {nodeId: Number(row.nodeId), occurrencePath: row.occurrencePath, solidExpressId: row.solidExpressId ?? null}],
+    isAdded: true,
+  }
 }

@@ -13,6 +13,7 @@ import {
   pathScopeOf,
   pathTreeRoot,
   searchHits,
+  searchSelection,
   searchSelectionIds,
   setPathMode,
   togglePathScope,
@@ -273,6 +274,41 @@ describe('Shell/pathDropdownState', () => {
           .toHaveLength(2)
         expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10'})).toEqual([30])
         expect(searchSelectionIds({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})).toEqual([30])
+      })
+
+      // #2531: the ids can't say which occurrence a scoped hit is, so Enter
+      // also hands the funnel the hits' own occurrences. Break-it: return
+      // null rows in an element's scope, and the funnel resolves 30 over the
+      // whole tree, selecting the nut under 21 the list never showed.
+      it('in an element\'s scope carries exactly the listed hits\' occurrences', () => {
+        const nut = (parent) => ({expressID: 30, type: 'PART', occurrencePath: [10, parent, 30], children: []})
+        const bracket = (id) => ({expressID: id, type: 'ASSEMBLY', occurrencePath: [10, id], children: [nut(id)]})
+        const sub = {expressID: 10, type: 'ASSEMBLY', occurrencePath: [10], children: [bracket(20), bracket(21)]}
+        const step = {expressID: 1, type: 'ASSEMBLY', occurrencePath: [], children: [sub]}
+        const searchIndex = {search: () => [30]}
+        expect(searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})).toEqual({
+          ids: [30],
+          occurrenceRows: [{nodeId: 30, occurrencePath: [10, 20, 30], solidExpressId: null}],
+        })
+        const both = searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10'})
+        expect(both.occurrenceRows.map((row) => row.occurrencePath)).toEqual([[10, 20, 30], [10, 21, 30]])
+        // The list and the selection agree: each listed hit is selected, and
+        // only those.
+        const listed = searchHits({searchIndex, query: 'nut', rootElement: step, elementTypesMap: [], scopeKey: 'o:10/20'})
+        const all = searchHits({searchIndex, query: 'nut', rootElement: step, elementTypesMap: []})
+        const isSelected = hitSelection({selectedAnchorIds: ['30'],
+          selectedOccurrenceRows: searchSelection({searchIndex, query: 'nut', rootElement: step, scopeKey: 'o:10/20'})
+            .occurrenceRows})
+        expect(listed.map(isSelected)).toEqual([true])
+        expect(all.map(isSelected)).toEqual([true, false])
+      })
+
+      it('carries no occurrences in the model\'s scope, or on a tree without paths', () => {
+        const searchIndex = {search: () => [154, 396, 7]}
+        expect(searchSelection({searchIndex, query: 'x', rootElement}).occurrenceRows).toBeNull()
+        expect(searchSelection({searchIndex, query: 'x', rootElement, scopeKey: '154'})).toEqual({
+          ids: [154, 396], occurrenceRows: null,
+        })
       })
     })
 

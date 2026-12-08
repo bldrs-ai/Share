@@ -82,6 +82,27 @@ describe('Containers/SelectionHashWriter', () => {
     }
   })
 
+  // #2531: one STEP id under two parents is two things selected, written by
+  // occurrence; and a multi-selection's last remaining occurrence is written
+  // too, since the path names the first pick, which can be its twin.
+  it('writes a STEP multi-selection\'s occurrences, even down to one', () => {
+    window.history.replaceState(null, '', '/share/v/p/index.step/1/20/30')
+    act(() => useStore.setState({
+      selectedAnchorIds: [30],
+      selectedOccurrenceRows: [
+        {nodeId: 30, occurrencePath: [20, 30], solidExpressId: null},
+        {nodeId: 30, occurrencePath: [21, 30], solidExpressId: null},
+      ],
+    }))
+    renderWriter()
+    expect(window.location.hash).toBe('#sel:o20.30,o21.30')
+    act(() => useStore.setState({
+      selectedOccurrenceRows: [{nodeId: 30, occurrencePath: [21, 30], solidExpressId: null}],
+    }))
+    expect(window.location.hash).toBe('#sel:o21.30')
+    act(() => useStore.setState({selectedOccurrenceRows: null, selectedAnchorIds: []}))
+  })
+
   it('names the model by its file, or a Drive route by its file id, whatever element path follows', () => {
     expect(modelFileInPath('/share/v/p/index.ifc/81/621')).toBe('/share/v/p/index.ifc')
     expect(modelFileInPath('/share/v/gh/o/r/main/as1.stp/1/2')).toBe('/share/v/gh/o/r/main/as1.stp')

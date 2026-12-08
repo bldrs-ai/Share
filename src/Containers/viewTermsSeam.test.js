@@ -101,7 +101,16 @@ describe('CadView: a search\'s scope is read with its query', () => {
   it('applySearchQuery reads it and selects through the one rule', () => {
     const body = bodyOf('applySearchQuery')
     expect(calls(body, 'readSearchTerms')).toBe(true)
-    expect(calls(body, 'searchSelectionIds')).toBe(true)
+    // The rule's ids and, in an element's scope on a STEP tree, its hits'
+    // occurrences (#2531: searchSelection, which searchSelectionIds wraps).
+    expect(calls(body, 'searchSelection')).toBe(true)
+  })
+
+  // #2531, break-it: select the rule's ids alone, and a scoped search on a
+  // STEP tree selects a reused part's twin outside the scope, which a cold
+  // link, a load and a return then all show.
+  it('hands the rule\'s occurrences to the funnel with its ids', () => {
+    expect(bodyOf('applySearchQuery')).toMatch(/selectItemsInScene\(resultIDs,[^)]*\{occurrenceRows\}\)/)
   })
 
   // Break-it: read the scope in resumeSession or onViewerInternal too.
@@ -128,10 +137,10 @@ describe('CadView: a search\'s scope is read with its query', () => {
 describe('CadView: a search matches as the path dropdown lists', () => {
   const DROPDOWN = fs.readFileSync(path.join(__dirname, 'Shell', 'PathDropdown.jsx'), 'utf8')
 
-  // Break-it: drop `isPrefix` from applySearchQuery's searchSelectionIds call.
+  // Break-it: drop `isPrefix` from applySearchQuery's searchSelection call.
   it('applySearchQuery passes isPrefixSearch\'s answer to the one rule', () => {
     const body = bodyOf('applySearchQuery')
-    expect(body).toMatch(/searchSelectionIds\(\{[^}]*\bisPrefix: isPrefixSearch\(/)
+    expect(body).toMatch(/searchSelection\(\{[^}]*\bisPrefix: isPrefixSearch\(/)
   })
 
   it('is asked nowhere else in CadView', () => {

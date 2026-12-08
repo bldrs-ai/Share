@@ -647,9 +647,12 @@ function ResultsBody({query, hits, isScoped, selectWithShiftClickEvents}) {
   const selectedElements = useStore((state) => state.selectedElements)
   const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
   const selectedSolidExpressId = useStore((state) => state.selectedSolidExpressId)
+  const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
   const isHitSelected = useMemo(
-    () => hitSelection({selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId}),
-    [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId])
+    () => hitSelection({
+      selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows,
+    }),
+    [selectedAnchorIds, selectedElements, selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows])
 
   if (query === '') {
     return <ResultsNote text={RESULTS_HINT}/>

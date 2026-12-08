@@ -99,6 +99,23 @@ export default function createNavTreeSlice(set, get) {
     // row highlight/scroll, per-solid hide (H), permalink round-trip.
     setSelectedSolidExpressId: (id) => set(() => ({selectedSolidExpressId: id})),
 
+    // A STEP multi-selection's own occurrences, `{nodeId, occurrencePath,
+    // solidExpressId}` per row (utils/occurrencePaths.js#selectedOccurrences
+    // has the identity; `occurrenceKey` the key), or null. The multi-row twin
+    // of the two fields above, and beside them for that reason: a single
+    // selection names its occurrence with `selectedOccurrencePath` /
+    // `selectedSolidExpressId`, and a multi-selection with these, since its
+    // ids (`selectedElements`, `selectedAnchorIds`) can't say which of a
+    // reused part's occurrences was meant, all sharing one id (#2531: a
+    // scoped search's hits, a shift-click). Every reader of a multi-selection
+    // that resolves it to occurrences (scene highlight, NavTree and path
+    // dropdown rows, hide, isolate, `#sel:`, the assistant's selection)
+    // takes these when present, so they agree. Null when the selection's
+    // source had none (IFC, scene graphs, a single selection, a model-wide
+    // search, an old `#sel:e…` link): readers then resolve the ids over the
+    // whole tree, as before. Set and cleared by every `selectItemsInScene`.
+    setSelectedOccurrenceRows: (rows) => set(() => ({selectedOccurrenceRows: rows})),
+
     // Transient NavTree rows for anonymous below-product geometry
     // (conway#387): parent occurrence-path key → [{expressID, label}].
     // Session-only by design — rows materialize from a scene pick, a
