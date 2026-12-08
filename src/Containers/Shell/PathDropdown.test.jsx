@@ -768,7 +768,7 @@ describe('PathDropdown', () => {
     await renderBar()
     const button = screen.getByTestId('PathDropdown-ShowList')
     expect(button).toHaveAccessibleName('Search results')
-    expect(within(button).getByTestId('AbcIcon')).toBeInTheDocument()
+    expect(within(button).getByTestId('PathDropdown-TextGlyph')).toHaveTextContent('A1')
     expect(within(button).queryByTestId('FormatListBulletedIcon')).toBeNull()
   })
 })

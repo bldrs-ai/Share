@@ -18,7 +18,7 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
  * - Typing a filter that leaves few rows shrinks it to them.
  * - Typing in the field (new shell, and the old shell's search bar) opens
  *   no suggestion popup; one Escape closes the new shell's dropdown.
- * - The results button holds MUI's Abc glyph.
+ * - The results button holds a text glyph, "A1".
  */
 
 const SHELL2 = '?feature=shell2'
@@ -255,7 +255,8 @@ describeMobileAndDesktop('Path dropdown fits its rows (?feature=shell2)', (ff) =
     await page.getByTestId('TopBar2-PathButton-model').click()
     const button = page.getByTestId('PathDropdown').getByTestId('PathDropdown-ShowList')
     await expect(button).toHaveAccessibleName('Search results')
-    await expect(button.getByTestId('AbcIcon')).toBeVisible()
+    await expect(button.getByTestId('PathDropdown-TextGlyph')).toHaveText('A1')
+    await expect(button.getByTestId('PathDropdown-TextGlyph')).toBeVisible()
     await expect(button.getByTestId('FormatListBulletedIcon')).toHaveCount(0)
     const header = page.getByTestId('PathDropdown-Header')
     await header.screenshot({path: test.info().outputPath(`abc-${ff.name}.png`)})

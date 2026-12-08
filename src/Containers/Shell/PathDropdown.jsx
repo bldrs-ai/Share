@@ -4,7 +4,6 @@ import {reifyName} from '@bldrs-ai/ifclib'
 import {Box, ButtonBase, MenuItem, MenuList, Tab, Tabs, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
-  Abc as TextSearchIcon,
   AccountTree as TreeIcon,
   ArrowUpward as UpIcon,
   Close as CloseIcon,
@@ -303,9 +302,25 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
                 size={buttonSize}
                 data-testid='PathDropdown-ShowList'
               >
-                {/* A text glyph, not a list (the owner, Follow-up V, #2543):
-                    this mode is the search for typed text and ids. */}
-                <TextSearchIcon className='icon-share' sx={iconSx}/>
+                {/* Text, not a list icon (the owner, Follow-up V, #2543): this
+                    mode is the search for typed text and ids. Set as type at
+                    the icons' size, since the icon set's own `Abc` draws its
+                    letters in a third of its box and can't be read here. The
+                    button's label names it; the glyph is decoration. */}
+                <Box
+                  component='span'
+                  aria-hidden='true'
+                  data-testid='PathDropdown-TextGlyph'
+                  sx={{
+                    fontSize: iconSx.fontSize,
+                    fontWeight: theme.typography.fontWeightBold,
+                    lineHeight: 1,
+                    letterSpacing: '-0.03em',
+                    userSelect: 'none',
+                  }}
+                >
+                  A1
+                </Box>
               </ShellIconButton>
             </Box>
           )}
