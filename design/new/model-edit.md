@@ -1150,6 +1150,14 @@ its source and nothing here runs.
   (§5.2); none can be written until STEP editing exists, and that slice
   adds the binding with it. One log per model: the "edit-log id" the story
   mentions waits for a second log to tell apart.
+- **The key travels with the model** (`session/edit/editLogKey.js`): the
+  load records its session's key against the model it built, and
+  EditControl reads it from there. It is never derived from the store's
+  `modelPath` at render. During a switch that is already the next model's
+  while the store still shows this one, and a key taken then saved this
+  model's edits under the other model, to be replayed over it later. A
+  model no load recorded a key for is editable, and its edits are not
+  saved.
 - **Saved at every change** (`Components/Edit/editPersistence.js`
   `#followEditLog`): an edit, an undo and a redo each write the applied
   ops, and the log is then clean (`markEditsClean`). There is no Save
@@ -1166,7 +1174,7 @@ its source and nothing here runs.
 after EditControl installs the model's context:
 
 1. `parseEditLog` reads the text as untrusted, the device's own included.
-   The length is checked before parsing, the op count after, and every op
+   The length and the line count are checked before parsing, and every op
    goes through `canonicalEditOp`, the check an op made in the page gets.
    A file that fails anywhere is refused whole, the model is shown without
    edits, and the user is told. One op is never dropped from the middle,
@@ -1179,7 +1187,12 @@ after EditControl installs the model's context:
    user is told how many of how many did not apply. The replay does not
    rewrite the file, so the skipped ops stay saved until the user's next
    edit, which saves what is applied.
-4. A backend throw is the fail-stop of §6b: the alert, and a reload.
+4. A backend throw is the fail-stop of §6b: the alert, and a reload. **The
+   saved log is dropped**, and nothing more is saved for that scene. Kept,
+   it would throw the same way at the reload and on every later open of
+   the model, with editing off each time and no way for the user to get
+   the model back. The edits are lost; the Sentry event the alert sends
+   carries the backend's error.
 
 "Once per built scene" is by backend object, like the log itself (§6b,
 EditSlice): EditControl unmounting and mounting over the same model, and a
@@ -1232,6 +1245,16 @@ nothing is written and the replay is immediate.
   slice of #1918; `parseEditLog` is the check a log from a link will go
   through.
 - **In-place recovery** after a backend throw (§6b). A reload does it.
+- **Eviction.** A saved log stays until its model's edits are all undone.
+  Logs share the origin's localStorage quota with the workspace's records,
+  so many heavily edited models can make other writes there fail. Moving
+  logs to the workspace store (the sharing slice) is where this ends.
+- **Keeping ops skipped for the frame.** An op skipped for any reason is
+  dropped from the file by the user's next edit. For a target that is gone
+  that is right. For a frame mismatch it loses a `transform` or `create`
+  that would apply again under the recorded frame. **Owner: say if those
+  should be carried forward instead**, which needs the file to hold ops
+  that are not in the log.
 - Edits are not replayed for a visitor without `?feature=edit`.
 
 ### Tests
@@ -1240,7 +1263,8 @@ nothing is written and the replay is immediate.
 `editPersistence.test.js` (save at each change, replay once per scene,
 skips kept until the next edit, a frame change, an unreadable file, a
 backend throw, a refused write) and `EditControl.test.jsx` (the wait for
-the cache write). `Edit.spec.ts` deletes the wall and adds a box, reloads,
+the cache write; the wait and the key staying the model's own when the
+page's path moves on). `Edit.spec.ts` deletes the wall and adds a box, reloads,
 and reads the same scene off the batches' tables on desktop and mobile,
 once over a cache hit and once over a cache miss. The miss is made the
 way a user makes one, by editing before the first load's cache write runs

@@ -1,6 +1,6 @@
 import React, {ReactElement, useEffect, useMemo, useState} from 'react'
 import {ListItemIcon, ListItemText, Menu, MenuItem} from '@mui/material'
-import modelIdentity from '../../routes/modelIdentity'
+import {editLogKeyOf} from '../../session/edit/editLogKey'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {remountKeyOf} from '../remountKey'
@@ -50,7 +50,6 @@ export default function EditControl() {
   const rootElement = useStore((state) => state.rootElement)
   const isModelReady = useStore((state) => state.isModelReady)
   const setEditContext = useStore((state) => state.setEditContext)
-  const modelPath = useStore((state) => state.modelPath)
   const isCacheWriteInFlight = useStore((state) => state.isCacheWriteInFlight)
   // Each field the tools state is derived from, so the menu follows them.
   const tools = useStore((state) => {
@@ -68,8 +67,14 @@ export default function EditControl() {
   // The context goes in only once its saved edits can be replayed
   // (editPersistence.js#isRestoreWaiting), so the menu and the keys cannot
   // edit a model whose saved edits are still to come.
-  const modelKey = modelPath ? modelIdentity(modelPath) : null
-  const isWaiting = context !== null && isRestoreWaiting(context, modelKey, isCacheWriteInFlight)
+  // The key the load recorded for this model, never one derived from the
+  // store's `modelPath`, which is already the next model's during a switch
+  // (session/edit/editLogKey.js).
+  const modelKey = editLogKeyOf(model)
+  // Memoised: the answer reads the saved text from storage.
+  const isWaiting = useMemo(
+    () => context !== null && isRestoreWaiting(context, modelKey, isCacheWriteInFlight),
+    [context, modelKey, isCacheWriteInFlight])
   useEffect(() => {
     if (context === null || isWaiting) {
       return undefined
@@ -87,8 +92,7 @@ export default function EditControl() {
         setEditContext(null)
       }
     }
-  // Not `modelKey` or `model`: both are read once per context, at the
-  // restore, and `modelPath` moves to the next model before this one goes.
+  // Not `modelKey` or `model`: a context is one model's, and so are they.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [context, viewer, setEditContext, isWaiting])
 

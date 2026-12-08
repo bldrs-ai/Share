@@ -208,6 +208,9 @@ describe('Components/Edit/editPersistence', () => {
     expect(alert.message).toBe(EDIT_FAILED_MESSAGE)
     expect(alert.cause.message).toBe('allocation failed')
     expect(isEditInconsistent).toBe(true)
+    // Dropped, or the reload the alert asks for would throw the same way
+    // on every open of this model.
+    expect(loadEditLogText(KEY)).toBeNull()
   })
 
   it('tells the user once when a change cannot be stored, and leaves the log dirty', () => {

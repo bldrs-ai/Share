@@ -35,9 +35,8 @@ import {editFailure} from './editActions'
 // kept that backend's log.
 const restored = new WeakSet()
 
-// backend → the key its log is saved under. Taken once, at the restore: the
-// store's `modelPath` moves on to the next model before this one's scene
-// is let go.
+// backend → the key its log is saved under (session/edit/editLogKey.js),
+// taken at the restore.
 const modelKeys = new WeakMap()
 
 // Backends already told that saving failed, so the user is told once.
@@ -104,6 +103,14 @@ export function restoreSavedEdits(context, modelKey, model) {
   try {
     result = replayEditLog(saved, {apply: applyEdit, frame: editFrameOf(model)})
   } catch (error) {
+    // The scene is in an unknown state and editing is off until a reload
+    // (model-edit.md §6b). A reload would replay the same text into the
+    // same throw, on every open of this model, with no way for the user to
+    // get the model back. So the saved edits are dropped: the next open
+    // shows the source. Nothing is saved for this scene from here on
+    // (followEditLog finds no key).
+    saveEditLogText(modelKey, null)
+    modelKeys.delete(backend)
     setAlert(editFailure(error))
     return null
   }
