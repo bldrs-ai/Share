@@ -425,6 +425,54 @@ describe('session/edit/editApply', () => {
     expect(state()).toEqual(afterEvict)
   })
 
+  describe('a backend that cannot perform an op', () => {
+    it('refuses it after the refs resolve and before any call, the undo capture included', () => {
+      const fake = model()
+      const before = fake.state()
+      const asked = []
+      fake.backend.unsupported = (op, targets) => {
+        asked.push([op.kind, targets])
+        return op.kind === 'delete' ? 'this model cannot delete' : null
+      }
+      const capture = jest.spyOn(fake.backend, 'capture')
+
+      expect(applyEditOp(opOf({kind: 'delete', targets: [WALL, DOOR]}), fake))
+        .toEqual({ok: false, reason: 'this model cannot delete; nothing was changed'})
+
+      // It was handed the resolved targets, and nothing ran after its answer.
+      expect(asked).toEqual([['delete', [771, 812]]])
+      expect(capture).not.toHaveBeenCalled()
+      expect(fake.calls).toEqual([])
+      expect(fake.state()).toEqual(before)
+      // An op it accepts goes through as before.
+      expect(applyEditOp(opOf({kind: 'transform', targets: [WALL], payload: {matrix: translation([1, 0, 0])}}), fake).ok)
+        .toBe(true)
+    })
+
+    it('is not asked when the refs do not resolve, nor on undo', () => {
+      const fake = model()
+      fake.backend.unsupported = jest.fn(() => null)
+      expect(applyEditOp(opOf({kind: 'delete', targets: [NOWHERE]}), fake).ok).toBe(false)
+      expect(fake.backend.unsupported).not.toHaveBeenCalled()
+
+      const applied = applyEditOp(opOf({kind: 'delete', targets: [WALL]}), fake)
+      fake.backend.unsupported.mockClear()
+      // What was applied can be reverted: a backend that has since stopped
+      // supporting the kind must not strand the log.
+      fake.backend.unsupported.mockReturnValue('no longer')
+      expect(revertEditOp(applied.op, applied.undo, fake)).toEqual({ok: true})
+      expect(fake.backend.unsupported).not.toHaveBeenCalled()
+    })
+
+    it('fail-stops when the check itself throws', () => {
+      const fake = model()
+      fake.backend.unsupported = () => {
+        throw new Error('broken check')
+      }
+      expect(() => applyEditOp(opOf({kind: 'delete', targets: [WALL]}), fake)).toThrow(EditInconsistentError)
+    })
+  })
+
   describe('EDIT_PRECONDITIONS', () => {
     const directions = Object.values(EditDirection)
 

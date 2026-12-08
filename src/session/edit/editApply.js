@@ -68,6 +68,14 @@ import {isGlobalId} from './globalId'
  * @property {function(*): object} getGeometry `(target)` its shape, as a
  *   `setGeometry` payload
  * @property {function(*, object): void} setGeometry `(target, geometry)`
+ * @property {function(object, Array<*>): (string|null)} [unsupported]
+ *   `(op, targets)` optional: why this backend cannot perform the op, or
+ *   null when it can. Asked on apply and redo, after the refs resolve and
+ *   before the first call, so a backend that cannot do something (a payload
+ *   its generators do not know, a kind its format has no way to carry out)
+ *   refuses it without changing anything, where a throw from the method
+ *   itself would fail-stop the log. Not asked on undo: what was applied can
+ *   be reverted. It must not change the scene.
  */
 
 
@@ -432,7 +440,8 @@ function forwardSteps(op, targets, backend) {
  *   refusal can never follow a partial mutation. An undone create's or
  *   duplicate's outputs are deleted, so they are absent again and redo
  *   proceeds. A partial edit that looked like success is worse than a report
- *   (the same rule as `tools/refs.js#assertResolved`).
+ *   (the same rule as `tools/refs.js#assertResolved`). The backend's own
+ *   `unsupported` answer (EditBackend) is a refusal of the same kind.
  * - **A throw fail-stops.** If the backend or the resolver throws, nothing is
  *   put back: an {@link EditInconsistentError} is thrown with the original
  *   error as its `cause`. The L0 ops throw on real states
@@ -465,6 +474,10 @@ export function applyEditOp(given, {backend, resolver}, direction = EditDirectio
       return checked
     }
     const {targets} = checked
+    const unsupported = backend.unsupported?.(op, targets) ?? null
+    if (unsupported !== null) {
+      return {ok: false, reason: `${unsupported}; nothing was changed`}
+    }
     const undo = captureUndo(op, targets, backend)
     for (const step of forwardSteps(op, targets, backend)) {
       step()
