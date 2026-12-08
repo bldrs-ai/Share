@@ -74,6 +74,7 @@ import {USER_CAMERA_EVENT} from '../viewer/three/renderDemand'
 import {DEFAULT_LOOK} from '../model/looks'
 import {installAssistDevHook} from '../tools/assistHost'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
+import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
@@ -3470,7 +3471,12 @@ export default function CadView({
         // While geometry streams the tree is up but `model` is not this load's
         // yet (open-205 #2029): read from the model at its index then.
         const propsModel = selectReadModel(useStore.getState())
-        if (propsModel && typeof propsModel.getItemProperties === 'function') {
+        // An element the edit log created (create-300 L2, #1917): nothing in
+        // the source describes it, so the backend's record is its properties.
+        const createdElement = useStore.getState().editContext?.backend.createdElement(Number(lastId)) ?? null
+        if (createdElement) {
+          props = createdElementProperties(Number(lastId), createdElement)
+        } else if (propsModel && typeof propsModel.getItemProperties === 'function') {
           props = await propsModel.getItemProperties(Number(lastId))
         }
         if (!props && typeof viewer.getProperties === 'function') {
@@ -3564,6 +3570,29 @@ export default function CadView({
   // mount and cleared on unmount.
   selectItemsInSceneRef.current = selectItemsInScene
   useEffect(() => registerSelectionFunnel((...args) => selectItemsInSceneRef.current(...args)), [])
+  // The tree follows the edit log (create-300 L2, #1917; model-edit.md
+  // §6e): a deleted element's row goes, a created element gets one, and an
+  // undo puts the source's tree back. Here, because the element lookup that
+  // selection reads is this view's; and as a store subscription, not a
+  // selector, so an edit doesn't re-render the whole view. With no edit
+  // context (the flag off, a model that can't be edited) it does nothing.
+  useEffect(() => useStore.subscribe((state, prev) => {
+    const {editContext} = state
+    if (!editContext?.sourceTree || (state.editLog === prev.editLog && editContext === prev.editContext)) {
+      return
+    }
+    const tree = editedSpatialTree(editContext.sourceTree, editContext.backend)
+    if (tree === state.rootElement) {
+      return
+    }
+    for (const id of Object.keys(elementsById)) {
+      delete elementsById[id]
+    }
+    setupLookupAndParentLinks(tree, elementsById)
+    state.setRootElement(tree)
+    state.setElementTypesMap(groupElementsByTypes(tree))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [])
   // `window.__bldrsAssistTools`, the tool registry's dev hook, under
   // `?feature=assist` only. Follows the URL, not just the mount: CadView
   // stays mounted across navigation, so the hook installs when the flag
