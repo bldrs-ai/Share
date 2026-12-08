@@ -136,6 +136,12 @@ and its booleans compute union and intersection as difference (geom#228).
   (`app/openGeneratedModel.js`), so it reaches the screen through conway's
   STEP pipeline. The E2E (`tools/cadTools.spec.ts`) reads the bracket back at
   exactly 60 × 40 × 8 mm, which is the SMLib → conway round trip checked.
+- **The asking turn outlives the switch.** Opening another model stops the
+  chat's turn in flight and shows that model's chat (assistForward.js
+  `attachAssistSession`). A build is the one exception: right before it
+  navigates, the tool arms a carry (`carryAssistTurnToNextModel`), so the
+  new model joins the chat it was asked in and the turn goes on to read the
+  result back. The approval card says the part replaces the model on screen.
 - **The tool reports the solid** (exact volume, bounding box, validity) so
   the assistant can check its work; a kernel refusal comes back with SMLib's
   message.

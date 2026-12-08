@@ -210,6 +210,28 @@ export const SCRIPT = {
    * @return the answer, naming the new element as a mention
    */
   columnAddedAnswer: (ref: string) => `The column is in: [Column](ref:${ref}).`,
+  /**
+   * A prompt containing this calls `cad.buildPart` (create-320 Tier 2,
+   * #2576; offered only under `?feature=cad`) with a 60 × 40 × 8 mm
+   * bracket, then answers from the size the REAL tool reported. The build
+   * opens the STEP in place of the model, so the answer landing at all
+   * shows the turn outlived its own switch (codex on #2577).
+   */
+  partPrompt: 'build a bracket',
+  // The bracket of cadTools.spec.ts: a 60 × 40 × 8 plate, two Ø8 holes.
+  partArgs: {name: 'Bracket', tree: {
+    op: 'fillet', radius: 2, edges: 'parallelZ',
+    child: {op: 'subtract', children: [
+      {op: 'box', size: [60, 40, 8]}, // eslint-disable-line no-magic-numbers
+      {op: 'cylinder', radius: 4, height: 20, translate: [-20, 0, 0]}, // eslint-disable-line no-magic-numbers
+      {op: 'cylinder', radius: 4, height: 20, translate: [20, 0, 0]}, // eslint-disable-line no-magic-numbers
+    ]},
+  }},
+  /**
+   * @param sizeMm the `sizeMm` cad.buildPart returned
+   * @return the answer
+   */
+  partBuiltAnswer: (sizeMm: number[]) => `The bracket is ${sizeMm.join(' × ')} mm.`,
   /** Any other prompt gets this, as the old bot mock did. */
   fallback: 'Test received.',
   queryType: 'IfcBuildingElementProxy',
@@ -250,6 +272,12 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
       const reply = typeof result?.ref === 'string' ? added.answer(result.ref) : SCRIPT.boxNotAddedAnswer(String(code))
       return {chunks: textReply(reply), delayMs: 0}
     }
+    if (asked(SCRIPT.partPrompt)) {
+      const code = (result?.error as {code?: string} | undefined)?.code
+      const reply = Array.isArray(result?.sizeMm) ? SCRIPT.partBuiltAnswer(result.sizeMm as number[]) :
+        `I did not build it (${String(code)}).`
+      return {chunks: textReply(reply), delayMs: 0}
+    }
     if (asked(SCRIPT.mentionPrompt) && Array.isArray(result?.items)) {
       const [first] = result.items as Array<{ref: string}>
       const reply = asked(SCRIPT.mentionFirstPrompt) ? SCRIPT.mentionFirstReply(first.ref) : SCRIPT.mentionReply(first.ref)
@@ -281,6 +309,12 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
   if (prompt.includes(SCRIPT.columnPrompt)) {
     return {
       chunks: toolCalls([{id: `call_column_${messages.length}`, name: 'edit_createExtrusion', args: SCRIPT.columnArgs}]),
+      delayMs: 0,
+    }
+  }
+  if (prompt.includes(SCRIPT.partPrompt)) {
+    return {
+      chunks: toolCalls([{id: `call_part_${messages.length}`, name: 'cad_buildPart', args: SCRIPT.partArgs}]),
       delayMs: 0,
     }
   }

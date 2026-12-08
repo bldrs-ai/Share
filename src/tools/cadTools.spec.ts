@@ -1,5 +1,7 @@
 /* eslint-disable no-magic-numbers */
 import {Page, expect, test} from '@playwright/test'
+import {SCRIPT} from '../assist/openrouterSse.fixture'
+import {openEditChat} from '../tests/e2e/assistChat'
 import {describeMobileAndDesktop} from '../tests/e2e/formFactor'
 import {setupVirtualPathIntercept, waitForModelReady} from '../tests/e2e/models'
 import {homepageSetup, setIsReturningUser} from '../tests/e2e/utils'
@@ -129,6 +131,31 @@ describeMobileAndDesktop('Assistant part authoring', () => {
     await waitForModelReady(page)
     const extents = (await sceneExtents(page)).sort((a, b) => b - a)
     expect(extents).toHaveLength(3)
+    BRACKET_SIZE.forEach((mm, i) => expect(extents[i] * MM_PER_M).toBeCloseTo(mm, 3))
+  })
+
+  test('asked in the chat, the build opens the part and the same reply reports it', async ({page}) => {
+    // The user's own path: the real chat with MSW's scripted model, which
+    // calls cad.buildPart and answers from the size the tool reported. The
+    // open switches models, which stops any other turn and shows the new
+    // model's chat; this one carries on in the chat it was asked in (codex
+    // on #2577), so the question and the answer stay on screen together.
+    await openEditChat(page, 'assist,cad')
+    test.setTimeout(TEST_TIMEOUT_MS)
+    await page.getByRole('textbox', {name: 'Message the assistant'}).fill(SCRIPT.partPrompt)
+    await page.keyboard.press('Enter')
+    const question = 'Build the part "Bracket" and open it in place of this model?'
+    await expect(page.getByRole('group', {name: question})).toBeVisible()
+    await expect(page).not.toHaveURL(LOCAL_STEP_URL)
+    await page.getByRole('button', {name: 'Approve'}).click()
+
+    await expect(page).toHaveURL(LOCAL_STEP_URL, {timeout: BUILD_TIMEOUT_MS})
+    await expect(page.getByText(SCRIPT.partBuiltAnswer(BRACKET_SIZE))).toBeVisible({timeout: BUILD_TIMEOUT_MS})
+    await expect(page.getByText(SCRIPT.partPrompt)).toBeVisible()
+    await expect(page.getByTestId('BotChat-Action').last()).toContainText('Built Bracket and opened it as a STEP model')
+    await expect(page.getByText('Stopped when you switched models')).toHaveCount(0)
+    await waitForModelReady(page)
+    const extents = (await sceneExtents(page)).sort((a, b) => b - a)
     BRACKET_SIZE.forEach((mm, i) => expect(extents[i] * MM_PER_M).toBeCloseTo(mm, 3))
   })
 })

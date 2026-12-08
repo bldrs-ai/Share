@@ -22,6 +22,7 @@ const RUNNING_LABELS = {
   'edit.duplicate': 'Copying…',
   'edit.createBox': 'Adding a box…',
   'edit.createExtrusion': 'Adding a solid…',
+  'cad.buildPart': 'Building the part…',
 }
 
 /** The most of a model's name for a new element that a question shows. */
@@ -82,6 +83,12 @@ export function approvalQuestion(name, input) {
       }
       const at = isTriple(args.base) ? ` at ${triple(args.base)}` : ''
       return `Add ${profileWords(args.profile)}${named}${tall}${at}?`
+    }
+    case 'cad.buildPart': {
+      // It replaces the model on screen with a new one (cadTools.js), which
+      // is what the user is saying yes to; the old model is still in Recents.
+      const named = typeof args.name === 'string' && args.name ? ` "${args.name.slice(0, MAX_NAME_CHARS)}"` : ''
+      return `Build the part${named} and open it in place of this model?`
     }
     default:
       return `Run ${name}?`

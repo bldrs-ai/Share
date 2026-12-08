@@ -1,6 +1,7 @@
 /* eslint-disable no-magic-numbers */
 import {captureException} from '@sentry/react'
 import {ToolError} from '../assist'
+import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
 import {CadBuildError, cadService} from '../model/cad/cadService'
 import {createCadToolProvider, partFileStem} from './cadTools'
@@ -11,6 +12,7 @@ jest.mock('../app/openGeneratedModel', () => ({
   canOpenGeneratedModel: jest.fn(() => true),
   openGeneratedModel: jest.fn(() => Promise.resolve('blob-id.step')),
 }))
+jest.mock('../Components/Bot/assistForward', () => ({carryAssistTurnToNextModel: jest.fn(() => true)}))
 jest.mock('../model/cad/cadService', () => {
   const actual = jest.requireActual('../model/cad/cadService')
   const build = jest.fn()
@@ -95,6 +97,19 @@ describe('tools/cadTools', () => {
     openGeneratedModel.mockImplementationOnce((file, type, options) => Promise.resolve(options.shouldCommit() ? 'id' : null))
     await expect(tool().run({name: 'X', tree}, {shouldCommit})).rejects.toMatchObject({code: 'rolled_back'})
     expect(calls).toBe(2)
+  })
+
+  it('from the chat, carries its turn to the part it opens; from the dev hook, carries nothing', async () => {
+    // The chat's loop passes the turn's signal (assist/loop.ts runTool); a
+    // switch to another model would stop the turn otherwise (codex on #2577).
+    await tool().run({name: 'X', tree}, {signal: new AbortController().signal})
+    const {beforeOpen} = openGeneratedModel.mock.calls[0][2]
+    expect(carryAssistTurnToNextModel).not.toHaveBeenCalled()
+    beforeOpen()
+    expect(carryAssistTurnToNextModel).toHaveBeenCalledTimes(1)
+    await tool().run({name: 'X', tree}, {})
+    openGeneratedModel.mock.calls[1][2].beforeOpen()
+    expect(carryAssistTurnToNextModel).toHaveBeenCalledTimes(1)
   })
 
   it('is not ready without a mounted viewer to open the part in', async () => {

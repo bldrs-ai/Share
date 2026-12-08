@@ -52,6 +52,21 @@ describe('app/openGeneratedModel', () => {
     expect(addRecentFileEntry).not.toHaveBeenCalled()
   })
 
+  it('calls beforeOpen once, right before it navigates, on either path, and never when stopped', async () => {
+    const order = []
+    navigateToModel.mockImplementationOnce(() => order.push('navigate'))
+    const beforeOpen = jest.fn(() => order.push('beforeOpen'))
+    await openGeneratedModel(file, 'step', {beforeOpen})
+    expect(order).toEqual(['beforeOpen', 'navigate'])
+    useStore.setState({isOpfsAvailable: false})
+    await openGeneratedModel(file, 'step', {beforeOpen})
+    expect(beforeOpen).toHaveBeenCalledTimes(2)
+    await openGeneratedModel(file, 'step', {beforeOpen, shouldCommit: () => false})
+    useStore.setState({isOpfsAvailable: true})
+    await openGeneratedModel(file, 'step', {beforeOpen, shouldCommit: () => false})
+    expect(beforeOpen).toHaveBeenCalledTimes(2)
+  })
+
   it('opens nothing from memory either when stopped', async () => {
     useStore.setState({isOpfsAvailable: false})
     await expect(openGeneratedModel(file, 'step', {shouldCommit: () => false})).resolves.toBeNull()

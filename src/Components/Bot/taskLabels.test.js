@@ -40,6 +40,13 @@ describe('taskLabels', () => {
     expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'rectangle'}})).toBe('Add a ? × ? rectangular solid?')
   })
 
+  it('says a built part replaces the model on screen', () => {
+    expect(runningLabel('cad.buildPart')).toBe('Building the part…')
+    expect(approvalQuestion('cad.buildPart', {name: 'Bracket', tree: {}}))
+      .toBe('Build the part "Bracket" and open it in place of this model?')
+    expect(approvalQuestion('cad.buildPart', {tree: {}})).toBe('Build the part and open it in place of this model?')
+  })
+
   it('still asks when the model\'s input is not the shape the tool wants', () => {
     expect(approvalQuestion('edit.move', {refs: 'e1', by: ['a', 1]})).toBe('Move 0 elements?')
     expect(approvalQuestion('edit.createBox', null)).toBe('Add a box?')

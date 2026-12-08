@@ -1,5 +1,6 @@
 import {captureException} from '@sentry/react'
 import {ToolError} from '../assist'
+import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
 import {CadBuildError, cadService} from '../model/cad/cadService'
 import {FACE_SELECTORS, MAX_PART_NODES, PartSelector, partTreeError} from '../model/cad/partTree'
@@ -157,7 +158,13 @@ async function buildPart({name, tree}, ctx = {}) {
   const file = new File([built.step], fileName, {type: 'model/step', lastModified: Date.now()})
   // Asked again after the file is stored, before it opens: the store is a
   // worker round trip the user can stop the turn during.
-  if (await openGeneratedModel(file, 'step', {shouldCommit}) === null) {
+  // From the chat (the loop passes the turn's signal), the switch to the
+  // new model keeps the conversation and lets this turn run on to read the
+  // result back, where any other switch stops the turn (assistForward.js
+  // attachAssistSession; codex on #2577). From the dev hook there is no
+  // turn to carry.
+  const beforeOpen = ctx.signal ? carryAssistTurnToNextModel : () => undefined
+  if (await openGeneratedModel(file, 'step', {shouldCommit, beforeOpen}) === null) {
     throw stopped()
   }
   return {

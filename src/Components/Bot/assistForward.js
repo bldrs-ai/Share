@@ -153,6 +153,13 @@ export const SWITCHED_CHAT_NOTICE = 'Stopped when you switched chats. Ask again 
  */
 export const JOIN_TTL_MS = 10 * 60 * 1000 // eslint-disable-line no-magic-numbers
 /**
+ * How long an armed turn carry ({@link carryAssistTurnToNextModel}) waits
+ * for the model it opened to reach the route: armed right before the
+ * navigation, so a carry still armed after this is one whose open never got
+ * there, and the user's next open must not inherit it.
+ */
+export const CARRY_TTL_MS = 60 * 1000 // eslint-disable-line no-magic-numbers
+/**
  * Under a message sent in a session with no model (Follow-up Z): it is held
  * until a model is opened, and this asks for one.
  */
@@ -190,6 +197,11 @@ const forwarding = new Map()
 // JOIN_TTL_MS passes. Not disarmed by the Open dialog closing: it closes
 // before the file is picked (ProjectsDrawer.jsx's note on its own capture).
 let joining = null
+// A turn whose own tool opens a model (cad.buildPart, #2577): `{key, scope,
+// fromRoute, at}`, armed by the tool right before it navigates and taken by
+// the next attach to another model, which then stays in this chat and lets
+// the turn run on (attachAssistSession).
+let carrying = null
 // A session the drawer asked for on a model it is opening (a row, or a
 // model under the open session): `{key, scope, modelRoute}`, taken by the
 // attach for that model, where it wins over the session on screen.
@@ -340,6 +352,18 @@ export function attachAssistSession({modelRoute, scope}) {
   }
   clearTimer()
   if (previous.modelRoute !== modelRoute) {
+    // The turn in flight opened this model itself (a tool that builds one):
+    // the model is what the turn is about, so its tools acting on it is the
+    // point, and the turn goes on in this chat to check and report it.
+    const isCarried = carrying !== null && carrying.key === previous.log.key && carrying.scope === scope &&
+      carrying.fromRoute === previous.modelRoute && Date.now() - carrying.at <= CARRY_TTL_MS
+    carrying = null
+    if (isCarried) {
+      intent = null
+      joining = null
+      stayInSession(modelRoute, {keepTurn: true})
+      return Promise.resolve()
+    }
     // Its tools would act on the model now loading, not the one it was asked about.
     assistInstance.current?.session?.abort()
     const wanted = intent?.modelRoute === modelRoute && intent.scope === scope ? intent.key : null
@@ -840,6 +864,25 @@ export function armAssistSessionJoin() {
 }
 
 
+/**
+ * A tool of the turn in flight is about to open a model it made
+ * (cad.buildPart's STEP, #2577): the attach for that model, within
+ * {@link CARRY_TTL_MS}, keeps this chat on screen and leaves the turn
+ * running, where any other switch to another model stops it. The model
+ * joins the chat as "Add model" would join it. Refused (false) with no chat
+ * attached or no turn in flight: then the open is an ordinary switch.
+ *
+ * @return {boolean}
+ */
+export function carryAssistTurnToNextModel() {
+  if (session.log.key === null || session.modelRoute === null || assistChat.get().streamingTurn === null) {
+    return false
+  }
+  carrying = {key: session.log.key, scope: session.scope, fromRoute: session.modelRoute, at: Date.now()}
+  return true
+}
+
+
 /** Forget an armed "Add model" (any other drawer action does). */
 export function disarmAssistSessionJoin() {
   joining = null
@@ -895,12 +938,15 @@ export function archiveAssistSession(sessionKey, isArchived) {
  * or "Add model" joined it): no switch, so the chat, its draft, token count
  * and paused turn stay. A reply in flight is stopped (aborted by the caller,
  * and marked stopped here): its tools would act on this model with the last
- * one's refs. The model joins
+ * one's refs; unless the turn opened this model itself (`keepTurn`,
+ * {@link carryAssistTurnToNextModel}), when it runs on. The model joins
  * the session's row if it wasn't one of its models.
  *
  * @param {string} modelRoute
+ * @param {object} [options]
+ * @param {boolean} [options.keepTurn]
  */
-function stayInSession(modelRoute) {
+function stayInSession(modelRoute, {keepTurn = false} = {}) {
   const {log, scope} = session
   // A send still in flight was asked about the model before: it never goes
   // on against this one. A streaming reply's session was aborted above; a
@@ -908,7 +954,7 @@ function stayInSession(modelRoute) {
   // session to abort, so it is marked stopped as Stop marks it, and runTurn
   // ends it with the stopped notice before it sends (BotChat.jsx). The
   // chat's conversation is the same, so nothing else would stop it.
-  if (assistChat.get().streamingTurn !== null) {
+  if (!keepTurn && assistChat.get().streamingTurn !== null) {
     assistChat.update((chat) => ({...chat, stoppedTurn: chat.streamingTurn}))
   }
   setSession({log, modelRoute, scope})
@@ -1185,6 +1231,7 @@ export function resetAssistForward() {
   forwarding.clear()
   refusedAgain = 0
   joining = null
+  carrying = null
   intent = null
   modelGeneration = 0
   resetEmptyAssistSessions()

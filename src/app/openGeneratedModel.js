@@ -56,11 +56,15 @@ export function canOpenGeneratedModel() {
  *   opened, after the store's write: false, and nothing opens and the stored
  *   copy is deleted. For a caller whose user can stop it while the write is
  *   in flight (an assistant tool's `ctx.shouldCommit`, assist/types.ts).
+ * @param {Function} [options.beforeOpen] called once, after `shouldCommit`'s
+ *   last yes and right before the navigation, on either path. cadTools.js
+ *   arms the chat's turn carry there (assistForward.js
+ *   `carryAssistTurnToNextModel`), so arming never outlives a refused open.
  * @return {Promise<string|null>} the storage id it was opened under, or null
  *   when `shouldCommit` said no
  * @throws {Error} when no viewer is mounted to open it in
  */
-export async function openGeneratedModel(file, type, {shouldCommit = () => true} = {}) {
+export async function openGeneratedModel(file, type, {shouldCommit = () => true, beforeOpen = () => undefined} = {}) {
   if (!registered) {
     throw new Error('openGeneratedModel: no viewer is mounted')
   }
@@ -73,6 +77,7 @@ export async function openGeneratedModel(file, type, {shouldCommit = () => true}
       return null
     }
     const storageId = registerInMemoryUpload(file, type)
+    beforeOpen()
     navigateToInMemoryModel(localOnlyPath(appPrefix, storageId), navigate)
     return storageId
   }
@@ -91,6 +96,7 @@ export async function openGeneratedModel(file, type, {shouldCommit = () => true}
         return
       }
       const key = localOnlyPath(appPrefix, storageId)
+      beforeOpen()
       navigateToModel(key, navigate)
       addRecentFileEntry({
         id: storageId,
