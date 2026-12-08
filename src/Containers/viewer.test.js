@@ -200,6 +200,41 @@ describe('Containers/viewer', () => {
       expect(stopFrame).toHaveBeenCalledTimes(2)
     })
 
+    it('takes the hover off when the pointer leaves the canvas, and keeps it off over the UI (#2544)', () => {
+      let frameHook = null
+      jest.spyOn(ThreeContext.prototype, 'onFrame').mockImplementation((fn) => {
+        frameHook = fn
+        return jest.fn()
+      })
+      const canvas = {setAttribute: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn()}
+      jest.spyOn(ThreeContext.prototype, 'getDomElement').mockReturnValue(canvas)
+      const viewer = initViewer('/share/v/p')
+      const pointer = {x: 0.1, y: 0.2}
+      viewer.context.getNormalizedMousePosition = () => pointer
+      viewer.highlightIfcItem = jest.fn()
+      viewer.clearHover = jest.fn()
+      const handler = (name) => windowAddSpy.mock.calls.filter(([n]) => n === name).pop()[1]
+      const leave = canvas.addEventListener.mock.calls.find(([name]) => name === 'mouseleave')?.[1]
+      expect(leave).toEqual(expect.any(Function))
+      handler('mousemove')()
+      frameHook()
+      expect(viewer.highlightIfcItem).toHaveBeenCalledTimes(1)
+      // The last canvas move, at its edge, then the pointer leaves before the
+      // frame: the hover comes off and that pick is dropped.
+      pointer.x = 0.3
+      handler('mousemove')()
+      leave()
+      expect(viewer.clearHover).toHaveBeenCalledTimes(1)
+      frameHook()
+      // Moves over a bar or the path dropdown leave the canvas pointer where
+      // it was, so nothing is picked again there.
+      handler('mousemove')()
+      frameHook()
+      expect(viewer.highlightIfcItem).toHaveBeenCalledTimes(1)
+      disposeViewer()
+      expect(canvas.removeEventListener).toHaveBeenCalledWith('mouseleave', leave)
+    })
+
     it('with disableFrameHover, hover-picks in the mousemove on the timer scheduler, as #2127 shipped', () => {
       // Fake timers fake `performance.now` too, so the interval is the
       // test's to step through.

@@ -14,6 +14,8 @@ let currentViewer = null
 let mouseDownHandler = null
 let mouseUpHandler = null
 let mouseMoveHandler = null
+let mouseLeaveHandler = null
+let hoverCanvas = null
 let hoverPicker = null
 let stopHoverFrame = null
 // The current viewer build's idle-engine lease (initViewer).
@@ -54,6 +56,11 @@ export function disposeViewer() {
     if (mouseMoveHandler) {
       window.removeEventListener('mousemove', mouseMoveHandler)
     }
+    if (mouseLeaveHandler) {
+      hoverCanvas?.removeEventListener('mouseleave', mouseLeaveHandler)
+    }
+    mouseLeaveHandler = null
+    hoverCanvas = null
     stopHoverFrame?.()
     stopHoverFrame = null
     hoverPicker?.dispose()
@@ -259,6 +266,18 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
   // This is necessary so that canvas can receive key events for shortcuts.
   const canvas = viewer.context.getDomElement()
   canvas.setAttribute('tabIndex', '0')
+
+  // The hover follows the pointer only over the canvas (the ray is cast
+  // from its last position there, three/context/mouse.js), so leaving the
+  // canvas for a bar, the path dropdown or a panel over it takes the hover
+  // off rather than leave the element under the exit point lit
+  // (viewer/hoverPick.js, "Off when the pointer leaves the canvas").
+  mouseLeaveHandler = () => {
+    hoverPicker?.onLeave()
+    viewer.clearHover()
+  }
+  hoverCanvas = canvas
+  canvas.addEventListener('mouseleave', mouseLeaveHandler)
 
   currentViewer = viewer
   return viewer
