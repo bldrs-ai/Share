@@ -1,5 +1,5 @@
 /* eslint-disable no-magic-numbers */
-import {Box3, Matrix4, Vector3} from 'three'
+import {Box3, BufferAttribute, Matrix4, Vector3} from 'three'
 import {captureException} from '@sentry/react'
 import {batchEditListenerCount, deleteBatchedInstance, modelHasPostLoadEdits} from './batchedEdit'
 import {
@@ -292,6 +292,29 @@ describe('model/batchedEditBackend', () => {
       const box = new Box3().setFromObject(fixture.opaque)
       expect(box.max.y).toBeCloseTo(8)
       expect(box.getSize(new Vector3()).z).toBeCloseTo(2)
+    })
+
+    it('fills in a vertex attribute the batch carries and the generator does not', () => {
+      // A batch read back from the GLB cache has a per-vertex `expressID`
+      // (the artifact's primitives carry one); three refuses a geometry
+      // without every attribute the batch has.
+      const fixture = decoratedIfcModel()
+      const batchGeometry = fixture.opaque.geometry
+      const vertexCapacity = batchGeometry.getAttribute('position').count
+      batchGeometry.setAttribute('expressID', new BufferAttribute(new Float32Array(vertexCapacity).fill(9), 1))
+      const backend = makeBatchedEditBackend(fixture.model, {firstFreeElementId: 5000})
+
+      backend.create(WALL, {...BOX, matrix: MOVE_UP})
+
+      const [instance] = sceneState(fixture)[5000]
+      expect(instance).toMatchObject({batch: 'opaque', y: 7})
+      // The box's own vertices got zeros, not a neighbour's ids.
+      const geometryId = fixture.opaque.getGeometryIdAt(fixture.opaque.instanceParents.indexOf(5000))
+      const {vertexStart, vertexCount} = fixture.opaque.getGeometryRangeAt(geometryId)
+      // Read off the mesh again: adding a geometry may have grown the batch into new buffers.
+      const ids = fixture.opaque.geometry.getAttribute('expressID').array.slice(vertexStart, vertexStart + vertexCount)
+      expect(vertexCount).toBeGreaterThan(0)
+      expect([...new Set(ids)]).toEqual([0])
     })
 
     it('puts a see-through element in the transparent batch', () => {

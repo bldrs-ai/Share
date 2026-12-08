@@ -412,7 +412,9 @@ export const flags = [
   // its keys, over the op log. Gates the user-visible pieces only: the op
   // log, the applier, the backend and the store's EditSlice ship
   // unconditionally and nothing else calls them. The NavTree and Properties
-  // follow the log (§6e). Edits are not saved yet (L3, #1918). Default off.
+  // follow the log (§6e). Edits are saved on the device and replayed when
+  // the model is opened again, for a visitor with the flag only (§6f).
+  // Default off.
   {name: 'edit', isActive: false},
   // OFF-switch for adaptive residency during camera motion (B3 of
   // design/new/demand-tiled-rendering.md; viewer/residency/MotionResidency.js),

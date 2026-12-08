@@ -86,3 +86,36 @@ test('Properties for testObj', async () => {
   expect(getByText(testLabel)).toBeInTheDocument()
 })
 */
+
+
+/**
+ * A created element's id is minted clear of the tree's and the geometry's
+ * ids, not of every entity in the source, so the source can hold another
+ * entity under it. The panel shows what the selection carries and reads
+ * nothing by that id.
+ */
+test('a created element shows its own properties, not the source entity under its id', async () => {
+  const CREATED_ID = 2010
+  const getItemProperties = jest.fn(() => Promise.resolve(
+    {expressID: CREATED_ID, Name: {type: 1, value: 'A source shape definition'}}))
+  const getPropertySets = jest.fn(() => Promise.resolve([]))
+  const createdElement = (id) => (id === CREATED_ID ? {ref: 'g0', props: {}} : null)
+  await act(() => {
+    useStore.setState({
+      model: {getItemProperties, getPropertySets},
+      editContext: {backend: {createdElement}},
+      selectedElement: {expressID: CREATED_ID, Name: {type: 1, value: 'Box'}},
+    })
+  })
+  render(
+    <ShareMock>
+      <Properties/>
+    </ShareMock>)
+  expect(await screen.findByText('Box')).toBeInTheDocument()
+  expect(screen.queryByText('A source shape definition')).not.toBeInTheDocument()
+  expect(getItemProperties).not.toHaveBeenCalled()
+  expect(getPropertySets).not.toHaveBeenCalled()
+  await act(() => {
+    useStore.setState({editContext: null, selectedElement: null})
+  })
+})

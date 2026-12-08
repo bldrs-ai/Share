@@ -1,5 +1,6 @@
 import React, {ReactElement, useEffect, useMemo, useState} from 'react'
 import {ListItemIcon, ListItemText, Menu, MenuItem} from '@mui/material'
+import {editLogKeyOf} from '../../session/edit/editLogKey'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {remountKeyOf} from '../remountKey'
@@ -13,6 +14,7 @@ import {
   redoEdit,
   undoEdit,
 } from './editActions'
+import {followEditLog, isRestoreWaiting, restoreSavedEdits} from './editPersistence'
 import {
   AddBoxOutlined as AddBoxOutlinedIcon,
   ContentCopy as ContentCopyIcon,
@@ -40,14 +42,21 @@ import {
  *    way in on a phone: Add box, Duplicate, Delete, Undo, Redo. The keys
  *    (app/shortcutKeys.js) call the same functions.
  *
+ * `isHidden` (an isolation is on, ElementsControl) takes the button and the
+ * context away and still replays the model's saved edits: a link that
+ * opens a model isolated must show it as the user left it, not its source
+ * with a deleted wall back in place.
+ *
+ * @property {boolean} [isHidden] whether editing is off for now
  * @return {ReactElement|null}
  */
-export default function EditControl() {
+export default function EditControl({isHidden = false}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
   const rootElement = useStore((state) => state.rootElement)
   const isModelReady = useStore((state) => state.isModelReady)
   const setEditContext = useStore((state) => state.setEditContext)
+  const isCacheWriteInFlight = useStore((state) => state.isCacheWriteInFlight)
   // Each field the tools state is derived from, so the menu follows them.
   const tools = useStore((state) => {
     const {isEditable, hasSelection, canUndo, canRedo} = editToolsState(state)
@@ -61,13 +70,35 @@ export default function EditControl() {
   // keeps the source's. So the effect below runs per model, not per edit.
   const context = useMemo(
     () => (isModelReady ? editContextFor(model, rootElement) : null), [model, rootElement, isModelReady])
+  // The context goes in only once its saved edits can be replayed
+  // (editPersistence.js#isRestoreWaiting), so the menu and the keys cannot
+  // edit a model whose saved edits are still to come.
+  // The key the load recorded for this model, never one derived from the
+  // store's `modelPath`, which is already the next model's during a switch
+  // (session/edit/editLogKey.js).
+  const modelKey = editLogKeyOf(model)
+  // Memoised: the answer reads the saved text from storage.
+  const isWaiting = useMemo(
+    () => context !== null && isRestoreWaiting(context, modelKey, isCacheWriteInFlight),
+    [context, modelKey, isCacheWriteInFlight])
   useEffect(() => {
-    if (context === null) {
+    if (context === null || isWaiting) {
       return undefined
     }
     setEditContext(context)
+    restoreSavedEdits(context, modelKey, model)
+    if (isHidden) {
+      // Installed only for the replay, which goes through the store's
+      // `applyEdit`. Editing is off while hidden, so the context comes
+      // straight back out; the slice keeps this backend's log for when the
+      // control is shown.
+      setEditContext(null)
+      return undefined
+    }
     const stopFollowing = followElementChanges(context.backend, viewer)
+    const stopSaving = followEditLog(context, model)
     return () => {
+      stopSaving()
       stopFollowing()
       // Only if it is still this model's: the next model's effect may have
       // installed its own before this cleanup runs.
@@ -75,9 +106,11 @@ export default function EditControl() {
         setEditContext(null)
       }
     }
-  }, [context, viewer, setEditContext])
+  // Not `modelKey` or `model`: a context is one model's, and so are they.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [context, viewer, setEditContext, isWaiting, isHidden])
 
-  if (!isEditable) {
+  if (!isEditable || isHidden) {
     return null
   }
 

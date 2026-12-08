@@ -3,7 +3,8 @@
 **Status:** L0 landed (#1915). L1 landed (#1916). GlobalId in the cached
 tree landed (#2347). L2 in flight (#1917): the batched apply backend, §6c,
 the edit menu and keys behind `?feature=edit`, §6d, and the tree and
-Properties following the log, §6e. L3 planned.
+Properties following the log, §6e. L3 in flight (#1918): the log saved on
+the device and replayed on load, §6f.
 **Epics:** `create-300` (#1914), `create-310` (#1919), `create-320` (#1920).
 **Related:** #1913 (evict + rematerialize; the memory half builds on L0), #1710
 (S5 scoped application: the selection→ref wiring is shared),
@@ -62,7 +63,7 @@ Each layer is one story of #1914, in dependency order.
 | **L0** | #1915 | Mutation-safe batches. Consumers tolerate deleted and reused instance ids; side tables can grow; `addGeometry` works after load. No UI. §6. |
 | **L1** | #1916 | The op log and undo/redo. Pure data, `{id, kind, targets, payload, layer}`, kinds `create` / `delete` / `transform` / `duplicate` / `setProperty` / `setGeometry`. Invertible ops; undo is a cursor over the log. The applier and resolver are pure, modelled on `src/viewer/display/overrideStack.js`. An `EditSlice` holds the log, cursor and `dirty`. §6b. |
 | **L2** | #1917 | Apply backends (§6c). Delete → `deleteInstance`, transform → `setMatrixAt` (plus BVH and bounds refit), duplicate → `addInstance`, create primitive → `addGeometry` + `addInstance`, swap shape → `setGeometryIdAt`. Batched first, then the scene graph. Minimal UI behind the flag. |
-| **L3** | #1918 | Persistence. The `document`-layer ops as a JSONL sidecar, replayed over the source on both cache-miss and cache-hit loads. The edited-model cache-key rule (§7). |
+| **L3** | #1918 | Persistence (§6f). The `document`-layer ops as a JSONL sidecar, replayed over the source on both cache-miss and cache-hit loads. The edited-model cache-key rule (§7). |
 
 
 ## 4. Two op layers: view and document
@@ -742,7 +743,10 @@ the log is the document:
    the cursor. The replay captures fresh undo records.
 3. Call `markEditsRecovered(context, replayedLog)`.
 
-L3 (#1918) automates this. Until then, recovery is a reload.
+Recovery is a reload: the page rebuilds the scene from the source and L3
+replays the saved log over it (§6f). The failed op was never recorded, so
+it is not in what is replayed. Doing the same in place, without the
+reload, is not built.
 
 `markEditsRecovered` is the only way back to consistent, other than
 installing a different model. It is refused when the log is not
@@ -982,7 +986,10 @@ source, a stored matrix would place its element somewhere else. L3 (#1918)
 has to choose before it writes one: store matrices in the authored frame and
 convert at the backend, or bind the log to the frame it was recorded in. The
 backend keeps the frame in one place so either is a small change. This is
-the owner's decision; it is not made here.
+the owner's decision. L3 took the second in its narrowest form, which
+forecloses neither: the file records its frame, and a replay over another
+frame skips the matrix ops and says so (§6f, "The frame of a saved
+matrix").
 
 ### What is left of L2
 
@@ -1069,8 +1076,8 @@ it as an Error and captures nothing itself, so one failure is one event.
   deleted one still is (its row is gone, so the hit selects nothing).
 - Selecting a created element writes its id to the link (`#sel:e…`). The id
   is per load, so the link's selection names nothing for its recipient.
-  The model itself still opens as the source: edits are not saved until L3.
-- Nothing warns before leaving a page with unsaved edits. L3 owns `dirty`.
+  The recipient also opens the source: edits are saved on the editor's
+  device only (§6f).
 - The new shell (`?feature=shell2`) does not mount ElementsControl, so it
   has no Edit menu yet.
 - On a phone the tree and Properties are a bottom sheet over the bottom
@@ -1121,6 +1128,158 @@ the wall's row goes on delete and returns on undo, the tree is the
 source's again with everything undone, and Properties shows the box.
 
 
+## 6f. L3: the log is saved and replayed (#1918)
+
+Behind `?feature=edit`, like the menu. Without the flag a model opens as
+its source and nothing here runs.
+
+### What is saved, and where
+
+- **The file** is JSONL (`src/session/edit/editLogFile.js`): a header line
+  `{format, version, frame}`, then `editLog.js#appliedOps`, one op per
+  line, oldest first. No undo records and no redo tail.
+- **The store** is `src/workspace/persistence.ts` (`loadEditLogText`,
+  `saveEditLogText`): one localStorage item per model, the same durability
+  class as the workspace's own records. It holds the text and nothing
+  else; a model whose every edit is undone has its item removed.
+- **The key is the model's identity** (`routes/modelIdentity.ts`), not the
+  source's content key. A `g` ref is portable (§5), so the edits a user
+  made to a model at a branch follow that model when the branch moves, and
+  the ones whose target the new version dropped are reported (below). A
+  log that holds a non-portable ref must be bound to the content key too
+  (§5.2); none can be written until STEP editing exists, and that slice
+  adds the binding with it. One log per model: the "edit-log id" the story
+  mentions waits for a second log to tell apart.
+- **The key travels with the model** (`session/edit/editLogKey.js`): the
+  load records its session's key against the model it built, and
+  EditControl reads it from there. It is never derived from the store's
+  `modelPath` at render. During a switch that is already the next model's
+  while the store still shows this one, and a key taken then saved this
+  model's edits under the other model, to be replayed over it later. A
+  model no load recorded a key for is editable, and its edits are not
+  saved.
+- **Saved at every change** (`Components/Edit/editPersistence.js`
+  `#followEditLog`): an edit, an undo and a redo each write the applied
+  ops, and the log is then clean (`markEditsClean`). There is no Save
+  button and nothing to warn about on leaving. If storage refuses the
+  write the user is told once, and the log stays dirty.
+- **Limits.** A file is at most `MAX_EDIT_LOG_CHARS` (512 Ki UTF-16 units)
+  and `MAX_EDIT_LOG_OPS` (5000). A log past either is not written, which
+  the user hears as a failed save. Two tabs editing one model overwrite
+  each other's file; the last write wins.
+
+### Replay
+
+`editPersistence.js#restoreSavedEdits` runs once per built scene, right
+after EditControl installs the model's context:
+
+1. `parseEditLog` reads the text as untrusted, the device's own included.
+   The length and the line count are checked before parsing, and every op
+   goes through `canonicalEditOp`, the check an op made in the page gets.
+   A file that fails anywhere is refused whole, the model is shown without
+   edits, and the user is told. One op is never dropped from the middle,
+   because later ops may build on it.
+2. `replayEditLog` hands each op to the store's `applyEdit`, the door a
+   user's edit takes. So restored edits are in the log with fresh undo
+   records, and can be undone.
+3. **An op the model refuses is skipped and counted**: its target is gone
+   because the source changed, or it built on an op that was skipped. The
+   user is told how many of how many did not apply. The replay does not
+   rewrite the file, so the skipped ops stay saved until the user's next
+   edit, which saves what is applied.
+4. A backend throw is the fail-stop of §6b: the alert, and a reload. **The
+   saved log is dropped**, and nothing more is saved for that scene. Kept,
+   it would throw the same way at the reload and on every later open of
+   the model, with editing off each time and no way for the user to get
+   the model back. The edits are lost; the Sentry event the alert sends
+   carries the backend's error.
+
+The replay does not depend on the Edit button being offered. During an
+isolation ElementsControl hides the control (§6d), and a link can open a
+model already isolated; EditControl is still mounted then (`isHidden`),
+installs the context for the replay alone and takes it out again, so the
+model shows as the user left it and editing stays off until the isolation
+ends.
+
+"Once per built scene" is by backend object, like the log itself (§6b,
+EditSlice): EditControl unmounting and mounting over the same model, and a
+return to a kept model, replay nothing.
+
+### The cache rule: option (a)
+
+**Edited state is never cached. The artifact in OPFS is the source's, and
+the log is replayed over it on every load.** A replay costs one backend
+call per op. Revisit if generated geometry (`create-320`) makes it slow;
+its meshes get their own cache (§8).
+
+The cache writer already declines an edited model (§7, `glbExport.js`),
+and it runs at idle, after the model is on screen. So a replay that ran
+first would leave a model with saved edits uncached for good, and every
+open of it a full parse. **The restore therefore waits for the cache
+write** (`isRestoreWaiting`: the store's `isCacheWriteInFlight`), and only
+for a model that has saved edits. While it waits the context is not
+installed, so the Edit button is absent and the keys do nothing: the user
+cannot edit a model whose saved edits are still to come. On a cache hit
+nothing is written and the replay is immediate.
+
+### The frame of a saved matrix
+
+§6c left this open. What is built records the frame and refuses to guess:
+
+- The header's `frame` is the two values that fix the batch's frame
+  (`model/appliedCoordination.js`): `{applied, offset}`, the engine's
+  applied coordination and Share's own recentre, each `null` when the
+  model carries none.
+- On replay, if the loaded model's frame is not the recorded one, number
+  for number, every op that places by a matrix (`transform`, `create`, a
+  `duplicate` with a matrix) is skipped and reported like any other op
+  that did not apply. Deletes and property edits still apply.
+- Since the file says which frame its matrices are in, converting them to
+  another frame (`C = T' · T⁻¹`; a placement becomes `C · M`, a delta
+  `C · D · C⁻¹`) can be added without a format change. It is not built:
+  nothing has changed a source's frame yet, so there is no case to test it
+  against. Storing matrices in the authored frame instead remains possible
+  the same way, at the cost of a version bump. **Owner: say if you want
+  either now.**
+- Known hole: the `?feature=batchedMesh` and merged fallback builders
+  apply a recentre without stamping it (`appliedCoordination.js`, "SCOPE"),
+  so their frame reads as "none" whatever it was.
+
+### Not built
+
+- **Sharing.** A link opens the source for its recipient. A permalink term
+  for a small log, and the workspace store for a large one, are the next
+  slice of #1918; `parseEditLog` is the check a log from a link will go
+  through.
+- **In-place recovery** after a backend throw (§6b). A reload does it.
+- **Eviction.** A saved log stays until its model's edits are all undone.
+  Logs share the origin's localStorage quota with the workspace's records,
+  so many heavily edited models can make other writes there fail. Moving
+  logs to the workspace store (the sharing slice) is where this ends.
+- **Keeping ops skipped for the frame.** An op skipped for any reason is
+  dropped from the file by the user's next edit. For a target that is gone
+  that is right. For a frame mismatch it loses a `transform` or `create`
+  that would apply again under the recorded frame. **Owner: say if those
+  should be carried forward instead**, which needs the file to hold ops
+  that are not in the log.
+- Edits are not replayed for a visitor without `?feature=edit`.
+
+### Tests
+
+`editLogFile.test.js` (format, caps, every refusal, replay and its skips),
+`editPersistence.test.js` (save at each change, replay once per scene,
+skips kept until the next edit, a frame change, an unreadable file, a
+backend throw, a refused write) and `EditControl.test.jsx` (the wait for
+the cache write; the wait and the key staying the model's own when the
+page's path moves on). `Edit.spec.ts` deletes the wall and adds a box, reloads,
+and reads the same scene off the batches' tables on desktop and mobile,
+once over a cache hit and once over a cache miss. The miss is made the
+way a user makes one, by editing before the first load's cache write runs
+(the write is held by `modelSwitch.ts#holdCacheWrite`): the spec checks
+that the reload shows the source with no Edit button while its write is
+held, the edits once it is let go, and a hit on the load after.
+
+
 ## 7. Constraints
 
 - **Feature flag.** Every user-visible piece ships behind `?feature=edit`,
@@ -1132,7 +1291,8 @@ source's again with everything undone, and Properties shows the box.
   "what the AI can see" boundary, not by this doc.
 - **Persistence through `src/workspace/persistence.ts`.** The log is a
   document-shaped sidecar ([workspace-store.md](workspace-store.md) §4: never a
-  second bespoke store), keyed by the source's cache key plus a log id.
+  second bespoke store), keyed by the model's identity (§6f says why not
+  the source's cache key).
 - **An edited model never writes under its source's cache key.** The OPFS
   artifact key is content-addressed to the *source* (`src/loader/sourceCacheKey.js`
   → `glbCacheKey`). Writing edited state under it would serve the edit to
@@ -1174,10 +1334,9 @@ short:
 
 ## 9. Open questions
 
-- **L3 cache option.** For an edited model, (a) never cache edited state and
-  always replay over the source artifact, or (b) cache under a derived key
-  `(sourceKey, opLogDigest)`? (a) is the default recommendation: the source
-  artifact stays valid and replay is cheap. Revisit if OpenSCAD-generated
+- **L3 cache option.** Decided: (a), never cache edited state and always
+  replay over the source artifact (§6f). (b), a derived key
+  `(sourceKey, opLogDigest)`, is the fallback if OpenSCAD-generated
   elements make replay slow; their meshes are cached separately (§8).
 - **Cross-model paste.** A paste from model A into model B needs A's geometry
   in B's log. Does the op carry the geometry, or a ref into A's artifact? It

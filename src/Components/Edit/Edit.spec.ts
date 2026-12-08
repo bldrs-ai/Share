@@ -1,6 +1,8 @@
 import {Page, expect, test} from '@playwright/test'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {setupVirtualPathIntercept, waitForModelReady} from '../../tests/e2e/models'
+import {captureGlbLogs, resetGlbLogs, waitForGlbLog} from '../../tests/e2e/glbLogs'
+import {holdCacheWrite} from '../../tests/e2e/modelSwitch'
 import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
 
 
@@ -28,12 +30,12 @@ const APPROACH_PX = 100
 /**
  * @param page
  */
-async function openModel(page: Page) {
+async function openModel(page: Page, features = 'edit') {
   test.setTimeout(TEST_TIMEOUT_MS)
   await homepageSetup(page)
   await setIsReturningUser(page.context())
   await setupVirtualPathIntercept(page, IFC_MODEL, '')
-  await page.goto(`${IFC_MODEL}?feature=edit${CAMERA_HASH}`)
+  await page.goto(`${IFC_MODEL}?feature=${features}${CAMERA_HASH}`)
   await waitForModelReady(page)
   await expect(page.getByTestId('control-button-edit')).toBeVisible()
 }
@@ -261,6 +263,121 @@ describeMobileAndDesktop('Edit: the tree and Properties follow the log', ({isMob
     const properties = page.getByTestId('PropertiesPanel')
     await expect(properties).toContainText('Box')
     await expect(properties).toContainText(`${boxId}`)
+  })
+})
+
+
+/**
+ * create-300 L3 (#1918): the log is saved on the device at every change and
+ * replayed over the source when the model is opened again. Both tests read
+ * the result off the scene's own tables, and the `[glb]` lines say which
+ * kind of load it was replayed over.
+ */
+describeMobileAndDesktop('Edit: saved edits come back', () => {
+  const CACHE_TIMEOUT_MS = 30_000
+  const RELOAD_TEST_TIMEOUT_MS = 150_000
+
+  /**
+   * Delete the wall and add a box.
+   *
+   * @param page
+   */
+  async function deleteWallAndAddBox(page: Page) {
+    const centre = await canvasCentre(page)
+    await doubleClickSelects(page, centre, WALL)
+    await editMenu(page, 'edit-delete')
+    await editMenu(page, 'edit-add-box')
+    const edited = await sceneElements(page)
+    expect(Object.keys(edited)).toHaveLength(2)
+    expect(edited[BOX]).toBe(1)
+    expect(edited[WALL]).toBeUndefined()
+  }
+
+  /**
+   * Let the held cache write go (modelSwitch.ts#holdCacheWrite).
+   *
+   * @param page
+   */
+  async function releaseCacheWrite(page: Page) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.waitForFunction(() => typeof (window as any).__bldrsTestReleaseCacheWrite === 'function')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.evaluate(() => (window as any).__bldrsTestReleaseCacheWrite())
+  }
+
+  /**
+   * @param page
+   * @return the scene's elements once the saved edits are back: the box,
+   *   and the one created element under whatever id this load gave it
+   */
+  async function expectEditsBack(page: Page) {
+    await waitForModelReady(page)
+    await expect(page.getByTestId('control-button-edit')).toBeVisible({timeout: CACHE_TIMEOUT_MS})
+    await expect.poll(async () => {
+      const elements = await sceneElements(page)
+      return {box: elements[BOX], wall: elements[WALL] ?? 0, count: Object.keys(elements).length}
+    }).toEqual({box: 1, wall: 0, count: 2})
+    // What the user sees where the wall was: the box behind it.
+    await expectHoverPicks(page, await canvasCentre(page), [BOX])
+  }
+
+  test('on a cache-hit load, and an undo of a restored edit is saved too', async ({page}) => {
+    const glbLogs = captureGlbLogs(page)
+    await openModel(page, 'edit,glbVerbose')
+    test.setTimeout(RELOAD_TEST_TIMEOUT_MS)
+    // Edit once the source is cached, so the next load is a hit.
+    await waitForGlbLog(glbLogs, 'writer: wrote', CACHE_TIMEOUT_MS)
+    await deleteWallAndAddBox(page)
+    resetGlbLogs(glbLogs)
+
+    await page.reload()
+    await expectEditsBack(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_TIMEOUT_MS)
+
+    // The restored edits are in the log: undo takes the box away again, and
+    // that is what the next load shows.
+    await editMenu(page, 'edit-undo')
+    expect(await sceneElements(page)).toEqual({[BOX]: 1})
+    await page.reload()
+    await waitForModelReady(page)
+    await expect(page.getByTestId('control-button-edit')).toBeVisible({timeout: CACHE_TIMEOUT_MS})
+    await expect.poll(() => sceneElements(page)).toEqual({[BOX]: 1})
+  })
+
+  test('on a cache-miss load, which waits to cache the unedited source first', async ({page}) => {
+    // Each page load's first cache write is held until the test lets it go.
+    // On the first load that makes a user who edits before the browser is
+    // idle: the writer then finds an edited model and declines, so the
+    // source is not cached and the next load is a miss.
+    await holdCacheWrite(page, 1)
+    const glbLogs = captureGlbLogs(page)
+    await openModel(page, 'edit,glbVerbose')
+    test.setTimeout(RELOAD_TEST_TIMEOUT_MS)
+    await deleteWallAndAddBox(page)
+    await releaseCacheWrite(page)
+    await waitForGlbLog(glbLogs, 'model was edited after load', CACHE_TIMEOUT_MS)
+    resetGlbLogs(glbLogs)
+
+    // A miss, with saved edits. They stay out, and the model is not
+    // editable, until the source's own artifact is written.
+    await page.reload()
+    await waitForModelReady(page)
+    await waitForGlbLog(glbLogs, 'cache MISS', CACHE_TIMEOUT_MS)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.waitForFunction(() => typeof (window as any).__bldrsTestReleaseCacheWrite === 'function')
+    expect(await sceneElements(page)).toEqual({[WALL]: 1, [BOX]: 1})
+    await expect(page.getByTestId('control-button-edit')).toHaveCount(0)
+
+    await releaseCacheWrite(page)
+    await waitForGlbLog(glbLogs, 'writer: wrote', CACHE_TIMEOUT_MS)
+    await expectEditsBack(page)
+    expect(glbLogs.some((line) => line.includes('model was edited after load'))).toBe(false)
+
+    // So the load after it is a hit, with the edits over it.
+    resetGlbLogs(glbLogs)
+    await page.reload()
+    await expectEditsBack(page)
+    await waitForGlbLog(glbLogs, 'cache HIT', CACHE_TIMEOUT_MS)
   })
 })
 

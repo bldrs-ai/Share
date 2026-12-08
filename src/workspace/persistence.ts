@@ -283,6 +283,51 @@ export function saveWorkspaceUiState(uiState: WorkspaceUiState): void {
 
 
 /**
+ * A model's saved edit log (create-300 L3, #1918;
+ * design/new/model-edit.md §6f) is one item per model under this prefix,
+ * holding the JSONL text `session/edit/editLogFile.js` writes and reads.
+ * This module only stores the text; that one validates it.
+ *
+ * The key ends in the model's identity (`routes/modelIdentity.ts`), which
+ * for a private model is its URL: it stays on the device, and is never sent
+ * to analytics or Sentry.
+ */
+const EDIT_LOG_KEY_PREFIX = 'bldrs:edit-log:v1|'
+
+
+/**
+ * @param modelKey The model's identity (routes/modelIdentity.ts)
+ * @return The saved text, or null when there is none or storage is unavailable
+ */
+export function loadEditLogText(modelKey: string): string | null {
+  try {
+    return localStorage.getItem(EDIT_LOG_KEY_PREFIX + modelKey)
+  } catch {
+    return null
+  }
+}
+
+
+/**
+ * @param modelKey The model's identity (routes/modelIdentity.ts)
+ * @param text The log's text, or null to forget the model's log
+ * @return Whether it was stored: false when storage is full or unavailable
+ */
+export function saveEditLogText(modelKey: string, text: string | null): boolean {
+  try {
+    if (text === null) {
+      localStorage.removeItem(EDIT_LOG_KEY_PREFIX + modelKey)
+    } else {
+      localStorage.setItem(EDIT_LOG_KEY_PREFIX + modelKey, text)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+
+/**
  * @return A collision-safe id for projects and model refs.
  */
 export function newWorkspaceId(): string {

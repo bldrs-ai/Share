@@ -1,7 +1,9 @@
 import {
+  loadEditLogText,
   loadWorkspaceCapture,
   loadWorkspaceContents,
   newWorkspaceId,
+  saveEditLogText,
   saveWorkspaceCapture,
   saveWorkspaceContents,
 } from './persistence'
@@ -163,5 +165,47 @@ describe('workspace capture persistence', () => {
     expect(loadWorkspaceCapture()).toBeNull()
     localStorage.setItem('bldrs:workspace-capture', JSON.stringify({nope: true}))
     expect(loadWorkspaceCapture()).toBeNull()
+  })
+})
+
+
+describe('workspace/persistence edit logs', () => {
+  const MODEL = 'https://example.test/a.ifc'
+  const OTHER = 'https://example.test/b.ifc'
+
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('keeps one text per model, and null forgets it', () => {
+    expect(loadEditLogText(MODEL)).toBeNull()
+    expect(saveEditLogText(MODEL, 'one')).toBe(true)
+    expect(saveEditLogText(OTHER, 'two')).toBe(true)
+    expect(loadEditLogText(MODEL)).toBe('one')
+    expect(loadEditLogText(OTHER)).toBe('two')
+
+    expect(saveEditLogText(MODEL, null)).toBe(true)
+    expect(loadEditLogText(MODEL)).toBeNull()
+    expect(loadEditLogText(OTHER)).toBe('two')
+  })
+
+  it('stores under its own prefix, apart from the workspace\'s keys', () => {
+    saveEditLogText(MODEL, 'one')
+    expect(Object.keys(localStorage)).toEqual([`bldrs:edit-log:v1|${MODEL}`])
+  })
+
+  it('answers false when storage refuses the write, and null when it refuses the read', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    expect(saveEditLogText(MODEL, 'one')).toBe(false)
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError')
+    })
+    expect(loadEditLogText(MODEL)).toBeNull()
   })
 })

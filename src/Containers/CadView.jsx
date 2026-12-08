@@ -75,6 +75,7 @@ import {DEFAULT_LOOK} from '../model/looks'
 import {installAssistDevHook} from '../tools/assistHost'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
 import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
+import {noteEditLogKey} from '../session/edit/editLogKey'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
@@ -1679,6 +1680,9 @@ export default function CadView({
     // leads to undefined refs e.g. in prePickIfcItem.  The id should
     // always be 0.
     loadedModel.modelID = 0
+    // Before the store shows the model: EditControl saves its edits under
+    // this key (session/edit/editLogKey.js says why not under `modelPath`).
+    noteEditLogKey(loadedModel, job.session.modelKey)
     job.set({
       model: loadedModel,
       // A volume (a CT/MR scan, `loader/nrrd.js`) has no elements and no
