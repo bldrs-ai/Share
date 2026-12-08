@@ -40,7 +40,6 @@ import {
   assistSessionReopenModel,
   deleteAssistSession,
   disarmAssistSessionJoin,
-  joinEmptyAssistSession,
   listSavedAssistChats,
   moveAssistSession,
   startEmptyAssistSession,
@@ -368,13 +367,10 @@ function OpenSessionsDrawer() {
   // join left armed would pull an unrelated model into the session.
   const openModel = (path) => {
     disarmAssistSessionJoin()
-    // The model behind a session with no model, picked: no route changes,
-    // so it joins here, as any model opened then does (Follow-up Z).
-    if (saved.isEmptyCurrent && saved.modelRoute !== null && path === currentModelPath) {
-      joinEmptyAssistSession()
-    } else {
-      actions.openModel(path)
-    }
+    // The model behind a session with no model, picked, joins it too, though
+    // no route changes: the open is noted by navigateToModel
+    // (app/modelOpenSignal.js; Follow-up Z).
+    actions.openModel(path)
     closeOnPhone()
   }
   // Where the session on screen sits ('' for Recents), for New: read from

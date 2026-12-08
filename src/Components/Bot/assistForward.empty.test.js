@@ -1,3 +1,4 @@
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {assistSessionKey, isEmptyAssistSessionKey, parseAssistSessionKey} from './assistSessionKey'
 import {openAssistLog} from './assistLog'
 
@@ -29,8 +30,10 @@ function page() {
   let store
   let sessions
   let empties
+  let nav
   jest.isolateModules(() => {
     forward = require('./assistForward')
+    nav = require('../../app/navigate')
     state = require('./assistState')
     sessions = require('./assistSessions')
     empties = require('./assistEmptySessions')
@@ -47,7 +50,7 @@ function page() {
       messages: [...chat.messages, {id: `reply-${sends.length}`, kind: 'assistant', text: `re: ${text}`}]}))
     return {}
   })
-  return {forward, state, store, sessions, empties, sends}
+  return {forward, state, store, sessions, empties, sends, nav}
 }
 
 
@@ -368,5 +371,104 @@ describe('Bot/assistForward: sessions with no model', () => {
     expect(reloaded.empties.assistEmptySessionList.get()).toEqual([])
     expect(reloaded.forward.assistCurrentSession.get().key).toBe(oldKey)
     expect(shown(reloaded).map(([, text]) => text)).toEqual(['old question', 'old answer'])
+  })
+
+
+  describe('an explicit open of the model behind it (navigateToModel, app/modelOpenSignal.js)', () => {
+    // A real in-app path, so the open is compared by the key the view gives
+    // its route (routes/modelKeyOfPath.ts), as on the page.
+    const PATH = '/share/v/gh/o/r/main/a.ifc'
+    const OTHER_PATH = '/share/v/gh/o/r/main/b.ifc'
+    const ROUTE = modelKeyOfPath(PATH)
+    const OTHER_ROUTE = modelKeyOfPath(OTHER_PATH)
+
+    /**
+     * @param {object} tab
+     * @param {string} path
+     * @return {Function} the router's navigate, a spy
+     */
+    function open(tab, path) {
+      const navigate = jest.fn()
+      tab.nav.navigateToModel({pathname: path}, navigate)
+      return navigate
+    }
+
+    it('joins at once when it is ready, and sends the held message once, picked twice or not', async () => {
+      expect(ROUTE).not.toBeNull()
+      const tab = page()
+      await routeTo(tab, ROUTE)
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('what is this')
+      // The Open dialog's sample, a card or a drawer row naming it, picked
+      // twice before anything settles. The router gets it as ever.
+      const navigate = open(tab, `${PATH}#c:1,2,3,4,5,6`)
+      open(tab, PATH)
+      expect(navigate).toHaveBeenCalledWith(`${PATH}#c:1,2,3,4,5,6`)
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      expect(parseAssistSessionKey(key)).toMatchObject({scope: SCOPE, modelRoute: ROUTE})
+      expect(tab.sends).toEqual(['what is this'])
+      expect(tab.empties.assistEmptySessionList.get()).toEqual([])
+      expect(tab.forward.assistCurrentSession.get().heldSends).toBe(1)
+      // Opened once more, now that it is the session's: nothing new.
+      open(tab, PATH)
+      await flush()
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+      expect(tab.sends).toEqual(['what is this'])
+    })
+
+    it('still loading, it joins when it is ready, as a model opened into it does', async () => {
+      const tab = page()
+      tab.store.setState({modelPath: {downloadUrl: ROUTE}, model: null, isModelReady: false})
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('held')
+      open(tab, PATH)
+      await flush()
+      // On its way, so the empty view goes (EmptySession.jsx); not joined yet.
+      expect(tab.empties.assistEmptySessionList.get()[0].joinRoute).toBe(ROUTE)
+      expect(tab.sends).toEqual([])
+      await loadModel(tab, 'a')
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(ROUTE)
+      expect(tab.sends).toEqual(['held'])
+    })
+
+    it('with no session with no model on screen, it changes nothing', async () => {
+      const tab = page()
+      await routeTo(tab, ROUTE)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      const before = storedKeys()
+      open(tab, PATH)
+      await flush()
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+      expect(tab.sends).toEqual(['about a'])
+      expect(storedKeys()).toEqual(before)
+    })
+
+    it('a route sync of the same model, or an open of another one, is not a join of the one behind it', async () => {
+      const tab = page()
+      await routeTo(tab, ROUTE)
+      tab.forward.startEmptyAssistSession({scope: SCOPE})
+      await tab.forward.submitTurn('held')
+      // The route parsed again (a hash or selection change, Share.jsx's
+      // listener), with no open behind it.
+      await routeTo(tab, ROUTE)
+      tab.store.setState({isModelReady: false})
+      tab.store.setState({isModelReady: true})
+      await flush()
+      expect(isEmptyAssistSessionKey(tab.forward.assistCurrentSession.get().key)).toBe(true)
+      expect(tab.sends).toEqual([])
+      // Another model: left to its route change, which hasn't come yet.
+      open(tab, OTHER_PATH)
+      await flush()
+      expect(isEmptyAssistSessionKey(tab.forward.assistCurrentSession.get().key)).toBe(true)
+      expect(tab.empties.assistEmptySessionList.get()[0].joinRoute).toBeNull()
+      expect(tab.sends).toEqual([])
+      await routeTo(tab, OTHER_ROUTE)
+      await loadModel(tab, 'b')
+      expect(parseAssistSessionKey(tab.forward.assistCurrentSession.get().key).modelRoute).toBe(OTHER_ROUTE)
+      expect(tab.sends).toEqual(['held'])
+    })
   })
 })

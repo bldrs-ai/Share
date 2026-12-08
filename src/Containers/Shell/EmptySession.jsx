@@ -2,14 +2,12 @@ import React, {ReactElement, useEffect, useRef, useSyncExternalStore} from 'reac
 import {useNavigate} from 'react-router-dom'
 import {Box, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
-import {assistCurrentSession, joinEmptyAssistSession, submitTurn} from '../../Components/Bot/assistForward'
+import {assistCurrentSession, submitTurn} from '../../Components/Bot/assistForward'
 import {assistEmptySessionList} from '../../Components/Bot/assistEmptySessions'
 import {isEmptyAssistSessionKey} from '../../Components/Bot/assistSessionKey'
 import {useIsMobile} from '../../Components/Hooks'
 import {navigateToModel} from '../../app/navigate'
 import useQuota from '../../hooks/useQuota'
-import modelIdentity from '../../routes/modelIdentity'
-import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {LANDING_OFF} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {openChat} from './ChatPanel'
@@ -86,24 +84,14 @@ function EmptySessionView({entry}) {
   const onPrompt = (text) => {
     void submitTurn(text)
   }
-  // As the landing page's cards, but at once (no veil to close first). A
-  // sample that is the model already behind the view changes no route, so
-  // nothing would see it opened: it joins here instead.
+  // As the landing page's cards, but at once (no veil to close first). The
+  // sample already behind the view joins too: navigateToModel notes every
+  // in-app open, and assistForward.js joins one of the model on screen,
+  // which changes no route (app/modelOpenSignal.js).
   const onSample = (sample) => {
     const path = landingSamplePath(sample)
     record(path.split('#')[0])
-    const {modelPath} = useStore.getState()
-    let isOnScreen = false
-    try {
-      isOnScreen = modelPath !== null && modelKeyOfPath(path.split('#')[0]) === modelIdentity(modelPath)
-    } catch {
-      isOnScreen = false
-    }
-    if (isOnScreen) {
-      joinEmptyAssistSession()
-    } else {
-      navigateToModel({pathname: path}, navigate)
-    }
+    navigateToModel({pathname: path}, navigate)
   }
   return (
     <Box

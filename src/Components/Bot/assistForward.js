@@ -1,5 +1,6 @@
 import {v4 as uuid} from 'uuid'
 import {sessionSummary, storedSessionLabel} from '../../Containers/Shell/chatState'
+import {onInAppModelOpen} from '../../app/modelOpenSignal'
 import modelIdentity from '../../routes/modelIdentity'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import useStore from '../../store/useStore'
@@ -468,15 +469,45 @@ export function startEmptyAssistSession({scope, projectId = null, modelRoute = n
 
 
 /**
- * Join the model on screen to the session with no model now shown: for an
- * open of the very model left behind the empty view (a sample card naming
- * it), which changes no route for the attach to see. A no-op otherwise.
+ * The user opened a model in the app (app/modelOpenSignal.js, noted by
+ * `navigateToModel` before it navigates). An open of the model behind the
+ * session with no model on screen changes no route (Share.jsx keeps the
+ * model path for the same model), so the attach never sees it: it joins
+ * here instead, whichever way it was opened (the Open dialog's tabs, a
+ * sample card, a drawer row). Ready, it joins at once; still loading, it
+ * waits as any model opened into the session does (`maybeJoinEmpty`). An
+ * open of another model is the attach's, through its route change, and
+ * nothing is done here without a session with no model on screen.
+ *
+ * Picked twice quickly, it still joins once: the first join drops the
+ * entry, and a session with no model is then no longer on screen.
+ *
+ * @param {string} path the in-app path being opened
  */
-export function joinEmptyAssistSession() {
-  const route = currentModelRoute()
-  if (session.emptyKey && route !== null) {
-    joinEmpty(route)
+function joinOpenedBackdrop(path) {
+  const key = session.emptyKey
+  if (!key) {
+    return
   }
+  const route = currentModelRoute()
+  const opened = modelKeyOfPath(path.split(/[?#]/)[0])
+  if (route === null || opened !== route) {
+    return
+  }
+  const entry = readEmptyAssistSession(key)
+  if (!entry) {
+    return
+  }
+  const {model, isModelReady} = useStore.getState()
+  if (model && isModelReady) {
+    joinEmpty(route)
+    return
+  }
+  // The backdrop is still loading: it joins when ready, by the route join's
+  // rule. Its model is newer than `backdropGeneration` once it arrives,
+  // because the generation was read before it.
+  updateEmptyAssistSession(key, {joinRoute: route})
+  maybeJoinEmpty()
 }
 
 
@@ -1464,6 +1495,7 @@ function listen() {
   }
   listening = true
   assistChat.subscribe(stampModel)
+  onInAppModelOpen(joinOpenedBackdrop)
   // The model route, watched here rather than only by the panel, which is
   // unmounted while closed: a switch to another model with the panel away
   // still moves the chat to that model's session and stops A's timer.

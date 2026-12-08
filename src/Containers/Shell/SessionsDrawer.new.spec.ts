@@ -18,6 +18,8 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  * 3. A message typed before any model is held: the chat keeps it and asks
  *    for a model, nothing is sent, and the model on screen behind the view
  *    is not attached; it is sent once, when the first model opened is ready.
+ *    Opening that same model from the Open dialog is such an open, and
+ *    joins, though no route changes (app/modelOpenSignal.js).
  * 4. A project's More menu has New session: an empty session listed there.
  * 5. A model row's menu has New session: a session with that model, which
  *    is opened in the app when it isn't on screen.
@@ -258,6 +260,46 @@ describeMobileAndDesktop('SessionsDrawer New sessions (?feature=shell2)', (ff) =
     await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
     await expect(frame.getByText(HELD_PROMPT_NOTICE)).toHaveCount(0)
     await expect(frame.getByTestId('HostedMessage')).toHaveCount(2)
+  })
+
+
+  test('the model behind the view, opened from the Open dialog, joins and sends the held message once', async ({page}) => {
+    // The home model isn't in the Samples tab, so the backdrop is Caffeine.
+    await page.goto(`${CAFFEINE_PATH}${SHELL2}`, {waitUntil: 'domcontentloaded'})
+    await waitForModelSettled(page)
+    await expectShell2(page)
+    const drawer = await openDrawer(page)
+    await drawer.getByTestId('SessionsDrawer-New').click()
+    await expect(page.getByTestId('EmptySession')).toBeVisible()
+    await collapseDrawerIfOpen(page)
+    const input = page.getByTestId('EmptySession').getByTestId('Landing-PromptInput')
+    await input.fill(PROMPT)
+    await input.press('Enter')
+    await expect(page.getByTestId('EmptySession-Held')).toBeVisible()
+
+    // The same model again, through the view's "+": no route changes
+    // (Share.jsx keeps the model path), so only the open itself can join.
+    await page.getByTestId('EmptySession').getByTestId('Landing-Add').click()
+    await page.getByTestId('tab-samples').click()
+    await page.getByTestId('dialog-open-model-samples').getByText('Caffeine').click()
+    await expect(page.getByTestId('dialog-open-model-samples')).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(CAFFEINE_PATH))
+    await expect(page.getByTestId('EmptySession')).toHaveCount(0)
+    // The chat opens with the message, answered once.
+    const frame = chatFrame(page, ff.isMobile)
+    await expect(frame).toBeVisible()
+    await expect(frame.getByTestId('BotChat-Reply')).toHaveText([SCRIPT.fallback])
+    await expect(page.getByTestId('BotChat-StopButton')).toHaveCount(0)
+    await expect(frame.getByText(HELD_PROMPT_NOTICE)).toHaveCount(0)
+    await expect(frame.getByTestId('HostedMessage')).toHaveCount(2)
+    await closeChatIfOpen(page, ff.isMobile)
+    const again = await drawerOpen(page)
+    // The session on screen is the joined one: a stored session of one model.
+    const row = again.getByTestId('SessionsDrawer-Session').and(page.locator('[aria-current="page"]'))
+    await expect(row).toHaveCount(1)
+    await expect(countOf(row)).toHaveAccessibleName(/\b1 model\b/)
+    await expect(sessionRow(again, NEW_SESSION)).toHaveCount(0)
+    await expect(sessionRow(again, `You: ${PROMPT}`)).toHaveCount(0)
   })
 
 
