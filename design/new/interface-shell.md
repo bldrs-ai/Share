@@ -1333,7 +1333,7 @@ The owner, 2026-12-08: "mousing over should give an x-ray outline of the sub-ele
 **Found, not changed:**
 
 - An outline over `OUTLINE_TRIANGLE_BUDGET` (50,000 triangles not yet memoised) is drawn as the fill: EdgesGeometry took about 3 µs a triangle in Node here, so a big storey's first hover would otherwise be a long frame.
-- An instance moved by an edit while its row is hovered keeps its old outline until the next hover (its matrix is read when the lines are built).
+- An instance moved by an edit is outlined at its new place the next time its row is previewed: the outline's rebuild key carries the batch's edit revision. A row hovered at the very moment of the edit keeps its old outline until the pointer moves, as nothing repaints the overlay on an edit.
 - A STEP root row (an empty occurrence path) resolves by product id, which previews the root's own geometry and not its parts'. Its click goes through `getRootLevelInstances` instead.
 - The pinned tree (a left panel) is not on this branch; a host that mounts NavTreePanel there passes `useTreeRowHover()` the same way, and unpinning unmounts its rows.
 - A throw in the outline's draw turns the overlay off for the viewer, as any throw in its draw does (`hoverOverlay.js#fail_`).

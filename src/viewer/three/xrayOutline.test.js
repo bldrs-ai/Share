@@ -1,4 +1,6 @@
 import {BatchedMesh, BoxGeometry, Matrix4, MeshLambertMaterial, PerspectiveCamera} from 'three'
+import {setBatchedInstanceMatrix} from '../../model/batchedEdit'
+import {decoratedStepBatch} from '../../model/batchedModel.fixture'
 import XrayOutline, {
   HIDDEN_OPACITY, LINE_WIDTH_CSS_PX, OUTLINE_TRIANGLE_BUDGET, geometryEdges, instanceEdges, uncachedTriangles,
 } from './xrayOutline'
@@ -114,6 +116,26 @@ describe('viewer/three/xrayOutline', () => {
     expect(outline.scene.children).toHaveLength(2)
     outline.dispose()
     expect(outline.scene.children).toHaveLength(0)
+  })
+
+  it('re-places its lines for a row previewed again after an edit moved its instance', () => {
+    const mesh = decoratedStepBatch()
+    const outline = new XrayOutline()
+    const renderer = makeRenderer()
+    const camera = new PerspectiveCamera()
+    const target = {width: 4, height: 4}
+    const live = [{mesh, ids: [0]}]
+    const positionsOf = () => Array.from(outline.entries[0].geometry.getAttribute('instanceStart').data.array)
+    outline.draw(renderer, camera, target, live, {r: 1, g: 0, b: 0})
+    const before = positionsOf()
+    // The preview ends and the same row is hovered again after the edit.
+    setBatchedInstanceMatrix(mesh, 0, new Matrix4().makeTranslation(500, 0, 0))
+    outline.draw(renderer, camera, target, live, {r: 1, g: 0, b: 0})
+    const after = positionsOf()
+    expect(after).toHaveLength(before.length)
+    // Every point moved by the edit's translation (x is each point's first float).
+    expect(after[0] - before[0]).toBeCloseTo(500)
+    outline.dispose()
   })
 
   it('declines, drawing nothing, past its triangle budget', () => {

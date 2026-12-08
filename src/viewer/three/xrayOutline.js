@@ -2,6 +2,7 @@ import {BufferAttribute, BufferGeometry, EdgesGeometry, LessEqualDepth, Matrix4,
 import {LineMaterial} from 'three/examples/jsm/lines/LineMaterial.js'
 import {LineSegments2} from 'three/examples/jsm/lines/LineSegments2.js'
 import {LineSegmentsGeometry} from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
+import {batchEditRevision} from '../../model/batchedEdit'
 
 
 /**
@@ -204,9 +205,12 @@ export function instanceEdges(mesh, ids) {
  * frames: rebuilt only when the hover names other instances, so a full paint
  * while a preview is up (the camera moving under a row the pointer rests on)
  * redraws the lines without re-placing them. The batch's world matrix is
- * read on every draw; an instance's own matrix is read at the rebuild, so an
- * edit that moves an instance while its preview is up shows at the next
- * hover (a preview lasts while the pointer rests on one row).
+ * read on every draw; an instance's own matrix is read at the rebuild, so
+ * the rebuild key carries each batch's edit revision (`liveKey`): an edit
+ * that moves or re-shapes an instance re-places the lines at the next draw.
+ * The overlay only draws while a hover is up and nothing wakes it on an edit,
+ * so a row hovered at the very moment of the edit keeps its old lines until
+ * the pointer next moves.
  */
 export default class XrayOutline {
   /** */
@@ -336,13 +340,18 @@ export default class XrayOutline {
 
 
 /**
- * What the lines were built for: the batches and their ids. A string, as
- * the hover's ids are few (a row's instances) and it is compared once per
- * drawn frame.
+ * What the lines were built for: the batches, their ids and their edit
+ * revisions. The revision is load-bearing: the cached lines bake each
+ * instance's matrix (and its geometry's edges) in at the rebuild, and
+ * `batchedEdit.js` bumps one revision per batch on every edit that moves,
+ * re-shapes, adds or deletes an instance, so without it a previewed row
+ * would be redrawn at its pre-edit place for as long as the ids repeat.
+ * A string, as the hover's ids are few (a row's instances) and it is
+ * compared once per drawn frame.
  *
  * @param {Array<{mesh: object, ids: Array<number>}>} live
  * @return {string}
  */
 function liveKey(live) {
-  return live.map(({mesh, ids}) => `${mesh.id}:${ids.join(',')}`).join(';')
+  return live.map(({mesh, ids}) => `${mesh.id}@${batchEditRevision(mesh)}:${ids.join(',')}`).join(';')
 }
