@@ -23,6 +23,7 @@ import {
 const WALL = 100
 const DOOR = 200
 const WINDOW = 300
+const STOREY = 900
 const round = (n) => Number(n.toFixed(4))
 
 
@@ -146,6 +147,17 @@ describe('Components/Edit/editActions', () => {
       expect(scene(model)).toEqual({[WINDOW]: [30]})
       expect(selected()).toEqual([])
       expect(useStore.getState().isEditDirty).toBe(true)
+    })
+
+    it('deletes a storey\'s elements when the storey is selected with them', () => {
+      // A NavTree click on a container selects it and everything under it.
+      // The container has no geometry: it is left out, not a refusal.
+      select(STOREY, WALL, DOOR)
+      expect(deleteSelected()).toEqual({ok: true})
+      expect(scene(model)).toEqual({[WINDOW]: [30]})
+
+      select(STOREY)
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(false)
     })
 
     it('comes back on undo and goes again on redo', () => {

@@ -141,15 +141,29 @@ export function editToolsState(state) {
 
 
 /**
+ * The refs an action over the selection names: of the selected elements
+ * that are in the scene and have a ref.
+ *
+ * In the scene, because a NavTree click on a storey or a building selects
+ * the container with everything under it (Containers/selection.js
+ * #elementSelection). The container has a GlobalId and no geometry, which
+ * the resolver answers unknown for, and one unknown target refuses the
+ * whole op: so "delete this storey" would delete nothing. Its elements are
+ * what the user means, and they are in the selection beside it.
+ *
  * @param {object} state
- * @return {Array<string>} the refs of the selected elements that have one
+ * @return {Array<string>}
  */
 function selectedRefs(state) {
-  const refOf = state.editContext?.refOf
+  const {backend, refOf} = state.editContext ?? {}
   if (!refOf) {
     return []
   }
-  const refs = (state.selectedElements ?? []).map((id) => refOf(Number(id))).filter((ref) => ref !== null)
+  const refs = (state.selectedElements ?? [])
+    .map(Number)
+    .filter((id) => backend.elementStatus(id) === ElementStatus.LIVE)
+    .map((id) => refOf(id))
+    .filter((ref) => ref !== null)
   return [...new Set(refs)]
 }
 

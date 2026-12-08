@@ -1037,8 +1037,10 @@ So STEP models get no button until the `o` lookup lands.
 
 - **Refs.** The selection holds element ids. `context.refOf(id)` turns one
   into the ref an op names: the created ref for a created element, else
-  `g<GlobalId>` from the tree. A selected id with no ref (a spatial node
-  with no GlobalId) is left out.
+  `g<GlobalId>` from the tree. A selected id is left out when it has no
+  ref, and when it has nothing in the scene: a NavTree click on a storey
+  selects the storey with everything under it, and the storey itself has
+  no geometry to act on.
 - **Placement** is computed in scene space and converted into the frame
   the instances are placed in (the batch's inverse world matrix), which is
   the frame the backend applies a matrix in today. L3 decides the frame a
