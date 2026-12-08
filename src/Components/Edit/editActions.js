@@ -366,9 +366,10 @@ function selectRefs(refs) {
 
 
 /**
- * Clear the selection if an undo or redo took one of its elements away.
+ * Clear the selection if an edit, an undo or a redo took one of its
+ * elements away.
  */
-function dropDeadSelection() {
+export function dropDeadSelection() {
   const state = useStore.getState()
   const backend = state.editContext?.backend
   const selected = (state.selectedElements ?? []).map(Number)
@@ -420,16 +421,62 @@ function boxPlacement(model) {
  * @param {object} model
  * @return {Array<number>} the move a copy gets, in the instances' frame
  */
-function copyOffset(model) {
+export function copyOffset(model) {
   const {box, toLocal} = modelFrame(model)
   const extent = box.getSize(new Vector3())
   const step = Math.max(extent.x, extent.y, extent.z) * COPY_OFFSET_RATIO || 1
-  // A scene-space step along X, in the instances' frame: the difference of
-  // two transformed points, so a scaled or rotated root is accounted for.
+  return moveMatrix(toLocal, [step, 0, 0])
+}
+
+
+/**
+ * @param {object} toLocal scene space → the instances' frame
+ * @param {Array<number>} by a scene-space `[x, y, z]` move
+ * @return {Array<number>} the move as a transform op's matrix
+ */
+function moveMatrix(toLocal, [x, y, z]) {
+  // The difference of two transformed points, so a scaled or rotated root
+  // is accounted for.
   const from = new Vector3(0, 0, 0).applyMatrix4(toLocal)
-  const to = new Vector3(step, 0, 0).applyMatrix4(toLocal)
-  const move = to.sub(from)
+  const move = new Vector3(x, y, z).applyMatrix4(toLocal).sub(from)
   return new Matrix4().makeTranslation(move.x, move.y, move.z).toArray()
+}
+
+
+/**
+ * A move given in scene coordinates (what `view.focus` and `model.measure`
+ * report, and what the user sees) as the matrix a `transform` or
+ * `duplicate` op takes, which is in the frame the model's instances are
+ * placed in.
+ *
+ * @param {object} model the loaded model
+ * @param {Array<number>} by `[x, y, z]`, scene units
+ * @return {Array<number>} 16 numbers, column-major
+ */
+export function sceneMoveMatrix(model, by) {
+  return moveMatrix(modelFrame(model).toLocal, by)
+}
+
+
+/**
+ * The `create` payload's shape for an axis-aligned box given in scene
+ * coordinates.
+ *
+ * @param {object} model the loaded model
+ * @param {Array<number>} size `[x, y, z]` extents, scene units, each above zero
+ * @param {Array<number>} center `[x, y, z]`, scene coordinates
+ * @return {object} `{profile, depth, matrix}` for the extrusion generator
+ */
+export function sceneBoxShape(model, [sx, sy, sz], [cx, cy, cz]) {
+  const {toLocal} = modelFrame(model)
+  // The profile is centred on its origin in XY and swept along +Z, so the
+  // placement is the box's centre moved back half its depth.
+  const scenePlacement = new Matrix4().makeTranslation(cx, cy, cz - (sz * HALF))
+  return {
+    profile: {type: 'rectangle', xDim: sx, yDim: sy},
+    depth: sz,
+    matrix: toLocal.multiply(scenePlacement).toArray(),
+  }
 }
 
 
