@@ -6,7 +6,9 @@ import {PANEL_COLUMN_RIGHT, SHEET_FULL} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
+import {floatReserve} from './panelSplit'
 import {PANEL_NOTES} from './panels'
+import {PANEL_SPLIT_MIN_HEIGHT} from './shellLayout'
 
 
 // The host is under test, not Notes: the registry is three stubs. `notes`
@@ -27,11 +29,13 @@ jest.mock('./panels', () => {
     notes: {title: 'Notes', render: () => <div data-testid='MockNotesPanel'/>, isEnabled: (state) => state.isNotesEnabled},
     draft: {title: 'Draft', render: () => <DraftBody/>, isEnabled: () => true},
     off: {title: 'Off', render: () => <div data-testid='MockOff'/>, isEnabled: () => false},
+    third: {title: 'Third', render: () => <div data-testid='MockThird'/>, isEnabled: () => true},
   }
   return {
     PANEL_NOTES: 'notes',
     PANELS: registry,
     isPanelOn: (state, id) => Boolean(registry[id]) && registry[id].isEnabled(state),
+    isLeftColumnPanel: () => false,
   }
 })
 const mockIsMobile = jest.fn(() => false)
@@ -144,6 +148,104 @@ describe('PanelHost (desktop)', () => {
     })
     expect(getByLabelText('Draft text')).toHaveValue('kept')
     expect(mockMounts.draft).toBe(1)
+  })
+
+  // Follow-up X (#2552): two pinned panels share the column at a border
+  // with a grab handle; one alone keeps its content's height.
+  it('splits the column between two open pinned panels, the first over the rest', () => {
+    useStore.setState({vh: 800})
+    const {getByRole, queryByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      useStore.getState().openPanel(PANEL_NOTES)
+      useStore.getState().pinPanel(PANEL_NOTES)
+    })
+    expect(queryByRole('separator', {name: /^Resize Notes and/})).toBeNull()
+    act(() => {
+      useStore.getState().openPanel('draft')
+      useStore.getState().pinPanel('draft')
+    })
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 800 less the bars (40 + 36), halved.
+    expect(handle).toHaveAttribute('aria-valuenow', '362')
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('362px')
+    expect(getByRole('region', {name: 'Notes'})).toContainElement(handle)
+    fireEvent.keyDown(handle, {key: 'ArrowDown'})
+    expect(useStore.getState().panelSplits[PANEL_COLUMN_RIGHT]).toBe(378)
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('378px')
+    // A minimized panel is its header and takes no part.
+    act(() => useStore.getState().toggleMinimized('draft'))
+    expect(queryByRole('separator', {name: 'Resize Notes and Draft'})).toBeNull()
+  })
+
+  // Three pinned (Properties, Notes and Versions on a GitHub model): the
+  // two under the border each need their least, so the border stops two
+  // minimums short of the column's foot, in the drawn height and in the
+  // limit the handle reports and steps to.
+  it('keeps every panel under the border its least height', () => {
+    useStore.setState({vh: 800})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft', 'third']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+      // As far down as a drag could ask for.
+      useStore.getState().setPanelSplit(PANEL_COLUMN_RIGHT, 10000)
+    })
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 800 less the bars (40 + 36) is 724; less two panels' least.
+    const max = 724 - (2 * PANEL_SPLIT_MIN_HEIGHT)
+    expect(handle).toHaveAttribute('aria-valuemax', String(max))
+    expect(handle).toHaveAttribute('aria-valuenow', String(max))
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe(`${max}px`)
+    fireEvent.keyDown(handle, {key: 'ArrowDown'})
+    expect(useStore.getState().panelSplits[PANEL_COLUMN_RIGHT]).toBe(max)
+  })
+
+  // Two pinned and one floating (Properties and Notes pinned, Versions
+  // floating): the floating panel is drawn under the column in the same
+  // slot, so the border stops short of its least height and its margins
+  // too, or it would be pushed under the bottom bar.
+  it('leaves a floating panel under the split its least height and margins', () => {
+    useStore.setState({vh: 800})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+      useStore.getState().openPanel('third')
+      useStore.getState().setPanelSplit(PANEL_COLUMN_RIGHT, 10000)
+    })
+    expect(getByRole('region', {name: 'Third'})).toHaveAttribute('data-pinned', 'false')
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 724 between the bars, less Draft's least, less the floating panel's.
+    const max = 724 - PANEL_SPLIT_MIN_HEIGHT - floatReserve(1)
+    expect(handle).toHaveAttribute('aria-valuemax', String(max))
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe(`${max}px`)
+    // Closed, its room goes back to the split.
+    act(() => useStore.getState().closePanel('third'))
+    expect(handle).toHaveAttribute('aria-valuemax', String(724 - PANEL_SPLIT_MIN_HEIGHT))
+  })
+
+  // A short window: 400px leaves a 324px column, too short for three
+  // panels' least (432). It is shared out evenly, and the lower panels'
+  // own floor drops to that share, or they would overflow the column.
+  it('shares a column too short for every panel, lower panels included', () => {
+    useStore.setState({vh: 400})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft', 'third']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+    })
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe('108px')
+    expect(getComputedStyle(getByRole('region', {name: 'Draft'})).minHeight).toBe('108px')
+    expect(getComputedStyle(getByRole('region', {name: 'Third'})).minHeight).toBe('108px')
+    // A tall window keeps the usual least.
+    act(() => useStore.setState({vh: 800}))
+    expect(getComputedStyle(getByRole('region', {name: 'Draft'})).minHeight).toBe(`${PANEL_SPLIT_MIN_HEIGHT}px`)
   })
 
   it('closes from its header', () => {

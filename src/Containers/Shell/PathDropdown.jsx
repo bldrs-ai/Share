@@ -7,7 +7,7 @@ import {
   AccountTree as TreeIcon,
   ArrowUpward as UpIcon,
   Close as CloseIcon,
-  FormatListBulleted as ListIcon,
+  PushPinOutlined as PinIcon,
 } from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import NavTreePanel, {NAV_MODE_SPATIAL, NAV_MODE_TYPES} from '../../Components/NavTree/NavTreePanel'
@@ -30,6 +30,7 @@ import {
   pathDropdownMode,
   pathScopeOf,
   pathTreeRoot,
+  pinTree,
   searchHits,
   setPathMode,
   treeFilter,
@@ -48,6 +49,7 @@ import {
   PATH_TREE_CARET_WIDTH_PHONE,
   PATH_TREE_INDENT,
   PATH_TREE_INDENT_PHONE,
+  PATH_TREE_PAD,
   TOUCH_TARGET,
 } from './shellLayout'
 
@@ -96,8 +98,7 @@ import {
 export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClickEvents}) {
   const isMobile = useIsMobile()
   const mode = useStore(pathDropdownMode)
-  const isTree = mode === PATH_MODE_TREE
-  const height = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
+  const maxHeight = isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT
   const onClose = useCallback(() => setPathMode(useStore.getState(), null), [])
   // BarDropdown already returns focus on Escape and calls plain onClose for
   // a pointer down outside; Close and accepting a row use this one.
@@ -115,9 +116,10 @@ export default function PathDropdown({anchorEl, pathPrefix, selectWithShiftClick
       keepOpenOn={`[${PATH_CRUMB_ATTR}]`}
       sx={{
         width: isMobile ? `calc(100vw - ${2 * BAR_INSET}px)` : PATH_DROPDOWN_WIDTH,
-        // The tree's virtualized list measures its box, so the tree gets the
-        // whole height; results shrink to fit.
-        ...(isTree ? {height} : {maxHeight: height}),
+        // Both modes fit their content up to the cap (Follow-up V, #2543):
+        // results by their own height, the tree by the box TreeBody derives
+        // from its row count, which shrinks to the cap and scrolls.
+        maxHeight,
       }}
       data-testid='PathDropdown'
     >
@@ -257,85 +259,122 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   return (
     <>
       <Box sx={{flex: '0 0 auto', px: 0.5, pt: 0.5, pb: 0.25}} data-testid='PathDropdown-Header'>
-        {/* The mocks' search row: one white field with an inset hairline,
-            the switch, the input and Close inside it. */}
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.5,
-            boxSizing: 'border-box',
-            height: isMobile ? TOUCH_TARGET : PATH_FIELD_HEIGHT,
-            px: isMobile ? 0 : '3px',
-            borderRadius: `${theme.shape.borderRadius}px`,
-            backgroundColor: theme.palette.background.default,
-            boxShadow: `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
-          }}
-          data-testid='PathDropdown-Field'
-        >
-          {(isSearchEnabled && isNavTreeEnabled) && (
-            <Box
-              role='group'
-              aria-label='Show as'
-              // No outline of its own (the owner, Follow-up Q, #2522): the
-              // mocks' segmented outline sat a few pixels inside the field's
-              // and the two crossed. The chosen button's fill says which is
-              // shown; each button keeps its own focus ring.
-              sx={{flex: '0 0 auto', display: 'flex', gap: isMobile ? 0 : '2px'}}
-              data-testid='PathDropdown-ShowAs'
-            >
-              <ShellIconButton
-                label='Model tree'
-                isPressed={isTree}
-                isActive={isTree}
-                onClick={() => showMode(PATH_MODE_TREE)}
-                size={buttonSize}
-                data-testid='PathDropdown-ShowTree'
-              >
-                <TreeIcon className='icon-share' sx={iconSx}/>
-              </ShellIconButton>
-              <ShellIconButton
-                label='Search results'
-                isPressed={!isTree}
-                isActive={!isTree}
-                onClick={() => showMode(PATH_MODE_LIST)}
-                size={buttonSize}
-                data-testid='PathDropdown-ShowList'
-              >
-                <ListIcon className='icon-share' sx={iconSx}/>
-              </ShellIconButton>
-            </Box>
-          )}
+        {/* The search row: one field with an inset hairline, holding the
+            switch and the input, then the Pin and the X beside it. The mocks
+            drew the X inside the field; the owner moved both out (2026-12-08,
+            #2552): they act on the dropdown, not on the text being typed. */}
+        <Box sx={{display: 'flex', alignItems: 'center', gap: 0.5}} data-testid='PathDropdown-FieldRow'>
           <Box
             sx={{
-              'flex': '1 1 auto',
-              'minWidth': 0,
-              // SearchBar is hosted with its own clear button off (the field
-              // row's one X does both, below); only its outline and padding
-              // give way to the field around it. The outline is off in every
-              // state, focused too (Follow-up M): MUI's focused outline is a
-              // more specific rule than the plain one, and drew a 2px ring
-              // that didn't follow the field's shape. The caret shows focus;
-              // the field's buttons keep their focus rings.
-              '& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline': {border: 0},
-              '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {border: 0},
-              '& .MuiAutocomplete-root': {p: 0},
-              '& .MuiAutocomplete-root .MuiOutlinedInput-root': {py: 0, pl: 0, pr: 0},
-              '& .MuiAutocomplete-root .MuiOutlinedInput-root .MuiAutocomplete-input': {py: 0, pl: 0.5},
+              flex: '1 1 auto',
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.5,
+              boxSizing: 'border-box',
+              height: isMobile ? TOUCH_TARGET : PATH_FIELD_HEIGHT,
+              px: isMobile ? 0 : '3px',
+              borderRadius: `${theme.shape.borderRadius}px`,
+              backgroundColor: theme.palette.background.default,
+              boxShadow: `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
             }}
+            data-testid='PathDropdown-Field'
           >
-            {isSearchEnabled && (
-              // Focus is the effect's above, not SearchBar's `takeFocus`.
-              <SearchBar
-                ref={searchBarRef}
-                fullWidth
-                placeholder={searchScopeKey !== null ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
-                scopeKey={searchScopeKey}
-                isClearable={false}
-                onTextChange={setSearchText}
-              />
+            {(isSearchEnabled && isNavTreeEnabled) && (
+              <Box
+                role='group'
+                aria-label='Show as'
+                // No outline of its own (the owner, Follow-up Q, #2522): the
+                // mocks' segmented outline sat a few pixels inside the field's
+                // and the two crossed. The chosen button's fill says which is
+                // shown; each button keeps its own focus ring.
+                sx={{flex: '0 0 auto', display: 'flex', gap: isMobile ? 0 : '2px'}}
+                data-testid='PathDropdown-ShowAs'
+              >
+                <ShellIconButton
+                  label='Model tree'
+                  isPressed={isTree}
+                  isActive={isTree}
+                  onClick={() => showMode(PATH_MODE_TREE)}
+                  size={buttonSize}
+                  data-testid='PathDropdown-ShowTree'
+                >
+                  <TreeIcon className='icon-share' sx={iconSx}/>
+                </ShellIconButton>
+                <ShellIconButton
+                  label='Search results'
+                  isPressed={!isTree}
+                  isActive={!isTree}
+                  onClick={() => showMode(PATH_MODE_LIST)}
+                  size={buttonSize}
+                  data-testid='PathDropdown-ShowList'
+                >
+                  {/* Text, not a list icon (the owner, Follow-up V, #2543): this
+                    mode is the search for typed text and ids. Set as type at
+                    the icons' size, since the icon set's own `Abc` draws its
+                    letters in a third of its box and can't be read here. The
+                    button's label names it; the glyph is decoration. */}
+                  <Box
+                    component='span'
+                    aria-hidden='true'
+                    data-testid='PathDropdown-TextGlyph'
+                    sx={{
+                      fontSize: iconSx.fontSize,
+                      fontWeight: theme.typography.fontWeightBold,
+                      lineHeight: 1,
+                      letterSpacing: '-0.03em',
+                      userSelect: 'none',
+                    }}
+                  >
+                  A1
+                  </Box>
+                </ShellIconButton>
+              </Box>
             )}
+            <Box
+              sx={{
+                'flex': '1 1 auto',
+                'minWidth': 0,
+                // SearchBar is hosted with its own clear button off (the field
+                // row's one X does both, below); only its outline and padding
+                // give way to the field around it. The outline is off in every
+                // state, focused too (Follow-up M): MUI's focused outline is a
+                // more specific rule than the plain one, and drew a 2px ring
+                // that didn't follow the field's shape. The caret shows focus;
+                // the field's buttons keep their focus rings.
+                '& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline': {border: 0},
+                '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {border: 0},
+                '& .MuiAutocomplete-root': {p: 0},
+                '& .MuiAutocomplete-root .MuiOutlinedInput-root': {py: 0, pl: 0, pr: 0},
+                '& .MuiAutocomplete-root .MuiOutlinedInput-root .MuiAutocomplete-input': {py: 0, pl: 0.5},
+              }}
+            >
+              {isSearchEnabled && (
+              // Focus is the effect's above, not SearchBar's `takeFocus`.
+                <SearchBar
+                  ref={searchBarRef}
+                  fullWidth
+                  placeholder={searchScopeKey !== null ? PLACEHOLDER_ELEMENT : PLACEHOLDER_MODEL}
+                  scopeKey={searchScopeKey}
+                  isClearable={false}
+                  onTextChange={setSearchText}
+                />
+              )}
+            </Box>
           </Box>
+          {(isTree && !isMobile) && (
+          // Follow-up X (#2552): the tree pins on the left, beside the
+          // scene, so elements can be clicked one after another with
+          // Properties open. A desktop only; a phone keeps its sheets.
+            <ShellIconButton
+              label={`Pin ${TREE_PANEL_TITLE}`}
+              onClick={() => pinTree(useStore.getState())}
+              size={buttonSize}
+              data-testid='PathDropdown-Pin'
+            >
+              <PinIcon sx={iconSx}/>
+            </ShellIconButton>
+          )}
           <FieldX
             hasText={searchText !== ''}
             onClear={() => searchBarRef.current?.clear()}
@@ -411,6 +450,7 @@ function useLinkSearchScope(chosenScope, rootElement) {
 function TreeBody({
   query, filter, isScoped, onRootReached,
   rootKey, setRootKey, navigationMode, setNavigationMode, pathPrefix, selectWithShiftClickEvents,
+  isFill = false,
 }) {
   const theme = useTheme()
   const isMobile = useIsMobile()
@@ -429,6 +469,26 @@ function TreeBody({
   // effect added the root to `expandedElements` on every open.)
 
   const hasTree = Boolean(model && rootElement)
+  const rowHeight = isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT
+  // The tree's rows as NavTreePanel counts them (its `onRowCount`, reported
+  // in a layout effect, so the box below is fitted before the first paint).
+  const [rowCount, setRowCount] = useState(null)
+  const isNoMatches = hasTree && query !== '' &&
+    (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))
+  const isListShown = hasTree && !isNoMatches
+  // The tree's box (Follow-up V, #2543). With the list, as tall as its rows
+  // (treeBoxHeight): derived from the count, never measured from the list,
+  // which measures this box itself. The dropdown's maxHeight caps it, and
+  // `flex-shrink` gives it what is left there, so a long tree scrolls in
+  // the box as before. Until the first count arrives, the cap (the old
+  // fixed height). Without the list (no matches, or no model yet), its text
+  // sizes it.
+  // Pinned (`isFill`), the panel's height is the column's, so the box takes
+  // what the panel leaves it and the tree scrolls in it; nothing is fitted
+  // to the rows, which is the dropdown's rule only.
+  const treeHeight = (isFill || !isListShown) ? undefined : (rowCount === null ?
+    (isMobile ? PATH_DROPDOWN_HEIGHT_PHONE : PATH_DROPDOWN_MAX_HEIGHT) :
+    treeBoxHeight(rowCount, rowHeight))
   // The hosted tree's rows (NavTreePanel's `rowLayout`, NavTreeNode's
   // HostedNavTreeNode): the mocks' indent and caret column, and the caret's
   // size (16px, the Mobile board's 20px by its 44px rows).
@@ -477,8 +537,19 @@ function TreeBody({
       {(hasTree && isStructure && path !== null && path.length > 1) && (
         <UpToParent path={path} model={model} setRootKey={setRootKey} onRootReached={onRootReached}/>
       )}
-      <Box sx={{flex: '1 1 auto', minHeight: 0, display: 'flex', px: 0.5, pb: 0.5}}>
-        {(hasTree && query !== '' && (filter === null || (isStructure ? filter.root === null : filter.types.length === 0))) ? (
+      <Box
+        sx={{
+          flex: isFill ? '1 1 auto' : '0 1 auto',
+          height: treeHeight,
+          boxSizing: 'border-box',
+          minHeight: 0,
+          display: 'flex',
+          px: `${PATH_TREE_PAD}px`,
+          pb: `${PATH_TREE_PAD}px`,
+        }}
+        data-testid='PathDropdown-TreeBox'
+      >
+        {isNoMatches ? (
           <ResultsNote text={noMatchesText(query, isScoped)}/>
         ) : hasTree ? (
           <NavTreePanel
@@ -489,13 +560,14 @@ function TreeBody({
             isHosted
             // A phone's rows are touch targets (§3.4); a desktop's are the
             // mocks' one-line rows. Both are the list's item size too.
-            rowMinHeight={isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT}
+            rowMinHeight={rowHeight}
             rowLayout={rowLayout}
             navigationMode={navigationMode}
             filter={filter}
             // The owner (Follow-up T, #2533): an outline you scroll through,
             // expanded, paged on scroll and dropped at both ends far away.
             isPaged
+            onRowCount={isFill ? undefined : setRowCount}
           />
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{p: 1}}>
@@ -505,6 +577,74 @@ function TreeBody({
       </Box>
     </>
   )
+}
+
+
+/** The pinned tree's panel title (Follow-up X, #2552), and its Pin's noun */
+export const TREE_PANEL_TITLE = 'Model tree'
+
+
+/**
+ * The pinned tree's body (Follow-up X, #2552): the dropdown's tree (its
+ * Structure / Type tabs and the hosted NavTreePanel), as the left column's
+ * tenant (panels.jsx, LeftPanelHost.jsx) under the panel host's header.
+ *
+ * Unlike the dropdown's it is rooted at the model's root and stays there:
+ * the dropdown's root follows the selection (pathDropdownState.js
+ * #pathTreeRoot), which here would move the tree under the pointer on
+ * every click, and a click selects without closing anything, so the next
+ * element is one click away while Properties and the crumbs follow. It
+ * fills the panel, which is the column's height or its share of the
+ * split, instead of fitting its rows (Follow-up V's rule is the
+ * dropdown's).
+ *
+ * @property {string} pathPrefix App path prefix, for NavTreePanel
+ * @property {Function} selectWithShiftClickEvents CadView's tree selection
+ * @return {ReactElement}
+ */
+export function PinnedTreeBody({pathPrefix, selectWithShiftClickEvents}) {
+  const [navigationMode, setNavigationMode] = useState(NAV_MODE_SPATIAL)
+  return (
+    <Box sx={{height: '100%', display: 'flex', flexDirection: 'column'}} data-testid='PinnedTree'>
+      <TreeBody
+        query=''
+        filter={null}
+        isScoped={false}
+        onRootReached={noop}
+        rootKey={null}
+        setRootKey={noop}
+        navigationMode={navigationMode}
+        setNavigationMode={setNavigationMode}
+        pathPrefix={pathPrefix}
+        selectWithShiftClickEvents={selectWithShiftClickEvents}
+        isFill
+      />
+    </Box>
+  )
+}
+
+
+/**
+ * Does nothing: the pinned tree's root doesn't move.
+ *
+ * @return {null}
+ */
+const noop = () => null
+
+
+/**
+ * The tree's box height for `rowCount` rows (Follow-up V, #2543): the rows
+ * at the list's own item size, and the inset under them (the box is
+ * border-box, so its padding is inside this). The rest of the dropdown
+ * (field, tabs, "Up to parent") sizes itself, and the dropdown's maxHeight
+ * caps the sum, so neither the cap nor the chrome is part of this.
+ *
+ * @param {number} rowCount Rows the list holds, its whole length
+ * @param {number} rowHeight Each row's height, px (the list's item size)
+ * @return {number} px
+ */
+export function treeBoxHeight(rowCount, rowHeight) {
+  return (rowCount * rowHeight) + PATH_TREE_PAD
 }
 
 
@@ -591,8 +731,8 @@ export function UpToParent({path, model, setRootKey, onRootReached}) {
       sx={{
         'flex': '0 0 auto',
         'height': isMobile ? TOUCH_TARGET : PATH_ROW_HEIGHT,
-        'mx': 0.5,
-        'mt': 0.5,
+        'mx': `${PATH_TREE_PAD}px`,
+        'mt': `${PATH_TREE_PAD}px`,
         'pl': 0,
         'pr': 1,
         'gap': 1,

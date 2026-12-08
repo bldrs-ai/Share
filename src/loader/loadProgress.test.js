@@ -24,6 +24,7 @@ import {
   LoadReporter,
   STALL_TIMEOUT_MS,
   NO_GEOMETRY_ALERT,
+  boundsLines,
   SOURCE_KIND_GITHUB,
   SOURCE_KIND_OTHER,
   SOURCE_KIND_UPLOAD,
@@ -31,8 +32,12 @@ import {
   isModelInfoProgress,
   isStructuredProgress,
   loadFailureInfoOf,
+  formatCacheDate,
+  heapLine,
+  mibToBytes,
   noGeometryAlert,
   sourceLine,
+  totalWithoutHeap,
 } from './loadProgress'
 import {consoleTeeHolder} from './consoleTee'
 
@@ -262,6 +267,64 @@ describe('loadProgress', () => {
       consoleErrorSpy.mockRestore()
     })
 
+    // #2550: the heap leaves the Total line for a JS Heap line of its own, in
+    // MiB to three decimals, and its bytes ride beside the lines exactly.
+    it('writes the heap on a JS Heap line after Total, and its exact bytes beside the lines', () => {
+      const START_BYTES = 77_733_482
+      const END_BYTES = 290_666_915
+      const memory = {usedJSHeapSize: START_BYTES}
+      Object.defineProperty(performance, 'memory', {configurable: true, value: memory})
+      try {
+        beginReport({fileInfo: 'part.stp'})
+        report.progress('Preparing file download...')
+        memory.usedJSHeapSize = END_BYTES
+        report.end()
+        const lines = reportLines()
+        const totalIndex = lines.findIndex((line) => line.startsWith('Total: '))
+        expect(lines[totalIndex]).toMatch(/^Total: \d+\.\d{3}s$/)
+        expect(lines[totalIndex + 1]).toBe('JS Heap: 74.132 → 277.202 MiB')
+        expect(useStore.getState().loadReportHeap).toEqual({startBytes: START_BYTES, endBytes: END_BYTES})
+      } finally {
+        delete performance.memory
+      }
+    })
+
+    it('writes no JS Heap line where the browser has no heap to sample', () => {
+      beginReport({fileInfo: 'part.stp'})
+      report.progress('Preparing file download...')
+      report.end()
+      expect(reportLines().some((line) => line.startsWith('JS Heap'))).toBe(false)
+      expect(useStore.getState().loadReportHeap).toBeNull()
+    })
+
+    it('clears the last load\'s heap bytes when the next begins', () => {
+      useStore.setState({loadReportHeap: {startBytes: 1, endBytes: 2}})
+      beginReport({fileInfo: 'b.ifc'})
+      expect(useStore.getState().loadReportHeap).toBeNull()
+    })
+
+    // #2550: the model's size, once it is framed (after the report's end).
+    it('adds a Bounds line after the load, replaces it on a second framing, and gives Sentry the magnitude', () => {
+      beginReport({fileInfo: 'part.stp'})
+      report.end()
+      report.bounds({min: {x: 0, y: 0, z: 0}, max: {x: 0.12, y: 0.021, z: 0.086}}, {unit: 'm'})
+      expect(reportLines().filter((line) => line.startsWith('Bounds:'))).toEqual(['Bounds: 0.120 × 0.086 × 0.021 m'])
+      report.bounds({min: {x: -1, y: 0, z: -2}, max: {x: 40.3, y: 9.6, z: 10}}, {unit: 'm'})
+      expect(reportLines().filter((line) => line.startsWith('Bounds:'))).toEqual(['Bounds: 41.3 × 12.0 × 9.6 m'])
+      const sentryLines = report.sentryReport().split('\n')
+      expect(sentryLines.filter((line) => line.startsWith('Bounds:'))).toEqual(['Bounds: largest side 1e1 to 1e2 m'])
+      // Not echoed: console lines reach Sentry as breadcrumbs.
+      expect(consoleInfoSpy.mock.calls.flat().join('\n')).not.toContain('41.3')
+    })
+
+    it('writes no Bounds line for an empty box', () => {
+      beginReport({fileInfo: 'empty.ifc'})
+      report.end()
+      report.bounds({min: {x: Infinity, y: Infinity, z: Infinity}, max: {x: -Infinity, y: -Infinity, z: -Infinity}})
+      report.bounds(undefined)
+      expect(reportLines().some((line) => line.startsWith('Bounds:'))).toBe(false)
+    })
+
     it('line appends a line of its own', () => {
       beginReport({fileInfo: 'model.ply'})
       report.line('Renderer: WEBGL_multi_draw unsupported')
@@ -399,24 +462,62 @@ describe('loadProgress', () => {
       expect(reporterOfB.ended).toBe(true)
     })
 
-    it('summarizes captured console warnings/errors after the Total line', () => {
+    it('counts warnings and errors after the Total line, then lists each message', () => {
       const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
       beginReport({fileInfo: 'index.ifc'})
       report.progress({phase: 'geometry', completed: 1, total: 10, elapsedMs: 50})
-      // Engine-style errors during the load — captured via the console tee.
+      // Engine-style diagnostics during the load — captured via the console
+      // tee, each at the level it was logged at (#2550).
       console.error('CDT Exception (hemisphere: 0)')
       console.error('CDT Exception (hemisphere: 0)')
+      console.warn('No basis found for brep!')
       report.end()
 
       const lines = reportLines()
       const totalIndex = lines.findIndex((line) => /^Total: /.test(line))
-      const diagIndex = lines.findIndex((line) => /^Warnings & errors \(/.test(line))
+      const diagIndex = lines.indexOf('Warnings: 1 · Errors: 2')
       expect(totalIndex).toBeGreaterThanOrEqual(0)
       expect(diagIndex).toBeGreaterThan(totalIndex)
-      // One line only: counts + the message. A single distinct message drops
-      // the "N distinct" note.
-      expect(lines[diagIndex]).toBe('Warnings & errors (2): CDT Exception (hemisphere: 0) (×2)')
+      // Under it, most frequent first, each with its count and level.
+      expect(lines.slice(diagIndex + 1, diagIndex + 3)).toEqual([
+        '  2× error: CDT Exception (hemisphere: 0)',
+        '  1× warning: No basis found for brep!',
+      ])
       consoleErrorSpy.mockRestore()
+      consoleWarnSpy.mockRestore()
+    })
+
+    it('counts a worker\'s forwarded lines by their own level', () => {
+      beginReport({fileInfo: 'part.stp'})
+      report.engineLog({lines: [
+        {level: 'warning', text: 'AXIS2_PLACEMENT_3D produced a non-finite transform', count: 2},
+        {level: 'error', text: 'Error processing representation', count: 1},
+      ]})
+      report.end()
+      const lines = reportLines()
+      expect(lines).toContain('Warnings: 2 · Errors: 1')
+      expect(lines).toContain('  2× warning: AXIS2_PLACEMENT_3D produced a non-finite transform')
+      expect(lines).toContain('  1× error: Error processing representation')
+    })
+
+    it('lists the same text logged at both levels once per level', () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      beginReport({fileInfo: 'index.ifc'})
+      console.warn('same')
+      console.error('same')
+      report.end()
+      expect(reportLines()).toEqual(expect.arrayContaining(
+        ['Warnings: 1 · Errors: 1', '  1× error: same', '  1× warning: same']))
+      consoleErrorSpy.mockRestore()
+      consoleWarnSpy.mockRestore()
+    })
+
+    it('writes no warnings line for a load that logged none', () => {
+      beginReport({fileInfo: 'index.ifc'})
+      report.end()
+      expect(reportLines().some((line) => line.startsWith('Warnings:'))).toBe(false)
     })
 
     // Share#2107: an Error logged during the load whose text names the user's
@@ -427,13 +528,15 @@ describe('loadProgress', () => {
       console.error(withSentrySafeMessage(new Error('Error writing to Tower-of-Secrets.ifc'),
         'Error from worker [condition=write-failed]: (details withheld)'))
       report.end()
-      const line = reportLines().find((l) => /^Warnings & errors/.test(l))
-      expect(line).toBe('Warnings & errors (1): Error from worker [condition=write-failed]: (details withheld)')
+      const lines = reportLines()
+      expect(lines).toContain('Warnings: 0 · Errors: 1')
+      expect(lines).toContain('  1× error: Error from worker [condition=write-failed]: (details withheld)')
+      expect(lines.join('\n')).not.toContain('Tower-of-Secrets')
       expect(consoleErrorSpy.mock.calls[0][0].message).toContain('Tower-of-Secrets')
       consoleErrorSpy.mockRestore()
     })
 
-    it('collapses many distinct warnings into that one line', () => {
+    it('lists only the most frequent distinct messages, and says how many more there were', () => {
       const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
       beginReport({fileInfo: 'Arty_Z7_PCB.stp'})
       // Per-entity engine diagnostics: textually distinct, so dedup can't
@@ -442,31 +545,34 @@ describe('loadProgress', () => {
       for (let i = 0; i < distinctCount; i++) {
         console.warn(`Error processing representation #${i}`)
       }
-      // ...plus one repeated message, which wins the "most common" sample.
+      // ...plus one repeated message, which is listed first.
       console.warn('No basis found for brep!')
       console.warn('No basis found for brep!')
       report.end()
 
       const lines = reportLines()
-      const diagLines = lines.filter((line) => /^Warnings & errors/.test(line))
-      expect(diagLines).toHaveLength(1)
-      expect(diagLines[0]).toBe('Warnings & errors (202, 201 distinct): No basis found for brep! (×2)')
-      // Nothing else from the diagnostics leaks into the report.
-      expect(lines.some((line) => /Error processing representation/.test(line))).toBe(false)
+      const diagIndex = lines.indexOf('Warnings: 202 · Errors: 0')
+      expect(diagIndex).toBeGreaterThan(0)
+      const listed = lines.slice(diagIndex + 1).filter((line) => line.startsWith('  '))
+      // 25 messages, then the count of the rest.
+      const listedAndMore = 26
+      expect(listed).toHaveLength(listedAndMore)
+      expect(listed[0]).toBe('  2× warning: No basis found for brep!')
+      expect(listed[25]).toBe('  +176 more distinct messages, all in the browser console')
       consoleWarnSpy.mockRestore()
     })
 
-    it('truncates a long sample message', () => {
+    it('lists a long message whole, and cuts it in Sentry\'s copy only', () => {
       const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
       const overlongChars = 200
-      const readableLineChars = 120
       beginReport({fileInfo: 'index.ifc'})
-      console.warn(`long ${'x'.repeat(overlongChars)}`)
+      const message = `long ${'x'.repeat(overlongChars)}`
+      console.warn(message)
       report.end()
 
-      const diagLine = reportLines().find((line) => /^Warnings & errors/.test(line))
-      expect(diagLine).toMatch(/^Warnings & errors \(1\): long x+…$/)
-      expect(diagLine.length).toBeLessThan(readableLineChars)
+      expect(reportLines()).toContain(`  1× warning: ${message}`)
+      expect(report.sentryReport()).toMatch(/^ {2}1× warning: long x+…$/m)
+      expect(report.sentryReport()).not.toContain(message)
       consoleWarnSpy.mockRestore()
     })
 
@@ -723,7 +829,7 @@ describe('loadProgress', () => {
         beginReport({fileInfo: 'Momentum.ifc'})
         report.modelInfo({fileName: 'Momentum.ifc', schema: 'IFC', artifactByteLength: GLB_BYTES})
         expect(reportLines()).toContain('Model: Momentum.ifc — IFC (source size not recorded)')
-        expect(reportLines()).toContain('Source: cached GLB 1.3 MB')
+        expect(reportLines()).toContain('Source: browser cache, GLB 1.3 MB')
         report.end()
         expect(report.completedStats().fileSize).toBeUndefined()
         expect(report.completedStats().artifactSize).toBe(GLB_BYTES)
@@ -731,32 +837,43 @@ describe('loadProgress', () => {
 
       // #2508: the cached GLB is named on the Source line, which the loader
       // wrote before the hit was known: the same line is rewritten, never a
-      // second Source line beside it.
+      // second Source line beside it. #2550: with the date the GLB was saved.
+      // Fixture dates, 2026-12-01 and 2026-11-01 09:30 UTC.
+      const SAVED_AT = Date.parse('2026-12-01T09:30:00Z')
+      const SOURCE_SAVED_AT = Date.parse('2026-11-01T09:30:00Z')
       it.each([
-        [SOURCE_KIND_GITHUB, true, 'Source: cache HIT (GitHub content unchanged)',
-          'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
-        [SOURCE_KIND_GITHUB, false, 'Source: network download (GitHub), cached in this browser',
-          'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
-        [SOURCE_KIND_UPLOAD, false, 'Source: this browser\'s storage (uploaded file)',
-          'Source: cached GLB 1.3 MB (uploaded file)'],
-      ])('rewrites the %s Source line (cache hit %s) with the cached GLB', (kind, isCacheHit, before, after) => {
+        [SOURCE_KIND_GITHUB, true,
+          `Source: browser cache; downloaded ${formatCacheDate(SOURCE_SAVED_AT)} (GitHub, content unchanged)`,
+          `Source: browser cache, GLB 1.3 MB; saved ${formatCacheDate(SAVED_AT)} (GitHub content unchanged)`,
+          'Source: browser cache, GLB 1.3 MB (GitHub content unchanged)'],
+        [SOURCE_KIND_GITHUB, false, 'Source: network download (GitHub); cached in this browser',
+          `Source: browser cache, GLB 1.3 MB; saved ${formatCacheDate(SAVED_AT)} (GitHub content unchanged)`,
+          'Source: browser cache, GLB 1.3 MB (GitHub content unchanged)'],
+        [SOURCE_KIND_UPLOAD, false,
+          `Source: browser cache; saved ${formatCacheDate(SOURCE_SAVED_AT)} (uploaded file)`,
+          `Source: browser cache, GLB 1.3 MB; saved ${formatCacheDate(SAVED_AT)} (uploaded file)`,
+          'Source: browser cache, GLB 1.3 MB (uploaded file)'],
+      ])('rewrites the %s Source line (cache hit %s) with the cached GLB', (kind, isCacheHit, before, after, sentry) => {
         beginReport({fileInfo: 'Momentum.ifc'})
-        report.source({kind, isCacheHit})
+        report.source({kind, isCacheHit, cachedAt: SOURCE_SAVED_AT})
         expect(reportLines()).toContain(before)
         report.progress('Hashing model...')
-        report.modelInfo({fileName: 'Momentum.ifc', schema: 'IFC', byteLength: SOURCE_BYTES, artifactByteLength: GLB_BYTES})
+        report.modelInfo({
+          fileName: 'Momentum.ifc', schema: 'IFC', byteLength: SOURCE_BYTES,
+          artifactByteLength: GLB_BYTES, artifactSavedAt: SAVED_AT,
+        })
         const sources = reportLines().filter((line) => line.startsWith('Source:'))
         expect(sources).toEqual([after])
         report.end()
-        // Sentry's copy follows the shown line: it names no file.
+        // Sentry's copy follows the shown line, less the date: it names no file.
         const sentryLines = report.captureContext().contexts.load.report.split('\n')
-        expect(sentryLines.filter((line) => line.startsWith('Source:'))).toEqual([after])
+        expect(sentryLines.filter((line) => line.startsWith('Source:'))).toEqual([sentry])
       })
 
       it('adds a Source line on a hit for a kind that wrote none', () => {
         beginReport({fileInfo: 'index.ifc'})
         report.modelInfo({fileName: 'index.ifc', schema: 'IFC', byteLength: SOURCE_BYTES, artifactByteLength: GLB_BYTES})
-        expect(reportLines().filter((line) => line.startsWith('Source:'))).toEqual(['Source: cached GLB 1.3 MB'])
+        expect(reportLines().filter((line) => line.startsWith('Source:'))).toEqual(['Source: browser cache, GLB 1.3 MB'])
         report.end()
       })
 
@@ -765,7 +882,7 @@ describe('loadProgress', () => {
         report.source({kind: SOURCE_KIND_GITHUB, isCacheHit: true})
         report.modelInfo({fileName: 'a.ifc', schema: 'IFC', byteLength: SOURCE_BYTES})
         expect(reportLines().filter((line) => line.startsWith('Source:')))
-          .toEqual(['Source: cache HIT (GitHub content unchanged)'])
+          .toEqual(['Source: browser cache (GitHub, content unchanged)'])
         report.end()
       })
 
@@ -2111,7 +2228,7 @@ describe('loadProgress', () => {
         expect(reportOfB.warningCount).toBe(1)
         expect(reportOfA.warningCount).toBe(0)
         reportOfB.end()
-        expect(reportOfB.sink.lines()).toContain('Warnings & errors (1): No basis found for brep!')
+        expect(reportOfB.sink.lines()).toContain('  1× warning: No basis found for brep!')
         // The last holder's end puts the true console back.
         expect(console.warn).toBe(consoleWarnBefore)
         expect(consoleTeeHolder()).toBe(null)
@@ -2261,18 +2378,40 @@ describe('loadProgress', () => {
 
 describe('sourceLine', () => {
   const GLB_BYTES = 1_394_746
+  const SAVED_AT = Date.parse('2026-12-08T15:04:00Z')
+  // A fixed rendering, so the strings below don't depend on the locale.
+  const formatDate = (ms) => `<${ms}>`
   it.each([
-    // [origin, expected]
-    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true}, 'Source: cache HIT (GitHub content unchanged)'],
-    [{kind: SOURCE_KIND_GITHUB, isCacheHit: false}, 'Source: network download (GitHub), cached in this browser'],
+    // [origin, expected]: every kind the line has (#2508, #2550). A Drive
+    // file is an upload; a hosted sample and a web link are `other`.
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true, cachedAt: SAVED_AT},
+      `Source: browser cache; downloaded <${SAVED_AT}> (GitHub, content unchanged)`],
+    // A copy saved where no date was read (none passed): the line without it.
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true}, 'Source: browser cache (GitHub, content unchanged)'],
+    // This load downloaded the file and kept it: no date, it is now.
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: false, cachedAt: SAVED_AT},
+      'Source: network download (GitHub); cached in this browser'],
+    [{kind: SOURCE_KIND_GITHUB, isCacheHit: true, cachedGlbBytes: GLB_BYTES, cachedAt: SAVED_AT},
+      `Source: browser cache, GLB 1.3 MB; saved <${SAVED_AT}> (GitHub content unchanged)`],
     [{kind: SOURCE_KIND_GITHUB, isCacheHit: true, cachedGlbBytes: GLB_BYTES},
-      'Source: cached GLB 1.3 MB (GitHub content unchanged)'],
-    [{kind: SOURCE_KIND_UPLOAD}, 'Source: this browser\'s storage (uploaded file)'],
-    [{kind: SOURCE_KIND_UPLOAD, cachedGlbBytes: GLB_BYTES}, 'Source: cached GLB 1.3 MB (uploaded file)'],
-    [{kind: SOURCE_KIND_OTHER, cachedGlbBytes: GLB_BYTES}, 'Source: cached GLB 1.3 MB'],
+      'Source: browser cache, GLB 1.3 MB (GitHub content unchanged)'],
+    [{kind: SOURCE_KIND_UPLOAD, cachedAt: SAVED_AT}, `Source: browser cache; saved <${SAVED_AT}> (uploaded file)`],
+    [{kind: SOURCE_KIND_UPLOAD}, 'Source: browser cache (uploaded file)'],
+    [{kind: SOURCE_KIND_UPLOAD, cachedGlbBytes: GLB_BYTES, cachedAt: SAVED_AT},
+      `Source: browser cache, GLB 1.3 MB; saved <${SAVED_AT}> (uploaded file)`],
+    [{kind: SOURCE_KIND_OTHER, cachedGlbBytes: GLB_BYTES, cachedAt: SAVED_AT},
+      `Source: browser cache, GLB 1.3 MB; saved <${SAVED_AT}>`],
+    [{kind: SOURCE_KIND_OTHER, cachedGlbBytes: GLB_BYTES}, 'Source: browser cache, GLB 1.3 MB'],
     [{kind: SOURCE_KIND_OTHER}, null],
   ])('%j reads %j', (origin, expected) => {
-    expect(sourceLine(origin)).toBe(expected)
+    expect(sourceLine(origin, formatDate)).toBe(expected)
+  })
+
+  it('prints the date in the reader\'s locale, to the minute', () => {
+    const expected = new Intl.DateTimeFormat(undefined, {dateStyle: 'short', timeStyle: 'short'})
+      .format(new Date(SAVED_AT))
+    expect(formatCacheDate(SAVED_AT)).toBe(expected)
+    expect(sourceLine({kind: SOURCE_KIND_UPLOAD, cachedAt: SAVED_AT})).toContain(`saved ${expected} `)
   })
 
   it('never names the browser storage API', () => {
@@ -2283,5 +2422,53 @@ describe('sourceLine', () => {
         }
       }
     }
+  })
+})
+
+
+describe('the Total and JS Heap lines', () => {
+  /* eslint-disable no-magic-numbers */
+  // The owner's report's figures (#2550).
+  it('takes the heap off conway\'s Total line and leaves the rest', () => {
+    expect(totalWithoutHeap('Total: 16.617s, 74.132425 → 277.201571 MB heap')).toBe('Total: 16.617s')
+    expect(totalWithoutHeap('Total: 16.617s')).toBe('Total: 16.617s')
+  })
+
+  it('prints the heap in MiB to three decimals', () => {
+    expect(heapLine(74.132425, 277.201571)).toBe('JS Heap: 74.132 → 277.202 MiB')
+  })
+
+  it('gives back a heap sample\'s exact bytes', () => {
+    // performance.memory reports whole bytes; a sample is bytes / 2^20.
+    const bytes = 290_666_915
+    expect(mibToBytes(bytes / (1024 * 1024))).toBe(bytes)
+  })
+})
+
+
+describe('boundsLines', () => {
+  it.each([
+    // Width × depth × height: x, z, y, y being up. Three significant digits
+    // on the largest side, the same decimals on every side.
+    [{min: {x: 0, y: 0, z: 0}, max: {x: 0.12, y: 0.021, z: 0.086}}, 'm', 'Bounds: 0.120 × 0.086 × 0.021 m'],
+    [{min: {x: -20, y: 0, z: -5}, max: {x: 21.3, y: 9.6, z: 7}}, 'm', 'Bounds: 41.3 × 12.0 × 9.6 m'],
+    [{min: {x: 0, y: 0, z: 0}, max: {x: 1234.5, y: 20, z: 300}}, 'm', 'Bounds: 1235 × 300 × 20 m'],
+    // A format whose numbers have no unit.
+    [{min: {x: 0, y: 0, z: 0}, max: {x: 2, y: 1, z: 1}}, undefined, 'Bounds: 2.00 × 1.00 × 1.00 model units'],
+  ])('%j in %s reads %j', (box, unit, expected) => {
+    expect(boundsLines(box, unit).line).toBe(expected)
+  })
+
+  it('gives Sentry the largest side\'s power of ten, not the size', () => {
+    expect(boundsLines({min: {x: 0, y: 0, z: 0}, max: {x: 0.12, y: 0.021, z: 0.086}}, 'm').sentryLine)
+      .toBe('Bounds: largest side 1e-1 to 1e0 m')
+    expect(boundsLines({min: {x: 0, y: 0, z: 0}, max: {x: 0, y: 0, z: 0}}, 'm').sentryLine)
+      .toBe('Bounds: empty m')
+  })
+
+  it('is null for no box, an empty one, or a non-finite one', () => {
+    expect(boundsLines(undefined, 'm')).toBeNull()
+    expect(boundsLines({min: {x: 0, y: 0, z: 0}, max: {x: NaN, y: 1, z: 1}}, 'm')).toBeNull()
+    expect(boundsLines({min: {x: 1, y: 1, z: 1}, max: {x: 0, y: 0, z: 0}}, 'm')).toBeNull()
   })
 })

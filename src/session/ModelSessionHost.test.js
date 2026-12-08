@@ -114,21 +114,23 @@ describe('session/ModelSessionHost', () => {
     })
 
     it('does not count a session at rest or dormant, and counts it again when a return builds its scene', async () => {
-      engineHost.setLimitsOverride({maxScenes: 2})
+      engineHost.setLimitsOverride({maxScenes: 3})
       const a = openReady('A', {glbArtifact: {bytes: 1}})
       const b = openReady('B')
+      // A third model: A is no longer the one kept for a swap back, so it rests.
+      const c = openReady('C')
       await flushMicrotasks()
       expect(a.loadState).toBe(LoadState.CACHED)
-      const c = openReady('C')
+      const d = openReady('D')
       expect(a.isClosed, 'no scene to count').toBe(false)
       expect(b.loadState, 'none to drop either').toBe(LoadState.READY)
-      expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(2)
+      expect(host.snapshot().filter((row) => row.hasScene)).toHaveLength(3)
       // Back to A: its run builds a scene again, so B, the oldest kept, goes
       // dormant.
       expect(host.open('A') === a).toBe(true)
       expect(b.loadState).toBe(LoadState.DORMANT)
-      expect(c.loadState).toBe(LoadState.READY)
-      expect(host.held.size, 'every session still held').toBe(3)
+      expect([c.loadState, d.loadState]).toEqual([LoadState.READY, LoadState.READY])
+      expect(host.held.size, 'every session still held').toBe(4)
     })
 
     it('within a tier, drops the least recently on screen', () => {
@@ -292,44 +294,94 @@ describe('session/ModelSessionHost', () => {
       expect(c.isClosed, 'loaded: it finishes in the background').toBe(false)
     })
 
+    // Share#2451: comparing two models back and forth. The one left just
+    // before stays live, so each return is a resume, not a GLB cache-hit
+    // reload. Red without `isKeptForSwap` in `scheduleRest_`: A rests at the
+    // first switch and comes back as a RELOAD.
+    it('keeps the model left just before live, so swapping back and forth resumes each way', async () => {
+      const a = openReady('A', {glbArtifact: {bytes: 1}})
+      const b = openReady('B', {glbArtifact: {bytes: 1}})
+      for (const [shown, left] of [[b, a], [a, b], [b, a]]) {
+        await flushMicrotasks()
+        expect(left.loadState, `${left.modelKey} kept for the swap back`).toBe(LoadState.READY)
+        expect(left.root.children, 'its scene kept').toHaveLength(1)
+        expect(host.isKeptForSwap(left)).toBe(true)
+        expect(host.open(left.modelKey) === left).toBe(true)
+        expect(left.takeReturn()).toBe(ReturnKind.RESUME)
+        expect(host.isKeptForSwap(shown), `${shown.modelKey} is now the one kept`).toBe(true)
+      }
+    })
+
+    // Red without the rest asked again in `activate_`: A stays live behind
+    // B and C, a scene the user is not swapping back to.
+    it('lets the model kept for a swap rest once a third model comes to the front', async () => {
+      const a = openReady('A', {glbArtifact: {bytes: 1}})
+      const b = openReady('B', {glbArtifact: {bytes: 1}})
+      await flushMicrotasks()
+      expect(a.loadState, 'kept while B is on screen').toBe(LoadState.READY)
+      openReady('C')
+      await flushMicrotasks()
+      expect(a.loadState).toBe(LoadState.CACHED)
+      expect(a.root.children).toHaveLength(0)
+      expect(b.loadState, 'B is the one kept now').toBe(LoadState.READY)
+      expect(host.isKeptForSwap(b)).toBe(true)
+      expect(host.isKeptForSwap(a)).toBe(false)
+    })
+
+    // The kill switch and prod rollback (FeatureFlags.js): every left model
+    // rests, as slice 3b's did. Red if `isKeptForSwap` ignores the flag.
+    it('with disableSwapKeep the model left just before rests too', async () => {
+      setSearch('?feature=workspace,disableSwapKeep')
+      const a = openReady('A', {glbArtifact: {bytes: 1}})
+      openReady('B')
+      await flushMicrotasks()
+      expect(host.isKeptForSwap(a)).toBe(false)
+      expect(a.loadState).toBe(LoadState.CACHED)
+      expect(host.open('A') === a).toBe(true)
+      expect(a.takeReturn()).toBe(ReturnKind.RELOAD)
+    })
+
     it('rests only once the model on screen is up and the page is idle', async () => {
       const idle = []
       host.whenIdle = (fn) => idle.push(fn)
       const {session: a, job} = await openLoading('A')
-      const b = host.open('B', {path: '/share/v/p/B.ifc'})
-      const jobOfB = b.beginLoad({isAbortable: true})
+      // B is the model kept for a swap back; C, the third, is what lets A rest.
+      openReady('B')
+      const c = host.open('C', {path: '/share/v/p/C.ifc'})
+      const jobOfC = c.beginLoad({isAbortable: true})
       job.markLoaded()
       job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false})
       await flushMicrotasks()
-      expect(a.loadState, 'not while B loads').toBe(LoadState.LOADING)
+      expect(a.loadState, 'not while C loads').toBe(LoadState.LOADING)
       expect(idle, 'not even asked for an idle slot').toHaveLength(0)
-      jobOfB.set({isModelReady: true})
-      jobOfB.markReady()
+      jobOfC.set({isModelReady: true})
+      jobOfC.markReady()
       await flushMicrotasks()
-      expect(a.loadState, 'B up, the page not idle yet').toBe(LoadState.LOADING)
+      expect(a.loadState, 'C up, the page not idle yet').toBe(LoadState.LOADING)
       expect(idle).toHaveLength(1)
       idle.shift()()
       expect(a.loadState).toBe(LoadState.CACHED)
     })
 
-    // Left already able to rest, it asks for its slot from inside `leave`,
-    // before B is active. Red without the second ask when idle: A rests
-    // while B still loads.
-    it('a model left already able to rest waits for the next model\'s load too', async () => {
+    // Already able to rest when a third model comes to the front, it asks
+    // for its slot from inside `activate_`, before that model has loaded.
+    // Red without the second ask when idle: A rests while C still loads.
+    it('a model already able to rest waits for the next model\'s load too', async () => {
       const idle = []
       host.whenIdle = (fn) => idle.push(fn)
       const {session: a, job} = await openLoading('A')
       job.markLoaded()
       job.set({glbArtifact: {bytes: 1}, isCacheWriteInFlight: false, isModelReady: true})
       job.markReady()
-      const b = host.open('B', {path: '/share/v/p/B.ifc'})
-      const jobOfB = b.beginLoad({isAbortable: true})
+      openReady('B')
+      const c = host.open('C', {path: '/share/v/p/C.ifc'})
+      const jobOfC = c.beginLoad({isAbortable: true})
       while (idle.length > 0) {
         idle.shift()()
       }
-      expect(a.loadState, 'not while B loads').toBe(LoadState.READY)
-      jobOfB.set({isModelReady: true})
-      jobOfB.markReady()
+      expect(a.loadState, 'not while C loads').toBe(LoadState.READY)
+      jobOfC.set({isModelReady: true})
+      jobOfC.markReady()
       expect(idle).toHaveLength(1)
       idle.shift()()
       expect(a.loadState).toBe(LoadState.CACHED)
@@ -354,6 +406,8 @@ describe('session/ModelSessionHost', () => {
       const {session: a, job, lease} = await openLoading('A')
       job.set({selectedElements: ['7'], displayOverrides: {model: {scope: {kind: 'model'}, appearance: {shading: 'wireframe'}}}})
       openReady('B')
+      // A third model, so A is not the one kept for a swap back.
+      openReady('C')
       // The view's finish, parked as its session left (LoadJob#whenShown).
       const finish = job.whenShown()
       // The loader hands the model over and schedules its writer.

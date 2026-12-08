@@ -23,6 +23,14 @@ export interface WorkspaceModelRef {
   label: string
   /** In-app navigate path, e.g. /share/v/gh/owner/repo/main/file.ifc */
   path: string
+  /**
+   * Archived in the new shell's Sessions drawer (`?feature=shell2`,
+   * design/new/interface-shell.md "Follow-up W", #2547): hidden there until
+   * its group shows archived rows or a search finds it. Stored only while
+   * true; a ref written before it existed has none and reads as not
+   * archived (normalizeContents). The old shell's ProjectsDrawer ignores it.
+   */
+  archived?: boolean
 }
 
 
@@ -101,7 +109,7 @@ function normalizeContents(contents: WorkspaceContents): WorkspaceContents {
         return []
       }
       seen.add(path)
-      return [path === model.path ? model : {...model, path}]
+      return [readArchived(path === model.path ? model : {...model, path})]
     })
   const projects = contents.projects.map(
     (p) => ({...p, models: dedupWithin(p.models, new Set<string>())}))
@@ -109,6 +117,28 @@ function normalizeContents(contents: WorkspaceContents): WorkspaceContents {
   // the same rule `addUngroupedModel` applies when recording.
   const filed = new Set(projects.flatMap((p) => p.models.map((m) => m.path)))
   return {projects, ungrouped: dedupWithin(contents.ungrouped, filed)}
+}
+
+
+/**
+ * The archived flag's migration (Follow-up W, #2547): no version bump,
+ * since a mismatch drops the whole store (loadWorkspaceContents). A ref
+ * without the field, or with anything but `true`, reads as not archived,
+ * and loses the field, so one shape holds in memory.
+ *
+ * @param model A stored model ref
+ * @return The ref with `archived` only when it is true
+ */
+function readArchived(model: WorkspaceModelRef): WorkspaceModelRef {
+  if (model.archived === true) {
+    return model
+  }
+  if (!Object.prototype.hasOwnProperty.call(model, 'archived')) {
+    return model
+  }
+  const rest = {...model}
+  delete rest.archived
+  return rest
 }
 
 
@@ -248,6 +278,51 @@ export function saveWorkspaceUiState(uiState: WorkspaceUiState): void {
     localStorage.setItem(WORKSPACE_UI_KEY, JSON.stringify(uiState))
   } catch {
     // localStorage may be full or unavailable
+  }
+}
+
+
+/**
+ * A model's saved edit log (create-300 L3, #1918;
+ * design/new/model-edit.md §6f) is one item per model under this prefix,
+ * holding the JSONL text `session/edit/editLogFile.js` writes and reads.
+ * This module only stores the text; that one validates it.
+ *
+ * The key ends in the model's identity (`routes/modelIdentity.ts`), which
+ * for a private model is its URL: it stays on the device, and is never sent
+ * to analytics or Sentry.
+ */
+const EDIT_LOG_KEY_PREFIX = 'bldrs:edit-log:v1|'
+
+
+/**
+ * @param modelKey The model's identity (routes/modelIdentity.ts)
+ * @return The saved text, or null when there is none or storage is unavailable
+ */
+export function loadEditLogText(modelKey: string): string | null {
+  try {
+    return localStorage.getItem(EDIT_LOG_KEY_PREFIX + modelKey)
+  } catch {
+    return null
+  }
+}
+
+
+/**
+ * @param modelKey The model's identity (routes/modelIdentity.ts)
+ * @param text The log's text, or null to forget the model's log
+ * @return Whether it was stored: false when storage is full or unavailable
+ */
+export function saveEditLogText(modelKey: string, text: string | null): boolean {
+  try {
+    if (text === null) {
+      localStorage.removeItem(EDIT_LOG_KEY_PREFIX + modelKey)
+    } else {
+      localStorage.setItem(EDIT_LOG_KEY_PREFIX + modelKey, text)
+    }
+    return true
+  } catch {
+    return false
   }
 }
 

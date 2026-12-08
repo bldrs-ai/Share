@@ -3,6 +3,7 @@ import {isLocalOnlyPath} from '../routes/localOnly'
 import {pageSearch} from '../routes/pageQuery'
 import {disablePageReloadApprovalCheck} from '../utils/event'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
+import {noteInAppModelOpen} from './modelOpenSignal'
 
 
 /**
@@ -205,6 +206,7 @@ export function navigateToModel(target, navigate) {
   // In tests, prefer SPA navigate to keep assertions stable
   if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test') {
     if (typeof navigate === 'function') {
+      noteInAppModelOpen(path)
       navigate(path)
       return
     }
@@ -218,6 +220,10 @@ export function navigateToModel(target, navigate) {
   // URL, so an in-app open there would run as the kill switch's page-load
   // path (no abort, no store reset) without the page load (codex on #2222).
   if (typeof navigate === 'function' && isSpaModelNavOn() && !namesKillSwitch(path)) {
+    // Before navigating, so a listener sees the model still on screen. Only
+    // here and not on the page-load path below: that page is gone before a
+    // listener could act on it (app/modelOpenSignal.js).
+    noteInAppModelOpen(path)
     navigate(path)
     return
   }
@@ -288,6 +294,13 @@ export function navigateToInMemoryModel(path, navigate) {
 /**
  * Helper for calling navigate that will remove a named parameter from search.
  *
+ * A no-op when the query has no such parameter. SearchBar calls this on every
+ * mount and query change, and with nothing to remove the navigation only
+ * re-serialized the query: `URLSearchParams#toString` writes the comma in
+ * `?feature=workspace,disableSwapKeep` as `%2C`, so the URL changed, and the
+ * extra navigation closed the TopBar's search the moment it opened while an
+ * element was selected (Share#2451, whose E2E opens it under two flags).
+ *
  * @param {Function} navigate
  * @param {string} path
  * @param {string} paramName
@@ -297,6 +310,9 @@ export function navWithSearchParamRemoved(navigate, path, paramName) {
     throw new Error(`Must provide a non-empty string param name.  Got "${paramName}"`)
   }
   const sp = new URLSearchParams(location.search)
+  if (!sp.has(paramName)) {
+    return
+  }
   sp.delete(paramName)
   navWith(navigate, path, {
     search: `?${sp.toString()}`,

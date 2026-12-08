@@ -22,6 +22,7 @@ import ShellIconButton from './ShellIconButton'
 import ChatPanelBody, {ChatTokens} from './ChatPanelBody'
 import ChatHeaderActions from './chatHeaderActions'
 import {useChatHost} from './chatHost'
+import {useLeftColumn} from './LeftPanelHost'
 import {appsMode, appsOverlayWidth} from './appsState'
 import {
   CHAT_BACKING_FRAME,
@@ -32,7 +33,7 @@ import {
   chatFrameView,
   chatFullSceneRight,
 } from './chatState'
-import {PANELS, isPanelOn} from './panels'
+import {isRightStackPanelOn} from './panels'
 import {
   BAR_INSET,
   CHAT_FULL_SCENE_MIN_WIDTH,
@@ -340,13 +341,16 @@ function DesktopChat() {
   const {isHovered, hasFocus, isDragging} = useFrameAttention(paper)
   const panelMargin = Number.parseFloat(theme.spacing(1))
   const stackRight = useStore((state) => chatFullSceneRight({
-    shown: state.openPanels.filter((id) => isPanelOn(state, id) && !PANELS[id].isPhoneOnly),
+    shown: state.openPanels.filter((id) => isRightStackPanelOn(state, id)),
     pinned: state.pinnedPanels,
     panelWidth: state.panelWidths[PANEL_COLUMN_RIGHT],
     panelMargin,
     appsWidth: appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)),
   }))
   const cardReserve = useViewCardReserve(paper, isFullScene, stackRight)
+  // A pinned tree above (Follow-up X, #2552; LeftPanelHost.jsx): pinned or
+  // floating, the chat starts under it; in full scene, right of it.
+  const leftColumn = useLeftColumn()
   // Framed (chatFrameView) is pinned and not in full scene.
   const isOverScrollbar = useScrollbarReach(paper, isFullScene || !isPinned)
   const view = chatFrameView({
@@ -390,7 +394,7 @@ function DesktopChat() {
     placement = {top: bars.top, bottom: bars.bottom, left: 0, right: 0}
   } else if (isPinned) {
     placement = {
-      top: bars.top, left: 0, width,
+      top: bars.top + leftColumn.chatTop, left: 0, width,
       ...(isMinimized ? {} : {bottom: bars.bottom}),
       borderRight: edge, borderBottom: edge, borderRadius: `0 0 ${radius} 0`,
       overflow: 'hidden',
@@ -399,8 +403,8 @@ function DesktopChat() {
     placement = {
       left: BAR_INSET, bottom: bars.bottom + BAR_INSET, width,
       // Full height between the bars by default (#2501); minimized, its header.
-      height: isMinimized ? 'auto' : chatFloatHeight(bars),
-      maxHeight: chatFloatHeight(bars),
+      height: isMinimized ? 'auto' : chatFloatHeight(bars, leftColumn.chatTop),
+      maxHeight: chatFloatHeight(bars, leftColumn.chatTop),
       borderRadius: radius,
       // At full height a short chat sits by the composer, as a chat does,
       // and the space above it is the model's: a spacer before the list's
@@ -509,6 +513,7 @@ function DesktopChat() {
             // Across the scene, left of what is open on the right; past
             // the floor a panel overlaps it instead (CHAT_FULL_SCENE_MIN_WIDTH).
             mr: `${Math.max(stackRight, cardReserve)}px`,
+            ml: leftColumn.hasTree ? `${width}px` : 0,
             minWidth: CHAT_FULL_SCENE_MIN_WIDTH,
             px: `${BAR_INSET}px`,
           } : {}),

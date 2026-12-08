@@ -124,6 +124,43 @@ export function setPathMode(state, mode) {
 
 
 /**
+ * The pinned tree's panel id (Follow-up X, #2552): in ShellSlice's
+ * `openPanels` and `pinnedPanels` while the tree is pinned on a desktop,
+ * as Properties is while pinned. The panel registry (panels.jsx) draws it
+ * in the left column (LeftPanelHost.jsx), never in the right-hand stack or
+ * a phone's sheet. Here rather than in panels.jsx, which imports the
+ * dropdown for the tree's body.
+ */
+export const PANEL_TREE = 'tree'
+
+
+/**
+ * The dropdown's Pin, in tree mode on a desktop: the tree moves into the
+ * left column as a pinned panel and the dropdown closes. Open, then pin, as
+ * PropertiesButton#onPin does: pinPanel ignores a panel that isn't open,
+ * and both are synchronous store writes, so the host never draws it
+ * unpinned.
+ *
+ * @param {object} state Store state, for its setters
+ */
+export function pinTree(state) {
+  state.openPanel(PANEL_TREE)
+  state.pinPanel(PANEL_TREE)
+  setPathMode(state, null)
+}
+
+
+/**
+ * @param {object} state Store state
+ * @return {boolean} whether the tree is pinned (open and in the pinned
+ *   list; the left column draws it only on a desktop)
+ */
+export function isTreePinned(state) {
+  return state.openPanels.includes(PANEL_TREE) && state.pinnedPanels.includes(PANEL_TREE)
+}
+
+
+/**
  * The dropdown's scope: `{kind, key}`. `kind` is the crumb it hangs from;
  * `key` is the tree node (a treeRoot.js key) the tree starts at, null for
  * the model's root, and in the element's scope also the node the search's

@@ -482,6 +482,9 @@ export async function load(source, ctx = makeLoadContext()) {
   // the stamp. The bytes this load parses are the artifact's, so this is the
   // only source size a hit has.
   let cachedSourceBytes = null
+  // On a hit, when the artifact was saved: its OPFS file's lastModified, for
+  // the report's Source line (loadProgress.js#sourceLine, #2550).
+  let cachedArtifactSavedAt
   // Not for a hosted `.ifczip`: every handle the cache path keeps is the
   // source file, which here is the zip — `engine.spill` would back
   // conway's later reads of the IFC with it. It still opens, uncached. An
@@ -578,6 +581,7 @@ export async function load(source, ctx = makeLoadContext()) {
               file = glbFile
               cameFromGlbCache = true
               cachedSourceBytes = hit.sourceBytes
+              cachedArtifactSavedAt = glbFile.lastModified
             } else {
               glbInfo('reader: github cache MISS, will export after parse:', filePath)
             }
@@ -664,10 +668,16 @@ export async function load(source, ctx = makeLoadContext()) {
       // doesn't surface it — no line rather than a guess. A GLB cache hit
       // rewrites the line with the artifact's size once modelInfo reports
       // it (loadProgress.js#sourceLine; the words never name OPFS, #2508).
+      //
+      // `cachedAt` is when the copy read was saved: its OPFS file's
+      // lastModified, which the browser keeps for every entry, so entries
+      // written before #2550 have one too. Not a GitHub GLB hit's `file`,
+      // which is the artifact: its date reaches the line through modelInfo.
+      const cachedAt = cameFromGlbCache ? undefined : file?.lastModified
       if (isUploadedFile) {
-        report?.source({kind: SOURCE_KIND_UPLOAD})
+        report?.source({kind: SOURCE_KIND_UPLOAD, cachedAt})
       } else if (kindLabel === 'github') {
-        report?.source({kind: SOURCE_KIND_GITHUB, isCacheHit})
+        report?.source({kind: SOURCE_KIND_GITHUB, isCacheHit, cachedAt: isCacheHit ? cachedAt : undefined})
       }
 
       // Disk handle of the *source* (IFC/STEP), captured before any GLB
@@ -733,6 +743,7 @@ export async function load(source, ctx = makeLoadContext()) {
               file = glbFile
               cameFromGlbCache = true
               cachedSourceBytes = hit.sourceBytes
+              cachedArtifactSavedAt = glbFile.lastModified
               // Its own stage, so reading the artifact out of OPFS isn't
               // counted as hashing the source (Share#2101).
               onProgress('Reading model data...')
@@ -1009,6 +1020,7 @@ export async function load(source, ctx = makeLoadContext()) {
     // artifact's own size separately, as the cached GLB.
     byteLength: cameFromGlbCache ? (cachedSourceBytes ?? undefined) : sourceBytes,
     artifactByteLength: cameFromGlbCache ? sourceBytes : undefined,
+    artifactSavedAt: cameFromGlbCache ? cachedArtifactSavedAt : undefined,
   })
 
   // readModel throws on any falsy model (surfacing viewer.IFC.ifcLastError

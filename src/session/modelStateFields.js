@@ -36,6 +36,10 @@ export function ifcModelState() {
   return {
     isFirstMeshShown: false,
     loadReportLines: [],
+    // The JS Heap line's two samples in exact bytes, `{startBytes,
+    // endBytes}`, beside the lines that print them in MiB, for the load
+    // report card's bytes toggle (loadProgress.js#finishReport, #2550).
+    loadReportHeap: null,
     currentLoadLine: null,
     loadResult: null,
     isModelReady: false,

@@ -3,7 +3,7 @@ import {Group, Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {EARTH_FRAME_KEY, renderToEcefMatrix} from '../../model/earthFrame'
 import {geodeticToEcef} from '../../utils/wgs84'
 import {RenderPass} from 'postprocessing'
-import {canShowEarth, earthLayerFor, earthPassIndex} from './earthLayer'
+import {canShowEarth, earthLayerFor, earthPassIndex, guestTiles} from './earthLayer'
 
 
 const mockIsFeatureEnabled = jest.fn(() => true)
@@ -16,7 +16,10 @@ jest.mock('../three/renderDemand', () => ({
 }))
 // The guest page is a cross-origin iframe; its host is checked against
 // celestiary's example host in the browser, not here.
-const mockHost = {setCamera: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn()}
+const mockHost = {
+  setCamera: jest.fn(), setPaused: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn(),
+  heightAt: jest.fn(() => Promise.resolve(null)),
+}
 const mockCreateHost = jest.fn(() => mockHost)
 jest.mock('./cesiumGuestHost', () => ({
   createCesiumGuestHost: (opts) => mockCreateHost(opts),
@@ -74,19 +77,36 @@ describe('viewer/earth/earthLayer', () => {
     expect(mockCreateHost).not.toHaveBeenCalled()
   })
 
-  it('composes before tone mapping, on open tiles, and comes out at dispose', () => {
+  it('composes before tone mapping, on the free tiles, and comes out at dispose', () => {
     const viewer = fakeViewer()
     const passes = viewer.postProcessor.getComposer.passes
     const layer = earthLayerFor(viewer, locatedModel())
     expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'EarthPass', 'tone'])
     const opts = mockCreateHost.mock.calls[0][0]
-    expect(opts.tiles).toBe('open')
+    expect(opts.tiles).toBe('free')
     // A guest frame asks for a paint: render on demand paints nothing else.
     opts.onFrame()
     expect(mockRequestPaint).toHaveBeenCalled()
     layer.dispose()
     expect(passes.map((p) => p.name)).toEqual(['render', 'ao', 'tone'])
     expect(mockHost.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts hidden when asked, hides and shows by its pass, and hands on the guest\'s credits', () => {
+    const onCredits = jest.fn()
+    const layer = earthLayerFor(fakeViewer(), locatedModel(), {shown: false, onCredits})
+    expect(layer.shown).toBe(false)
+    expect(layer.pass.enabled).toBe(false)
+    // Hidden from the start: the guest is sent no views.
+    expect(mockHost.setPaused).toHaveBeenLastCalledWith(true)
+    layer.setShown(true)
+    expect(layer.pass.enabled).toBe(true)
+    expect(mockHost.setPaused).toHaveBeenLastCalledWith(false)
+    expect(mockRequestPaint).toHaveBeenCalled()
+    const credits = [{text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright'}]
+    mockCreateHost.mock.calls[0][0].onCredits(credits)
+    expect(layer.credits).toBe(credits)
+    expect(onCredits).toHaveBeenCalledWith(layer)
   })
 
   it('tells the viewer once the guest page fails, so it can drop the layer', () => {
@@ -125,5 +145,87 @@ describe('viewer/earth/earthLayer', () => {
     const direct = renderToEcefMatrix(FRAME, model.userData)
     const viaWorld = new Matrix4().multiplyMatrices(layer.worldToEcefNow(), model.matrixWorld)
     viaWorld.elements.forEach((v, i) => expect(v).toBeCloseTo(direct.elements[i], 6))
+  })
+
+
+  it('sets a model placed by its IfcSite on the terrain once the guest knows its height', async () => {
+    const model = locatedModel()
+    const layer = earthLayerFor(fakeViewer(), model)
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    // Unplaced, the Earth is held back, but the pass runs: the guest still
+    // gets views, so it loads tiles and can answer.
+    expect(layer.pass.enabled).toBe(true)
+    expect(layer.pass.composes).toBe(false)
+    // Tiles still loading and no ground there yet: still held back.
+    onStatus({tilesLoaded: false})
+    expect(mockHost.heightAt).toHaveBeenCalledWith(FRAME.lat, FRAME.lon)
+    await layer.groundAsk
+    expect(layer.pass.composes).toBe(false)
+    const ground = 521.5
+    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(ground))
+    onStatus({tilesLoaded: false})
+    await layer.groundAsk
+    // The first height places the model and lets the Earth be drawn.
+    expect(layer.pass.composes).toBe(true)
+    const ecef = model.localToWorld(new Vector3()).applyMatrix4(layer.worldToEcefNow())
+    expect(ecef.distanceTo(new Vector3(...geodeticToEcef(FRAME.lat, FRAME.lon, ground)))).toBeLessThan(1e-3)
+    // No tile there yet: the model stays where it is.
+    onStatus({tilesLoaded: true})
+    await layer.groundAsk
+    expect(layer.groundHeight).toBe(ground)
+    layer.dispose()
+  })
+
+  it('draws the Earth once the tiles have loaded with no ground under the site', async () => {
+    const layer = earthLayerFor(fakeViewer(), locatedModel())
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    onStatus({tilesLoaded: true})
+    await layer.groundAsk
+    expect(layer.pass.composes).toBe(true)
+    expect(layer.groundHeight).toBeNull()
+    layer.dispose()
+  })
+
+  it('asks again when the tiles finish while an ask is out', async () => {
+    const layer = earthLayerFor(fakeViewer(), locatedModel())
+    const {onStatus} = mockCreateHost.mock.calls.at(-1)[0]
+    let answer
+    mockHost.heightAt.mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve
+    }))
+    onStatus({tilesLoaded: false})
+    onStatus({tilesLoaded: true})
+    expect(mockHost.heightAt).toHaveBeenCalledTimes(1)
+    mockHost.heightAt.mockReturnValueOnce(Promise.resolve(600))
+    answer(null)
+    // The first answer was no ground, but the tiles had finished by then.
+    await Promise.resolve()
+    expect(layer.pass.composes).toBe(true)
+    await layer.groundAsk
+    expect(mockHost.heightAt).toHaveBeenCalledTimes(2)
+    expect(layer.groundHeight).toBe(600)
+    layer.dispose()
+  })
+
+  it('leaves a frame with its own height datum where it is', () => {
+    const model = new Group()
+    model.userData[EARTH_FRAME_KEY] = {...FRAME, source: 'ifcMapConversion'}
+    const layer = earthLayerFor(fakeViewer(), model)
+    // Its height is its own: nothing to wait for.
+    expect(layer.pass.composes).toBe(true)
+    mockCreateHost.mock.calls.at(-1)[0].onStatus({tilesLoaded: true})
+    expect(mockHost.heightAt).not.toHaveBeenCalled()
+    layer.dispose()
+  })
+})
+
+
+describe('viewer/earth/earthLayer guestTiles', () => {
+  it('is the free tier unless the page names another', () => {
+    expect(guestTiles('')).toBe('free')
+    expect(guestTiles('?feature=earth&earthTiles=ion')).toBe('ion')
+    expect(guestTiles('?earthTiles=open')).toBe('open')
+    // Only the guest's own tiers reach its URL.
+    expect(guestTiles('?earthTiles=https://example.com')).toBe('free')
   })
 })

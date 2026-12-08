@@ -39,7 +39,7 @@ import {
  *
  *   row:     `bldrs.assist.chats.v1|row|<scope>|<log key>` →
  *            {v: 1, key, modelRoute, path, summary, updatedAt, expiresAt,
- *             models?, lastModelRoute?, projectId?, changedAt?}
+ *             models?, lastModelRoute?, projectId?, changedAt?, archived?}
  *   pointer: `bldrs.assist.chats.v1|active|<scope>|<modelRoute>` →
  *            {v: 1, key, at}   (key: any session holding that model)
  *
@@ -65,6 +65,12 @@ import {
  * - `changedAt` (Follow-up O, #2520) is when the session last changed, the
  *   list's order ({@link sessionChangedAt} says what counts). Absent on a row
  *   written before, which reads as its `updatedAt`.
+ * - `archived` (Follow-up W, #2547): true while the session is archived,
+ *   which only hides it in the Sessions drawer (groupByProject.js says
+ *   where it still shows); nothing is deleted. Absent, or on a row written
+ *   before, it reads as not archived, so no row is rewritten for it. Not a
+ *   change in {@link sessionChangedAt}'s sense: archiving and unarchiving
+ *   keep a session's place in the order.
  *
  * A model with no pointer, or whose pointer names a log that has gone,
  * shows its first chat: the two-part key every model had before sessions
@@ -252,7 +258,8 @@ function isRow(row, key) {
     (row.models === undefined || (Array.isArray(row.models) && row.models.length > 0 && row.models.every(isModelEntry))) &&
     (row.lastModelRoute === undefined || typeof row.lastModelRoute === 'string') &&
     (row.projectId === undefined || row.projectId === null || typeof row.projectId === 'string') &&
-    (row.changedAt === undefined || Number.isFinite(row.changedAt))
+    (row.changedAt === undefined || Number.isFinite(row.changedAt)) &&
+    (row.archived === undefined || typeof row.archived === 'boolean')
 }
 
 
@@ -365,6 +372,7 @@ export function readAssistSessionRow(sessionKey, {storage = defaultStorage()} = 
  * @param {?string} [fields.path] the route of the model on screen, when given with `modelRoute`
  * @param {?string} [fields.modelRoute] the model on screen, when the chat is shown with it
  * @param {?string} [fields.projectId] the project it is moved to (null: Recents); absent keeps the stored one
+ * @param {boolean} [fields.archived] archive (true) or unarchive (false); absent keeps the stored one
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
  * @param {Function} [deps.now]
@@ -406,6 +414,13 @@ export function noteAssistSession(sessionKey, fields, {storage = defaultStorage(
     row.projectId = fields.projectId ?? null
   } else if (before && Object.prototype.hasOwnProperty.call(before, 'projectId')) {
     row.projectId = before.projectId
+  }
+  // Stored only while archived: an unarchived row has no field, as one
+  // written before Follow-up W (#2547) has none.
+  const isArchived = Object.prototype.hasOwnProperty.call(fields, 'archived') ?
+    fields.archived === true : before?.archived === true
+  if (isArchived) {
+    row.archived = true
   }
   row.changedAt = sessionChangedAt(before, row, now())
   if (before && JSON.stringify(before) === JSON.stringify(row)) {
@@ -526,7 +541,8 @@ export function setActiveAssistSession(sessionKey, {modelRoute, storage = defaul
  * @param {object} [deps]
  * @param {?Storage} [deps.storage]
  * @param {Function} [deps.now]
- * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt, changedAt, models, lastModelRoute, projectId?}`,
+ * @return {Array<object>} rows `{key, modelRoute, path, summary, updatedAt, changedAt, models, lastModelRoute, projectId?,
+ *   archived?}`,
  *   newest change first ({@link sessionChangedAt});
  *   empty chats (summary null) included: the drawer lists one only while it is on screen
  */
@@ -562,6 +578,7 @@ export function listAssistSessions({scope, adopt}, {storage = defaultStorage(), 
       key: row.key, modelRoute: row.modelRoute, path: row.path, summary: row.summary, updatedAt: row.updatedAt,
       changedAt: sessionOrderTime(row), models: assistSessionModels(row), lastModelRoute: row.lastModelRoute ?? row.modelRoute,
       ...(Object.prototype.hasOwnProperty.call(row, 'projectId') ? {projectId: row.projectId} : {}),
+      ...(row.archived === true ? {archived: true} : {}),
     })
   }
   return rows.sort((a, b) => b.changedAt - a.changedAt)

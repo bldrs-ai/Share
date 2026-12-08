@@ -2,6 +2,7 @@ import React, {ReactElement} from 'react'
 import {Box, Stack} from '@mui/material'
 import AboutControl from '../Components/About/AboutControl'
 import BotControl from '../Components/Bot/BotControl'
+import EarthCredits from '../Components/Earth/EarthCredits'
 import ElementsControl from '../Components/ElementsControl'
 import HelpControl from '../Components/Help/HelpControl'
 import LoadReportControl from '../Components/LoadReport/LoadReportControl'
@@ -41,6 +42,8 @@ export default function BottomBar({deselectItems}) {
         <LoadReportControl/>
         {isBotEnabled ? <BotControl/> : <HelpControl/>}
       </Stack>
+      {/* Floats above the bar's right end: it takes no room in the row. */}
+      <EarthCredits/>
     </Stack>
   )
 }
