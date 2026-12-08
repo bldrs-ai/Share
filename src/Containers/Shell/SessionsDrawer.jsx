@@ -501,16 +501,36 @@ function OpenSessionsDrawer() {
       moveAssistSession(row.session.key, projectId)
     }
   }
-  // Archive (Follow-up W, #2547): hides the row, nothing more. A session's
-  // flag is on its saved chat's row, a model row's on its workspace
-  // entries; neither moves it, and the session on screen stays on screen
-  // (no switch, no navigation, its model not closed).
+  // Archive (Follow-up W, #2547): hides the row, nothing more; it doesn't
+  // move it, and the session on screen stays on screen (no switch, no
+  // navigation, its model not closed). Written to the record the row's
+  // flag is read from (groupByProject.js): a model row's workspace
+  // entries; a never-stored session's too, as it stands in its model's
+  // row's place with no record of its own (one listed with no entry, a
+  // model the workspace doesn't keep, is stored with the flag instead); a
+  // stored session's saved-chat row. Unarchive also clears the flag on the
+  // entries of a stored session's models: its row took the flag from one
+  // of them when first stored (assistForward.js#noteRow), and an entry
+  // left archived would hide the model's own row again once the session
+  // no longer holds it (deleted, or an empty chat not on screen).
   const archiveRow = (row, isArchived) => {
     disarmAssistSessionJoin()
     if (row.kind === 'model') {
       setWorkspaceModelArchived(row.model.path, isArchived)
-    } else {
-      archiveAssistSession(row.session.key, isArchived)
+      return
+    }
+    const firstPath = row.models[0]?.path
+    if (row.session.isUnsaved && firstPath && workspaceEntries.some((m) => m.path === firstPath)) {
+      setWorkspaceModelArchived(firstPath, isArchived)
+      return
+    }
+    archiveAssistSession(row.session.key, isArchived)
+    if (!isArchived) {
+      for (const path of new Set(row.models.map((model) => model.path))) {
+        if (workspaceEntries.some((m) => m.path === path && m.archived === true)) {
+          setWorkspaceModelArchived(path, false)
+        }
+      }
     }
   }
   // A model under a session that isn't the open one (its list opened by
@@ -1523,7 +1543,8 @@ function CheckMenuItem({role, isChecked, label, onClick, ...props}) {
  * whatever it holds: labelled live from the chat itself, so its row says
  * what the bld chip says while a reply streams, and listed while still
  * empty, so a model opened with no chat is a session (named after the
- * model) with its models and Add model under it.
+ * model) with its models and Add model under it. An archived empty chat is
+ * listed too, archived (Follow-up W).
  *
  * @param {boolean} isAssistOn the assistant is on (`shell2` implies it)
  * @param {?string} currentModelPath the model on screen's route
@@ -1562,8 +1583,12 @@ function useSavedChats(isAssistOn, currentModelPath) {
   const isCurrentHere = current.key !== null && current.scope === scope && current.modelRoute === modelRoute
   const currentKey = isCurrentHere ? current.key : null
   const live = isCurrentHere ? sessionSummary(messages) : null
+  // An empty chat (`summary` null: New's, or a model's opened with nothing
+  // said) is listed only while it is on screen, unless archived: archiving
+  // is a choice to keep it, and the invariant is that an archived row is
+  // always found by a search or Show > Archived (Follow-up W, #2547).
   const sessions = stored
-    .filter((session) => session.summary !== null || session.key === currentKey)
+    .filter((session) => session.summary !== null || session.archived === true || session.key === currentKey)
     .map((session) => (session.key === currentKey ? {...session, summary: live} : session))
   if (currentKey !== null && !sessions.some((session) => session.key === currentKey)) {
     // Not stored yet (a model's first chat before anything is in it). It

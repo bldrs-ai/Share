@@ -19,6 +19,8 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  *    "Delete".
  * 4. A group's Show > Archived lists its archived sessions, marked; a search
  *    finds one whatever the toggle says; a reload keeps it archived.
+ * 5. An archived row stays archived whichever record shows it: an archived
+ *    model opened again, and an empty session archived and then left.
  *
  * The sessions here are the open session of the model on screen (named
  * after it, as SessionsDrawer.sessions.spec.ts explains) and workspace
@@ -303,5 +305,68 @@ describeMobileAndDesktop('SessionsDrawer projects, archive and model lists (?fea
     expect(await labelsIn(again.getByRole('group', {name: 'Recents'}))).toEqual(['index.ifc'])
     await again.getByRole('textbox', {name: 'Search sessions'}).fill('wall')
     await expect(sessionRow(again, 'wall.ifc')).toHaveAttribute('data-archived', 'true')
+  })
+
+
+  test('an archived model opened again stays archived: a search finds it, Unarchive brings it back', async ({page}) => {
+    // index.ifc archived as a model row (its workspace entry), then opened:
+    // the session on screen stands in its row's place, still archived.
+    await seedRecents(page, [{id: 'u0', label: 'index.ifc', path: HOME_PATH, archived: true}, BOX])
+    const drawer = await openHomeAndDrawer(page)
+    const recents = drawer.getByRole('group', {name: 'Recents'})
+    expect(await labelsIn(recents)).toEqual(['box.ifc'])
+    await expect(sessionRow(drawer, 'index.ifc')).toHaveCount(0)
+
+    const search = drawer.getByRole('textbox', {name: 'Search sessions'})
+    await search.fill('index')
+    const found = sessionRow(drawer, 'index.ifc')
+    await expect(found).toHaveAttribute('data-archived', 'true')
+    await expect(found).toHaveAttribute('aria-current', 'page')
+    await page.getByRole('button', {name: 'Actions for index.ifc'}).click()
+    await page.getByRole('menuitem', {name: 'Unarchive'}).click()
+    await expect(found).not.toHaveAttribute('data-archived')
+    await search.fill('')
+    expect(await labelsIn(recents)).toEqual(['box.ifc', 'index.ifc'])
+  })
+
+
+  test('an empty session archived stays listed, archived, once another is open; Unarchive', async ({page}) => {
+    const drawer = await openHomeAndDrawer(page)
+    const recents = drawer.getByRole('group', {name: 'Recents'})
+    const chat = ff.isMobile ? page.locator('[data-testid="PanelSheet"][data-panel="chat"]') : page.getByTestId('ChatPanel')
+    // New, then the chat closed and the drawer back (a phone's closed on New).
+    const newSession = async () => {
+      await drawer.getByTestId('SessionsDrawer-New').click()
+      await expect(chat.getByTestId('BotChat-Empty')).toBeVisible()
+      await chat.getByRole('button', {name: 'Close bld'}).click()
+      await expect(chat).toHaveCount(0)
+      if (ff.isMobile) {
+        await openDrawer(page)
+      }
+    }
+    // An empty session, stored by New, archived while it is on screen.
+    await newSession()
+    await page.getByRole('button', {name: 'Actions for index.ifc'}).click()
+    await page.getByRole('menuitem', {name: 'Archive'}).click()
+    await expect(sessionRow(drawer, 'index.ifc')).toHaveCount(0)
+
+    // Another session open: the archived one is still there, hidden.
+    await newSession()
+    await expect(sessionRow(recents, 'index.ifc')).toHaveCount(1)
+    await expect(sessionRow(recents, 'index.ifc')).not.toHaveAttribute('data-archived')
+    await setShowArchived(page, 'Recents', true)
+    const archived = sessionRow(recents, 'index.ifc').and(drawer.locator('[data-archived="true"]'))
+    await expect(sessionRow(recents, 'index.ifc')).toHaveCount(2)
+    await expect(archived).toHaveCount(1)
+    await expect(archived).not.toHaveAttribute('aria-current')
+
+    // Unarchived, an empty chat not on screen is no session: gone, and the
+    // open one is the model's only row.
+    const at = await sessionRow(recents, 'index.ifc')
+      .evaluateAll((rows) => rows.findIndex((row) => (row as HTMLElement).dataset.archived === 'true'))
+    await recents.getByRole('button', {name: 'Actions for index.ifc'}).nth(at).click()
+    await page.getByRole('menuitem', {name: 'Unarchive'}).click()
+    await expect(sessionRow(recents, 'index.ifc')).toHaveCount(1)
+    await expect(sessionRow(recents, 'index.ifc')).toHaveAttribute('aria-current', 'page')
   })
 })

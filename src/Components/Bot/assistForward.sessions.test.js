@@ -583,6 +583,39 @@ describe('Bot/assistForward: saved chats', () => {
       expect(tab.forward.assistCurrentSession.get().key).toBe(key)
     })
 
+    it('a session first stored on an archived model stays archived; a New one does not (#2547)', async () => {
+      // The model's workspace entry is archived (its row archived in the
+      // Sessions drawer), and the model is opened again: the session on
+      // screen, never stored, stands in that row's place.
+      const tab = page()
+      const path = '/share/v/u/https://bldrs.ai/a.ifc'
+      const route = modelKeyOfPath(path)
+      tab.store.setState({ungroupedModels: [{id: 'u1', label: 'a.ifc', path, archived: true}]})
+      await goTo(tab, route)
+      const key = tab.forward.assistCurrentSession.get().key
+      expect(tab.sessions.readAssistSessionRow(key)).toBeNull()
+      // The first message stores it: archived until the user unarchives it.
+      await tab.forward.submitTurn('about a')
+      await flush()
+      expect(tab.sessions.readAssistSessionRow(key).archived).toBe(true)
+      // Later writes keep what is stored, and an unarchive is kept.
+      tab.forward.archiveAssistSession(key, false)
+      await tab.forward.submitTurn('again')
+      await flush()
+      expect(tab.sessions.readAssistSessionRow(key).archived).toBeUndefined()
+      // New on that model is the user's own new session: never archived.
+      tab.forward.startNewAssistSession({modelRoute: route, scope: SCOPE})
+      const fresh = tab.forward.assistCurrentSession.get().key
+      expect(fresh).not.toBe(key)
+      expect(tab.sessions.readAssistSessionRow(fresh).archived).toBeUndefined()
+      // A model whose entry isn't archived: nothing carried.
+      tab.store.setState({ungroupedModels: [{id: 'u1', label: 'a.ifc', path}]})
+      await goTo(tab, B)
+      await tab.forward.submitTurn('about b')
+      await flush()
+      expect(tab.sessions.readAssistSessionRow(tab.forward.assistCurrentSession.get().key).archived).toBeUndefined()
+    })
+
     it('deleting a session of several models frees each model\'s chat', async () => {
       const tab = page()
       await goTo(tab, A)

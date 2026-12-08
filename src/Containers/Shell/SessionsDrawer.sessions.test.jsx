@@ -590,4 +590,118 @@ describe('SessionsDrawer: saved chats', () => {
     await waitFor(() => expect(sessionNamed('Roof is steel')).not.toHaveAttribute('data-archived'))
     expect(readAssistSessionRow(key).archived).toBeUndefined()
   })
+
+  // One answer for a row's archived state, whichever record shows it
+  // (interface-shell.md "Follow-up W", #2547): a model row and the
+  // never-stored session that takes its place read the workspace entry; a
+  // stored session its own row.
+  describe('an archived row stays archived whichever record shows it', () => {
+    const archivedBox = () => useStore.getState().workspaceProjects[0].models[0].archived
+
+    /** Maple Street's Show > Archived on. */
+    async function showArchivedInMaple() {
+      fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
+      fireEvent.click(await screen.findByRole('menuitem', {name: 'Show'}))
+      fireEvent.click(await screen.findByRole('menuitemcheckbox', {name: 'Archived'}))
+    }
+
+    /**
+     * The app on another model, wall.ifc: its address too, so the drawer,
+     * mounted again, reads it as the model on screen.
+     */
+    async function switchToWall() {
+      cleanup()
+      await showModel(WALL_ID, WALL_PATH)
+      render(
+        <ShareMock initialEntries={[`${WALL_PATH}?feature=shell2`]}>
+          <SessionsDrawer/>
+        </ShareMock>,
+      )
+    }
+
+    it('an archived model opened again: its session is archived, and Unarchive and Archive write its entry', async () => {
+      useStore.setState({workspaceProjects: [{...MAPLE, models: [{...MAPLE.models[0], archived: true}]}]})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      const key = assistCurrentSession.get().key
+      // Hidden, as the model row it stands in for was.
+      await waitFor(() => expect(rowsIn('Maple Street')).toEqual([]))
+      expect(within(screen.getByRole('group', {name: 'Maple Street'})).getByText('Only archived sessions.'))
+        .toBeInTheDocument()
+      fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: 'box'}})
+      expect(sessionNamed('box.ifc')).toHaveAttribute('data-archived', 'true')
+      expect(sessionNamed('box.ifc')).toHaveAttribute('aria-current', 'page')
+      await chooseFromMenu('box.ifc', 'Unarchive')
+      await waitFor(() => expect(sessionNamed('box.ifc')).not.toHaveAttribute('data-archived'))
+      expect(archivedBox()).toBeUndefined()
+      // Written where it is read: no chat stored for it.
+      expect(readAssistSessionRow(key)).toBeNull()
+      await chooseFromMenu('box.ifc', 'Archive')
+      await waitFor(() => expect(sessionNamed('box.ifc')).toHaveAttribute('data-archived', 'true'))
+      expect(archivedBox()).toBe(true)
+      expect(readAssistSessionRow(key)).toBeNull()
+    })
+
+    it('an archived model\'s session, once stored, stays archived; Unarchive clears it and its model', async () => {
+      useStore.setState({workspaceProjects: [{...MAPLE, models: [{...MAPLE.models[0], archived: true}]}]})
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      const key = assistCurrentSession.get().key
+      await showArchivedInMaple()
+      // A move stores it, as a first message does.
+      await moveFromMenu('box.ifc', 'Remove from Maple Street')
+      await waitFor(() => expect(readAssistSessionRow(key)).toMatchObject({projectId: null, archived: true}))
+      await waitFor(() => expect(within(screen.getByRole('group', {name: 'Recents'}))
+        .getByText('Only archived sessions.')).toBeInTheDocument())
+      fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: 'box'}})
+      expect(rowsIn('Recents')).toEqual([['box.ifc', '1 model']])
+      await chooseFromMenu('box.ifc', 'Unarchive')
+      await waitFor(() => expect(readAssistSessionRow(key).archived).toBeUndefined())
+      // Its model's entry too: else, the empty chat left behind, the model's
+      // own row would come back archived.
+      expect(archivedBox()).toBeUndefined()
+      await switchToWall()
+      await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']]))
+      expect(sessionNamed('box.ifc')).not.toHaveAttribute('data-archived')
+    })
+
+    it('an empty session archived, then left: still listed, archived, by Show > Archived and a search', async () => {
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      const key = assistCurrentSession.get().key
+      await chooseFromMenu('box.ifc', 'Archive')
+      await waitFor(() => expect(readAssistSessionRow(key)).toMatchObject({summary: null, archived: true}))
+      await switchToWall()
+      // Not its model's row back, unarchived: the archived session, hidden.
+      await waitFor(() => expect(within(screen.getByRole('group', {name: 'Maple Street'}))
+        .getByText('Only archived sessions.')).toBeInTheDocument())
+      expect(rowsIn('Maple Street')).toEqual([])
+      fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: 'box'}})
+      expect(sessionNamed('box.ifc')).toHaveAttribute('data-archived', 'true')
+      fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: ''}})
+      await showArchivedInMaple()
+      expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']])
+      // Unarchived, an empty chat not on screen is no session: its model's
+      // row is listed in its place, not archived.
+      await chooseFromMenu('box.ifc', 'Unarchive')
+      await waitFor(() => expect(readAssistSessionRow(key).archived).toBeUndefined())
+      expect(sessionNamed('box.ifc')).not.toHaveAttribute('data-archived')
+      expect(sessionNamed('box.ifc')).toHaveAttribute('data-model-only')
+    })
+
+    it('Delete on an archived empty session removes it and its model', async () => {
+      renderDrawer()
+      await showModel(BOX_ID, ROUTE)
+      fireEvent.click(screen.getByRole('button', {name: 'New session'}))
+      const key = assistCurrentSession.get().key
+      await chooseFromMenu('box.ifc', 'Archive')
+      await switchToWall()
+      fireEvent.change(screen.getByTestId('SessionsDrawer-Search'), {target: {value: 'box'}})
+      await chooseFromMenu('box.ifc', 'Delete')
+      await waitFor(() => expect(readAssistSessionRow(key)).toBeNull())
+      expect(useStore.getState().workspaceProjects[0].models).toEqual([])
+      expect(screen.getByText('No sessions match.')).toBeInTheDocument()
+    })
+  })
 })

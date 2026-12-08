@@ -1,6 +1,7 @@
 import {v4 as uuid} from 'uuid'
 import {sessionSummary, storedSessionLabel} from '../../Containers/Shell/chatState'
 import modelIdentity from '../../routes/modelIdentity'
+import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import useStore from '../../store/useStore'
 import {currentModelPathOf} from '../Workspace/useRecordOpenedModel'
 import {expiresAt, openAssistLog, sweepAssistLogs} from './assistLog'
@@ -367,7 +368,11 @@ export function startNewAssistSession({modelRoute, scope, ...placement}) {
   log.begin(session.log.key === key ? assistChat.get().conversationId : initialAssistChat().conversationId)
   // Its row at once, so it holds its model and, given one, the project of
   // the session it was started from (interface-shell.md "Follow-up F").
-  noteRow(log, Object.prototype.hasOwnProperty.call(placement, 'projectId') ? {projectId: placement.projectId} : {})
+  // Never archived, whatever its model's entry says: the user just asked for it.
+  noteRow(log, {
+    archived: false,
+    ...(Object.prototype.hasOwnProperty.call(placement, 'projectId') ? {projectId: placement.projectId} : {}),
+  })
   return true
 }
 
@@ -620,12 +625,56 @@ function noteRow(log, extra = {}) {
   const summary = sessionSummary(chatFromRecord(record).chat.messages)
   const isOnScreen = session.log.key === log.key && session.modelRoute !== null &&
     session.modelRoute === currentModelRoute()
+  const shownPath = isOnScreen ? currentModelPathOf(window.location.pathname) : null
+  // Until its first write a session has no row, and the Sessions drawer
+  // lists it in its model's row's place, archived while that model's
+  // workspace entry is (groupByProject.js). Its first write carries that
+  // flag onto its row, so a first message (or a move, or Add model) in an
+  // archived model's session doesn't unarchive it (Follow-up W, #2547).
+  // Not when the write says: New passes `archived: false`.
+  const carried = !Object.prototype.hasOwnProperty.call(extra, 'archived') &&
+    readAssistSessionRow(log.key) === null && isModelArchivedInWorkspace(log.key, isOnScreen ? shownPath : null) ?
+    {archived: true} : {}
   noteAssistSession(log.key, {
     summary,
     updatedAt: record.updatedAt,
     expiresAt: expiresAt(record),
-    ...(isOnScreen ? {modelRoute: session.modelRoute, path: currentModelPathOf(window.location.pathname)} : {}),
+    ...(isOnScreen ? {modelRoute: session.modelRoute, path: shownPath} : {}),
+    ...carried,
     ...extra,
+  })
+}
+
+
+/**
+ * Whether the workspace keeps a session's first model archived: an entry
+ * of the path it is on screen at, or, off screen (Add model has moved on to
+ * another model), any entry that opens its key's model (modelKeyOfPath, as
+ * the Sessions drawer matches a model with no recorded path).
+ *
+ * @param {string} sessionKey
+ * @param {?string} shownPath its first model's path while that is on screen
+ * @return {boolean}
+ */
+function isModelArchivedInWorkspace(sessionKey, shownPath) {
+  const parsed = parseAssistSessionKey(sessionKey)
+  if (!parsed) {
+    return false
+  }
+  const {workspaceProjects = [], ungroupedModels = []} = useStore.getState()
+  const isFirstOnScreen = shownPath !== null && session.modelRoute === parsed.modelRoute
+  return [...workspaceProjects.flatMap((project) => project.models), ...ungroupedModels].some((entry) => {
+    if (entry.archived !== true) {
+      return false
+    }
+    if (isFirstOnScreen) {
+      return entry.path === shownPath
+    }
+    try {
+      return modelKeyOfPath(entry.path) === parsed.modelRoute
+    } catch {
+      return false
+    }
   })
 }
 

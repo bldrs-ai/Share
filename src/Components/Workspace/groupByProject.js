@@ -160,6 +160,10 @@ export function groupByProject({
  *   in `showArchivedIn` ('' for Recents; `true` for every group), and
  *   counts the ones it hides (`hiddenArchived`), so the drawer can keep a
  *   group whose rows are all archived on screen and say so.
+ * - A row's flag is read from the record that shows it: a session's
+ *   saved-chat row, a model row's workspace entry, and, for the never-stored
+ *   session in a model row's place, that entry (it is that row until it is
+ *   stored, when assistForward.js#noteRow copies the flag onto its own row).
  * - A search matches archived rows by the same rule as the rest, whatever
  *   `showArchivedIn` says. A project matched by its name lists its rows
  *   as it would unsearched (archived ones only where shown), plus any
@@ -231,12 +235,16 @@ export function groupSessionsByProject({
   // Keyed by project id, '' for Recents.
   const byPlace = new Map([['', []], ...projects.map((project) => [project.id, []])])
   const heldPaths = new Set()
-  const sessionRow = (session) => ({
+  // `standsFor`: the workspace entry whose row a never-stored session
+  // takes (below). Such a session has no record of its own, so it is
+  // archived exactly while that entry is: an archived model opened again
+  // stays archived (Follow-up W, #2547).
+  const sessionRow = (session, standsFor = null) => ({
     kind: 'session',
     session,
     label: sessionLabelOf(session),
     models: session.models,
-    isArchived: session.archived === true,
+    isArchived: standsFor ? standsFor.archived === true : session.archived === true,
   })
   // A session never stored (`isUnsaved`: the empty one of the model on
   // screen) has no change to be listed by (assistSessions.js
@@ -268,7 +276,7 @@ export function groupSessionsByProject({
     const unsaved = unsavedByPath.get(model.path)
     if (unsaved && (placeOf(unsaved) ?? '') === (projectId ?? '')) {
       unsavedByPath.delete(model.path)
-      byPlace.get(projectId ?? '').push(sessionRow(unsaved))
+      byPlace.get(projectId ?? '').push(sessionRow(unsaved, model))
     } else if (!heldPaths.has(model.path)) {
       byPlace.get(projectId ?? '').push(modelRow(model, projectId))
     }

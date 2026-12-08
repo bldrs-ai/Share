@@ -262,6 +262,24 @@ describe('groupSessionsByProject', () => {
       expect(shown.projects[0].rows.map((row) => row.isArchived)).toEqual([false, true])
     })
 
+    it('a never-stored session in an archived model\'s place is archived: it is that model\'s row', () => {
+      // wall.ifc archived as a model row, then opened (Search, or Show >
+      // Archived): the empty session of the model on screen takes its row's
+      // place, and has no record of its own to say otherwise.
+      const archivedWall = {...maple, models: [maple.models[0], {...maple.models[1], archived: true}]}
+      const onWall = {key: 's7', summary: null, isUnsaved: true, models: [{modelRoute: 'r-wall', path: '/v/wall.ifc'}]}
+      const groups = groupSessionsByProject({...sessionBase, projects: [archivedWall, oak], sessions: [onWall]})
+      expect(describeRows(groups.projects[0].rows)).toEqual(['model:m1'])
+      expect(groups.projects[0].hiddenArchived).toBe(1)
+      const shown = groupSessionsByProject({...sessionBase, projects: [archivedWall, oak], sessions: [onWall],
+        showArchivedIn: ['p1']})
+      expect(describeRows(shown.projects[0].rows)).toEqual(['model:m1', 's7'])
+      expect(shown.projects[0].rows[1].isArchived).toBe(true)
+      // A model in no group has no entry to read: not archived.
+      const fresh = {key: 's6', summary: null, isUnsaved: true, models: [{modelRoute: 'r-new', path: '/v/new.ifc'}]}
+      expect(groupSessionsByProject({...sessionBase, sessions: [fresh]}).recents.rows[0].isArchived).toBe(false)
+    })
+
     it('a search finds archived rows whatever the toggles say', () => {
       const byLabel = groupSessionsByProject({...sessionBase, sessions: [archivedRecents], query: 'door'})
       expect(describeRows(byLabel.recents.rows)).toEqual(['s3'])
