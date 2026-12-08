@@ -547,6 +547,42 @@ describe('Bot/assistForward: saved chats', () => {
       expect(Object.prototype.hasOwnProperty.call(tab.sessions.readAssistSessionRow(unplaced), 'projectId')).toBe(false)
     })
 
+    it('reopens a session on the model asked for, not the one it last showed (#2547)', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('first chat')
+      await flush()
+      const first = tab.forward.assistCurrentSession.get().key
+      tab.forward.startNewAssistSession({modelRoute: A, scope: SCOPE})
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      tab.forward.armAssistSessionJoin()
+      await goTo(tab, B)
+      // Last shown on B, and A's pointer names the first chat.
+      tab.sessions.setActiveAssistSession(first, {modelRoute: A})
+      await goTo(tab, C)
+      expect(tab.forward.switchAssistSession(key, {modelRoute: A})).toBe('otherModel')
+      await goTo(tab, A)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+    })
+
+    it('archives the session on screen without switching it, and unarchives it (#2547)', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      const key = tab.forward.assistCurrentSession.get().key
+      // Empty and never stored: archiving stores it, as a move does.
+      tab.forward.archiveAssistSession(key, true)
+      expect(tab.sessions.readAssistSessionRow(key).archived).toBe(true)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      expect(tab.sessions.readAssistSessionRow(key).archived).toBe(true)
+      tab.forward.archiveAssistSession(key, false)
+      expect(tab.sessions.readAssistSessionRow(key).archived).toBeUndefined()
+      expect(tab.forward.assistCurrentSession.get().key).toBe(key)
+    })
+
     it('deleting a session of several models frees each model\'s chat', async () => {
       const tab = page()
       await goTo(tab, A)

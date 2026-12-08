@@ -144,6 +144,23 @@ async function chooseFromMenu(label, item) {
 }
 
 
+/**
+ * Pick an item from a sub-menu of a row's menu (Follow-up W, #2547).
+ *
+ * @param {string} label the row's
+ * @param {string} submenu the item that opens the sub-menu
+ * @param {string} role the picked item's role
+ * @param {string} item its name
+ */
+async function chooseFromSubmenu(label, submenu, role, item) {
+  fireEvent.click(screen.getByRole('button', {name: `Actions for ${label}`}))
+  await armClickAway()
+  fireEvent.click(screen.getByRole('menuitem', {name: submenu}))
+  await armClickAway()
+  fireEvent.click(within(screen.getByRole('menu', {name: submenu})).getByRole(role, {name: item}))
+}
+
+
 /** Wait out ClickAwayListener's arming (BarDropdown.test.jsx says why). */
 async function armClickAway() {
   await act(async () => {
@@ -332,7 +349,7 @@ describe('SessionsDrawer', () => {
 
   it('deleting a model\'s row removes it and closes it as ProjectsDrawer does, staying on the model on screen', async () => {
     renderDrawer()
-    await chooseFromMenu('wall.ifc', 'Delete session')
+    await chooseFromMenu('wall.ifc', 'Delete')
     expect(useStore.getState().workspaceProjects[0].models).toEqual([BOX])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(WALL.path)]])
     expect(navToDefault).not.toHaveBeenCalled()
@@ -342,7 +359,7 @@ describe('SessionsDrawer', () => {
   it('the model on screen deleted: goes to the home model', async () => {
     getModelSessionHost().closeRemoved.mockReturnValueOnce(true)
     renderDrawer()
-    await chooseFromMenu('box.ifc', 'Delete session')
+    await chooseFromMenu('box.ifc', 'Delete')
     expect(useStore.getState().workspaceProjects[0].models).toEqual([WALL])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(BOX.path)]])
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/share\/v\/p\/index\.ifc$/)
@@ -350,55 +367,206 @@ describe('SessionsDrawer', () => {
     expect(getModelSessionHost().close).not.toHaveBeenCalled()
   })
 
-  it('a project\'s More menu makes a new project and deletes this one', async () => {
+  // Follow-up W (#2547): New project moved to a session's Move to project.
+  it('a project\'s More menu has Show and Delete project, and no New project', async () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
     await armClickAway()
-    fireEvent.click(screen.getByRole('menuitem', {name: 'New project'}))
-    fireEvent.change(screen.getByTestId('projects-new-name'), {target: {value: 'Oak Lane'}})
-    fireEvent.click(screen.getByTestId('projects-new-create'))
-    expect(useStore.getState().workspaceProjects.map((p) => p.name)).toEqual(['Maple Street', 'Oak Lane'])
-    // The dialog leaves after its transition, hiding the rest until then.
-    await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
-
-    fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
-    await armClickAway()
+    const menu = screen.getByRole('menu', {name: 'More for Maple Street'})
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Show', 'Delete project'])
     fireEvent.click(screen.getByRole('menuitem', {name: 'Delete project'}))
-    expect(useStore.getState().workspaceProjects.map((p) => p.name)).toEqual(['Oak Lane'])
+    expect(useStore.getState().workspaceProjects).toEqual([])
     // Both of its models, the one on screen among them.
     expect(getModelSessionHost().closeRemoved.mock.calls)
       .toEqual([[modelKeyOfPath(BOX.path)], [modelKeyOfPath(WALL.path)]])
   })
 
-  it('offers New project as a row while there are no projects', () => {
-    useStore.setState({workspaceProjects: []})
+  it('has no New project row; Move to project > New project makes one and moves the row into it', async () => {
+    useStore.setState({workspaceProjects: [], ungroupedModels: [RECENT, WALL]})
     renderDrawer()
-    fireEvent.click(screen.getByTestId('SessionsDrawer-NewProject'))
-    expect(screen.getByTestId('projects-new-name')).toBeInTheDocument()
+    expect(screen.queryByTestId('SessionsDrawer-NewProject')).toBeNull()
+    expect(screen.queryByText('New project')).toBeNull()
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
+    await armClickAway()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    await armClickAway()
+    // No projects yet: only New project, and no Remove from.
+    const submenu = screen.getByRole('menu', {name: 'Move to project'})
+    expect(within(submenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['New project'])
+    fireEvent.click(within(submenu).getByRole('menuitem', {name: 'New project'}))
+    fireEvent.change(screen.getByTestId('projects-new-name'), {target: {value: 'Oak Lane'}})
+    fireEvent.click(screen.getByTestId('projects-new-create'))
+    const [oak] = useStore.getState().workspaceProjects
+    expect(oak.name).toBe('Oak Lane')
+    expect(oak.models.map((m) => m.path)).toEqual([RECENT.path])
+    expect(useStore.getState().ungroupedModels.map((m) => m.path)).toEqual([WALL.path])
+    await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
+    expect(labelsIn(screen.getByRole('group', {name: 'Oak Lane'}))).toEqual(['recent.ifc'])
   })
 
-  it('a model\'s row moves it between Recents and the projects, or deletes it', async () => {
+  it('a cancelled New project from a row\'s menu makes nothing and moves nothing', async () => {
+    renderDrawer()
+    await chooseFromSubmenu('recent.ifc', 'Move to project', 'menuitem', 'New project')
+    fireEvent.change(screen.getByTestId('projects-new-name'), {target: {value: 'Oak Lane'}})
+    fireEvent.click(screen.getByRole('button', {name: 'Cancel'}))
+    await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
+    expect(useStore.getState().workspaceProjects.map((p) => p.name)).toEqual(['Maple Street'])
+    expect(useStore.getState().ungroupedModels).toEqual([RECENT])
+  })
+
+  it('a model\'s row moves between the projects, back to Recents by Remove from, or is deleted', async () => {
     const OAK = {id: 'p2', name: 'Oak Lane', models: []}
     useStore.setState({workspaceProjects: [MAPLE, OAK], expandedProjectIds: ['p1', 'p2']})
     renderDrawer()
-    // Its own group isn't offered.
+    // In Recents: every project, none checked, and no Remove from.
     fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
     await armClickAway()
-    expect(screen.queryByRole('menuitem', {name: 'Move to Recents'})).toBeNull()
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to Maple Street'}))
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    await armClickAway()
+    const submenu = screen.getByRole('menu', {name: 'Move to project'})
+    expect(within(submenu).getAllByRole('menuitemradio').map((item) => [item.textContent, item.getAttribute('aria-checked')]))
+      .toEqual([['Maple Street', 'false'], ['Oak Lane', 'false']])
+    expect(within(submenu).queryByText(/^Remove from/)).toBeNull()
+    fireEvent.click(within(submenu).getByRole('menuitemradio', {name: 'Maple Street'}))
     expect(useStore.getState().ungroupedModels).toEqual([])
     expect(useStore.getState().workspaceProjects[0].models.map((m) => m.id)).toEqual(['m1', 'm2', 'u1'])
-    await chooseFromMenu('recent.ifc', 'Move to Oak Lane')
+
+    // In Maple Street: checked there, with Remove from Maple Street.
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
+    await armClickAway()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    await armClickAway()
+    const inMaple = screen.getByRole('menu', {name: 'Move to project'})
+    expect(within(inMaple).getByRole('menuitemradio', {name: 'Maple Street'})).toHaveAttribute('aria-checked', 'true')
+    expect(within(inMaple).getAllByRole('menuitem').map((item) => item.textContent))
+      .toEqual(['Remove from Maple Street', 'New project'])
+    fireEvent.click(within(inMaple).getByRole('menuitemradio', {name: 'Oak Lane'}))
     expect(useStore.getState().workspaceProjects[0].models.map((m) => m.id)).toEqual(['m1', 'm2'])
     expect(useStore.getState().workspaceProjects[1].models.map((m) => m.path)).toEqual([RECENT.path])
     expect(labelsIn(screen.getByRole('group', {name: 'Oak Lane'}))).toEqual(['recent.ifc'])
-    await chooseFromMenu('recent.ifc', 'Move to Recents')
+    await chooseFromSubmenu('recent.ifc', 'Move to project', 'menuitem', 'Remove from Oak Lane')
     expect(useStore.getState().workspaceProjects[1].models).toEqual([])
     expect(useStore.getState().ungroupedModels.map((m) => m.path)).toEqual([RECENT.path])
+    // Oak Lane, empty, stays until it is deleted.
+    expect(within(screen.getByRole('group', {name: 'Oak Lane'})).getByText('No sessions yet.')).toBeInTheDocument()
 
-    await chooseFromMenu('recent.ifc', 'Delete session')
+    await chooseFromMenu('recent.ifc', 'Delete')
     expect(useStore.getState().ungroupedModels).toEqual([])
     expect(getModelSessionHost().closeRemoved.mock.calls).toEqual([[modelKeyOfPath(RECENT.path)]])
+  })
+
+  it('the Move to project fly-out: Right opens it, Escape and Left close it alone, focus back on its item', async () => {
+    renderDrawer()
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
+    await armClickAway()
+    const item = screen.getByRole('menuitem', {name: 'Move to project'})
+    expect(item).toHaveAttribute('aria-haspopup', 'menu')
+    expect(item).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.keyDown(item, {key: 'ArrowRight'})
+    await armClickAway()
+    expect(item).toHaveAttribute('aria-expanded', 'true')
+    const project = within(screen.getByRole('menu', {name: 'Move to project'})).getByRole('menuitemradio', {name: 'Maple Street'})
+    fireEvent.keyDown(project, {key: 'Escape'})
+    expect(screen.queryByRole('menu', {name: 'Move to project'})).toBeNull()
+    expect(screen.getByRole('menu', {name: 'Actions for recent.ifc'})).toBeInTheDocument()
+    expect(item).toHaveFocus()
+    fireEvent.keyDown(item, {key: 'ArrowRight'})
+    await armClickAway()
+    fireEvent.keyDown(within(screen.getByRole('menu', {name: 'Move to project'})).getByRole('menuitem', {name: 'New project'}),
+      {key: 'ArrowLeft'})
+    expect(screen.queryByRole('menu', {name: 'Move to project'})).toBeNull()
+    expect(item).toHaveFocus()
+    expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
+  })
+
+  it('on a phone, a sub-menu replaces the menu in place, under a back row', async () => {
+    resizeTo(PHONE_WIDTH)
+    renderDrawer()
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for recent.ifc'}))
+    await armClickAway()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    // The same paper, now the sub-menu: the back row first.
+    const page = screen.getByRole('menu', {name: 'Move to project'})
+    expect(screen.queryByRole('menu', {name: 'Actions for recent.ifc'})).toBeNull()
+    expect(within(page).getAllByRole('menuitem')[0]).toHaveTextContent('Move to project')
+    expect(within(page).getByRole('menuitemradio', {name: 'Maple Street'})).toBeInTheDocument()
+    fireEvent.click(within(page).getByTestId('SessionsDrawer-SubmenuBack'))
+    expect(screen.getByRole('menu', {name: 'Actions for recent.ifc'})).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
+    fireEvent.click(within(screen.getByRole('menu', {name: 'Move to project'})).getByRole('menuitemradio', {name: 'Maple Street'}))
+    expect(useStore.getState().workspaceProjects[0].models.map((m) => m.id)).toEqual(['m1', 'm2', 'u1'])
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  // Follow-up W (#2547): Archive hides a row, Show > Archived on its group
+  // lists it again, a search finds it whatever the toggle.
+  it('archives a model row: hidden, Show > Archived lists it marked, Unarchive brings it back', async () => {
+    renderDrawer()
+    const menu = () => screen.getByRole('menu', {name: 'Actions for wall.ifc'})
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for wall.ifc'}))
+    await armClickAway()
+    expect(within(menu()).getAllByRole('menuitem').map((item) => item.textContent))
+      .toEqual(['Move to project', 'Archive', 'Delete'])
+    fireEvent.click(within(menu()).getByRole('menuitem', {name: 'Archive'}))
+    expect(useStore.getState().workspaceProjects[0].models[1]).toMatchObject({path: WALL.path, archived: true})
+    // Hidden, never moved, nothing closed.
+    expect(labelsIn(screen.getByRole('group', {name: 'Maple Street'}))).toEqual(['box.ifc'])
+    expect(getModelSessionHost().closeRemoved).not.toHaveBeenCalled()
+
+    // Searching finds it, marked.
+    fireEvent.change(screen.getByRole('textbox', {name: 'Search sessions'}), {target: {value: 'wall'}})
+    expect(rowNamed('wall.ifc')).toHaveAttribute('data-archived', 'true')
+    expect(within(rowNamed('wall.ifc')).getByTestId('SessionsDrawer-ArchivedHint')).toHaveTextContent('Archived')
+    fireEvent.change(screen.getByRole('textbox', {name: 'Search sessions'}), {target: {value: ''}})
+
+    fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
+    await armClickAway()
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Show'}))
+    await armClickAway()
+    const archived = within(screen.getByRole('menu', {name: 'Show'})).getByRole('menuitemcheckbox', {name: 'Archived'})
+    expect(archived).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(archived)
+    expect(labelsIn(screen.getByRole('group', {name: 'Maple Street'}))).toEqual(['box.ifc', 'wall.ifc'])
+    expect(rowNamed('wall.ifc')).toHaveAttribute('data-archived', 'true')
+    expect(rowNamed('box.ifc')).not.toHaveAttribute('data-archived')
+    // Recents' own toggle is apart.
+    expect(useStore.getState().sessionsArchivedShownIn).toEqual(['p1'])
+
+    await chooseFromMenu('wall.ifc', 'Unarchive')
+    expect(useStore.getState().workspaceProjects[0].models[1].archived).toBeUndefined()
+    expect(rowNamed('wall.ifc')).not.toHaveAttribute('data-archived')
+  })
+
+  it('Recents with only archived rows stays drawn, says so, and has its own Show > Archived', async () => {
+    useStore.setState({ungroupedModels: [{...RECENT, archived: true}]})
+    renderDrawer()
+    const recents = screen.getByRole('group', {name: 'Recents'})
+    expect(labelsIn(recents)).toEqual([])
+    expect(within(recents).getByText('Only archived sessions.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', {name: 'More for Recents'}))
+    await armClickAway()
+    // Nothing destructive on Recents.
+    expect(within(screen.getByRole('menu', {name: 'More for Recents'})).getAllByRole('menuitem')
+      .map((item) => item.textContent)).toEqual(['Show'])
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Show'}))
+    await armClickAway()
+    fireEvent.click(screen.getByRole('menuitemcheckbox', {name: 'Archived'}))
+    expect(labelsIn(screen.getByRole('group', {name: 'Recents'}))).toEqual(['recent.ifc'])
+    expect(within(screen.getByRole('group', {name: 'Maple Street'})).queryByText('recent.ifc')).toBeNull()
+  })
+
+  it('moving an archived model row keeps it archived', async () => {
+    const OAK = {id: 'p2', name: 'Oak Lane', models: []}
+    useStore.setState({
+      workspaceProjects: [{...MAPLE, models: [BOX, {...WALL, archived: true}]}, OAK],
+      expandedProjectIds: ['p1', 'p2'],
+      sessionsArchivedShownIn: ['p1', 'p2', ''],
+    })
+    renderDrawer()
+    await chooseFromSubmenu('wall.ifc', 'Move to project', 'menuitemradio', 'Oak Lane')
+    expect(useStore.getState().workspaceProjects[1].models[0]).toMatchObject({path: WALL.path, archived: true})
+    await chooseFromSubmenu('wall.ifc', 'Move to project', 'menuitem', 'Remove from Oak Lane')
+    expect(useStore.getState().ungroupedModels.find((m) => m.path === WALL.path)).toMatchObject({archived: true})
   })
 
   it('searches the names, showing matches open and the collapse buttons disabled', () => {
@@ -469,17 +637,15 @@ describe('SessionsDrawer', () => {
     renderDrawer()
     fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
     await armClickAway()
-    const item = screen.getByRole('menuitem', {name: 'New project'})
+    const item = screen.getByRole('menuitem', {name: 'Delete project'})
     fireEvent.keyDown(item, {key: 'Escape'})
-    expect(screen.queryByRole('menuitem', {name: 'New project'})).toBeNull()
+    expect(screen.queryByRole('menuitem', {name: 'Delete project'})).toBeNull()
     expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
   })
 
   it('Escape in the New project dialog closes the dialog only', async () => {
     renderDrawer()
-    fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
-    await armClickAway()
-    fireEvent.click(screen.getByRole('menuitem', {name: 'New project'}))
+    await chooseFromSubmenu('recent.ifc', 'Move to project', 'menuitem', 'New project')
     fireEvent.keyDown(screen.getByTestId('projects-new-name'), {key: 'Escape'})
     await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
     expect(screen.getByTestId('SessionsDrawer')).toBeInTheDocument()
@@ -490,7 +656,7 @@ describe('SessionsDrawer', () => {
     fireEvent.click(screen.getByRole('button', {name: 'More for Maple Street'}))
     await armClickAway()
     fireEvent.pointerDown(screen.getByRole('textbox', {name: 'Search sessions'}))
-    expect(screen.queryByRole('menuitem', {name: 'New project'})).toBeNull()
+    expect(screen.queryByRole('menuitem', {name: 'Delete project'})).toBeNull()
   })
 
   it('has the Bldrs menu at its foot', () => {

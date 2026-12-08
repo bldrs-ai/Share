@@ -1,9 +1,22 @@
 import React, {ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
 import {useLocation} from 'react-router-dom'
-import {Box, ButtonBase, InputBase, ListItemText, MenuItem, MenuList, Stack, Typography} from '@mui/material'
+import {
+  Box,
+  ButtonBase,
+  Divider,
+  InputBase,
+  ListItemIcon,
+  ListItemText,
+  MenuItem,
+  MenuList,
+  Stack,
+  Typography,
+} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
   Add as AddIcon,
+  ArrowBack as ArrowBackIcon,
+  Check as CheckIcon,
   // A group's caret, on the left of its name as the mocks draw it
   // (Follow-up O, #2520): right while collapsed, down while expanded.
   ChevronRight as CaretCollapsedIcon,
@@ -20,6 +33,7 @@ import {useAuth0} from '../../Auth0/Auth0Proxy'
 import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {
   adoptSavedAssistChats,
+  archiveAssistSession,
   armAssistSessionJoin,
   assistCurrentSession,
   attachAssistSession,
@@ -86,9 +100,12 @@ import {
  * - A session row has no icon (sessions are primary; models carry one): its
  *   label (the bld chip's summary of its chat, chatState.js#sessionSummary,
  *   or, with no messages yet, its first model's name) and its model count
- *   with a small model icon. The open one is marked current. Group headers
- *   and session rows start at New's and Search's left edge (Follow-up I).
- * - Under the open session only, its models, indented, each with the model
+ *   with a small model icon, which is a button that shows or hides its
+ *   model list (Follow-up W, #2547). The open one is marked current. Group
+ *   headers and session rows start at New's and Search's left edge
+ *   (Follow-up I).
+ * - Under the open session (or any session whose count opened its list),
+ *   its models, indented, each with the model
  *   icon, subdued (light, italic, the secondary text colour: a part of the
  *   session, not a thing to pick); the one on screen is marked and is not a
  *   button, another one is a button that shows it. Then "Add model", which
@@ -98,8 +115,13 @@ import {
  * - A workspace model no listed session holds (opened with no chat, or its
  *   chats deleted) is listed where the workspace keeps it, as a session of
  *   one model named after it, so every model stays reachable.
- * - A row's menu: Move to project (the projects and Recents) and Delete
- *   session; a group's: New project and Delete project.
+ * - A row's menu (Follow-up W): Move to project >, a sub-menu of every
+ *   project (its own checked), Remove from <its project> and New project
+ *   (made, and the row moved into it); then Archive (Unarchive) and Delete.
+ *   A project's menu: Show > Archived and Delete project; Recents': Show >
+ *   Archived. An archived row is listed only where its group shows them, or
+ *   by a search, marked "Archived" (groupByProject.js has the rule). There
+ *   is no New project row: a project is made from a session's menu.
  *
  * Opening goes through the hook ProjectsDrawer's rows use
  * (Components/Workspace/useWorkspaceDrawerActions.js): a row opens a model
@@ -249,7 +271,14 @@ function OpenSessionsDrawer() {
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
   const setSnackMessage = useStore((state) => state.setSnackMessage)
-  const [isNewProjectOpen, setIsNewProjectOpen] = useState(false)
+  const sessionModelListOpen = useStore((state) => state.sessionModelListOpen)
+  const setSessionModelListOpen = useStore((state) => state.setSessionModelListOpen)
+  const archivedShownIn = useStore((state) => state.sessionsArchivedShownIn)
+  const toggleArchivedShown = useStore((state) => state.toggleSessionsArchivedShown)
+  const setWorkspaceModelArchived = useStore((state) => state.setWorkspaceModelArchived)
+  // The New project dialog, opened from a session's Move to project: the
+  // row it moves into the project made, or null while closed.
+  const [newProjectFor, setNewProjectFor] = useState(null)
   const isMobile = useIsMobile()
   const width = useStore(sessionsDrawerWidthOf)
   const theme = useTheme()
@@ -299,10 +328,11 @@ function OpenSessionsDrawer() {
     workspaceLabelOf: workspaceModelLabel,
     isRecentsCollapsed,
   }
-  const groups = groupSessionsByProject({...grouping, query})
-  // Where each session sits whatever the search shows: New places its
-  // session by the open one's, which a search may have filtered out.
-  const placed = query.trim() === '' ? groups : groupSessionsByProject(grouping)
+  const groups = groupSessionsByProject({...grouping, query, showArchivedIn: archivedShownIn})
+  // Where each session sits whatever the search and the Show > Archived
+  // toggles show: New places its session by the open one's, which a search
+  // may have filtered out, or which may be archived and hidden.
+  const placed = groupSessionsByProject({...grouping, showArchivedIn: true})
   // Every size and space in the drawer (Follow-up O, #2520).
   const metrics = sessionsDrawerMetrics(isMobile)
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
@@ -411,7 +441,9 @@ function OpenSessionsDrawer() {
     closeOnPhone()
     setIsOpenModelVisible(true)
   }
-  // A workspace model, moved where the workspace keeps it.
+  // A workspace model, moved where the workspace keeps it. An archived one
+  // stays archived (Follow-up W): Recents → project moves the entry itself,
+  // and the other moves carry the flag to the new entry.
   const moveModelRow = (row, projectId) => {
     const {model} = row
     if (row.projectId === projectId) {
@@ -422,10 +454,11 @@ function OpenSessionsDrawer() {
       return
     }
     removeWorkspaceModel(row.projectId, model.id)
+    const entry = {label: model.label, path: model.path, archived: model.archived === true}
     if (projectId === null) {
-      addUngroupedModel({label: model.label, path: model.path})
+      addUngroupedModel(entry)
     } else {
-      addWorkspaceModel(projectId, {label: model.label, path: model.path})
+      addWorkspaceModel(projectId, entry)
     }
   }
   // Removes every workspace entry of these paths, closing a model no entry
@@ -468,12 +501,165 @@ function OpenSessionsDrawer() {
       moveAssistSession(row.session.key, projectId)
     }
   }
+  // Archive (Follow-up W, #2547): hides the row, nothing more. A session's
+  // flag is on its saved chat's row, a model row's on its workspace
+  // entries; neither moves it, and the session on screen stays on screen
+  // (no switch, no navigation, its model not closed).
+  const archiveRow = (row, isArchived) => {
+    disarmAssistSessionJoin()
+    if (row.kind === 'model') {
+      setWorkspaceModelArchived(row.model.path, isArchived)
+    } else {
+      archiveAssistSession(row.session.key, isArchived)
+    }
+  }
+  // A model under a session that isn't the open one (its list opened by
+  // its count): the session is shown on that model. With the model on
+  // screen and held by the session, the switch shows it at once; else the
+  // model opens in-app and the chat shows the session as it attaches.
+  const showModelOfSession = (session, model) => {
+    if (!model.path) {
+      setSnackMessage({text: `Open ${modelNameOf(model)} to see it here`, autoDismiss: true})
+      return
+    }
+    const result = switchAssistSession(session.key, {modelRoute: model.modelRoute})
+    if (result === 'refused') {
+      return
+    }
+    if (model.modelRoute !== saved.modelRoute) {
+      noteAssistSessionModelPath(session.key, model.modelRoute, model.path)
+      actions.openModel(model.path)
+    }
+    hostedSettingsView.set(false)
+    closeOnPhone()
+    openChat({focus: !isMobile})
+  }
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
       event.stopPropagation()
       close()
     }
   }
+
+  // A row's menu (the owner, 2026-12-08, after the Claude app's session
+  // menu): Move to project >, then Archive (Unarchive on an archived row)
+  // and Delete. The fly-out lists every project, the row's own checked,
+  // then, below a divider, Remove from <its project> (to Recents) while it
+  // is in one, and New project, which moves it into the project it makes.
+  const rowMenuItems = (row, place) => (onClose) => {
+    const current = workspaceProjects.find((project) => project.id === place)
+    return [
+      <SubmenuItem
+        key='move'
+        label='Move to project'
+        onCloseAll={onClose}
+        testId='SessionsDrawer-SessionMenu-MoveTo'
+        items={(closeAll) => [
+          ...workspaceProjects.map((project) => (
+            <CheckMenuItem
+              key={project.id}
+              role='menuitemradio'
+              isChecked={project.id === place}
+              label={project.name}
+              onClick={() => {
+                closeAll()
+                moveRow(row, project.id)
+              }}
+              data-testid={`SessionsDrawer-SessionMenu-Project-${project.id}`}
+            />
+          )),
+          ...(workspaceProjects.length > 0 ? [<Divider key='divider'/>] : []),
+          ...(current ? [
+            <MenuItem
+              key='remove'
+              onClick={() => {
+                closeAll()
+                moveRow(row, null)
+              }}
+              sx={menuItemSx}
+              data-testid='SessionsDrawer-SessionMenu-RemoveFromProject'
+            >
+              <ListItemText primaryTypographyProps={{noWrap: true}}>{`Remove from ${current.name}`}</ListItemText>
+            </MenuItem>,
+          ] : []),
+          <MenuItem
+            key='new'
+            onClick={() => {
+              closeAll()
+              disarmAssistSessionJoin()
+              setNewProjectFor(row)
+            }}
+            sx={menuItemSx}
+            data-testid='SessionsDrawer-SessionMenu-NewProject'
+          >
+            <ListItemText>New project</ListItemText>
+          </MenuItem>,
+        ]}
+      />,
+      <Divider key='divider'/>,
+      <MenuItem
+        key='archive'
+        onClick={() => {
+          onClose()
+          archiveRow(row, !row.isArchived)
+        }}
+        sx={menuItemSx}
+        data-testid='SessionsDrawer-SessionMenu-Archive'
+      >
+        <ListItemText>{row.isArchived ? 'Unarchive' : 'Archive'}</ListItemText>
+      </MenuItem>,
+      <MenuItem
+        key='delete'
+        onClick={() => {
+          onClose()
+          deleteRow(row)
+        }}
+        sx={menuItemSx}
+        data-testid='SessionsDrawer-SessionMenu-Delete'
+      >
+        <ListItemText>Delete</ListItemText>
+      </MenuItem>,
+    ]
+  }
+  // A group's menu: Show > Archived (Follow-up W), its own per group.
+  const showArchivedItem = (place, testId, onClose) => (
+    <SubmenuItem
+      key='show'
+      label='Show'
+      onCloseAll={onClose}
+      testId={`${testId}-Show`}
+      items={(closeAll) => [
+        <CheckMenuItem
+          key='archived'
+          role='menuitemcheckbox'
+          isChecked={archivedShownIn.includes(place)}
+          label='Archived'
+          onClick={() => {
+            closeAll()
+            toggleArchivedShown(place)
+          }}
+          data-testid={`${testId}-ShowArchived`}
+        />,
+      ]}
+    />
+  )
+  // A group with nothing to list: says whether it holds archived rows.
+  const emptyGroupText = (hiddenArchived) => (
+    <Typography
+      variant='body2'
+      color='text.secondary'
+      noWrap
+      sx={{
+        height: metrics.sessionRowHeight,
+        lineHeight: `${metrics.sessionRowHeight}px`,
+        fontSize: metrics.textSize,
+        px: `${metrics.sessionPadX}px`,
+      }}
+      data-testid='SessionsDrawer-ProjectEmpty'
+    >
+      {hiddenArchived > 0 ? 'Only archived sessions.' : 'No sessions yet.'}
+    </Typography>
+  )
 
   const renderRow = (row, place) => {
     const isOpenSession = row.kind === 'session' && row.session.key === saved.currentKey
@@ -482,86 +668,98 @@ function OpenSessionsDrawer() {
     const isCurrent = isOpenSession || (row.kind === 'model' && row.model.path === currentModelPath)
     const key = row.kind === 'session' ? row.session.key : `model-${row.model.id}`
     const count = row.models.length
+    // A session's model list: open for the open session, closed for the
+    // rest, unless its count was clicked (ShellSlice
+    // `sessionModelListOpen`, Follow-up W). A model row has no list.
+    const override = row.kind === 'session' ? sessionModelListOpen[row.session.key] : undefined
+    const isListOpen = row.kind === 'session' && (override ?? isOpenSession)
+    const listId = row.kind === 'session' ? `SessionsDrawer-Models-${encodeURIComponent(row.session.key)}` : undefined
+    const archivedHint = row.isArchived ? <ArchivedHint metrics={metrics}/> : null
     return (
       <React.Fragment key={key}>
         <DrawerRow
           label={row.label}
           onClick={() => (row.kind === 'session' ? openSession(row.session) : openModel(row.model.path))}
           isCurrent={isCurrent}
+          isSecondary={row.isArchived}
           metrics={metrics}
           kind='session'
-          detail={<ModelCount count={count} metrics={metrics}/>}
+          detail={row.kind === 'session' ? archivedHint : <>{archivedHint}<ModelCount count={count} metrics={metrics}/></>}
           data-testid='SessionsDrawer-Session'
           data-model-only={row.kind === 'model' ? 'true' : undefined}
+          data-archived={row.isArchived ? 'true' : undefined}
           end={
-            <RowMenu
-              label={`Actions for ${row.label}`}
-              buttonSize={buttonSize}
-              items={(onClose) => [
-                ...[...workspaceProjects.map((project) => ({id: project.id, name: project.name})),
-                  {id: null, name: 'Recents'}]
-                  .filter((target) => (target.id ?? '') !== place)
-                  .map((target) => (
-                    <MenuItem
-                      key={target.id ?? 'recents'}
-                      onClick={() => {
-                        onClose()
-                        moveRow(row, target.id)
-                      }}
-                      sx={menuItemSx}
-                      data-testid={`SessionsDrawer-SessionMenu-MoveTo-${target.id ?? 'recents'}`}
-                    >
-                      <ListItemText primaryTypographyProps={{noWrap: true}}>
-                        {`Move to ${target.name}`}
-                      </ListItemText>
-                    </MenuItem>
-                  )),
-                <MenuItem
-                  key='delete'
-                  onClick={() => {
-                    onClose()
-                    deleteRow(row)
-                  }}
-                  sx={menuItemSx}
-                  data-testid='SessionsDrawer-SessionMenu-Delete'
-                >
-                  <ListItemText>Delete session</ListItemText>
-                </MenuItem>,
-              ]}
-            />
+            <>
+              {row.kind === 'session' && (
+                <ModelCountButton
+                  count={count}
+                  sessionLabel={row.label}
+                  isExpanded={isListOpen}
+                  onToggle={() => setSessionModelListOpen(row.session.key, !isListOpen)}
+                  listId={listId}
+                  metrics={metrics}
+                  buttonSize={buttonSize}
+                />
+              )}
+              <RowMenu
+                label={`Actions for ${row.label}`}
+                buttonSize={buttonSize}
+                items={rowMenuItems(row, place)}
+              />
+            </>
           }
         />
-        {isOpenSession && row.models.map((model) => {
-          // The model on screen is marked and is not a button: there is
-          // nothing to do with it here (showSessionModel would return).
-          const isOnScreen = model.modelRoute === saved.modelRoute
-          return (
-            <DrawerRow
-              key={model.modelRoute ?? model.path}
-              label={modelNameOf(model)}
-              // The name's colour (it inherits the row's) at a size matched
-              // to the text, so it weighs what the light name does (#2520).
-              icon={<ModelIcon sx={{fontSize: metrics.modelIconSize}} data-testid='SessionsDrawer-ModelIcon'/>}
-              onClick={isOnScreen ? undefined : () => showSessionModel(model)}
-              isCurrent={isOnScreen}
-              isMarkOnly
-              isSubdued
-              metrics={metrics}
-              kind='model'
-              data-testid='SessionsDrawer-SessionModel'
-            />
-          )
-        })}
-        {isOpenSession && isOpenEnabled && !groups.isSearching && (
-          <DrawerRow
-            label='Add model'
-            icon={<AddIcon sx={{fontSize: metrics.modelIconSize}}/>}
-            onClick={addModel}
-            metrics={metrics}
-            kind='model'
-            isSecondary
-            data-testid='SessionsDrawer-AddModel'
-          />
+        {isListOpen && (
+          <Stack
+            id={listId}
+            role='group'
+            aria-label={`Models of ${row.label}`}
+            sx={{gap: `${metrics.rowGap}px`}}
+            data-testid='SessionsDrawer-SessionModels'
+          >
+            {row.models.map((model) => {
+              // The model on screen, under the open session, is marked and
+              // is not a button: there is nothing to do with it here
+              // (showSessionModel would return). Under another session
+              // every model is a button that shows that session on it.
+              const isOnScreen = isOpenSession && model.modelRoute === saved.modelRoute
+              let onClick
+              if (isOpenSession) {
+                onClick = isOnScreen ? undefined : () => showSessionModel(model)
+              } else {
+                onClick = () => showModelOfSession(row.session, model)
+              }
+              return (
+                <DrawerRow
+                  key={model.modelRoute ?? model.path}
+                  label={modelNameOf(model)}
+                  // The name's colour (it inherits the row's) at a size matched
+                  // to the text, so it weighs what the light name does (#2520).
+                  icon={<ModelIcon sx={{fontSize: metrics.modelIconSize}} data-testid='SessionsDrawer-ModelIcon'/>}
+                  onClick={onClick}
+                  isCurrent={isOnScreen}
+                  isMarkOnly
+                  isSubdued
+                  metrics={metrics}
+                  kind='model'
+                  data-testid='SessionsDrawer-SessionModel'
+                />
+              )
+            })}
+            {/* Add model joins the next model opened to the session on
+                screen (armAssistSessionJoin), so only under that one. */}
+            {isOpenSession && isOpenEnabled && !groups.isSearching && (
+              <DrawerRow
+                label='Add model'
+                icon={<AddIcon sx={{fontSize: metrics.modelIconSize}}/>}
+                onClick={addModel}
+                metrics={metrics}
+                kind='model'
+                isSecondary
+                data-testid='SessionsDrawer-AddModel'
+              />
+            )}
+          </Stack>
         )}
       </React.Fragment>
     )
@@ -683,20 +881,7 @@ function OpenSessionsDrawer() {
         }}
         data-testid='SessionsDrawer-List'
       >
-        {workspaceProjects.length === 0 && !groups.isSearching && (
-          // Each project's More menu has New project, which leaves no way
-          // to make the first one: this row is that way.
-          <DrawerRow
-            label='New project'
-            icon={<AddIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>}
-            onClick={() => setIsNewProjectOpen(true)}
-            metrics={metrics}
-            kind='action'
-            isSecondary
-            data-testid='SessionsDrawer-NewProject'
-          />
-        )}
-        {groups.projects.map(({project, isExpanded, rows}) => (
+        {groups.projects.map(({project, isExpanded, rows, hiddenArchived}) => (
           <Group
             key={project.id}
             name={project.name}
@@ -706,18 +891,10 @@ function OpenSessionsDrawer() {
             metrics={metrics}
             buttonSize={buttonSize}
             testId={`SessionsDrawer-Project-${project.id}`}
+            // New project is gone from here (Follow-up W): a project is
+            // made from a session's Move to project, which moves it in.
             menu={(onClose) => [
-              <MenuItem
-                key='new'
-                onClick={() => {
-                  onClose()
-                  setIsNewProjectOpen(true)
-                }}
-                sx={menuItemSx}
-                data-testid='SessionsDrawer-ProjectMenu-New'
-              >
-                <ListItemText>New project</ListItemText>
-              </MenuItem>,
+              showArchivedItem(project.id, `SessionsDrawer-Project-${project.id}`, onClose),
               <MenuItem
                 key='delete'
                 onClick={() => {
@@ -738,25 +915,14 @@ function OpenSessionsDrawer() {
               </MenuItem>,
             ]}
           >
-            {rows.length === 0 && !groups.isSearching ? (
-              <Typography
-                variant='body2'
-                color='text.secondary'
-                noWrap
-                sx={{
-                  height: metrics.sessionRowHeight,
-                  lineHeight: `${metrics.sessionRowHeight}px`,
-                  fontSize: metrics.textSize,
-                  px: `${metrics.sessionPadX}px`,
-                }}
-                data-testid='SessionsDrawer-ProjectEmpty'
-              >
-                No sessions yet.
-              </Typography>
-            ) : rows.map((row) => renderRow(row, project.id))}
+            {rows.length === 0 && !groups.isSearching ?
+              emptyGroupText(hiddenArchived) :
+              rows.map((row) => renderRow(row, project.id))}
           </Group>
         ))}
-        {groups.recents.rows.length > 0 && (
+        {/* Drawn while it holds anything, archived rows hidden or not, so
+            its Show > Archived is always there to find them. */}
+        {(groups.recents.rows.length > 0 || groups.recents.hiddenArchived > 0) && (
           <Group
             name='Recents'
             isExpanded={groups.recents.isExpanded}
@@ -765,8 +931,11 @@ function OpenSessionsDrawer() {
             metrics={metrics}
             buttonSize={buttonSize}
             testId='SessionsDrawer-Recents'
+            menu={(onClose) => [showArchivedItem('', 'SessionsDrawer-Recents', onClose)]}
           >
-            {groups.recents.rows.map((row) => renderRow(row, ''))}
+            {groups.recents.rows.length === 0 ?
+              emptyGroupText(groups.recents.hiddenArchived) :
+              groups.recents.rows.map((row) => renderRow(row, ''))}
           </Group>
         )}
         {groups.isSearching && groups.isEmpty && (
@@ -803,7 +972,15 @@ function OpenSessionsDrawer() {
       >
         <BldrsMenu isMobile={isMobile}/>
       </Stack>
-      <NewProjectDialog isOpen={isNewProjectOpen} onClose={() => setIsNewProjectOpen(false)}/>
+      <NewProjectDialog
+        isOpen={newProjectFor !== null}
+        onClose={() => setNewProjectFor(null)}
+        onCreated={(projectId) => {
+          if (newProjectFor) {
+            moveRow(newProjectFor, projectId)
+          }
+        }}
+      />
       {!isMobile && (
         // Its right edge resizes it, as the chat's does (Follow-up I): the
         // drawer is a column in ShellRoot's row, so main and its bars start
@@ -838,20 +1015,116 @@ function ModelCount({count, metrics}) {
       direction='row'
       alignItems='center'
       component='span'
-      aria-label={count === 1 ? '1 model' : `${count} models`}
+      aria-label={modelCountText(count)}
       role='img'
       sx={{gap: `${metrics.countGap}px`, flexShrink: 0, color: 'text.secondary'}}
       data-testid='SessionsDrawer-ModelCount'
     >
+      <CountContent count={count} metrics={metrics}/>
+    </Stack>
+  )
+}
+
+
+/**
+ * A session's model count as a button that shows or hides its model list
+ * (the owner, 2026-12-08: "toggle the model sub-listing (including + Add
+ * model) open/closed by clicking on the model count icon"; Follow-up W,
+ * #2547). The same icon and number as {@link ModelCount}, beside the row's
+ * own button rather than inside it (a button can't hold one), so a click
+ * on it never opens the session. Its name says what it does and how many
+ * ("Show 2 models of Roof"), and `aria-expanded` whether the list is open.
+ * A touch target on a phone, the row's icon buttons' size on a desktop.
+ *
+ * @property {number} count How many models the session holds
+ * @property {string} sessionLabel The session's label, for the name
+ * @property {boolean} isExpanded Whether its list is shown
+ * @property {Function} onToggle Opens or closes the list
+ * @property {string} [listId] The list's id while shown, for `aria-controls`
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
+ * @property {number} buttonSize The row's icon buttons' size
+ * @return {ReactElement}
+ */
+function ModelCountButton({count, sessionLabel, isExpanded, onToggle, listId, metrics, buttonSize}) {
+  const theme = useTheme()
+  return (
+    <ButtonBase
+      onClick={onToggle}
+      aria-expanded={isExpanded}
+      aria-controls={isExpanded ? listId : undefined}
+      aria-label={`${isExpanded ? 'Hide' : 'Show'} ${modelCountText(count)} of ${sessionLabel}`}
+      title={isExpanded ? 'Hide models' : 'Show models'}
+      sx={{
+        'flexShrink': 0,
+        'height': buttonSize,
+        'minWidth': buttonSize,
+        'px': 0.5,
+        'gap': `${metrics.countGap}px`,
+        'color': 'text.secondary',
+        'borderRadius': `${theme.shape.borderRadius}px`,
+        '&:hover': {backgroundColor: theme.palette.action.hover},
+        '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-2px'},
+      }}
+      data-testid='SessionsDrawer-ModelCount'
+    >
+      <CountContent count={count} metrics={metrics}/>
+    </ButtonBase>
+  )
+}
+
+
+/**
+ * @param {number} count
+ * @return {string} "1 model", "2 models"
+ */
+function modelCountText(count) {
+  return count === 1 ? '1 model' : `${count} models`
+}
+
+
+/**
+ * The count's box and number, read by its container's name.
+ *
+ * @property {number} count How many models
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
+ * @return {ReactElement}
+ */
+function CountContent({count, metrics}) {
+  return (
+    <>
       <ModelIcon sx={{fontSize: metrics.countIconSize}} aria-hidden data-testid='SessionsDrawer-CountIcon'/>
       <Typography
         component='span'
         sx={{fontSize: metrics.smallTextSize, lineHeight: `${metrics.lineHeight}px`, fontVariantNumeric: 'tabular-nums'}}
         aria-hidden
+        data-testid='SessionsDrawer-CountNumber'
       >
         {count}
       </Typography>
-    </Stack>
+    </>
+  )
+}
+
+
+/**
+ * The mark on an archived row (Follow-up W, #2547), listed by Show >
+ * Archived or a search: the word, in the count's small size and the
+ * secondary colour, before the count. Inside the row's button, so its
+ * name says it too.
+ *
+ * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
+ * @return {ReactElement}
+ */
+function ArchivedHint({metrics}) {
+  return (
+    <Typography
+      component='span'
+      noWrap
+      sx={{fontSize: metrics.smallTextSize, lineHeight: `${metrics.lineHeight}px`, color: 'text.secondary', flexShrink: 0}}
+      data-testid='SessionsDrawer-ArchivedHint'
+    >
+      Archived
+    </Typography>
   )
 }
 
@@ -941,7 +1214,7 @@ function Group({name, isExpanded, isSearching, onToggle, metrics, buttonSize, te
  * @property {Function} [onClick] The row's action; none for a row that is
  *   only a mark
  * @property {object} metrics shellLayout.js#sessionsDrawerMetrics
- * @property {string} kind 'action' (New, New project), 'session' (a
+ * @property {string} kind 'action' (New), 'session' (a
  *   session, at the list's edge) or 'model' (a session's models and Add
  *   model, indented under it)
  * @property {boolean} [isCurrent] The session open, or the model on screen:
@@ -949,11 +1222,11 @@ function Group({name, isExpanded, isSearching, onToggle, metrics, buttonSize, te
  * @property {boolean} [isMarkOnly] Marked current by weight and
  *   `aria-current` only, not the wash: a model under the open session, whose
  *   row already has it
- * @property {boolean} [isSecondary] An action row (New project, Add model)
+ * @property {boolean} [isSecondary] Add model, or an archived row: the secondary text colour
  * @property {boolean} [isSubdued] A part of a session (its models): light,
  *   italic, the secondary text colour, whether current or not
  * @property {ReactElement} [end] Controls after the row's button
- * @property {ReactElement} [detail] At the right, inside the button: a session's model count
+ * @property {ReactElement} [detail] At the right, inside the button: a model row's count, an archived row's mark
  * @return {ReactElement}
  */
 function DrawerRow({
@@ -1048,6 +1321,12 @@ function DrawerRow({
  * A More button and its menu (BarDropdown, so Escape and a click outside
  * close it, and Escape stops there instead of closing the drawer too).
  *
+ * A menu can hold sub-menus ({@link SubmenuItem}, Follow-up W, #2547): on a
+ * desktop each flies out to the side of its item; on a phone, where a side
+ * fly-out doesn't fit the screen-wide drawer, the menu's content is swapped
+ * in place for the sub-menu's, under a back row. The swap is held here (the
+ * `page`), so the menu closing forgets it.
+ *
  * @property {string} label The button's accessible name
  * @property {number} buttonSize The button's size
  * @property {Function} items `(onClose) => MenuItems`
@@ -1057,7 +1336,14 @@ function DrawerRow({
 function RowMenu({label, buttonSize, items, testId}) {
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
-  const close = () => setIsOpen(false)
+  // A phone's sub-menu shown in place: `{label, items}`, or null.
+  const [page, setPage] = useState(null)
+  const isMobile = useIsMobile()
+  const close = () => {
+    setIsOpen(false)
+    setPage(null)
+  }
+  const context = useMemo(() => ({isMobile, showPage: setPage}), [isMobile])
   return (
     <>
       <ShellIconButton
@@ -1066,7 +1352,7 @@ function RowMenu({label, buttonSize, items, testId}) {
         isActive={isOpen}
         aria-haspopup='menu'
         aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => (isOpen ? close() : setIsOpen(true))}
         size={buttonSize}
         data-testid={testId}
       >
@@ -1080,11 +1366,151 @@ function RowMenu({label, buttonSize, items, testId}) {
         placement='bottom-end'
         sx={{width: DRAWER_MENU_WIDTH}}
       >
-        <MenuList aria-label={label} autoFocusItem={isOpen} sx={{p: 0.5}}>
-          {items(close)}
-        </MenuList>
+        <RowMenuContext.Provider value={context}>
+          {page ? (
+            // Keyed, so the list mounts afresh and focuses its first item
+            // (the back row) on the swap, both ways.
+            <MenuList key={`page-${page.label}`} aria-label={page.label} autoFocusItem sx={{p: 0.5}}>
+              <MenuItem
+                onClick={() => setPage(null)}
+                sx={{minHeight: TOUCH_TARGET}}
+                data-testid='SessionsDrawer-SubmenuBack'
+              >
+                <ListItemIcon><ArrowBackIcon fontSize='small'/></ListItemIcon>
+                <ListItemText primaryTypographyProps={{noWrap: true}}>{page.label}</ListItemText>
+              </MenuItem>
+              <Divider/>
+              {page.items(close)}
+            </MenuList>
+          ) : (
+            <MenuList key='main' aria-label={label} autoFocusItem={isOpen} sx={{p: 0.5}}>
+              {items(close)}
+            </MenuList>
+          )}
+        </RowMenuContext.Provider>
       </BarDropdown>
     </>
+  )
+}
+
+
+/** What a {@link RowMenu} gives the sub-menus inside it. */
+const RowMenuContext = React.createContext({isMobile: false, showPage: () => undefined})
+
+
+/**
+ * An item that opens a sub-menu (Follow-up W, #2547; the reference the
+ * owner showed: "Move to section >" in the Claude app's session menu). Its
+ * caret says so; a click, Enter, Space or the Right arrow opens it.
+ *
+ * - Desktop: the sub-menu flies out to the item's side, in a BarDropdown of
+ *   its own (so Escape inside it closes it alone and focus goes back to the
+ *   item; the Left arrow does the same). It is the outer menu's React
+ *   child, so a click inside it isn't a click-away for the outer menu
+ *   (MUI's ClickAwayListener follows the React tree through the portal);
+ *   its keys are kept from the outer MenuList, which would otherwise move
+ *   focus among its own items.
+ * - Phone: the outer menu shows the sub-menu in place (RowMenu's `page`).
+ *
+ * Opened by a click, never by hover: BarDropdown's rule for the shell's
+ * menus (§3.4).
+ *
+ * @property {string} label The item's text, and the sub-menu's name
+ * @property {Function} items `(onClose) => MenuItems`; `onClose` closes the
+ *   whole menu
+ * @property {Function} onCloseAll Closes the whole menu
+ * @property {string} testId The item's data-testid
+ * @return {ReactElement}
+ */
+function SubmenuItem({label, items, onCloseAll, testId, ...props}) {
+  const {isMobile, showPage} = React.useContext(RowMenuContext)
+  const [anchorEl, setAnchorEl] = useState(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const open = () => (isMobile ? showPage({label, items}) : setIsOpen(true))
+  const closeAll = () => {
+    setIsOpen(false)
+    onCloseAll()
+  }
+  return (
+    <>
+      <MenuItem
+        ref={setAnchorEl}
+        aria-haspopup='menu'
+        aria-expanded={isMobile ? undefined : isOpen}
+        onClick={() => (isOpen ? setIsOpen(false) : open())}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight') {
+            event.preventDefault()
+            open()
+          }
+        }}
+        sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
+        data-testid={testId}
+        {...props}
+      >
+        <ListItemText primaryTypographyProps={{noWrap: true}}>{label}</ListItemText>
+        <CaretCollapsedIcon fontSize='small' sx={{ml: 1, color: 'action.active'}}/>
+      </MenuItem>
+      {!isMobile && (
+        <BarDropdown
+          anchorEl={anchorEl}
+          open={isOpen}
+          onClose={() => setIsOpen(false)}
+          role='presentation'
+          placement='right-start'
+          sx={{width: DRAWER_MENU_WIDTH}}
+        >
+          <MenuList
+            aria-label={label}
+            autoFocusItem={isOpen}
+            sx={{p: 0.5}}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft') {
+                event.preventDefault()
+                setIsOpen(false)
+                anchorEl?.focus()
+              }
+              // Escape goes on to the sub-menu's BarDropdown, which closes
+              // it alone; no other key reaches the outer menu.
+              if (event.key !== 'Escape') {
+                event.stopPropagation()
+              }
+            }}
+          >
+            {items(closeAll)}
+          </MenuList>
+        </BarDropdown>
+      )}
+    </>
+  )
+}
+
+
+/**
+ * A sub-menu's choice with a check mark: a project in Move to project
+ * (`menuitemradio`, the session's own project checked) or Show > Archived
+ * (`menuitemcheckbox`). The tick at the end, as the shell's other toggles
+ * draw it (ToolMenuItem.jsx, MoreMenu.jsx).
+ *
+ * @property {string} role 'menuitemradio' or 'menuitemcheckbox'
+ * @property {boolean} isChecked Whether it is ticked
+ * @property {string} label What it says
+ * @property {Function} onClick What it does
+ * @return {ReactElement}
+ */
+function CheckMenuItem({role, isChecked, label, onClick, ...props}) {
+  const isMobile = useIsMobile()
+  return (
+    <MenuItem
+      role={role}
+      aria-checked={isChecked}
+      onClick={onClick}
+      sx={isMobile ? {minHeight: TOUCH_TARGET} : {}}
+      {...props}
+    >
+      <ListItemText primaryTypographyProps={{noWrap: true}}>{label}</ListItemText>
+      {isChecked && <CheckIcon fontSize='small' sx={{ml: 1}} data-testid='SessionsDrawer-MenuCheck'/>}
+    </MenuItem>
   )
 }
 

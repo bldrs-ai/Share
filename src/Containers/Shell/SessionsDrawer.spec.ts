@@ -211,7 +211,7 @@ describeMobileAndDesktop('SessionsDrawer (?feature=shell2)', (ff) => {
     await expect(sessionRow(recents, 'box.ifc')).toHaveAttribute('aria-current', 'page')
 
     await recents.getByRole('button', {name: 'Actions for box.ifc'}).click()
-    await page.getByRole('menuitem', {name: 'Delete session'}).click()
+    await page.getByRole('menuitem', {name: 'Delete', exact: true}).click()
     await expect(page).toHaveURL(new RegExp(`${HOME_PATH}\\?feature=shell2`))
     await waitForModelOtherThan(page, 'start')
     await expectShell2(page)

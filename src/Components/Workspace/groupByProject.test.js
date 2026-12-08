@@ -208,6 +208,83 @@ describe('groupSessionsByProject', () => {
     expect(bare.projects[0].rows).toEqual([])
   })
 
+  // Follow-up W (#2547): every session sits in exactly one named project or
+  // in Recents, archived or not; archiving only hides it until its group
+  // shows archived rows or a search finds it.
+  describe('archived rows', () => {
+    const archivedBox = {...onBox, archived: true}
+    const archivedMoved = {...moved, archived: true}
+    const archivedRecents = {...toRecents, archived: true}
+    // Every row of every group, whatever the toggles: where each one sits.
+    const placesOf = (groups) => [
+      ...groups.projects.flatMap((g) => describeRows(g.rows).map((row) => [row, g.project.id])),
+      ...describeRows(groups.recents.rows).map((row) => [row, '']),
+    ]
+
+    it('places an archived session exactly where it would sit unarchived', () => {
+      const plain = groupSessionsByProject({...sessionBase, sessions: [onBox, moved, toRecents], showArchivedIn: true})
+      const archived = groupSessionsByProject({...sessionBase,
+        sessions: [archivedBox, archivedMoved, archivedRecents], showArchivedIn: true})
+      expect(placesOf(archived)).toEqual(placesOf(plain))
+      // Each session once, in a project or in Recents.
+      const sessionPlaces = placesOf(archived).filter(([row]) => row.startsWith('s'))
+      expect(sessionPlaces.map(([row]) => row).sort()).toEqual(['s1', 's2', 's3'])
+      expect(archived.projects[0].rows[0].isArchived).toBe(true)
+    })
+
+    it('hides archived rows unless their group shows them, counting the ones hidden, and never moves them', () => {
+      const groups = groupSessionsByProject({...sessionBase, sessions: [archivedBox, moved, archivedRecents]})
+      // Maple: s1 hidden; its models stay held, so no model row for box.ifc.
+      expect(describeRows(groups.projects[0].rows)).toEqual(['model:m2'])
+      expect(groups.projects[0].hiddenArchived).toBe(1)
+      expect(describeRows(groups.projects[1].rows)).toEqual(['s2'])
+      expect(groups.projects[1].hiddenArchived).toBe(0)
+      expect(describeRows(groups.recents.rows)).toEqual(['model:u2'])
+      expect(groups.recents.hiddenArchived).toBe(1)
+      // Shown in Maple only: Recents' stays hidden.
+      const maple2 = groupSessionsByProject({...sessionBase, sessions: [archivedBox, moved, archivedRecents],
+        showArchivedIn: ['p1']})
+      expect(describeRows(maple2.projects[0].rows)).toEqual(['s1', 'model:m2'])
+      expect(maple2.projects[0].hiddenArchived).toBe(0)
+      expect(describeRows(maple2.recents.rows)).toEqual(['model:u2'])
+      // Recents by ''.
+      const recents2 = groupSessionsByProject({...sessionBase, sessions: [archivedRecents], showArchivedIn: ['']})
+      expect(describeRows(recents2.recents.rows)[0]).toBe('s3')
+    })
+
+    it('archives a model row by its workspace entry', () => {
+      const archivedWall = {...maple, models: [maple.models[0], {...maple.models[1], archived: true}]}
+      const groups = groupSessionsByProject({...sessionBase, projects: [archivedWall, oak], sessions: []})
+      expect(describeRows(groups.projects[0].rows)).toEqual(['model:m1'])
+      expect(groups.projects[0].hiddenArchived).toBe(1)
+      const shown = groupSessionsByProject({...sessionBase, projects: [archivedWall, oak], sessions: [],
+        showArchivedIn: ['p1']})
+      expect(shown.projects[0].rows.map((row) => row.isArchived)).toEqual([false, true])
+    })
+
+    it('a search finds archived rows whatever the toggles say', () => {
+      const byLabel = groupSessionsByProject({...sessionBase, sessions: [archivedRecents], query: 'door'})
+      expect(describeRows(byLabel.recents.rows)).toEqual(['s3'])
+      expect(byLabel.recents.rows[0].isArchived).toBe(true)
+      const byModel = groupSessionsByProject({...sessionBase, sessions: [archivedBox], query: 'last.ifc'})
+      expect(describeRows(byModel.projects[0].rows)).toEqual(['s1'])
+      // A project matched by name lists what it lists unsearched, plus an
+      // archived row only when that row matches by itself.
+      const named = groupSessionsByProject({...sessionBase, sessions: [archivedBox], query: 'maple'})
+      expect(describeRows(named.projects[0].rows)).toEqual(['model:m2'])
+      const namedAndRow = groupSessionsByProject({...sessionBase,
+        sessions: [{...archivedBox, summary: 'Maple windows'}], query: 'maple'})
+      expect(describeRows(namedAndRow.projects[0].rows)).toEqual(['s1', 'model:m2'])
+    })
+
+    it('a group holding only hidden archived rows is not "nothing listed"', () => {
+      const groups = groupSessionsByProject({...sessionBase, projects: [], ungrouped: [], sessions: [archivedRecents]})
+      expect(groups.recents.rows).toEqual([])
+      expect(groups.recents.hiddenArchived).toBe(1)
+      expect(groups.isEmpty).toBe(false)
+    })
+  })
+
   it('collapses by the stored states unless searching', () => {
     const groups = groupSessionsByProject({...sessionBase, sessions: [], expandedProjectIds: ['p1'],
       isRecentsCollapsed: true})

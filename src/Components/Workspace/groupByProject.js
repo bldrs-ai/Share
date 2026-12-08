@@ -123,6 +123,10 @@ export function groupByProject({
  * @property {object} [session] kind 'session': the listed row
  * @property {object} [model] kind 'model': the WorkspaceSlice entry `{id, label, path}`
  * @property {?string} [projectId] kind 'model': the project holding it, null in Recents
+ * @property {boolean} isArchived Archived (interface-shell.md "Follow-up W",
+ *   #2547): a session's row `archived`, a model row's workspace entry
+ *   `archived`. Listed only where its group shows archived rows, or by a
+ *   search; never moved by it
  */
 
 
@@ -145,11 +149,28 @@ export function groupByProject({
  * the empty session of the model on screen), which takes its model's
  * row's place (Follow-up O, #2520).
  *
+ * Archived rows (Follow-up W, #2547). The owner's invariant: every session
+ * is in exactly one named project or in Recents, archived or not, so an
+ * archived one is always found by a search or by its group's Show >
+ * Archived. So archiving changes where a row is LISTED, never where it is
+ * PLACED: the placement above doesn't read the flag, and an archived row
+ * goes to the same group an unarchived one would (there is no third place,
+ * and no row is ever dropped). Then:
+ * - Without a search, a group lists its archived rows only while its id is
+ *   in `showArchivedIn` ('' for Recents; `true` for every group), and
+ *   counts the ones it hides (`hiddenArchived`), so the drawer can keep a
+ *   group whose rows are all archived on screen and say so.
+ * - A search matches archived rows by the same rule as the rest, whatever
+ *   `showArchivedIn` says. A project matched by its name lists its rows
+ *   as it would unsearched (archived ones only where shown), plus any
+ *   archived row that matches by itself.
+ *
  * A search (`query`, trimmed, case-insensitive) keeps the rows whose label
  * or one of whose models' names contains it, and every row of a project
  * whose name contains it; the groups shown are expanded, and a group left
  * with nothing to show is left out (a project matched by name stays, empty).
- * `isEmpty` says nothing at all is listed, so the drawer can say "No
+ * `isEmpty` says nothing at all is listed (hidden archived rows count as
+ * something: their group is still drawn), so the drawer can say "No
  * sessions match." (searching) or show only its New row.
  *
  * @param {object} args
@@ -165,9 +186,12 @@ export function groupByProject({
  * @param {Function} args.workspaceLabelOf a workspace entry's name (workspaceModelLabel)
  * @param {boolean} [args.isRecentsCollapsed]
  * @param {string} [args.query]
+ * @param {Array<string>|boolean} [args.showArchivedIn] the groups listing
+ *   their archived rows: project ids, '' for Recents; `true` for all
  * @return {{isSearching: boolean, isEmpty: boolean,
- *   projects: Array<{project: object, isExpanded: boolean, rows: Array<SessionsDrawerRow>}>,
- *   recents: {isExpanded: boolean, rows: Array<SessionsDrawerRow>}}}
+ *   projects: Array<{project: object, isExpanded: boolean, rows: Array<SessionsDrawerRow>,
+ *     hiddenArchived: number}>,
+ *   recents: {isExpanded: boolean, rows: Array<SessionsDrawerRow>, hiddenArchived: number}}}
  */
 export function groupSessionsByProject({
   sessions,
@@ -180,6 +204,7 @@ export function groupSessionsByProject({
   workspaceLabelOf,
   isRecentsCollapsed = false,
   query = '',
+  showArchivedIn = [],
 }) {
   if (recentsOrder !== RECENTS_OLDEST_FIRST && recentsOrder !== RECENTS_NEWEST_FIRST) {
     throw new Error(`groupSessionsByProject: unknown recentsOrder ${recentsOrder}`)
@@ -211,6 +236,7 @@ export function groupSessionsByProject({
     session,
     label: sessionLabelOf(session),
     models: session.models,
+    isArchived: session.archived === true,
   })
   // A session never stored (`isUnsaved`: the empty one of the model on
   // screen) has no change to be listed by (assistSessions.js
@@ -236,6 +262,7 @@ export function groupSessionsByProject({
     projectId,
     label: workspaceLabelOf(model),
     models: [{modelRoute: null, path: model.path}],
+    isArchived: model.archived === true,
   })
   const placeModel = (model, projectId) => {
     const unsaved = unsavedByPath.get(model.path)
@@ -261,24 +288,39 @@ export function groupSessionsByProject({
 
   const rowMatches = (row) => matches(row.label) || (row.kind === 'session' &&
     row.models.some((model) => matches(modelNameOf(model))))
+  const isShownIn = (place) => showArchivedIn === true || (Array.isArray(showArchivedIn) && showArchivedIn.includes(place))
+  // A group's rows as listed unsearched: its archived ones only while it
+  // shows them, and how many it hides.
+  const listed = (rows, place) => {
+    const isShown = isShownIn(place)
+    const shown = isShown ? rows : rows.filter((row) => !row.isArchived)
+    return {shown, hiddenArchived: rows.length - shown.length}
+  }
   const projectGroups = []
   for (const project of projects) {
     const rows = byPlace.get(project.id)
+    const {shown: unsearched, hiddenArchived} = listed(rows, project.id)
     if (!isSearching) {
-      projectGroups.push({project, isExpanded: expandedProjectIds.includes(project.id), rows})
+      projectGroups.push({project, isExpanded: expandedProjectIds.includes(project.id), rows: unsearched, hiddenArchived})
       continue
     }
     const isNamed = matches(project.name)
-    const shown = isNamed ? rows : rows.filter(rowMatches)
+    // Named: what it lists unsearched, plus any archived row matching by
+    // itself; else only the rows that match, archived or not.
+    const shown = isNamed ?
+      rows.filter((row) => unsearched.includes(row) || rowMatches(row)) :
+      rows.filter(rowMatches)
     if (shown.length > 0 || isNamed) {
-      projectGroups.push({project, isExpanded: true, rows: shown})
+      projectGroups.push({project, isExpanded: true, rows: shown, hiddenArchived: 0})
     }
   }
   const recentRows = byPlace.get('')
+  const recentsListed = listed(recentRows, '')
   const recents = isSearching ?
-    {isExpanded: true, rows: recentRows.filter(rowMatches)} :
-    {isExpanded: !isRecentsCollapsed, rows: recentRows}
-  const isEmpty = recents.rows.length === 0 && projectGroups.every((group) => group.rows.length === 0) &&
+    {isExpanded: true, rows: recentRows.filter(rowMatches), hiddenArchived: 0} :
+    {isExpanded: !isRecentsCollapsed, rows: recentsListed.shown, hiddenArchived: recentsListed.hiddenArchived}
+  const isEmpty = recents.rows.length === 0 && recents.hiddenArchived === 0 &&
+    projectGroups.every((group) => group.rows.length === 0 && group.hiddenArchived === 0) &&
     (isSearching ? projectGroups.length === 0 : true)
   return {isSearching, isEmpty, projects: projectGroups, recents}
 }

@@ -381,11 +381,16 @@ export function startNewAssistSession({modelRoute, scope, ...placement}) {
  * in the app, and the chat shows it when it attaches to that model.
  *
  * @param {string} sessionKey the saved chat's log key
+ * @param {object} [options]
+ * @param {string} [options.modelRoute] one of its models to reopen it on
+ *   instead, when none is on screen: a model clicked under a session that
+ *   isn't the open one (the Sessions drawer's model list, Follow-up W,
+ *   #2547); ignored when the session doesn't hold it
  * @return {string} 'shown' (on screen now, or will be when the chat opens on
  *   this model), 'otherModel' (open its model), or 'refused' (not a saved
  *   chat's key, or an undo is running)
  */
-export function switchAssistSession(sessionKey) {
+export function switchAssistSession(sessionKey, {modelRoute: wantedRoute} = {}) {
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed || assistChat.get().undoPending) {
     return 'refused'
@@ -394,7 +399,8 @@ export function switchAssistSession(sessionKey) {
   const row = readAssistSessionRow(sessionKey) ?? {modelRoute: parsed.modelRoute, path: null}
   const route = currentModelRoute()
   if (route === null || !assistSessionHolds(row, route)) {
-    const target = assistSessionReopenModel(row)
+    const target = (wantedRoute && assistSessionModels(row).find((m) => m.modelRoute === wantedRoute)) ||
+      assistSessionReopenModel(row)
     setActiveAssistSession(sessionKey, {modelRoute: target.modelRoute})
     intent = {key: sessionKey, scope: parsed.scope, modelRoute: target.modelRoute}
     return 'otherModel'
@@ -463,6 +469,27 @@ export function moveAssistSession(sessionKey, projectId) {
     log.ensure(assistChat.get().conversationId)
   }
   noteRow(log, {projectId})
+}
+
+
+/**
+ * Archive a session, or unarchive it (interface-shell.md "Follow-up W",
+ * #2547): it only hides it in the Sessions drawer; its chat, models and
+ * project stay, and the session on screen stays on screen (its model isn't
+ * closed). Stored first if it never has been, as a move is.
+ *
+ * @param {string} sessionKey
+ * @param {boolean} isArchived
+ */
+export function archiveAssistSession(sessionKey, isArchived) {
+  if (!parseAssistSessionKey(sessionKey)) {
+    return
+  }
+  const log = session.log.key === sessionKey ? session.log : openLog(sessionKey)
+  if (log === session.log) {
+    log.ensure(assistChat.get().conversationId)
+  }
+  noteRow(log, {archived: isArchived === true})
 }
 
 
@@ -579,7 +606,7 @@ function stopForSwitch() {
  * from the drawer. A log that has gone (cleared) drops its row.
  *
  * @param {object} log
- * @param {object} [extra] `{projectId}` to move it (assistSessions.js)
+ * @param {object} [extra] `{projectId}` to move it, `{archived}` to archive it (assistSessions.js)
  */
 function noteRow(log, extra = {}) {
   if (!log?.key) {

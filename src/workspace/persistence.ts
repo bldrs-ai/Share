@@ -23,6 +23,14 @@ export interface WorkspaceModelRef {
   label: string
   /** In-app navigate path, e.g. /share/v/gh/owner/repo/main/file.ifc */
   path: string
+  /**
+   * Archived in the new shell's Sessions drawer (`?feature=shell2`,
+   * design/new/interface-shell.md "Follow-up W", #2547): hidden there until
+   * its group shows archived rows or a search finds it. Stored only while
+   * true; a ref written before it existed has none and reads as not
+   * archived (normalizeContents). The old shell's ProjectsDrawer ignores it.
+   */
+  archived?: boolean
 }
 
 
@@ -101,7 +109,7 @@ function normalizeContents(contents: WorkspaceContents): WorkspaceContents {
         return []
       }
       seen.add(path)
-      return [path === model.path ? model : {...model, path}]
+      return [readArchived(path === model.path ? model : {...model, path})]
     })
   const projects = contents.projects.map(
     (p) => ({...p, models: dedupWithin(p.models, new Set<string>())}))
@@ -109,6 +117,28 @@ function normalizeContents(contents: WorkspaceContents): WorkspaceContents {
   // the same rule `addUngroupedModel` applies when recording.
   const filed = new Set(projects.flatMap((p) => p.models.map((m) => m.path)))
   return {projects, ungrouped: dedupWithin(contents.ungrouped, filed)}
+}
+
+
+/**
+ * The archived flag's migration (Follow-up W, #2547): no version bump,
+ * since a mismatch drops the whole store (loadWorkspaceContents). A ref
+ * without the field, or with anything but `true`, reads as not archived,
+ * and loses the field, so one shape holds in memory.
+ *
+ * @param model A stored model ref
+ * @return The ref with `archived` only when it is true
+ */
+function readArchived(model: WorkspaceModelRef): WorkspaceModelRef {
+  if (model.archived === true) {
+    return model
+  }
+  if (!Object.prototype.hasOwnProperty.call(model, 'archived')) {
+    return model
+  }
+  const rest = {...model}
+  delete rest.archived
+  return rest
 }
 
 
