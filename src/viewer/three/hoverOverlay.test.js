@@ -713,6 +713,27 @@ describe('viewer/three/hoverOverlay: HoverOverlay', () => {
       expect(outline.key).toBeNull()
     })
 
+    // An outline hover replaced by one with nothing drawable never reaches
+    // the outline's draw, so only drawHover_ can let the old lines go.
+    it('lets go of an earlier outline when the new outline hover draws nothing', () => {
+      const outline = new XrayOutline()
+      const {overlay, composer} = makeOverlay({makeOutline: () => outline})
+      composer.renderer = outlineRenderer()
+      const batch = makeBatch()
+      const other = makeBatch()
+      composer.scene.add(batch, other)
+      overlay.setHover(() => [{mesh: batch, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+      overlay.paint(false)
+      expect(outline.entries.map(({mesh}) => mesh)).toEqual([batch])
+      // Every instance of the new hover hidden.
+      other.setVisibleAt(0, false)
+      overlay.setHover(() => [{mesh: other, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+      overlay.paint(true)
+      expect(overlay.hasHover()).toBe(true)
+      expect(outline.entries).toEqual([])
+      expect(outline.key).toBeNull()
+    })
+
     it('turns only the outline off when it throws, draws the fill, and reports once', () => {
       const report = jest.fn()
       const draw = jest.fn(() => {

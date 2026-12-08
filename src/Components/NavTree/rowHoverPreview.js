@@ -1,4 +1,6 @@
-import {findSoleRootNode, occurrencePathKey, rootLevelSelectionForAnchors} from '../../utils/occurrencePaths'
+import {
+  occurrencePathKey, rootLevelInstancesWithDescendants, rootLevelSelectionForAnchors,
+} from '../../utils/occurrencePaths'
 
 
 /**
@@ -117,9 +119,10 @@ export function rowPreviewTarget(viewer, {node, raw, isNavTree}, rootNode = null
 /**
  * A top-level STEP product's row as its click selects it (CadView's
  * `selectItemsInScene`, through `rootLevelSelectionForAnchors`, #1909): its
- * root-level instances and every descendant occurrence's, built from the
- * same inputs CadView#rootLevelInstances builds them from. The empty path is
- * no key for the occurrence lookup, so without this the row resolved by
+ * root-level instances and every descendant occurrence's, from the same
+ * `rootLevelInstancesWithDescendants` CadView#rootLevelInstances calls, so
+ * the two can't drift on how a descendant row is looked up. The empty path
+ * is no key for the occurrence lookup, so without this the row resolved by
  * express id to the root's own geometry alone.
  *
  * @param {object} viewer has `getRootLevelInstances` and
@@ -135,23 +138,10 @@ function topLevelProductInstanceIds(viewer, rootNode, node) {
       typeof viewer.getInstanceIdsForOccurrencePath !== 'function') {
     return null
   }
-  const descendantsOf = (product) => [...new Set((product?.children ?? []).flatMap((child) =>
-    (Array.isArray(child.occurrencePath) && child.occurrencePath.length > 0) ?
-      viewer.getInstanceIdsForOccurrencePath(0, child.occurrencePath, {
-        includeDescendants: true,
-        geometryExpressId: child.ephemeral === true ? Number(child.expressID) : null,
-      }) :
-      []))]
-  const rootLevel = viewer.getRootLevelInstances(0)
-  const sole = findSoleRootNode(rootNode)
   const selection = rootLevelSelectionForAnchors({
     rootNode,
     anchorIds: [node.expressID],
-    rootLevel: {
-      ...rootLevel,
-      descendantInstanceIds: (sole && rootLevel.instanceIds.length > 0) ? descendantsOf(sole) : [],
-      descendantInstanceIdsOf: descendantsOf,
-    },
+    rootLevel: rootLevelInstancesWithDescendants(viewer, rootNode),
     current: {anchors: [], instances: []},
   })
   return selection?.instanceIds ?? null

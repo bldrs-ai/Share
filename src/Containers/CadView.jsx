@@ -42,7 +42,6 @@ import {labelForGeometryId} from '../utils/geometryLabels'
 import {
   findRootLevelOwnerNode,
   findRootLevelProductNode,
-  findSoleRootNode,
   occurrenceElementPathIds,
   occurrencePathKey,
   occurrencePathKeySetForTree,
@@ -52,6 +51,7 @@ import {
   resolvePickedOccurrenceNode,
   resolveRootOnlyElementPath,
   rootLevelInstancesOfProduct,
+  rootLevelInstancesWithDescendants,
   rootLevelSelectionForAnchors,
   selectedOccurrences,
   toggleRootLevelInstanceSelection,
@@ -3123,22 +3123,9 @@ export default function CadView({
    *   descendantInstanceIds: Array<number>, descendantInstanceIdsOf: Function}}
    */
   function rootLevelInstances() {
-    const descendantsOf = (product) => [...new Set((product?.children ?? []).flatMap((child) =>
-      (Array.isArray(child.occurrencePath) && child.occurrencePath.length > 0) ?
-        occurrenceInstanceIds(child.occurrencePath, true, child.ephemeral === true ? child.expressID : null) :
-        []))]
-    if (typeof viewer?.getRootLevelInstances !== 'function') {
-      return {
-        instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: [],
-        descendantInstanceIds: [], descendantInstanceIdsOf: () => [],
-      }
-    }
-    const rootLevel = viewer.getRootLevelInstances(0)
-    // The whole product is the root's own geometry and every occurrence below
-    // it. Only worth resolving when the root has geometry of its own.
-    const root = findSoleRootNode(useStore.getState().rootElement)
-    const descendantInstanceIds = (root && rootLevel.instanceIds.length > 0) ? descendantsOf(root) : []
-    return {...rootLevel, descendantInstanceIds, descendantInstanceIdsOf: descendantsOf}
+    // Shared with the path dropdown's row preview, so a hover and a click
+    // resolve a top-level product alike (occurrencePaths.js).
+    return rootLevelInstancesWithDescendants(viewer, useStore.getState().rootElement)
   }
 
 

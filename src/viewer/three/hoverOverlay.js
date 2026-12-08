@@ -921,6 +921,14 @@ export default class HoverOverlay {
       }
     }
     if (live.length === 0) {
+      // Nothing of this hover is drawn (all hidden, or its batch left the
+      // scene), so the outline isn't asked this frame and would otherwise
+      // keep the lines and batches of an earlier hover until this one comes
+      // off. Released here rather than on every outline `setHover`, which
+      // would rebuild lines a frame could still use; a rebuild after this is
+      // one the changed drawn set needs anyway, unless the same set comes
+      // back, which costs one bounded rebuild.
+      this.releaseOutline_()
       return
     }
     const camera = this.renderPass.camera

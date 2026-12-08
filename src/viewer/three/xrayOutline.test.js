@@ -21,6 +21,62 @@ const QUAD_EDGE_FLOATS = 4 * 6
 
 
 /**
+ * @param {Float32Array} edges segment pairs, as geometryEdges gives them
+ * @return {Array<Array<number>>} each endpoint as [x, y, z]
+ */
+function endpoints(edges) {
+  const points = []
+  for (let i = 0; i < edges.length; i += 3) {
+    points.push([edges[i], edges[i + 1], edges[i + 2]])
+  }
+  return points
+}
+
+
+/**
+ * The quad's edges are the quad's, not four sides of another shape: every
+ * endpoint in z = 0 and inside the unit square. The batch's index is
+ * absolute (three's BatchedMesh offsets a geometry's indices by its vertex
+ * start), so an extraction that read it as relative to the geometry's own
+ * vertices would take the box's first four (BoxGeometry's +x face, at
+ * x = 0.5 and z = ±0.5): another coplanar quad with exactly 4 sides, which
+ * the length alone can't tell from this one. The z separates them.
+ *
+ * @param {Float32Array} edges
+ */
+function expectQuadEdges(edges) {
+  expect(edges).toHaveLength(QUAD_EDGE_FLOATS)
+  for (const [x, y, z] of endpoints(edges)) {
+    expect(z).toBe(0)
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x).toBeLessThanOrEqual(1)
+    expect(y).toBeGreaterThanOrEqual(0)
+    expect(y).toBeLessThanOrEqual(1)
+  }
+  // All four corners, so it is the whole quad and not a degenerate part.
+  const corners = new Set(endpoints(edges).map((point) => point.join(',')))
+  expect(corners).toEqual(new Set(['0,0,0', '1,0,0', '1,1,0', '0,1,0']))
+}
+
+
+/**
+ * The box's edges are the unit box's: every endpoint a corner (each
+ * coordinate ±0.5), and all 8 corners present.
+ *
+ * @param {Float32Array} edges
+ */
+function expectBoxEdges(edges) {
+  expect(edges).toHaveLength(BOX_EDGE_FLOATS)
+  for (const point of endpoints(edges)) {
+    for (const c of point) {
+      expect(Math.abs(c)).toBe(0.5)
+    }
+  }
+  expect(new Set(endpoints(edges).map((point) => point.join(','))).size).toBe(8)
+}
+
+
+/**
  * @param {number} [instances]
  * @return {object} a BatchedMesh of `instances` unit boxes, one geometry
  */
@@ -44,13 +100,21 @@ function boxShape() {
 }
 
 
-/** @return {object} a flat unit quad in z = 0, two triangles */
+/**
+ * A flat unit quad in z = 0, two triangles. Its vertices and index follow
+ * the layout of each BoxGeometry face (corners in the order top-left,
+ * top-right, bottom-left, bottom-right; triangles 0 2 1 and 2 3 1), so an
+ * extraction that read its index against the box's first vertices would get
+ * the box's +x face as a clean 4-sided quad (expectQuadEdges).
+ *
+ * @return {object}
+ */
 function quadShape() {
   const shape = new BufferGeometry()
   shape.setAttribute('position', new BufferAttribute(new Float32Array([
-    0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0,
+    0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0,
   ]), 3))
-  shape.setIndex(new BufferAttribute(new Uint32Array([0, 1, 2, 0, 2, 3]), 1))
+  shape.setIndex(new BufferAttribute(new Uint32Array([0, 2, 1, 2, 3, 1]), 1))
   return shape
 }
 
@@ -105,8 +169,8 @@ describe('viewer/three/xrayOutline', () => {
     const quad = batch.addGeometry(quadShape())
     batch.addInstance(box)
     batch.addInstance(quad)
-    expect(geometryEdges(batch, box)).toHaveLength(BOX_EDGE_FLOATS)
-    expect(geometryEdges(batch, quad)).toHaveLength(QUAD_EDGE_FLOATS)
+    expectBoxEdges(geometryEdges(batch, box))
+    expectQuadEdges(geometryEdges(batch, quad))
     expect(outlineSegments([{mesh: batch, ids: [0, 1]}])).toBe(12 + 4)
   })
 
@@ -134,8 +198,8 @@ describe('viewer/three/xrayOutline', () => {
       {vertexStart: boxVertices, vertexCount: 4, indexStart: boxIndices, indexCount: 6},
     ])
     expect(ids).toHaveLength(2)
-    expect(geometryEdges(batch, ids[0])).toHaveLength(BOX_EDGE_FLOATS)
-    expect(geometryEdges(batch, ids[1])).toHaveLength(QUAD_EDGE_FLOATS)
+    expectBoxEdges(geometryEdges(batch, ids[0]))
+    expectQuadEdges(geometryEdges(batch, ids[1]))
   })
 
   it('counts a geometry\'s triangles once while its edges are not memoised', () => {

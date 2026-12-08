@@ -296,10 +296,17 @@ export function instanceEdges(mesh, ids) {
  *   batch keeps no visibility revision to key on (three's
  *   `_visibilityChanged` is cleared by its own next draw), so the ids are
  *   compared instead: a rebuild happens only on the frames where the drawn
- *   set really changed. Motion residency changes it on a gesture's first
- *   frame, at each of Auto's steps and at rest (MotionResidency.js), not on
- *   every moving frame, and each rebuild is bounded by
- *   `OUTLINE_SEGMENT_BUDGET`. Drawing hidden instances' lines masked out
+ *   set really changed. Motion residency changes it when a gesture starts,
+ *   at Auto's steps and at rest, but `MotionResidency#frame` applies at most
+ *   `MAX_FLIPS_PER_FRAME` visibility flips a frame (`stepMotion`), so a cut
+ *   larger than that is spread over consecutive frames and a previewed
+ *   instance's drawn set can change, and its lines be rebuilt, on several
+ *   frames in a row. Frames where it doesn't change rebuild nothing, and
+ *   each rebuild is bounded by `OUTLINE_SEGMENT_BUDGET`. A decline is
+ *   recounted on such a frame too, not kept: fewer drawn instances can fit
+ *   either budget (fewer segments, or fewer geometries whose edges aren't
+ *   memoised), and the count is a pass over the ids that extracts nothing
+ *   while over the triangle budget. Drawing hidden instances' lines masked out
  *   instead would need a per-segment visibility attribute and a patched
  *   line shader, for a cost the budget already bounds.
  *
