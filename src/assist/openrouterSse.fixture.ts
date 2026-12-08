@@ -177,6 +177,39 @@ export const SCRIPT = {
   mentionFirstReply: (ref: string) => `[Together](ref:${ref}) is an IFC building element proxy.`,
   /** What the chip and a saved chat's label say about mentionFirstReply. */
   mentionFirstSummary: 'Together is an IFC building element proxy.',
+  /**
+   * A prompt containing this calls `edit.createBox` (a write tool, offered
+   * only under `?feature=edit`), which waits for the user's approval
+   * (#2570), then answers from what the tool reported: the box's ref, or
+   * the denial's code.
+   */
+  boxPrompt: 'add a plinth',
+  boxArgs: {size: [1, 1, 2], center: [4, 5, 6], name: 'Plinth'},
+  boxAddedText: 'The plinth is in:',
+  boxLabel: 'Plinth',
+  /**
+   * @param ref the ref `edit.createBox` returned
+   * @return the answer, naming the new element as a mention
+   */
+  boxAddedAnswer: (ref: string) => `The plinth is in: [Plinth](ref:${ref}).`,
+  /**
+   * @param code the error code the tool call came back with
+   * @return the answer after a call that did not run
+   */
+  boxNotAddedAnswer: (code: string) => `I did not add it (${code}).`,
+  /**
+   * A prompt containing this calls `edit.createExtrusion` (create-320,
+   * #2574) and answers as boxPrompt does, from the ref the tool returned.
+   */
+  columnPrompt: 'add a column',
+  columnArgs: {profile: {type: 'circle', radius: 0.25}, height: 3, base: [4, 5, 6], name: 'Column', ifcClass: 'IfcColumn'},
+  columnAddedText: 'The column is in:',
+  columnLabel: 'Column',
+  /**
+   * @param ref the ref `edit.createExtrusion` returned
+   * @return the answer, naming the new element as a mention
+   */
+  columnAddedAnswer: (ref: string) => `The column is in: [Column](ref:${ref}).`,
   /** Any other prompt gets this, as the old bot mock did. */
   fallback: 'Test received.',
   queryType: 'IfcBuildingElementProxy',
@@ -208,6 +241,15 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
   if (last?.role === 'tool') {
     const result = parseJson(last.content)
     const asked = (text: string) => messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(text))
+    const added = [
+      {prompt: SCRIPT.columnPrompt, answer: SCRIPT.columnAddedAnswer},
+      {prompt: SCRIPT.boxPrompt, answer: SCRIPT.boxAddedAnswer},
+    ].find(({prompt}) => asked(prompt))
+    if (added) {
+      const code = (result?.error as {code?: string} | undefined)?.code
+      const reply = typeof result?.ref === 'string' ? added.answer(result.ref) : SCRIPT.boxNotAddedAnswer(String(code))
+      return {chunks: textReply(reply), delayMs: 0}
+    }
     if (asked(SCRIPT.mentionPrompt) && Array.isArray(result?.items)) {
       const [first] = result.items as Array<{ref: string}>
       const reply = asked(SCRIPT.mentionFirstPrompt) ? SCRIPT.mentionFirstReply(first.ref) : SCRIPT.mentionReply(first.ref)
@@ -226,6 +268,19 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
   if (prompt.includes(SCRIPT.selectPrompt)) {
     return {
       chunks: toolCalls([{id: 'call_query', name: 'model_query', args: {ifcType: SCRIPT.queryType}}], SCRIPT.preamble),
+      delayMs: 0,
+    }
+  }
+  if (prompt.includes(SCRIPT.boxPrompt)) {
+    // One id per ask: a chat may ask twice, and the card is matched by it.
+    return {
+      chunks: toolCalls([{id: `call_box_${messages.length}`, name: 'edit_createBox', args: SCRIPT.boxArgs}]),
+      delayMs: 0,
+    }
+  }
+  if (prompt.includes(SCRIPT.columnPrompt)) {
+    return {
+      chunks: toolCalls([{id: `call_column_${messages.length}`, name: 'edit_createExtrusion', args: SCRIPT.columnArgs}]),
       delayMs: 0,
     }
   }

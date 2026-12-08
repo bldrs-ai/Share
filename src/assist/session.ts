@@ -106,14 +106,19 @@ export interface ApprovalRequest {
   name: string
   input: unknown
   annotations: ToolAnnotations
+  /** The call being asked about: the `approval-request` event's `callId`, so a host can match its card to the task. */
+  callId: string
+  stepId: string
+  /** The turn's abort. When it fires the loop stops waiting and the call does not run; a host drops its question. */
+  signal?: AbortSignal
 }
 
 
 export interface ApprovalPolicy {
   /**
    * Whether a tool whose policy is 'confirm' may run. Optional: without it
-   * every such call is denied, which is v0's behaviour (#1675: "until
-   * approval exists, they are declined, and the assistant says so"). Only a
+   * every such call is denied (#1675). Share's chat answers with a card
+   * (Components/Bot/assistApprovals.js, #2570). Only a
    * resolved `true` approves; any other value, a throw or a rejection denies.
    */
   confirm?: (request: ApprovalRequest) => Promise<boolean>

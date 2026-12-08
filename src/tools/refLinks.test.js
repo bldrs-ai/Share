@@ -79,6 +79,23 @@ describe('tools/refLinks', () => {
       expect(result.reason).toMatch(/isn't in the model/)
     })
 
+    it('resolves an element the model\'s edits created, and not one they deleted', () => {
+      // What `edit.createBox` returns is a GlobalId no index of the source
+      // holds; the edit context answers for it (refs.js), as the tools do.
+      const created = `g${globalIdOf(102).replace(/.$/, '_')}`
+      const gone = `g${globalIdOf(102)}`
+      const CREATED_ID = 900001
+      useStore.setState({editContext: {resolver: {resolve: (ref) => (
+        ref === created ? {status: 'live', target: CREATED_ID} :
+          (ref === gone ? {status: 'absent'} : {status: 'unknown'}))}}})
+      try {
+        expect(describeRef(created, WHERE).ok).toBe(true)
+        expect(describeRef(gone, WHERE)).toEqual(expect.objectContaining({ok: false}))
+      } finally {
+        useStore.setState({editContext: null})
+      }
+    })
+
     it('says to open the model when none is loaded', () => {
       useStore.setState({model: null})
       const result = describeRef('e102', WHERE)

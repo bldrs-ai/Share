@@ -91,7 +91,7 @@ browser chat turn. Worked example: §9 "Worked example".
 | D3 | Budgets are **USD-cost credits** from `usage.cost`. The **default** for anonymous and free tiers is a curated allowlist of **cheap paid** tool models with `data_collection: "deny"`. Every tier also gets an opt-in **"Free models (experimental)"** choice (`:free`, zero credits, labelled honestly), which is also the anonymous overflow when the spend breaker trips. Pro gets a live, priced model picker | Premium models must burn faster. `:free` caps are per account (≈300 agent turns a day for everyone, eval #1929, 2026-10-06), and availability is volatile, so free models can't be the default but are worth offering. Default allowlist (eval #1929): `qwen/qwen3.7-flash` → `deepseek/deepseek-v4-flash` → `openai/gpt-oss-120b`, measured **$0.XXXXX a turn** on the default |
 | D4 | Metering ledger in **Netlify Blobs** (or similar), keyed by Auth0 `sub` or anonymous id, in day buckets. Auth0 `app_metadata` stays tier-only | Per-message writes don't fit a ~16 KB, last-write-wins, Management-API store |
 | D5 | Anonymous identity = relay-issued **HMAC token**, plus an IP-hash rate limit and a global daily spend breaker | There is no server identity for anonymous users today. The free AI tier is the funnel top and needs a bounded cost |
-| D6 | **BYOK** for Anthropic (native), OpenAI, Gemini (native), xAI, and OpenRouter via **OAuth PKCE**. Keys are session-only by default, with opt-in "remember", and never reach Bldrs | All five pass CORS preflight from bldrs.ai (live). BYOK users skip Bldrs credits entirely |
+| D6 | **BYOK** for Anthropic (native), OpenAI, Gemini (native), xAI, and OpenRouter via **OAuth PKCE**. Keys are remembered on the device by default (2026-12-08; visible Forget), and never reach Bldrs | All five pass CORS preflight from bldrs.ai (live). BYOK users skip Bldrs credits entirely |
 | D7 | **Vercel AI SDK**, lazy-loaded behind the flag, with the pinned set in §9. Fallback: thin hand-rolled adapters. **Confirmed by spike #1927** (2026-10-06), with three amendments (§9, §8, §5) | It handles Anthropic native, Gemini thought signatures and OpenAI-compatible endpoints. Measured cost is a 167 KB gz core plus 15–60 KB per provider (336 KB monolithic), paid only when the tray opens, **and only if the build splits assist out** (§9 Amendment 1) |
 | D8 | Typed in-page **tool registry in MCP shape**. v0 is read/annotate only, replaces the bot's `new Function` eval, and needs `selectItemsInScene` exposed | One contract, so `assist-320` can serve it over postMessage MCP later |
 | D9 | **Model bytes never leave the machine.** Conversation and tool results do. Tools return summaries, never geometry. A per-transport "what the AI can see" disclosure. CSP `connect-src` is a hardening story | Sovereignty is the enterprise wedge (roadmap §7.2) |
@@ -1034,16 +1034,39 @@ code_challenge_method}` → `{key}`
 
 **Key custody.**
 
-- **Default: session-only.** The key lives in tab memory, mirrored to
-  `sessionStorage` so it survives a reload.
-- **Opt-in "Remember on this device"**, per provider, in IndexedDB or
-  localStorage, with a visible **Forget** button. Wrapping it with AES-GCM
-  under a non-extractable WebCrypto key is optional at-rest obfuscation,
-  labelled honestly: it doesn't stop XSS, because the page must hold the
-  plaintext to send it.
+- **Default: remembered on this device** (owner, 2026-12-08, #2549; it was
+  session-only, which meant re-entering the key on every reload and in every
+  deploy preview, each of which has its own storage). A key the user enters
+  is kept in `localStorage`, one item per provider
+  (`bldrs.assist.key.<provider>`, `src/assist/deviceKeyStore.ts`), read once
+  at startup, with no opt-in checkbox. It is not kept in `sessionStorage`
+  and nothing is migrated: before this, a key lived in tab memory only, and
+  the old chat's plaintext `openrouter_api_key` is still deleted at every
+  startup (`Components/Bot/legacyKey.js`), never adopted. A blocked or full
+  `localStorage` leaves the key in memory for the tab, with no error. A key
+  saved or forgotten in another tab reaches this one through the `storage`
+  event.
+- **A visible Forget** under the key field (`BotSettings`) removes the key
+  from storage and memory at once; emptying the field and pressing OK does
+  the same. Signing out does **not** forget it: a key is entered without an
+  account, and it belongs to the browser, not the login.
+- **Masked in the UI.** A saved key is never the field's value: the field
+  shows `maskKey(key)` (`src/assist/maskKey.ts`), the type prefix, four
+  characters, eleven stars, four characters (`sk-or-v1-657b***********9231`).
+  The star count is fixed so the mask doesn't give away the length, and a
+  secret under 12 characters shows only stars. Focusing the field starts a
+  new key from empty, leaving it untouched brings the mask back, and a typed
+  key is applied on OK. So the real key is not in the page's DOM while it is
+  only being shown.
+- **What storage at rest does not do.** It doesn't stop XSS, because the
+  page must hold the plaintext to send it, and any script on the origin can
+  read `localStorage` (see "Same-origin scripts" in §10). An at-rest wrap
+  (AES-GCM under a non-extractable WebCrypto key) would be obfuscation only
+  and is not done.
 - **Never:** URL or permalink, cookies, GA, Sentry (scrub `authorization`,
   `x-api-key`, `x-goog-api-key`), `postMessage` to widgets, or any Bldrs
-  endpoint. Keys are masked in the UI (`sk-ant-…abcd`).
+  endpoint. Remembering a key on the device changes none of this: the key
+  goes only to its own provider.
 - A **"Test connection"** button per provider: list models, then a 1-token
   streamed call. It turns CORS and key-type failures into a clear message.
 - Per-provider "limit your key" help: an Anthropic workspace with a spend
@@ -1369,7 +1392,8 @@ badge that expands) and in settings, per transport:
 **Same-origin scripts.** A remembered key in localStorage is readable by any
 script on `bldrs.ai`. AdSense, which the planning notes named, is **not**
 loaded on any route today: Phase 1b removed the tag from `index.html`
-([ads.md](ads.md) status). But two exposures remain:
+([ads.md](ads.md) status). Of the two exposures once listed here, one
+remains:
 
 - The gtag loader is injected on production hosts (`src/index/ga.js`).
 - ads.md Phase 2 once planned to re-add AdSense on the text routes
@@ -1377,8 +1401,9 @@ loaded on any route today: Phase 1b removed the tag from `index.html`
   need to be accounted for here ([ads.md](ads.md), a tombstone), so this
   exposure is gone.
 
-So: remembered keys stay opt-in, and the "remember" copy names the risk.
-The CSP story is the real fix.
+So: the owner chose remembered-by-default on 2026-12-08 (it was opt-in), and
+the settings line says where the key is kept ("Kept in this browser until you
+forget it"). The CSP story is the real fix.
 
 **CSP.** The repo has no `Content-Security-Policy` anywhere; `netlify.toml`
 sets only COOP (ads.md §"Privacy / CSP"). A `connect-src` allowlist (the
@@ -1664,8 +1689,8 @@ This stays a separate, later story (#1938). The code path waits for
   - Each tool's `run` against a fixture model: caps, refs, no geometry
     in results.
   - Registry → provider schema conversion.
-  - Key store (session default, remember, Forget, no leakage into
-    GA/permalinks).
+  - Key store (remembered by default, Forget, storage failure, mask, no
+    leakage into GA/permalinks).
   - Ledger window math.
   - HMAC token verify.
   - Every assertion must be able to fail (STYLE.md §"Assertions must be
@@ -1697,8 +1722,8 @@ This stays a separate, later story (#1938). The code path waits for
      and check that the disclosure shows and the meter doesn't move.
      Force the breaker (low threshold on a preview) and check that
      anonymous traffic overflows to free models with the notice.
-  5. Reload: a session key is gone after the tab closes, a remembered
-     key survives, Forget clears it.
+  5. Reload: a remembered key survives (the field shows its mask),
+     Forget clears it (`BotSettingsKey.spec.ts`).
   6. DevTools network: no request carries model bytes, and no key goes to
      any non-provider host.
 

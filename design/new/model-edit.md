@@ -1295,6 +1295,10 @@ user's: the Edit menu undoes it, L3 saves it, and the precondition table
 | `edit.move` | `transform` | `refs`, `by: [x, y, z]` | the elements' refs |
 | `edit.duplicate` | `duplicate` | `refs`, `by?` | the copies' refs |
 | `edit.createBox` | `create` (extrusion) | `size`, `center`, `name?` | the box's ref |
+| `edit.createExtrusion` | `create` (extrusion) | `profile`, `height`, `base`, `direction?`, `rotation?`, `name?`, `ifcClass?`, `color?` | the solid's ref |
+
+`edit.createExtrusion` is `create-320`'s Tier 1 generator; its frame and
+schema are in [create-engine.md](create-engine.md) §"As built".
 
 - **Behind `?feature=edit`.** `assistHost.js` adds the provider only then,
   so without the flag the tools are not on the wire and cost a turn
@@ -1303,10 +1307,23 @@ user's: the Edit menu undoes it, L3 saves it, and the precondition table
   (`netlify/functions/ai-chat.js`) and it cannot follow a flag.
 - **Every tool is `mutatesDocument`**, so Assist's policy for it is
   `confirm` (`assist/policy.ts`): the loop asks the host before it runs
-  one. The chat has no approval card yet, so a call from the chat is
-  denied and the user is told. The card is the next slice. The dev hook
-  (`window.__bldrsAssistTools.call(name, input, {approve: true})`) is how
-  the specs, and a person at the console, say yes meanwhile.
+  one. The chat asks on the call's own task (#2570): the loop's
+  `approval-request` event turns the task into a question built from the
+  call's input (`Components/Bot/taskLabels.js#approvalQuestion`, e.g.
+  "Delete 2 elements?") with Approve and Decline (`TaskChip.jsx`), and
+  `Components/Bot/assistApprovals.js` holds `policy.confirm` open until
+  the answer. Only Approve runs the tool. Decline answers the model
+  `denied` and the task reads "Declined: …". The question is asked
+  before the registry validates the input, so the wording reads the
+  input defensively. Stop, New chat and a model switch all abort the
+  session, and the abort declines: the loop stops waiting, the request's
+  `signal` takes the question down, and an answer that lands with the
+  stop does not run the tool. Nothing else times a question out, and one
+  asked while the panel is closed waits for it to open. A waiting task
+  always shows in the compact chip, behind no newer step. The dev hook
+  (`window.__bldrsAssistTools.call(name, input, {approve: true})`) is
+  how the tool specs, and a person at the console, say yes without the
+  chat.
 - **Refs.** A tool takes what the read tools return (`e<id>`, a GlobalId)
   and names each element in the op by its `g` ref (`editContext.refOf`).
   An element with no GlobalId of its own, and a STEP occurrence, is
@@ -1326,8 +1343,9 @@ user's: the Edit menu undoes it, L3 saves it, and the precondition table
   backend throw is the fail-stop of §6b: the one alert, and the tool
   answers that editing is off.
 
-Not built: the approval card and a preview of the pending change (ghosted
-overlay, accept or reject as a group); which apps may call write tools
+Not built: a preview of the pending change (ghosted overlay), accepting
+several calls as one undo step, and remembering an answer ("always allow
+for this chat"); which apps may call write tools
 (§9); property edits and geometry beyond a box (`create-320`).
 
 Tests: `tools/editTools.test.js` (each tool against the batches' tables,
@@ -1335,6 +1353,10 @@ undo, every refusal, the backend throw) and `tools/editTools.spec.ts`
 (desktop and mobile: the four tools through the dev hook, the scene read
 back in world space, five Edit-menu undos back to the source; no `edit.*`
 tool without the flag).
+The card: `Components/Bot/BotApproval.spec.ts` (desktop and mobile, the
+real chat with a scripted model: Decline, Approve then the chat's Undo,
+and Stop, each read off the scene), `assistApprovals.test.js`,
+`taskLabels.test.js`, and the abort case in `assist/loop.test.js`.
 
 ## 7. Constraints
 

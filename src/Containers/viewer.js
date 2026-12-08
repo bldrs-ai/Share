@@ -14,6 +14,8 @@ let currentViewer = null
 let mouseDownHandler = null
 let mouseUpHandler = null
 let mouseMoveHandler = null
+let mouseLeaveHandler = null
+let hoverCanvas = null
 let hoverPicker = null
 let stopHoverFrame = null
 // The current viewer build's idle-engine lease (initViewer).
@@ -54,6 +56,11 @@ export function disposeViewer() {
     if (mouseMoveHandler) {
       window.removeEventListener('mousemove', mouseMoveHandler)
     }
+    if (mouseLeaveHandler) {
+      hoverCanvas?.removeEventListener('mouseleave', mouseLeaveHandler)
+    }
+    mouseLeaveHandler = null
+    hoverCanvas = null
     stopHoverFrame?.()
     stopHoverFrame = null
     hoverPicker?.dispose()
@@ -217,13 +224,23 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
   mouseDownHandler = () => {
     viewer.clipper.clickDrag = true
   }
-  mouseUpHandler = () => {
+  // Only an event over the canvas itself is the pointer over the model. One
+  // over a control drawn on top of the canvas (a bar button, the path
+  // dropdown) leaves the canvas pointer where it was, and before the pointer
+  // has ever been over the canvas that is its start value, the canvas's
+  // centre: the first move onto a bar button, or the first click on one,
+  // then tinted whatever sat mid-screen as hovered (Share#2425). A call with
+  // no event (tests) counts as over the canvas.
+  const isOverCanvas = (event) => !event?.target || event.target === viewer.context.getDomElement()
+  mouseUpHandler = (event) => {
     viewer.clipper.clickDrag = false
     // A hover dropped while the button was down (the moves of a drag) is
     // caught up where the pointer let go: on the next frame under the frame
     // scheduler, at once under the timer one. A click that didn't move it
-    // picks nothing.
-    hoverPicker?.onMove()
+    // picks nothing, and neither does one let go on a control.
+    if (isOverCanvas(event)) {
+      hoverPicker?.onMove()
+    }
   }
 
   // Highlight items when hovering over them (viewer/hoverPick.js). The
@@ -248,7 +265,11 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
     hoverPicker = createFrameHoverPicker(hoverDeps)
     stopHoverFrame = viewer.context.onFrame?.(hoverPicker.onFrame) ?? null
   }
-  mouseMoveHandler = hoverPicker.onMove
+  mouseMoveHandler = (event) => {
+    if (isOverCanvas(event)) {
+      hoverPicker.onMove(event)
+    }
+  }
 
   window.addEventListener('mousedown', mouseDownHandler)
   window.addEventListener('mouseup', mouseUpHandler)
@@ -259,6 +280,18 @@ export function initViewer(pathPrefix, backgroundColorStr = '#abcdef') {
   // This is necessary so that canvas can receive key events for shortcuts.
   const canvas = viewer.context.getDomElement()
   canvas.setAttribute('tabIndex', '0')
+
+  // The hover follows the pointer only over the canvas (the ray is cast
+  // from its last position there, three/context/mouse.js), so leaving the
+  // canvas for a bar, the path dropdown or a panel over it takes the hover
+  // off rather than leave the element under the exit point lit
+  // (viewer/hoverPick.js, "Off when the pointer leaves the canvas").
+  mouseLeaveHandler = () => {
+    hoverPicker?.onLeave()
+    viewer.clearHover()
+  }
+  hoverCanvas = canvas
+  canvas.addEventListener('mouseleave', mouseLeaveHandler)
 
   currentViewer = viewer
   return viewer

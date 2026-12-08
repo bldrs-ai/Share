@@ -74,7 +74,8 @@ import {
 import {pausedNoticeText} from './pausedNotice'
 import {reportAssistCondition} from './reportAssistCondition'
 import {reportAssistRecovery} from './reportAssistRecovery'
-import {runningLabel} from './taskLabels'
+import {answerApproval, confirmInChat} from './assistApprovals'
+import {approvalQuestion, runningLabel} from './taskLabels'
 import {useIsMobile} from '../Hooks'
 import 'react-chat-elements/dist/main.css'
 import './chat-bubbles.css'
@@ -392,6 +393,23 @@ export default function BotChat({isHosted = false}) {
     }))
   }, [])
 
+  // The answer goes to the waiting call (assistApprovals.js). The task
+  // stops asking at once: an approved one shows as running until its result
+  // lands, a declined one gets its line from the denial that follows.
+  const handleApproval = useCallback((task, approved) => {
+    if (!answerApproval(task.callId, approved)) {
+      return
+    }
+    assistChat.update((chat) => ({
+      ...chat,
+      messages: chat.messages.map((message) => (message.kind === 'tasks' ? {
+        ...message,
+        tasks: message.tasks.map((t) => (t.callId === task.callId ?
+          {...t, awaiting: false, line: approved ? runningLabel(t.name) : t.line} : t)),
+      } : message)),
+    }))
+  }, [])
+
   const settingsActions = !isSettingsOpen ? (
     <>
       <IconButton
@@ -592,6 +610,7 @@ export default function BotChat({isHosted = false}) {
             undoTop={undoTop}
             undoPending={undoPending}
             onUndo={handleUndo}
+            onAnswer={handleApproval}
           /> :
           bubble(message, index)))}
         {isPaused && (
@@ -725,7 +744,9 @@ function ensureAssistInstance() {
       .then((runtime) => {
         try {
           const built = createShareAssist(runtime, {keyStore: assistKeyStore,
-            conversationStore: assistLoggedConversationStore, hosted: assistHostedSide})
+            conversationStore: assistLoggedConversationStore, hosted: assistHostedSide,
+            // A write tool waits for the user's answer on its task (#2570).
+            policy: {confirm: confirmInChat}})
           assistInstance.current = {...built, session: built.assist.open(assistChat.get().conversationId)}
           return assistInstance.current
         } catch (e) {
@@ -992,11 +1013,34 @@ export function applyEvent(messages, event, turn, provider, times = {}) {
       const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)
       const task = {callId: event.callId, stepId: event.stepId, name: event.name, line: runningLabel(event.name),
         running: true, ok: true, undoable: false, startedAt: now}
+      // The call's question can come first: tools run ahead of the stream's
+      // reader (assist/loop.ts), and `approval-request` is pushed by the
+      // tool while `tool-call` waits for the reader. The task it made
+      // keeps its question.
+      if (chip.tasks.some((known) => known.callId === event.callId)) {
+        return messages
+      }
       return withChip(messages, chatIndex, {...chip, tasks: [...chip.tasks, task]})
+    }
+    case 'approval-request': {
+      // The call waits for the user (assistApprovals.js): its task asks,
+      // with Approve and Decline, until the answer or the turn's end. Made
+      // here if the `tool-call` has not been read yet (see above): a
+      // question with no task would wait with nothing to press.
+      const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)
+      const ask = approvalQuestion(event.name, event.input)
+      const asking = {line: ask, ask, awaiting: true}
+      const known = chip.tasks.some((task) => task.callId === event.callId)
+      const tasks = known ?
+        chip.tasks.map((task) => (task.callId === event.callId ? {...task, ...asking} : task)) :
+        [...chip.tasks, {callId: event.callId, stepId: event.stepId, name: event.name, running: true, ok: true,
+          undoable: false, startedAt: now, ...asking}]
+      return withChip(messages, chatIndex, {...chip, tasks})
     }
     case 'tool-result': {
       const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)
-      const done = {stepId: event.stepId, line: actionText(event), running: false, ok: event.ok,
+      const asked = chip.tasks.find((task) => task.callId === event.callId)?.ask
+      const done = {stepId: event.stepId, line: actionText(event, asked), running: false, awaiting: false, ok: event.ok,
         undoable: event.undoable, endedAt: now}
       const known = chip.tasks.some((task) => task.callId === event.callId)
       const tasks = known ?
@@ -1037,9 +1081,10 @@ function withChip(messages, index, chip) {
 
 /**
  * @param {object} event a tool-result AssistEvent
+ * @param {string} [asked] what the call's approval card asked, if it had one
  * @return {string} the line the user sees for it
  */
-function actionText(event) {
+function actionText(event, asked) {
   if (event.ok) {
     return event.echo ?? `Ran ${event.name}`
   }
@@ -1047,7 +1092,9 @@ function actionText(event) {
     return `${event.name} didn't take effect: it was stopped or undone`
   }
   if (event.error?.code === 'denied') {
-    return `Didn't run ${event.name}: it needs your approval, which isn't available yet`
+    // With a card, the user said no. Without one nothing asked them (a
+    // host with no approval policy), so the line says what it needed.
+    return asked ? `Declined: ${asked}` : `Didn't run ${event.name}: it needs your approval`
   }
   return `${event.name} failed`
 }

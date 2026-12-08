@@ -36,6 +36,18 @@
  *    moving over a drawer or the NavTree would re-cast the same ray, at the
  *    same cost, for the same answer. An unmoved pointer picks nothing and so
  *    asks for no paint: an idle viewer's hover costs nothing.
+ *  - **Off when the pointer leaves the canvas.** Its last canvas position
+ *    stays where it crossed the edge, so a hover made there stayed lit
+ *    while the pointer sat on a bar, the path dropdown or a panel over the
+ *    canvas: an unrelated element filled with the hover colour beside the
+ *    UI being pointed at (Share#2544). `Containers/viewer.js` calls
+ *    `onLeave` on the canvas's mouseleave, which drops a pick still pending
+ *    for that position, and takes the hover off (`ShareViewer#clearHover`).
+ *    And only a move or mouseup whose target is the canvas marks the
+ *    pointer at all (`Containers/viewer.js`): before the pointer has been
+ *    over the canvas its position there is the start value, the centre, and
+ *    the first move onto a bar button, or click on one, picked mid-screen
+ *    (Share#2425).
  *  - **Less often when picks are dear.** The interval after a pick is
  *    `COST_FACTOR` times the median of the last `COST_SAMPLES` picks' cost
  *    (capped at `MAX_INTERVAL_MS`), so hover's own synchronous work takes at
@@ -179,7 +191,8 @@ function createPointerMemo(pointer) {
  *   `onMove(event?)` is the mousemove (and mouseup) listener and only marks
  *   the pointer dirty, noting where and when a mouse event put it;
  *   `onFrame` is the per-frame hook, which picks when it should and returns
- *   whether it did; `dispose` stops both
+ *   whether it did; `onLeave` drops a pending pick (see below); `dispose`
+ *   stops both
  */
 export function createFrameHoverPicker({
   pick,
@@ -261,6 +274,13 @@ export function createFrameHoverPicker({
       }
       return true
     },
+    onLeave() {
+      isPending = false
+      // Where the pointer last was over the canvas becomes "seen": the
+      // window's moves over whatever covers the canvas then pick nothing,
+      // until the pointer moves over the canvas again.
+      memo.note()
+    },
     dispose() {
       isDisposed = true
       isPending = false
@@ -283,8 +303,9 @@ export function createFrameHoverPicker({
  * @param {Function} [deps.now] ms clock
  * @param {Function} [deps.setTimer] `(fn, ms) => handle`
  * @param {Function} [deps.clearTimer] `(handle) => void`
- * @return {{onMove: Function, dispose: Function}} `onMove` is the
- *   mousemove listener; `dispose` drops a pending trailing pick
+ * @return {{onMove: Function, onLeave: Function, dispose: Function}} `onMove`
+ *   is the mousemove listener; `onLeave` and `dispose` drop a pending
+ *   trailing pick (`onLeave` as the frame scheduler's does)
  */
 export function createTimerHoverPicker({
   pick,
@@ -338,6 +359,13 @@ export function createTimerHoverPicker({
         trailing = null
       }
       run()
+    },
+    onLeave() {
+      if (trailing !== null) {
+        clearTimer(trailing)
+        trailing = null
+      }
+      memo.note()
     },
     dispose() {
       if (trailing !== null) {

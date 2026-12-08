@@ -4,7 +4,7 @@ import {
   MeshLambertMaterial, MeshPhysicalMaterial, PerspectiveCamera, Plane, Scene, Vector3, Vector4,
 } from 'three'
 import HoverOverlay, {
-  OVERLAY_LAYER, drawControls, drawInstances, installDrawList, isDrawnOverHover, isEligible, requestControlsPaint, swapInColor,
+  HoverLook, OVERLAY_LAYER, drawControls, drawInstances, installDrawList, isDrawnOverHover, isEligible, requestControlsPaint, swapInColor,
 } from './hoverOverlay'
 import {newUpdateFunction} from './IfcHighlighter'
 import RenderDemand, {
@@ -12,6 +12,7 @@ import RenderDemand, {
 } from './renderDemand'
 import {createSceneProbe, installSceneHooks} from './renderDemandHooks'
 import {setBatchedInstanceMatrix} from '../../model/batchedEdit'
+import XrayOutline from './xrayOutline'
 
 
 /* eslint-disable no-magic-numbers */
@@ -632,6 +633,142 @@ describe('viewer/three/hoverOverlay: HoverOverlay', () => {
     overlay.setHover(() => [{mesh: batch, batchIds: [0, 1, 2]}, {mesh: away, batchIds: [0]}], {r: 1, g: 0, b: 0})
     overlay.paint(false)
     expect(draws).toEqual([[{mesh: batch, ids: [0]}]])
+  })
+
+  // A tree row's preview (#2555): the outline look draws the edges in place
+  // of the fill, with the same live instances, and falls back to the fill
+  // where the outline declines (over its budget).
+  it('draws the outline look in place of the fill, and the fill where the outline declines', () => {
+    const outlines = []
+    let isDrawn = true
+    const {overlay, composer, draws} = makeOverlay({
+      drawOutline: (renderer, camera, target, live) => {
+        outlines.push(live)
+        return isDrawn
+      },
+    })
+    const batch = makeBatch()
+    composer.scene.add(batch)
+    batch.setVisibleAt(1, false)
+    expect(overlay.setHover(() => [{mesh: batch, batchIds: [0, 1]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE))
+      .toBe(true)
+    overlay.paint(false)
+    // The hidden instance is left out of the outline as of the fill.
+    expect(outlines).toEqual([[{mesh: batch, ids: [0]}]])
+    expect(draws).toEqual([])
+    isDrawn = false
+    overlay.paint(true)
+    expect(draws).toEqual([[{mesh: batch, ids: [0]}]])
+    // The scene's hover (no look) is the fill, and never asks the outline.
+    overlay.setHover(() => [{mesh: batch, batchIds: [2]}], {r: 1, g: 0, b: 0})
+    overlay.paint(true)
+    expect(outlines).toHaveLength(2)
+    expect(draws[1]).toEqual([{mesh: batch, ids: [2]}])
+  })
+
+  describe('the outline\'s lifetime and failures', () => {
+    /** @return {object} a renderer stand-in enough for XrayOutline#draw */
+    function outlineRenderer() {
+      return {
+        autoClear: true,
+        shadowMap: {autoUpdate: true},
+        getPixelRatio: () => 1,
+        setRenderTarget: () => {},
+        render: () => {},
+      }
+    }
+
+    // Under one viewer for the page, an outline kept past its hover kept the
+    // previewed model's batch reachable after a switch to another model.
+    it('lets go of the previewed batch when the hover comes off, a context is lost or the overlay fails', () => {
+      const outline = new XrayOutline()
+      const {overlay, composer, listeners} = makeOverlay({makeOutline: () => outline})
+      composer.renderer = outlineRenderer()
+      const batch = makeBatch()
+      composer.scene.add(batch)
+      const preview = () => {
+        overlay.setHover(() => [{mesh: batch, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+        overlay.paint(false)
+        expect(outline.entries.map(({mesh}) => mesh)).toEqual([batch])
+      }
+      preview()
+      overlay.clear()
+      expect(outline.entries).toEqual([])
+      expect(outline.key).toBeNull()
+      preview()
+      listeners.webglcontextlost()
+      expect(outline.entries).toEqual([])
+      preview()
+      // The scene's own hover replacing the preview.
+      overlay.setHover(() => [{mesh: batch, batchIds: [1]}], {r: 1, g: 0, b: 0})
+      expect(outline.entries).toEqual([])
+      preview()
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        overlay.fail_('draw', new Error('test'))
+      } finally {
+        warn.mockRestore()
+      }
+      expect(outline.entries).toEqual([])
+      expect(outline.key).toBeNull()
+    })
+
+    // An outline hover replaced by one with nothing drawable never reaches
+    // the outline's draw, so only drawHover_ can let the old lines go.
+    it('lets go of an earlier outline when the new outline hover draws nothing', () => {
+      const outline = new XrayOutline()
+      const {overlay, composer} = makeOverlay({makeOutline: () => outline})
+      composer.renderer = outlineRenderer()
+      const batch = makeBatch()
+      const other = makeBatch()
+      composer.scene.add(batch, other)
+      overlay.setHover(() => [{mesh: batch, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+      overlay.paint(false)
+      expect(outline.entries.map(({mesh}) => mesh)).toEqual([batch])
+      // Every instance of the new hover hidden.
+      other.setVisibleAt(0, false)
+      overlay.setHover(() => [{mesh: other, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+      overlay.paint(true)
+      expect(overlay.hasHover()).toBe(true)
+      expect(outline.entries).toEqual([])
+      expect(outline.key).toBeNull()
+    })
+
+    it('turns only the outline off when it throws, draws the fill, and reports once', () => {
+      const report = jest.fn()
+      const draw = jest.fn(() => {
+        throw new Error('outline broke')
+      })
+      const {overlay, composer, draws} = makeOverlay({
+        makeOutline: () => ({draw, release: jest.fn(), dispose: jest.fn()}),
+        report,
+      })
+      const batch = makeBatch()
+      composer.scene.add(batch)
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        overlay.setHover(() => [{mesh: batch, batchIds: [0]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+        overlay.paint(false)
+        expect(overlay.enabled).toBe(true)
+        expect(draws).toEqual([[{mesh: batch, ids: [0]}]])
+        expect(report).toHaveBeenCalledTimes(1)
+        expect(report.mock.calls[0][1]).toEqual({
+          level: 'warning', fingerprint: ['hover-outline-failed'], tags: {hover_outline: 'failed'},
+        })
+        // The next preview is the fill without asking the outline again.
+        overlay.setHover(() => [{mesh: batch, batchIds: [1]}], {r: 1, g: 0, b: 0}, HoverLook.OUTLINE)
+        overlay.paint(true)
+        expect(draw).toHaveBeenCalledTimes(1)
+        expect(draws[1]).toEqual([{mesh: batch, ids: [1]}])
+        expect(report).toHaveBeenCalledTimes(1)
+        // And the scene's own hover still draws through the overlay.
+        expect(overlay.setHover(() => [{mesh: batch, batchIds: [2]}], {r: 1, g: 0, b: 0})).toBe(true)
+        overlay.paint(true)
+        expect(draws[2]).toEqual([{mesh: batch, ids: [2]}])
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 
   it('declines a hover it can\'t draw, so the caller recolours', () => {

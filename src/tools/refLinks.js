@@ -91,14 +91,16 @@ export function splitMultiRefLinks(markdown) {
  */
 export function describeRef(ref, location = window.location) {
   const state = useStore.getState()
-  const {viewer, model, rootElement, searchIndex, isModelReady} = state
+  const {viewer, model, rootElement, searchIndex, isModelReady, editContext} = state
   // `isModelReady` is raised only once CadView has finished the isolator's
   // `setModel`, which a scene-graph model's name paths (`n` refs) wait on; the
   // store's model and tree are set earlier, so they alone would resolve too soon.
   if (!isModelReady || !viewer?.isolator || !model || !rootElement) {
     return {ok: false, reason: 'Open the model this reply is about to jump to this element.'}
   }
-  const {targets} = resolveRefs([ref], {viewer, rootElement, searchIndex})
+  // With the edit context, as the tools resolve (refs.js): an element the
+  // assistant just added is in no search index, and one it deleted is gone.
+  const {targets} = resolveRefs([ref], {viewer, rootElement, searchIndex, editContext})
   if (targets.length === 0) {
     return {ok: false, reason: 'This element isn\'t in the model that is open.'}
   }

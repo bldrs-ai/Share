@@ -69,15 +69,23 @@ function changedCells(a: CanvasFrame, b: CanvasFrame): number {
 
 
 /**
- * Open the Display menu, and close it again with Escape.
+ * Open the Display menu, close it again with Escape, and park the pointer
+ * back on the menu's button. The switch sits over the canvas, so with the
+ * menu gone the pointer left on it is over the model and hovers whatever is
+ * there, which tints the frame; the button is a control, and a pointer on a
+ * control hovers nothing (viewer/hoverPick.js, "Off when the pointer leaves
+ * the canvas"; Share#2425). Every frame compared below is taken from there.
  *
  * @param page Playwright page
  * @param inside what to do with it open
  */
 async function withDisplayMenu(page: Page, inside: () => Promise<void> = () => Promise.resolve()) {
-  await page.getByTestId('control-button-residency').click()
+  const button = page.getByTestId('control-button-residency')
+  await button.click()
   await inside()
   await page.keyboard.press('Escape')
+  await expect(page.getByTestId('grid-toggle')).toBeHidden()
+  await button.hover()
 }
 
 
@@ -111,10 +119,9 @@ describeMobileAndDesktop('Display menu: grid', () => {
     expect(await displayToken(page)).toBeNull()
 
     const toggle = page.getByTestId('grid-toggle').locator('input')
-    // The baseline after one open and close of the menu: a pointer resting on
-    // the Display button tints the model as hovered (#2425; 0.135 of the
-    // cells, with no grid involved), and it stays there for every capture
-    // below.
+    // The baseline after one open and close of the menu, so every capture
+    // below is taken as this one is: the menu closed, the pointer parked on
+    // its button (withDisplayMenu).
     await withDisplayMenu(page, async () => {
       await expect(toggle).toBeEnabled()
       await expect(toggle).not.toBeChecked()

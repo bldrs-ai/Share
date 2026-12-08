@@ -254,6 +254,15 @@ export const flags = [
   // ROLLBACK, read before any URL flag (utils/backgroundSessionsMode.js
   // #isSessionEvictionOn).
   {name: 'disableSessionEviction', isActive: false},
+  // OFF-switch for keeping the model left just before live (Share#2451):
+  // under `workspace`, the background session most recently on screen does
+  // not rest, so going back and forth between two models resumes each way
+  // instead of reloading from the GLB cache; a third model lets it rest.
+  // `?feature=disableSwapKeep` makes every left model rest as before, for a
+  // memory complaint or a bug that looks like a kept model answering wrong;
+  // `isActive: true` here is the PROD ROLLBACK, read before any URL flag
+  // (utils/backgroundSessionsMode.js#isSwapKeepOn).
+  {name: 'disableSwapKeep', isActive: false},
   // One viewer for the page (open-205 #2011 decisions 7 and 9; slices 2c–2e
   // of design/tracks/open-t200/layering.md, engine-worker.md §5.2a). 2c: a
   // theme change sets the background and the highlight in place instead of
@@ -324,6 +333,11 @@ export const flags = [
   // runs while the viewer paints on demand; hoverOverlayMode.js is the one
   // predicate. DESIGN.md §"Render loop & perf monitor", "Overlay paints".
   {name: 'disableHoverOverlay', isActive: false},
+  // The new shell's tree row preview (#2555, interface-shell.md Follow-up
+  // Y) drawn as the scene's hover fill instead of the x-ray outline
+  // (viewer/three/rowHoverLook.js), so the owner can compare the two looks.
+  // Not a rollback: either look is the same preview through the same seam.
+  {name: 'rowHoverFill', isActive: false},
   // OFF-switch for antialiasing (#2525; viewer/display/antialiasMode.js):
   // with it on, multisampling and edge smoothing are both off whatever the
   // device's setting, and the Display menu's Antialiasing controls are

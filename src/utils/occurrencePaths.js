@@ -129,14 +129,21 @@ export function findNodeByOccurrencePath(rootNode, path) {
  *   fallback selection when the pick resolves to no body
  * @param {Function} args.instanceCountAtPath `(path) => number` instances
  *   placed exactly at a path (no descendants); only case 3 calls it
- * @return {object} `{targetId, solidExpressId, transientGeometryId}` — a
- *   non-null `transientGeometryId` asks the caller to materialize a transient
- *   NavTree row for that piece
+ * @return {object} `{targetId, solidExpressId, transientGeometryId,
+ *   occurrencePath}` — a non-null `transientGeometryId` asks the caller to
+ *   materialize a transient NavTree row for that piece. `occurrencePath` is
+ *   the path the selection carries: the selected body's own tree path when a
+ *   body resolves, else the path given. They differ when the geometry's path
+ *   has drifted from the body row's (Share#2544: the pick trims to the part,
+ *   shape 2 finds the body below it), and the selection must carry the row's,
+ *   so the row highlights and a pick, a click and its link are one selection.
  */
 export function resolvePickedOccurrenceNode({
   rootNode, occurrencePath, pickedGeometryId, parentExpressId, instanceCountAtPath,
 }) {
-  const partLevel = {targetId: parentExpressId, solidExpressId: null, transientGeometryId: null}
+  const partLevel = {
+    targetId: parentExpressId, solidExpressId: null, transientGeometryId: null, occurrencePath: occurrencePath ?? null,
+  }
   if (!Array.isArray(occurrencePath) || occurrencePath.length === 0) {
     return partLevel
   }
@@ -145,7 +152,7 @@ export function resolvePickedOccurrenceNode({
     return partLevel
   }
   if (pathNode.ephemeral === true) {
-    return {targetId: pathNode.expressID, solidExpressId: pathNode.expressID, transientGeometryId: null}
+    return {targetId: pathNode.expressID, solidExpressId: pathNode.expressID, transientGeometryId: null, occurrencePath}
   }
   if (pickedGeometryId === null) {
     return partLevel
@@ -153,13 +160,21 @@ export function resolvePickedOccurrenceNode({
   const solidNode = pathNode.children?.find?.(
     (child) => child.ephemeral === true && child.expressID === pickedGeometryId)
   if (solidNode) {
-    return {targetId: solidNode.expressID, solidExpressId: solidNode.expressID, transientGeometryId: null}
+    return {
+      targetId: solidNode.expressID,
+      solidExpressId: solidNode.expressID,
+      transientGeometryId: null,
+      // A conway#628 body's own path (the part's plus its id); a pre-#628
+      // solid's is the part's, the same as the one given.
+      occurrencePath: Array.isArray(solidNode.occurrencePath) ? solidNode.occurrencePath : occurrencePath,
+    }
   }
   if (instanceCountAtPath(occurrencePath) > 1) {
     return {
       targetId: pickedGeometryId,
       solidExpressId: pickedGeometryId,
       transientGeometryId: pickedGeometryId,
+      occurrencePath,
     }
   }
   return partLevel
@@ -732,6 +747,54 @@ export function rootLevelSelectionForAnchors({rootNode, anchorIds, rootLevel, cu
     return null
   }
   return {instanceIds: [...new Set(instanceIds)], ownerIds: [...new Set(ownerIds)]}
+}
+
+
+/**
+ * The `rootLevel` input `rootLevelSelectionForAnchors` takes, read off the
+ * viewer: the model's root-level instances (an empty path), the ids that own
+ * them (`instanceOwners`) and their geometry ids (`instanceGeometryIds`), from
+ * `ShareViewer#getRootLevelInstances`; plus the instances of every occurrence
+ * below the sole root (`descendantInstanceIds`), or below a given part of a
+ * multi-root file (`descendantInstanceIdsOf`). Empty where the viewer can't
+ * say.
+ *
+ * One function for every caller that resolves a top-level product's row as
+ * its click selects it: CadView's tree funnel and the path dropdown's row
+ * preview (NavTree/rowHoverPreview.js, #2555), which had a copy that drifted.
+ * A descendant row's `expressID` is passed to the occurrence lookup as the
+ * tree holds it, unconverted: `getInstanceIdsForOccurrencePath` filters by it
+ * with `===` against the batch's geometry ids, so a converted id in one
+ * caller and not the other would make a hover and a click disagree.
+ *
+ * @param {object|null|undefined} viewer has `getRootLevelInstances` and
+ *   `getInstanceIdsForOccurrencePath`; either may be missing
+ * @param {object|null|undefined} rootNode the model's tree
+ * @return {{instanceIds: Array<number>, parentExpressIds: Array<number>,
+ *   instanceOwners: Array<number>, instanceGeometryIds: Array<number|null>,
+ *   descendantInstanceIds: Array<number>, descendantInstanceIdsOf: Function}}
+ */
+export function rootLevelInstancesWithDescendants(viewer, rootNode) {
+  const occurrenceIds = (path, geometryExpressId) =>
+    typeof viewer?.getInstanceIdsForOccurrencePath === 'function' ?
+      viewer.getInstanceIdsForOccurrencePath(0, path, {includeDescendants: true, geometryExpressId}) :
+      []
+  const descendantsOf = (product) => [...new Set((product?.children ?? []).flatMap((child) =>
+    (Array.isArray(child.occurrencePath) && child.occurrencePath.length > 0) ?
+      occurrenceIds(child.occurrencePath, child.ephemeral === true ? child.expressID : null) :
+      []))]
+  if (typeof viewer?.getRootLevelInstances !== 'function') {
+    return {
+      instanceIds: [], parentExpressIds: [], instanceOwners: [], instanceGeometryIds: [],
+      descendantInstanceIds: [], descendantInstanceIdsOf: () => [],
+    }
+  }
+  const rootLevel = viewer.getRootLevelInstances(0)
+  // The whole product is the root's own geometry and every occurrence below
+  // it. Only worth resolving when the root has geometry of its own.
+  const root = findSoleRootNode(rootNode)
+  const descendantInstanceIds = (root && rootLevel.instanceIds.length > 0) ? descendantsOf(root) : []
+  return {...rootLevel, descendantInstanceIds, descendantInstanceIdsOf: descendantsOf}
 }
 
 

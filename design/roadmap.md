@@ -1,7 +1,7 @@
 # Bldrs Share Roadmap
 
-**Status:** Draft v0.30 — Track `open-t200` closed in §3.2
-**Date:** 2026-12-07
+**Status:** Draft v0.31 — ads decided against (`subscribe-130`, `subscribe-t101`)
+**Date:** 2026-12-08
 **Owner:** Pablo
 **Source baseline:** `Share Requirements` Google Doc (Aug 2021, last updated Nov 2022); PDF extract is in this repo's history.
 
@@ -28,6 +28,7 @@ This doc owns the epic list, IDs, tiers and phases (§3.1), the Tracks (§3.2), 
 | ⬜ | Backlog — defined enough to start, not started. |
 | 🔮 | Loveable / post-MVP — held over from PDF's 🥇/❤️ markers or new. |
 | 🔒 | Pro gated — free users can see it exists but can't use the full capability. |
+| ✖ | Decided against. The row stays as a record; it is not planned and not an input to other designs. |
 
 From the PDF: 🥉 = MVP, 🥇 = MLP (Minimum Loveable Product), ❤️ = personal MLP (a named person; the named people are former teammates, and the markers are kept as the record of their requests). Those markers are kept in §4. Work added since the PDF is marked `(NEW)`.
 
@@ -178,14 +179,14 @@ User finds out about Bldrs, gets oriented, leaves feedback, and finds product he
 
 User upgrades from free to Pro, the system tracks quota, and Pro-only features become available. Origin: the Pro mock in <a href="https://github.com/bldrs-ai/Share/issues/1421" target="_blank" rel="noopener noreferrer">#1421</a>; nothing in the PDF.
 
-**Status:** **Billing and quotas are live.** Stripe (hosted pricing table, portal, webhook, daily reconcile) and the decided paywall: free viewing with no login for local and public models; a free account gets 2 private models per rolling 7 days (open, share and export on those); Pro has unlimited private models and exports. The v0.4 size/complexity axis (quota by model size) was a proposal and was not adopted. Decision: <a href="https://github.com/bldrs-ai/bizdev/issues/331" target="_blank" rel="noopener noreferrer">bizdev#331</a>. Rules: `design/new/quotas.md`, and the pricing page. `subscribe-100`, `-110` and `-120` are done. **Ads** (`subscribe-130`, `subscribe-t101`): off and parked (per the owner, 2026-11-10); AdSense stays off for a while, possibly permanently.
+**Status:** **Billing and quotas are live.** Stripe (hosted pricing table, portal, webhook, daily reconcile) and the decided paywall: free viewing with no login for local and public models; a free account gets 2 private models per rolling 7 days (open, share and export on those); Pro has unlimited private models and exports. The v0.4 size/complexity axis (quota by model size) was a proposal and was not adopted. Decision: <a href="https://github.com/bldrs-ai/bizdev/issues/331" target="_blank" rel="noopener noreferrer">bizdev#331</a>. Rules: `design/new/quotas.md`, and the pricing page. `subscribe-100`, `-110` and `-120` are done. **Ads** (`subscribe-130`, `subscribe-t101`): decided against (owner, 2026-12-08; parked since 2026-11-10). AdSense is off and stays off, the epic is closed as not planned, and `design/new/ads.md` is kept as a tombstone that no design needs to account for.
 
 | Verb | ID | Name | Status | Phase | Tracks | Issue |
 |---|---|---|---|---|---|---|
 | Subscribe | `subscribe-100` | Pricing tiers + feature manager (NEW) | ✔ | D | `subscribe-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2296" target="_blank" rel="noopener noreferrer">#2296</a> |
 | Subscribe | `subscribe-110` | Stripe checkout + portal (NEW) | ✔ | D | `subscribe-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2297" target="_blank" rel="noopener noreferrer">#2297</a> |
 | Subscribe | `subscribe-120` | Quota tracking (NEW) | ✔ | D | `subscribe-t100`, `identity-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2298" target="_blank" rel="noopener noreferrer">#2298</a> |
-| Subscribe | `subscribe-130` | Ads on free tier | 🔮 | D | `subscribe-t101` | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> |
+| Subscribe | `subscribe-130` | Ads on free tier (decided against, 2026-12-08) | ✖ | — | `subscribe-t101` | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> |
 | Subscribe | `subscribe-400` | Enterprise tier definition (NEW) | ⬜ | Post | `subscribe-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2299" target="_blank" rel="noopener noreferrer">#2299</a> |
 
 #### Grow
@@ -249,7 +250,7 @@ Each track has a tracking issue (the Issue column) that holds its status, its wo
 | `open-t200` | In-app model lifecycle: `EngineHost`, sessions, one viewer, layering (NEW; closed 2026-12-07, background sessions behind `?feature=workspace`) | ✔ | AI (§7) | <a href="https://github.com/bldrs-ai/Share/issues/2315" target="_blank" rel="noopener noreferrer">#2315</a> | [snapshot](tracks/open-t200/README.md), [layering](tracks/open-t200/layering.md), [engine-worker](new/engine-worker.md), [in-app-model-switch](new/in-app-model-switch.md) | `open-205`, `open-200`, `open-210` |
 | `community-t100` | Feedback pipeline | 🟡 | E | <a href="https://github.com/bldrs-ai/Share/issues/2330" target="_blank" rel="noopener noreferrer">#2330</a> | [snapshot](tracks/community-t100/README.md), [feedback](tracks/community-t100/feedback.md) | `community-110`, `community-200`, `assist-310` reply rating |
 | `notes-t200` | Notes & Versions sidecar formats | ⬜ | Post | <a href="https://github.com/bldrs-ai/Share/issues/2204" target="_blank" rel="noopener noreferrer">#2204</a> | [model-versioning](new/model-versioning.md) | `notes-200`, `notes-300`, `versions-310`, `view-230` |
-| `subscribe-t101` | Ads | 🔮 | D | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> (epic) | [ads](new/ads.md) | `subscribe-130` |
+| `subscribe-t101` | Ads (decided against, 2026-12-08) | ✖ | — | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> (epic, closed as not planned) | [ads](new/ads.md) (tombstone) | `subscribe-130` |
 | `subscribe-t100` | Pro/Billing (NEW) | 🟡 | D | <a href="https://github.com/bldrs-ai/Share/issues/2302" target="_blank" rel="noopener noreferrer">#2302</a> | [quotas](new/quotas.md), [glb-export-premium](new/glb-export-premium.md), [netlify-functions-testing](new/netlify-functions-testing.md) | `subscribe-100`, `subscribe-110`, `subscribe-120`, `subscribe-400`, `share-140`, §7 AI metering |
 | T9 | Growth funnel & SEO surfaces (NEW) | → bizdev | G | bizdev | — | `grow-100`, `grow-200`, `grow-120` |
 | `assist-t300` | Agent runtime & conversation store (NEW) | 🟡 | AI (§7) | <a href="https://github.com/bldrs-ai/Share/issues/2303" target="_blank" rel="noopener noreferrer">#2303</a> | [ai-workspace](new/ai-workspace.md) | `assist-310`, `assist-400`, `search-310` |
@@ -281,7 +282,7 @@ The open 100-band work, exhaustively — this list is the MVP:
 2. **Identity is billable** (Phase B): <a href="https://github.com/bldrs-ai/Share/issues/1422" target="_blank" rel="noopener noreferrer">#1422</a> (`identity-120`), so the quota key and the card belong to the same person.
 3. **The paid offer exists** (Phase C): `share-130` (`share-t100` chip, on `share-200`'s link-resolver slice), `share-120` (<a href="https://github.com/bldrs-ai/Share/issues/1421" target="_blank" rel="noopener noreferrer">#1421</a>), `share-110` (Drive Save).
 4. **It bills** (Phase D): `subscribe-100/110/120`. **Met (2026-11-10):** billing and the private-model slot quota are live under the decided paywall (§3.1, Subscribe).
-5. **The free tier monetises and acquires** (Phase D): `subscribe-t101` ads (`subscribe-130`) — parked (2026-11-10), not part of the bar.
+5. **The free tier monetises and acquires** (Phase D): `subscribe-t101` ads (`subscribe-130`) — decided against (2026-12-08; parked since 2026-11-10), not part of the bar. Acquisition is bizdev's (§3.1).
 6. **It's measurable** (Phase G): `grow-120` events and GA hygiene, `community-110` feedback. The `grow-*` items are tracked in bizdev (§3.1).
 
 Demoted out of the MVP band (not load-bearing for the trickle): `share-201`, `grow-200`, and the Assist/AI arc. `grow-100` is parked until it's measured (<a href="https://github.com/bldrs-ai/bizdev/issues/368" target="_blank" rel="noopener noreferrer">bizdev#368</a>). Rationale: organic traffic is near zero and the one earned channel, shared links, is uninvested, so launching Pro into an unmeasured funnel wastes the launch.
@@ -448,6 +449,7 @@ Standing convention (the original migration is done):
 
 # Changelog
 
+- **v0.31 (2026-12-08):** ads on the free tier are decided against (owner). `subscribe-130` and Track `subscribe-t101` are marked ✖ (new legend entry) in §3.1 and §3.2, with no phase; the epic <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> is closed as not planned, and `design/new/ads.md` stays as a tombstone that no design needs to account for. §6 item 5 says so too. The "Ads funnel" in §2.1 is paid acquisition, which is bizdev's and is unchanged.
 - **v0.30 (2026-12-07):** closed Track `open-t200` (<a href="https://github.com/bldrs-ai/Share/issues/2315" target="_blank" rel="noopener noreferrer">#2315</a>) in §3.2. All thirteen slices landed, with the three bugs they turned up (#2360, #2453, #2455); the last was #2455, fixed by #2456 on 2026-12-04. Keeping several models open (3b, 4) stays behind `?feature=workspace`, which `open-200` owns. What was never filed under the track (each session's state in the drawer, budget tuning) is listed in its [snapshot](tracks/open-t200/README.md). The `open-200`, `open-205` and `open-210` rows are unchanged: their stories, not the track, decide their status. No IDs changed; §6.0 is unchanged.
 - **v0.29 (2026-12-06):** added the **Interface** verb group and epic `interface-200` The new app shell (<a href="https://github.com/bldrs-ai/Share/issues/2460" target="_blank" rel="noopener noreferrer">#2460</a>), stories <a href="https://github.com/bldrs-ai/Share/issues/2461" target="_blank" rel="noopener noreferrer">#2461</a>–<a href="https://github.com/bldrs-ai/Share/issues/2469" target="_blank" rel="noopener noreferrer">#2469</a>. The owner chose the code `interface-200` (2026-12-06): a new group, because the shell is chrome that hosts every group's features rather than a verb of its own, and the 2xx (MLP) band. It replaces the workspace chrome behind `?feature=shell2`; sessions, search and the assistant stay with `open-200`, `search-320` and `assist-310`. Design: [interface-shell.md](new/interface-shell.md); [snapshot](reqs/interface-200.md), [triage](reqs/interface-200-triage.md). No other IDs changed; §6.0 is unchanged.
 - **v0.28 (2026-12-03):** two cross-cutting rules in §1, from the owner's review of Track `open-t200`'s background sessions. (1) One restore step: a link, a load and a return to a kept model restore a model's view through the same step, a hard requirement with named exceptions ([model-display-controls.md §6.5](new/model-display-controls.md#65-reading-it-back--one-apply-step-for-a-link-a-load-and-a-return)). (2) Link recipients: someone signed out or without a workspace lands on what the sender saw, with a stripped-down workspace or none, folded into the workspace's progressive reveal ([reqs/workspace.md](reqs/workspace.md)). The View and Share status lines point at both. No IDs changed; §6.0 is unchanged.
@@ -548,7 +550,7 @@ Tracks are named for their primary feature group and the band of the epics they 
 | Multi-User Sharing | T4 | `share-t100` | #2203 |
 | Drive Recents HEAD-check | T5 | `open-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2301" target="_blank" rel="noopener noreferrer">#2301</a> |
 | Notes & Versions sidecar formats | T6 | `notes-t200` | #2204 |
-| Ads | T7 | `subscribe-t101` | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> (epic) |
+| Ads (decided against) | T7 | `subscribe-t101` | <a href="https://github.com/bldrs-ai/Share/issues/1524" target="_blank" rel="noopener noreferrer">#1524</a> (epic, closed as not planned) |
 | Pro/Billing | T8 | `subscribe-t100` | <a href="https://github.com/bldrs-ai/Share/issues/2302" target="_blank" rel="noopener noreferrer">#2302</a> |
 | Agent runtime & conversation store | T10 | `assist-t300` | <a href="https://github.com/bldrs-ai/Share/issues/2303" target="_blank" rel="noopener noreferrer">#2303</a> |
 | App sandbox + MCP bridge | T11 | `apps-t300` | <a href="https://github.com/bldrs-ai/Share/issues/2225" target="_blank" rel="noopener noreferrer">#2225</a> |

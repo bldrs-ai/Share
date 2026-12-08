@@ -83,10 +83,16 @@ function TimeButton({ms, suffix = '', testId}) {
  * @property {object} message a 'tasks' message (BotChat.jsx `applyEvent`)
  * @property {?string} undoTop the one step that offers Undo
  * @property {boolean} undoPending an undo is running
+ * A task waiting for the user's approval (a write tool, #2570) asks in place
+ * of its label, with Approve and Decline, and always shows: compact, every
+ * waiting task is listed with the latest one, so a question is never folded
+ * away behind a newer step.
+ *
  * @property {Function} onUndo called with the step id
+ * @property {Function} [onAnswer] called with the task and whether it was approved
  * @return {ReactElement}
  */
-export default function TaskChip({message, undoTop, undoPending, onUndo}) {
+export default function TaskChip({message, undoTop, undoPending, onUndo, onAnswer}) {
   const theme = useTheme()
   const listId = useId()
   const [isOpen, setIsOpen] = useState(false)
@@ -114,14 +120,42 @@ export default function TaskChip({message, undoTop, undoPending, onUndo}) {
       <Typography
         variant='caption'
         sx={{
-          color: task.ok ? theme.palette.text.secondary : theme.palette.error.main,
-          fontStyle: 'italic',
+          color: task.awaiting ? theme.palette.text.primary :
+            (task.ok ? theme.palette.text.secondary : theme.palette.error.main),
+          fontStyle: task.awaiting ? 'normal' : 'italic',
           overflowWrap: 'anywhere',
         }}
       >
         {task.line}
       </Typography>
-      {task.running && <CircularProgress size={10} thickness={6} aria-hidden='true' data-testid='BotChat-TaskRunning'/>}
+      {task.awaiting && (
+        <Box
+          role='group'
+          aria-label={task.line}
+          data-testid='BotChat-Approval'
+          sx={{display: 'inline-flex', columnGap: 0.5}}
+        >
+          <Button
+            size='small'
+            variant='outlined'
+            onClick={() => onAnswer?.(task, true)}
+            data-testid='BotChat-ApproveButton'
+            sx={{minWidth: 0, py: 0, textTransform: 'none'}}
+          >
+            Approve
+          </Button>
+          <Button
+            size='small'
+            variant='text'
+            onClick={() => onAnswer?.(task, false)}
+            data-testid='BotChat-DeclineButton'
+            sx={{minWidth: 0, py: 0, textTransform: 'none'}}
+          >
+            Decline
+          </Button>
+        </Box>
+      )}
+      {task.running && !task.awaiting && <CircularProgress size={10} thickness={6} aria-hidden='true' data-testid='BotChat-TaskRunning'/>}
       {showDuration && !task.running && (
         <Typography variant='caption' sx={{color: theme.palette.text.disabled}} data-testid='BotChat-TaskDuration'>
           ({formatDuration(task.endedAt - task.startedAt)})
@@ -191,7 +225,11 @@ export default function TaskChip({message, undoTop, undoPending, onUndo}) {
         </>
       ) : (
         <Box id={listId} sx={{display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1}}>
-          {row(lastTask, tasks.length - 1, false)}
+          {/* One child, so the toggle keeps its place (and its focus) when the chip opens. */}
+          <>
+            {tasks.map((task, i) => (task.awaiting && task !== lastTask ? row(task, i, false) : null))}
+            {row(lastTask, tasks.length - 1, false)}
+          </>
           {expando}
           {isDone && <TimeButton ms={startedAt} suffix={`, ${formatDuration(endedAt - startedAt)}`} testId='BotChat-TasksStart'/>}
         </Box>

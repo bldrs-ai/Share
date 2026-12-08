@@ -1,4 +1,4 @@
-import {Box3, Matrix4, Vector3} from 'three'
+import {Box3, MathUtils, Matrix4, Vector3} from 'three'
 import {ElementChange, ElementStatus} from '../../model/batchedEditBackend'
 import {modelBatchesOf} from '../../model/batchedModel'
 import {makeBatchedEditContext} from '../../session/edit/batchedEditContext'
@@ -477,6 +477,53 @@ export function sceneBoxShape(model, [sx, sy, sz], [cx, cy, cz]) {
     depth: sz,
     matrix: toLocal.multiply(scenePlacement).toArray(),
   }
+}
+
+
+/**
+ * Below this, a direction's part across the scene's X axis is too small to
+ * take the profile's X from, and the scene's Z is used instead.
+ */
+const PARALLEL_EPSILON = 1e-6
+
+
+/**
+ * Where an extrusion given in scene coordinates is placed: the `create`
+ * payload's `matrix`.
+ *
+ * The generator sweeps a profile in its local XY along local +Z
+ * (model/extrusionGeometry.js). So local Z is the asked direction, and the
+ * profile's X has to be picked: it is the scene's X axis with its part
+ * along the direction taken out (the scene's Z when the direction IS the
+ * scene's X), then turned `rotation` degrees about the direction. The
+ * profile's Y is direction × X, which keeps the frame right-handed. For the
+ * default, up, that reads on a plan: profile X is scene X and profile Y is
+ * scene −Z.
+ *
+ * @param {object} model the loaded model
+ * @param {Array<number>} base `[x, y, z]`, scene coordinates: where the
+ *   profile's own origin lands
+ * @param {Array<number>} direction a scene vector, not zero; its length is
+ *   ignored
+ * @param {number} [rotation] degrees about the direction, counter-clockwise
+ *   seen from its tip
+ * @return {Array<number>} 16 numbers, column-major
+ */
+export function sceneExtrusionMatrix(model, base, direction, rotation = 0) {
+  // Scaled by its largest part first: the length of a huge or tiny finite
+  // vector overflows or underflows when squared, and normalize() would
+  // hand back a collapsed axis (codex on #2575).
+  const largest = Math.max(...direction.map(Math.abs))
+  const zAxis = new Vector3(...direction).divideScalar(largest).normalize()
+  const xAxis = new Vector3(1, 0, 0)
+  xAxis.addScaledVector(zAxis, -xAxis.dot(zAxis))
+  if (xAxis.lengthSq() < PARALLEL_EPSILON) {
+    xAxis.set(0, 0, 1).addScaledVector(zAxis, -zAxis.z)
+  }
+  xAxis.normalize().applyAxisAngle(zAxis, MathUtils.degToRad(rotation))
+  const yAxis = new Vector3().crossVectors(zAxis, xAxis)
+  const scenePlacement = new Matrix4().makeBasis(xAxis, yAxis, zAxis).setPosition(...base)
+  return modelFrame(model).toLocal.multiply(scenePlacement).toArray()
 }
 
 

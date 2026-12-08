@@ -693,6 +693,85 @@ describe('viewer/ShareViewer getInstanceIdsForOccurrencePath', () => {
     expect(ShareViewer.prototype.getInstanceIdsForOccurrencePath.call(
       viewer, 0, [367891], {geometryExpressId: 367891})).toEqual([1])
   })
+
+  describe('a body whose geometry path drifted from its row\'s (Share#2544)', () => {
+    // The tree's body rows are [part, body] (conway#628); here the geometry
+    // has a segment between the two (660, the id of a relationship carrying
+    // a transformation, as tests/fixtures/.../step/multibodyBoard.step), or
+    // none for the body at all. Two occurrences of the part (20 and 30), so
+    // the fallback must stay inside the row's own occurrence.
+    const PART_A = 20
+    const PART_B = 30
+    const REL = 660
+    const BODY_1 = 327
+    const BODY_2 = 485
+
+    /**
+     * @param {Array<number>} between segments between the part and the body
+     * @return {object} a viewer over a merged mesh with two bodies per part
+     */
+    function driftedViewer(between) {
+      const pathOf = (part, body) => (between === null ? [part] : [part, ...between, body])
+      return makeResolverViewer(makeOccurrenceMesh([
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_A, BODY_1), geometryExpressId: BODY_1},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_A, BODY_2), geometryExpressId: BODY_2},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_B, BODY_1), geometryExpressId: BODY_1},
+        {parentExpressId: 9, triangleCount: 1, occurrencePath: pathOf(PART_B, BODY_2), geometryExpressId: BODY_2},
+      ]))
+    }
+
+    /**
+     * @param {object} viewer
+     * @param {Array<number>} path
+     * @param {object} opts
+     * @return {Array<number>} the resolved instances
+     */
+    const resolve = (viewer, path, opts) =>
+      ShareViewer.prototype.getInstanceIdsForOccurrencePath.call(viewer, 0, path, opts)
+
+    it('resolves the row\'s (part, body) pair through a segment between them', () => {
+      const viewer = driftedViewer([REL])
+      // The row click and the link (exact-first), and Hide/Isolate and the
+      // highlight of rows (prefix scan): each the one body in its occurrence.
+      expect(resolve(viewer, [PART_A, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([1])
+      expect(resolve(viewer, [PART_B, BODY_1], {includeDescendants: true, geometryExpressId: BODY_1})).toEqual([2])
+      // The part's row is unchanged: every body under it.
+      expect(resolve(viewer, [PART_A], {includeDescendants: true})).toEqual([0, 1])
+    })
+
+    it('resolves the pair when the geometry carries no body segment', () => {
+      const viewer = driftedViewer(null)
+      expect(resolve(viewer, [PART_B, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([3])
+    })
+
+    it('falls back only for a body\'s own key, and only on a miss', () => {
+      const viewer = driftedViewer([REL])
+      // No geometry id: the path alone names nothing, and nothing is guessed.
+      expect(resolve(viewer, [PART_A, BODY_2], {includeDescendants: true})).toEqual([])
+      // A path that doesn't end with the body's id is no body row.
+      expect(resolve(viewer, [PART_A, 999], {includeDescendants: true, geometryExpressId: BODY_2})).toEqual([])
+      // A body whose key matches is answered by it, not by its part.
+      const aligned = driftedViewer([])
+      expect(resolve(aligned, [PART_A, BODY_1], {includeDescendants: false, geometryExpressId: BODY_1})).toEqual([0])
+    })
+
+    it('does the same on the batched render path', () => {
+      const view = {
+        isBatchedMesh: true,
+        instanceOccurrenceIds: [40, 41, 42, 43],
+        instanceGeometryIds: [BODY_1, BODY_2, BODY_1, BODY_2],
+        occurrencePathToBatchIds: new Map([
+          [occurrencePathKey([PART_A, REL, BODY_1]), [0]],
+          [occurrencePathKey([PART_A, REL, BODY_2]), [1]],
+          [occurrencePathKey([PART_B, REL, BODY_1]), [2]],
+          [occurrencePathKey([PART_B, REL, BODY_2]), [3]],
+        ]),
+      }
+      const viewer = makeResolverViewer({traverse: (visit) => visit(view)})
+      expect(resolve(viewer, [PART_B, BODY_2], {includeDescendants: false, geometryExpressId: BODY_2})).toEqual([43])
+      expect(resolve(viewer, [PART_A], {includeDescendants: true})).toEqual([40, 41])
+    })
+  })
 })
 
 
@@ -816,6 +895,86 @@ describe('viewer/ShareViewer highlightIfcItem — batched hover', () => {
     const viewer = makeHoverViewer(model, {object: model, batchId: 1, faceIndex: 0})
     await ShareViewer.prototype.highlightIfcItem.call(viewer)
     expect(hoverPainted(model)).toEqual([true, true, true])
+  })
+
+  // A tree row's preview (#2555, interface-shell.md Follow-up Y): the same
+  // hover paths, keyed by what the row resolved to.
+  describe('previewTreeRow', () => {
+    it('previews one body by its occurrence id, and takes it off', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      // Without the overlay (the recolour it falls back to).
+      expect(viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[2]], byOccurrence: true})).toBe(true)
+      expect(hoverPainted(model)).toEqual([false, false, true])
+      viewer.clearTreeRowPreview()
+      expect(hoverPainted(model)).toEqual([false, false, false])
+    })
+
+    it('replaces the scene\'s hover, and hands the hover back to the scene\'s next pick', async () => {
+      const model = noNauoMultibodyModel()
+      const hit = {object: model, batchId: 0, faceIndex: 0}
+      const viewer = makeHoverViewer(model, hit)
+      await ShareViewer.prototype.highlightIfcItem.call(viewer)
+      viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[1]], byOccurrence: true})
+      expect(hoverPainted(model)).toEqual([false, true, false])
+      // The pointer back on the same body: drawn again, not skipped as the
+      // unchanged hover of before the preview.
+      await ShareViewer.prototype.highlightIfcItem.call(viewer)
+      expect(hoverPainted(model)).toEqual([true, false, false])
+      // The row's late clear leaves the scene's hover alone.
+      viewer.clearTreeRowPreview()
+      expect(hoverPainted(model)).toEqual([true, false, false])
+    })
+
+    it('draws through the hover overlay in the look asked, and changes no selection', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      const setHover = jest.fn(() => true)
+      viewer.highlighter = {hoverOverlay: {setHover, clear: jest.fn()}}
+      viewer.setSelection = jest.fn()
+      viewer.setInstanceSelection = jest.fn()
+      expect(viewer.previewTreeRow({ids: [1020254], byOccurrence: false}, 'outline')).toBe(true)
+      const [resolve, color, look] = setHover.mock.calls[0]
+      expect(look).toBe('outline')
+      expect(color).toBe(HOVER)
+      expect(resolve()).toEqual([{mesh: model, batchIds: [0, 1, 2]}])
+      // Drawn by the overlay: nothing recoloured.
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      expect(viewer.setSelection).not.toHaveBeenCalled()
+      expect(viewer.setInstanceSelection).not.toHaveBeenCalled()
+    })
+
+    it('previews nothing for no ids, while walking, or on a model that is not batched', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      expect(viewer.previewTreeRow({ids: [], byOccurrence: true})).toBe(false)
+      expect(viewer.previewTreeRow(null)).toBe(false)
+      viewer.setHoverSuspended(true)
+      expect(viewer.previewTreeRow({ids: [model.instanceOccurrenceIds[0]], byOccurrence: true})).toBe(false)
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      const plain = makeHoverViewer(new Group(), null)
+      expect(plain.previewTreeRow({ids: [1], byOccurrence: false})).toBe(false)
+    })
+
+    // A row entered on one model whose timer fires after an in-app switch
+    // attached another (rowHoverPreview.js, "No preview lands on another
+    // model").
+    it('drops a target resolved for a model it no longer shows', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      const ids = [model.instanceOccurrenceIds[2]]
+      expect(viewer.treeRowPreviewModel()).toBe(model)
+      expect(viewer.previewTreeRow({ids, byOccurrence: true, model: {}})).toBe(false)
+      expect(hoverPainted(model)).toEqual([false, false, false])
+      expect(viewer.previewTreeRow({ids, byOccurrence: true, model})).toBe(true)
+      expect(hoverPainted(model)).toEqual([false, false, true])
+    })
+
+    it('names its memo\'s generation by the model and its edits', () => {
+      const model = noNauoMultibodyModel()
+      const viewer = makeHoverViewer(model, null)
+      expect(viewer.treeRowPreviewGeneration()).toEqual([model, 0])
+    })
   })
 })
 

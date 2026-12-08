@@ -192,6 +192,22 @@ describe('viewer/hoverPick#createTimerHoverPicker', () => {
     h.advance(1000)
     expect(h.state.picks).toHaveLength(1)
   })
+
+  it('leaving the canvas drops the trailing pick, and the window\'s moves over the UI pick nothing (#2544)', () => {
+    const h = harness()
+    h.move(0, 0.1, 0.1)
+    // The last canvas move, at the edge, waits as a trailing pick.
+    h.move(5, 0.2, 0.2)
+    h.picker.onLeave()
+    h.advance(1000)
+    // Over the dropdown: window moves, the canvas position unchanged.
+    h.picker.onMove()
+    h.advance(1000)
+    expect(h.state.picks).toEqual([{x: 0.1, y: 0.1}])
+    // Back over the canvas, somewhere new: hover picks again.
+    h.move(0, 0.3, 0.3)
+    expect(h.state.picks).toEqual([{x: 0.1, y: 0.1}, {x: 0.3, y: 0.3}])
+  })
 })
 
 
@@ -406,6 +422,27 @@ describe('viewer/hoverPick#createFrameHoverPicker', () => {
     h.move(0.2, 0.2)
     h.frame()
     expect(h.state.picks).toHaveLength(0)
+  })
+
+  it('leaving the canvas drops a pending pick, and the window\'s moves over the UI pick nothing (#2544)', () => {
+    const h = frameHarness()
+    h.move(0.1, 0.1)
+    h.frame()
+    // The last canvas move, at the edge, then the mouseleave before its frame.
+    h.move(0.2, 0.2)
+    h.picker.onLeave()
+    h.frame()
+    // Over the dropdown: window moves mark the pointer, which hasn't moved
+    // over the canvas.
+    h.picker.onMove()
+    h.frame()
+    h.picker.onMove()
+    h.frame()
+    expect(h.state.picks.map(({x}) => x)).toEqual([0.1])
+    // Back over the canvas, somewhere new: hover picks again.
+    h.move(0.3, 0.3)
+    h.frame()
+    expect(h.state.picks.map(({x}) => x)).toEqual([0.1, 0.3])
   })
 })
 
