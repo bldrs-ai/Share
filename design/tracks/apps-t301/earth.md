@@ -111,6 +111,36 @@ Cesium's own defaults assume it owns the scene: its sky, sun, moon and
 inputs are turned off, its far plane is set from Share's, and its
 "wait for a still camera" tile optimisations are off.
 
+**A model placed by its IfcSite stands on the terrain** (`EarthLayer#groundOnTerrain`).
+`RefElevation` is above sea level, often left at 0, and Share has no geoid to
+take it to the ellipsoid, while the guest's terrain is over the ellipsoid.
+`index.ifc` says 0 in Sarnen, where the ground is ~520 m over the ellipsoid,
+so with real terrain (`?earthTiles=ion`) the model sat half a kilometre under
+the ground, drawn in front of it and sliding across the fields with parallax
+as the camera turned. Share asks the guest for the terrain's height at the
+site (`cesium:height`, `cesiumGuestHost.js#heightAt`) on each of its statuses
+until the first answer, and again each time its tiles finish loading, and puts
+the model's origin there; finer tiles answer closer. Until that first answer
+the Earth is held back (`EarthPass#composes`): the pass still sends the guest
+its views, so the tiles load, but its frames aren't composed, since a map
+drawn under a model not yet on it reads as the model floating. If the tiles
+all load with no height there (no terrain at the site), the Earth is drawn
+with the model where its frame puts it. A map conversion's frame, which
+carries its own height datum, is drawn at once and left as it is.
+
+**The Earth is lit from straight overhead the site** (`earthPass.js#overheadSun`),
+not by the real sun. The guest lights its globe from the sun direction Share
+sends and draws albedo × (0.05 + 0.95 × N·L) with no exposure of its own
+(celestiary's CesiumGuestAPI.md, "Colour"); celestiary meters that back up,
+Share composes it as it comes. On the real clock a model opened in the
+evening sat on the night side, black (first seen on the v10 preview at
+23:30 in Sarnen); at the local noon that replaced it, a December sun 20° up
+left Blue Marble's forests at 0.035 linear, a dark olive. Overhead, the
+ground under the model is the imagery at the photograph's brightness, and
+the season shows in the month's imagery (`monthBlend`, of the site's local
+date, so a still camera's guest settles). Share's own look (PBR materials
+and their lights) lights only the model and plays no part in this.
+
 ## 6. Loading, tiles and cost
 
 - Nothing loads until Earth is turned on: no iframe, no Cesium, no tiles.
@@ -121,7 +151,7 @@ inputs are turned off, its far plane is set from Share's, and its
 
 | Tier | Terrain and imagery | Why |
 |---|---|---|
-| Signed out | The ellipsoid (no terrain) and OSM raster imagery | No token and no per-session cost. tile.openstreetmap.org allows light use with a Referer and "© OpenStreetMap contributors" shown, not bulk or heavy production use, so a paid OSM raster host (Stadia, MapTiler) replaces it once traffic grows. |
+| Signed out | The guest's free tier (`tiles=free`, guest protocol 10, celestiary/web#416): the Blue Marble everywhere, USGS National Map orthoimagery in the US (levels 8–19), Mapterhorn terrain | No token, no account and no per-session cost, so no one is metered; public-domain and openly licensed sources whose credits the guest sends with its status. As built (#2528) every user gets this tier: the signed-in and Pro rows are later options. It replaced the first slice's OSM raster (`tiles=open`), whose tile policy allows only light use. To compare tiers on a preview, `?earthTiles=ion` or `?earthTiles=open` picks another for that page (`earthLayer.js#guestTiles`). |
 | Signed in | Cesium ion: World Terrain, OSM Buildings, imagery | One org token, restricted to Share's origins. On an over-quota or refused answer (401, 403 or 429 from the asset endpoint or the first tiles) the whole layer falls back to the signed-out stack, and doesn't retry. |
 | Pro | Google Photorealistic 3D Tiles, direct with Share's own Maps Platform key | Photoreal context. Falls back to the signed-in stack on a 429. |
 
@@ -143,9 +173,10 @@ the official pages (check the live pages before budgeting):
   page asks to be contacted when ion serves users outside the
   organization. Its usage statistics lag 10–24 hours, so Share counts
   Earth sessions itself.
-- **OpenStreetMap** tiles carry the OSMF tile policy above. Free terrain
-  beyond the ellipsoid (AWS Terrain Tiles) needs a custom Cesium terrain
-  provider, so it waits until there's a reason.
+- **OpenStreetMap** tiles carry the OSMF tile policy above, which is why
+  `tiles=free` replaced them. Its terrain is Mapterhorn's (Terrarium WebP),
+  which the guest decodes itself, so Share needs no terrain provider of its
+  own.
 
 ## 7. Testing
 

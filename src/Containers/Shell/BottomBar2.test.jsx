@@ -58,6 +58,24 @@ function openVision() {
 }
 
 
+/**
+ * A viewer with an Earth under the model (ShareViewer#earthState), shown.
+ *
+ * @param {object} [base] the rest of the viewer
+ * @return {object}
+ */
+function earthViewer(base = {}) {
+  const state = {available: true, shown: true, credits: [{text: '© OpenStreetMap contributors'}]}
+  return {...base, earthState: () => state, onEarthChange: () => unsubscribeNothing, setEarthShown: jest.fn()}
+}
+
+
+/** The fake viewer's unsubscribe: its state never changes. */
+function unsubscribeNothing() {
+  // Nothing was subscribed.
+}
+
+
 describe('BottomBar2', () => {
   let initial
   let viewer
@@ -460,6 +478,21 @@ describe('BottomBar2', () => {
       renderBar()
       act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
       expect(screen.queryByRole('region', {name: 'Cut planes'})).toBeNull()
+    })
+  })
+
+  // view-310 (#2528): the providers' attribution on the map under the new
+  // shell too.
+  describe('Earth credits', () => {
+    it('are drawn above the bar only while the model has an Earth', () => {
+      const {unmount} = renderBar()
+      expect(screen.queryByTestId('earth-credits')).toBeNull()
+      unmount()
+      act(() => useStore.setState({viewer: earthViewer(viewer)}))
+      renderBar()
+      const credits = screen.getByTestId('earth-credits')
+      expect(credits).toHaveTextContent('© OpenStreetMap contributors')
+      expect(screen.getByTestId('BottomBar2')).toContainElement(credits)
     })
   })
 })
