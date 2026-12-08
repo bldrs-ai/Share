@@ -31,9 +31,9 @@ import {BAR_INSET, barHeights} from './shellLayout'
  * What the cards host, and the effects behind them, are mounted by
  * ShellMounts (ViewTools.jsx), not here.
  *
- * The Earth's credits (view-310, #2528; EarthCredits) ride just above the
- * bar's right end while the Earth is drawn, as over the old shell's
- * BottomBar: the providers ask for their attribution on the map itself.
+ * The Earth's credits (view-310, #2528; EarthCredits) sit flat in the
+ * bottom right corner, 1px above the window's edge, while the Earth is
+ * drawn, as in the old shell's BottomBar: the providers ask for their attribution on the map itself.
  * They slide away with the bar in Present mode.
  *
  * In Present mode (slice 9, #2469) the bar slides down out of sight and is
@@ -87,7 +87,7 @@ export default function BottomBar2({deselectItems}) {
           {!isMobile && <ToolChips height={capsuleHeight}/>}
           <VisionMenu anchorEl={visionEl} setAnchorEl={setVisionEl} size={capsuleHeight}/>
         </Capsule>
-        <EarthCredits sx={{right: BAR_INSET}}/>
+        <EarthCredits/>
       </Box>
       {!isMobile && <ViewCard returnFocusEl={visionEl}/>}
     </BarEdgeContext.Provider>
