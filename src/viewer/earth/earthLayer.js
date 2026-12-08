@@ -7,6 +7,27 @@ import {createCesiumGuestHost} from './cesiumGuestHost'
 import {EarthPass} from './earthPass'
 
 
+// The guest's tiers (CesiumGuestAPI.md, "The URL", `tiles`).
+const GUEST_TIERS = ['free', 'open', 'ion']
+
+
+/**
+ * The guest's tier for this page: `free`, or another named by
+ * `?earthTiles=`, which is how the tiers are compared on a preview. Not the
+ * default for anyone: `ion` is metered on Bldrs' ion account by session
+ * (celestiary's CESIUM.md, "Cesium ion sessions"), and `open` is
+ * OpenStreetMap's own servers, whose policy rules out an app's default-on
+ * traffic.
+ *
+ * @param {string} [search] a URL's query, the page's by default
+ * @return {string} 'free', 'open' or 'ion'
+ */
+export function guestTiles(search = globalThis.location?.search ?? '') {
+  const asked = new URLSearchParams(search).get('earthTiles')
+  return GUEST_TIERS.includes(asked) ? asked : 'free'
+}
+
+
 /**
  * The Earth under a located model (`view-310`, #2403; work item #2412 of Track
  * `apps-t301`, design/tracks/apps-t301/earth.md): celestiary's Cesium guest
@@ -26,7 +47,8 @@ import {EarthPass} from './earthPass'
  * everyone: the Blue Marble everywhere, USGS orthoimagery in the US and
  * Mapterhorn's terrain, with no ion and no account, so no one is metered.
  * ion's imagery and terrain for signed-in users (`tiles=ion`) is a later
- * option.
+ * option; `?earthTiles=ion` (or `open`) picks another tier for a page now, to
+ * compare them on a preview (guestTiles).
  *
  * Nothing about the model leaves the page but its place: the guest gets the
  * camera in ECEF metres, never a file name, URL or path.
@@ -57,7 +79,7 @@ export class EarthLayer {
     this.inverseWorld = new Matrix4()
     this.host = createCesiumGuestHost({
       renderer,
-      tiles: 'free',
+      tiles: guestTiles(),
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
       onCredits: (credits) => {

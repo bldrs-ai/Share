@@ -134,7 +134,7 @@ and their lights) lights only the model and plays no part in this.
 
 | Tier | Terrain and imagery | Why |
 |---|---|---|
-| Signed out | The guest's free tier (`tiles=free`, guest protocol 10, celestiary/web#416): the Blue Marble everywhere, USGS National Map orthoimagery in the US (levels 8–19), Mapterhorn terrain | No token, no account and no per-session cost, so no one is metered; public-domain and openly licensed sources whose credits the guest sends with its status. As built (#2528) every user gets this tier: the signed-in and Pro rows are later options. It replaced the first slice's OSM raster (`tiles=open`), whose tile policy allows only light use. |
+| Signed out | The guest's free tier (`tiles=free`, guest protocol 10, celestiary/web#416): the Blue Marble everywhere, USGS National Map orthoimagery in the US (levels 8–19), Mapterhorn terrain | No token, no account and no per-session cost, so no one is metered; public-domain and openly licensed sources whose credits the guest sends with its status. As built (#2528) every user gets this tier: the signed-in and Pro rows are later options. It replaced the first slice's OSM raster (`tiles=open`), whose tile policy allows only light use. To compare tiers on a preview, `?earthTiles=ion` or `?earthTiles=open` picks another for that page (`earthLayer.js#guestTiles`). |
 | Signed in | Cesium ion: World Terrain, OSM Buildings, imagery | One org token, restricted to Share's origins. On an over-quota or refused answer (401, 403 or 429 from the asset endpoint or the first tiles) the whole layer falls back to the signed-out stack, and doesn't retry. |
 | Pro | Google Photorealistic 3D Tiles, direct with Share's own Maps Platform key | Photoreal context. Falls back to the signed-in stack on a 429. |
 

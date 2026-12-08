@@ -3,7 +3,7 @@ import {Group, Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {EARTH_FRAME_KEY, renderToEcefMatrix} from '../../model/earthFrame'
 import {geodeticToEcef} from '../../utils/wgs84'
 import {RenderPass} from 'postprocessing'
-import {canShowEarth, earthLayerFor, earthPassIndex} from './earthLayer'
+import {canShowEarth, earthLayerFor, earthPassIndex, guestTiles} from './earthLayer'
 
 
 const mockIsFeatureEnabled = jest.fn(() => true)
@@ -142,5 +142,16 @@ describe('viewer/earth/earthLayer', () => {
     const direct = renderToEcefMatrix(FRAME, model.userData)
     const viaWorld = new Matrix4().multiplyMatrices(layer.worldToEcefNow(), model.matrixWorld)
     viaWorld.elements.forEach((v, i) => expect(v).toBeCloseTo(direct.elements[i], 6))
+  })
+})
+
+
+describe('viewer/earth/earthLayer guestTiles', () => {
+  it('is the free tier unless the page names another', () => {
+    expect(guestTiles('')).toBe('free')
+    expect(guestTiles('?feature=earth&earthTiles=ion')).toBe('ion')
+    expect(guestTiles('?earthTiles=open')).toBe('open')
+    // Only the guest's own tiers reach its URL.
+    expect(guestTiles('?earthTiles=https://example.com')).toBe('free')
   })
 })
