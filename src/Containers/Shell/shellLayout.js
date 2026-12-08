@@ -344,7 +344,7 @@ export const PATH_TREE_PAD = 4
 
 
 /**
- * The least a panel in a split column is drawn (Follow-up W, #2552): its
+ * The least a panel in a split column is drawn (Follow-up X, #2552): its
  * header and a few rows. Sized for the tallest header stack the splits
  * hold, the pinned tree's (its panel header, the Structure / Type tabs,
  * three of the tree's rows and the inset under them); Properties, Notes
@@ -503,7 +503,7 @@ export const DRAWER_MENU_WIDTH = 220
  * bar, so its top lands one inset under the top bar. There is no stored
  * height: the chat resizes only in width.
  *
- * Under a pinned tree (Follow-up W, #2552) the chat fits below it:
+ * Under a pinned tree (Follow-up X, #2552) the chat fits below it:
  * `top` is how far down the left column the tree reaches
  * (panelSplit.js#leftColumnLayout), and the frame's top lands one inset
  * under that instead.

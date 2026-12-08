@@ -97,7 +97,7 @@ describe('ShellMounts', () => {
     }
   })
 
-  // Follow-up W (#2552): Unpin hands the tree back to the dropdown, as an
+  // Follow-up X (#2552): Unpin hands the tree back to the dropdown, as an
   // unpinned Properties is its dropdown again.
   it('hands an unpinned tree back to the dropdown, open in tree mode, and never the pin itself in the URL', () => {
     useStore.setState({isNavTreeEnabled: true, isNavTreeVisible: false})

@@ -182,7 +182,7 @@ describe('store/ShellSlice', () => {
   })
 
 
-  describe('the stacked panels\' split (Follow-up W, #2552)', () => {
+  describe('the stacked panels\' split (Follow-up X, #2552)', () => {
     it('starts with no split kept, and keeps one per column, rounded', () => {
       const store = makeStore()
       expect(store.getState().panelSplits).toEqual({})

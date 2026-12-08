@@ -19,7 +19,7 @@ const MIN = PANEL_SPLIT_MIN_HEIGHT
 const HEADER = PANEL_HEADER_HEIGHT_DESKTOP
 
 
-describe('Shell/panelSplit (Follow-up W, #2552)', () => {
+describe('Shell/panelSplit (Follow-up X, #2552)', () => {
   it('keeps a header and a few rows as the least a split panel gets', () => {
     // The tree's header, tabs and three rows (shellLayout.js).
     expect(MIN).toBe(144)
@@ -36,6 +36,14 @@ describe('Shell/panelSplit (Follow-up W, #2552)', () => {
       expect(clampSplit(590, 600)).toBe(600 - MIN)
       expect(clampSplit(300.4, 600)).toBe(300)
       expect(splitMax(600)).toBe(600 - MIN)
+    })
+
+    it('leaves every panel under the border its least', () => {
+      expect(splitMax(600, 2)).toBe(600 - (2 * MIN))
+      expect(clampSplit(590, 600, 2)).toBe(600 - (2 * MIN))
+      expect(splitTopOf(700, 600, 2)).toBe(600 - (2 * MIN))
+      // Too short for three: shared out evenly.
+      expect(clampSplit(590, 300, 2)).toBe(100)
     })
 
     it('halves a column too short for two panels', () => {

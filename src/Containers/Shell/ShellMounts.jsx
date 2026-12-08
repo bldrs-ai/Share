@@ -358,7 +358,7 @@ function DesktopPropertiesSync() {
 
 
 /**
- * The pinned tree (Follow-up W, #2552) is in the panel host's lists only
+ * The pinned tree (Follow-up X, #2552) is in the panel host's lists only
  * while pinned, as a pinned Properties is (DesktopPropertiesSync). Unpin
  * (the shared header's) leaves it open and floating, which no host draws
  * for it, so this takes it out and hands the tree back to the dropdown,

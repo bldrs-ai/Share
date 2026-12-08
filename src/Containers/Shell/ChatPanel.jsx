@@ -348,7 +348,7 @@ function DesktopChat() {
     appsWidth: appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)),
   }))
   const cardReserve = useViewCardReserve(paper, isFullScene, stackRight)
-  // A pinned tree above (Follow-up W, #2552; LeftPanelHost.jsx): pinned or
+  // A pinned tree above (Follow-up X, #2552; LeftPanelHost.jsx): pinned or
   // floating, the chat starts under it; in full scene, right of it.
   const leftColumn = useLeftColumn()
   // Framed (chatFrameView) is pinned and not in full scene.

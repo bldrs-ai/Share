@@ -4,7 +4,7 @@ import {BAR_INSET, PANEL_HEADER_HEIGHT_DESKTOP, PANEL_SPLIT_MIN_HEIGHT, RESIZE_S
 /**
  * Two pinned panels stacked in one column share a horizontal border, and
  * a grab handle on it sizes them against each other (design/new/
- * interface-shell.md §2.4, Follow-up W, #2552): the tree over the chat on
+ * interface-shell.md §2.4, Follow-up X, #2552): the tree over the chat on
  * the left, Properties over Notes (or whichever two are pinned) on the
  * right. One rule for both columns, here; the handle is SplitHandle.jsx.
  *
@@ -44,25 +44,31 @@ export function columnHeightOf(vh, bars) {
 
 /**
  * @param {number} columnHeight px
- * @return {number} the tallest the upper panel may be, leaving the lower
- *   its least
+ * @param {number} [lowerCount] How many open panels share the part under
+ *   the border: one on the left; on the right every open pinned panel
+ *   after the first (rightSplitOf), each of which needs its least
+ * @return {number} the tallest the upper panel may be, leaving every lower
+ *   one its least
  */
-export function splitMax(columnHeight) {
-  return Math.max(PANEL_SPLIT_MIN_HEIGHT, columnHeight - PANEL_SPLIT_MIN_HEIGHT)
+export function splitMax(columnHeight, lowerCount = 1) {
+  return Math.max(PANEL_SPLIT_MIN_HEIGHT, columnHeight - (lowerCount * PANEL_SPLIT_MIN_HEIGHT))
 }
 
 
 /**
  * @param {number} px The upper panel's height asked for
  * @param {number} columnHeight px
- * @return {number} px rounded and kept where both panels get at least
- *   PANEL_SPLIT_MIN_HEIGHT; a column too short for both is halved
+ * @param {number} [lowerCount] The open panels under the border (splitMax)
+ * @return {number} px rounded and kept where every panel gets at least
+ *   PANEL_SPLIT_MIN_HEIGHT; a column too short for all of them is shared
+ *   out evenly
  */
-export function clampSplit(px, columnHeight) {
-  if (columnHeight < 2 * PANEL_SPLIT_MIN_HEIGHT) {
-    return Math.round(columnHeight / 2)
+export function clampSplit(px, columnHeight, lowerCount = 1) {
+  const panels = lowerCount + 1
+  if (columnHeight < panels * PANEL_SPLIT_MIN_HEIGHT) {
+    return Math.round(columnHeight / panels)
   }
-  return Math.max(PANEL_SPLIT_MIN_HEIGHT, Math.min(splitMax(columnHeight), Math.round(px)))
+  return Math.max(PANEL_SPLIT_MIN_HEIGHT, Math.min(splitMax(columnHeight, lowerCount), Math.round(px)))
 }
 
 
@@ -70,10 +76,11 @@ export function clampSplit(px, columnHeight) {
  * @param {number|undefined} stored ShellSlice `panelSplits[column]`, if
  *   the user has moved the border
  * @param {number} columnHeight px
+ * @param {number} [lowerCount] The open panels under the border (splitMax)
  * @return {number} the upper panel's height as drawn
  */
-export function splitTopOf(stored, columnHeight) {
-  return clampSplit(Number.isFinite(stored) ? stored : columnHeight / 2, columnHeight)
+export function splitTopOf(stored, columnHeight, lowerCount = 1) {
+  return clampSplit(Number.isFinite(stored) ? stored : columnHeight / 2, columnHeight, lowerCount)
 }
 
 
@@ -97,7 +104,7 @@ export function splitKeyStep(key) {
 
 
 /**
- * Where the left column's two tenants go (Follow-up W): the pinned tree on
+ * Where the left column's two tenants go (Follow-up X): the pinned tree on
  * top, against the Sessions drawer's edge (or the window's when Sessions
  * is hidden; both are main's left edge, ShellRoot), and the chat under it.
  *
@@ -146,7 +153,7 @@ export function leftColumnLayout({hasTree, isTreeMinimized, chat, isChatMinimize
 
 
 /**
- * The right-hand column's split (Follow-up W): the first pinned panel
+ * The right-hand column's split (Follow-up X): the first pinned panel
  * that is open over the next one that is, Properties over Notes in the
  * order they were pinned. A minimized panel is its header and takes no
  * part; with fewer than two open there is no border to drag.

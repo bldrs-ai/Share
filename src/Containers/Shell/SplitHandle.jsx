@@ -8,7 +8,7 @@ import {PANEL_SPLIT_MIN_HEIGHT, PRESENT_HANDLE_HEIGHT, PRESENT_HANDLE_WIDTH, RES
 
 /**
  * The grab handle on the border two stacked pinned panels share
- * (design/new/interface-shell.md §2.4, Follow-up W, #2552): drag it, or
+ * (design/new/interface-shell.md §2.4, Follow-up X, #2552): drag it, or
  * focus it and press Up or Down (RESIZE_STEP, the width handle's step), to
  * move the border. One component for both columns: the left one's tree
  * over the chat (LeftPanelHost.jsx) and the right one's Properties over
@@ -25,15 +25,17 @@ import {PANEL_SPLIT_MIN_HEIGHT, PRESENT_HANDLE_HEIGHT, PRESENT_HANDLE_WIDTH, RES
  * @property {string} column The `panelSplits` key it sets
  * @property {number} value The upper panel's height as drawn, px
  * @property {number} columnHeight The column's height, px, for the clamp
+ * @property {number} [lowerCount] The open panels under the border, each
+ *   kept its least height (panelSplit.js#splitMax); one unless given
  * @property {string} label Its accessible name, naming both panels
  * @return {ReactElement}
  */
-export default function SplitHandle({column, value, columnHeight, label}) {
+export default function SplitHandle({column, value, columnHeight, lowerCount = 1, label}) {
   const theme = useTheme()
   const setPanelSplit = useStore((state) => state.setPanelSplit)
   // The drag's start, while the pointer is down.
   const drag = useRef(null)
-  const setTo = (px) => setPanelSplit(column, clampSplit(px, columnHeight))
+  const setTo = (px) => setPanelSplit(column, clampSplit(px, columnHeight, lowerCount))
 
   const onPointerDown = (event) => {
     // Primary button only, as the width handle.
@@ -68,7 +70,7 @@ export default function SplitHandle({column, value, columnHeight, label}) {
       aria-orientation='horizontal'
       aria-valuenow={value}
       aria-valuemin={PANEL_SPLIT_MIN_HEIGHT}
-      aria-valuemax={splitMax(columnHeight)}
+      aria-valuemax={splitMax(columnHeight, lowerCount)}
       aria-label={label}
       title='Drag, or press Up or Down, to resize'
       onPointerDown={onPointerDown}

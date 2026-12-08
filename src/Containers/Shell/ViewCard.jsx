@@ -51,7 +51,7 @@ export default function ViewCard({returnFocusEl}) {
   const viewCard = useStore((state) => state.viewCard)
   const setViewCard = useStore((state) => state.setViewCard)
   const panelWidth = useStore((state) => state.panelWidths[PANEL_COLUMN_RIGHT])
-  // The pinned tree is the left column's, not in the stack (Follow-up W).
+  // The pinned tree is the left column's, not in the stack (Follow-up X).
   const isPanelOpen = useStore((state) => state.openPanels.some((id) => isPanelOn(state, id) && !isLeftColumnPanel(id)))
   const appsWidth = useStore((state) => appsOverlayWidth(appsMode(state, false), appsDrawerWidthOf(state)))
   const [card, setCard] = useState(null)

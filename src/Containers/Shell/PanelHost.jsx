@@ -40,7 +40,7 @@ import {
  * or the container on `resize`), so narrowing the model area for a pinned
  * column is viewer work, left out of this slice (spec §2.4).
  *
- * Two or more pinned panels open at once split the column (Follow-up W,
+ * Two or more pinned panels open at once split the column (Follow-up X,
  * #2552; panelSplit.js#rightSplitOf): the first is as tall as the split
  * says and the rest share what is left, with a grab handle on the border
  * between them (SplitHandle). One pinned panel alone keeps its content's
@@ -83,7 +83,10 @@ export default function PanelHost() {
   // panels' headers, which sit in it too.
   const minimizedCount = drawnPinned.filter((id) => minimizedPanels.includes(id)).length
   const splitColumn = columnHeightOf(vh, barHeights(false)) - (minimizedCount * PANEL_HEADER_HEIGHT_DESKTOP)
-  const splitTop = split ? splitTopOf(storedSplit, splitColumn) : null
+  // Every open panel under the border needs its least, so with three
+  // pinned the border stops two minimums short of the column's foot.
+  const lowerCount = split ? split.lower.length : 1
+  const splitTop = split ? splitTopOf(storedSplit, splitColumn, lowerCount) : null
   return (
     <Box
       sx={{
@@ -110,6 +113,7 @@ export default function PanelHost() {
                 column={PANEL_COLUMN_RIGHT}
                 value={splitTop}
                 columnHeight={splitColumn}
+                lowerCount={lowerCount}
                 label={`Resize ${PANELS[id].title} and ${PANELS[split.lower[0]].title}`}
               />
             ),
@@ -134,7 +138,7 @@ export default function PanelHost() {
  * @property {boolean} [isLastPinned] The column's foot, which takes the
  *   rounded corner
  * @property {number} [height] The panel's height in px, as the upper panel
- *   of a split (Follow-up W, #2552); its content's height otherwise
+ *   of a split (Follow-up X, #2552); its content's height otherwise
  * @property {boolean} [isFill] Under a split: share what the column has
  *   left, down to the split's least
  * @property {ReactElement} [splitHandle] The split's handle, drawn along

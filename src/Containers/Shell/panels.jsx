@@ -23,7 +23,7 @@ export const PANEL_NOTES = 'notes'
 export const PANEL_PROPERTIES = 'properties'
 
 
-/** The pinned tree's id (Follow-up W, #2552; pathDropdownState.js). */
+/** The pinned tree's id (Follow-up X, #2552; pathDropdownState.js). */
 export {PANEL_TREE}
 
 
@@ -110,7 +110,7 @@ export const PANELS = {
     ),
     isEnabled: (state) => state.isPropertiesEnabled,
   },
-  // The pinned tree (Follow-up W, #2552): the path dropdown's tree, pinned
+  // The pinned tree (Follow-up X, #2552): the path dropdown's tree, pinned
   // from it into the left column, over the chat. Here only while pinned,
   // as Properties is (ShellMounts#DesktopTreeSync); gated as the old
   // shell's tree is, on `isNavTreeEnabled`.

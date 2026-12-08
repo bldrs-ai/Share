@@ -8,7 +8,7 @@ import SplitHandle from './SplitHandle'
 import {PANEL_SPLIT_MIN_HEIGHT, RESIZE_STEP} from './shellLayout'
 
 
-describe('Shell/SplitHandle (Follow-up W, #2552)', () => {
+describe('Shell/SplitHandle (Follow-up X, #2552)', () => {
   let initial
 
 

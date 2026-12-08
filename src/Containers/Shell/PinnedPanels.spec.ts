@@ -5,8 +5,8 @@ import {openLinkCold, returningUserVisitsHomepageWaitForModel} from '../../tests
 
 
 /**
- * interface-200 Follow-up W (#2552; design/new/interface-shell.md §2.2,
- * §2.4, "Follow-up W"): the model tree pins on the left, and two pinned
+ * interface-200 Follow-up X (#2552; design/new/interface-shell.md §2.2,
+ * §2.4, "Follow-up X"): the model tree pins on the left, and two pinned
  * panels stacked in a column share a border with a grab handle.
  *
  * - Desktop: the dropdown's Pin puts the tree against main's left edge,

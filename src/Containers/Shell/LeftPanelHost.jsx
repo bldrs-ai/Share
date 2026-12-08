@@ -22,7 +22,7 @@ import {barHeights} from './shellLayout'
 
 /**
  * The desktop's left column (design/new/interface-shell.md §2.4, §2.6,
- * Follow-up W, #2552): the pinned tree, against main's left edge, which is
+ * Follow-up X, #2552): the pinned tree, against main's left edge, which is
  * the Sessions drawer's right edge while it is open and the window's left
  * edge while it is closed (ShellRoot's row). The chat is the column's other
  * tenant, drawn by its own frame (ChatPanel.jsx), which reads the same

@@ -526,7 +526,7 @@ describe('PathDropdown', () => {
       .toEqual(['PathDropdown-ShowTree', 'PathDropdown-ShowList'])
   })
 
-  // Follow-up W (#2552): the tree pins on the left from its own Pin, on a
+  // Follow-up X (#2552): the tree pins on the left from its own Pin, on a
   // desktop and in tree mode only.
   it('pins the tree from tree mode on a desktop, closing the dropdown', async () => {
     await renderBar()
@@ -560,9 +560,15 @@ describe('PathDropdown', () => {
     fireEvent.click(screen.getByTestId('TopBar2-PathButton-model'))
     await settle()
     const field = searchField()
-    const header = screen.getByTestId('PathDropdown-Field')
+    const header = screen.getByTestId('PathDropdown-FieldRow')
     expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)
     expect(screen.getByTestId('PathDropdown-Close')).toHaveAccessibleName('Close')
+    // Beside the field, not inside it (the owner, 2026-12-08): the field's
+    // box holds the switch and the input only.
+    const box = screen.getByTestId('PathDropdown-Field')
+    expect(box).toContainElement(field)
+    expect(box).toContainElement(screen.getByTestId('PathDropdown-ShowTree'))
+    expect(box).not.toContainElement(screen.getByTestId('PathDropdown-Close'))
     fireEvent.change(field, {target: {value: 'wal'}})
     // SearchBar's own clear button is off here.
     expect(within(header).getAllByTestId('CloseIcon')).toHaveLength(1)

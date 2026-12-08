@@ -20,7 +20,7 @@ jest.mock('../../hooks/useExistInFeature', () => ({
 }))
 
 
-describe('Shell/LeftPanelHost (Follow-up W, #2552)', () => {
+describe('Shell/LeftPanelHost (Follow-up X, #2552)', () => {
   let initial
 
 

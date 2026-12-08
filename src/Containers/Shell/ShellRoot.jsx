@@ -141,7 +141,7 @@ export default function ShellRoot({pathPrefix, branch, selectWithShiftClickEvent
             >
               <TopBar2 pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>
               {isAssistOn && <ChatPanel/>}
-              {/* The pinned tree (Follow-up W, #2552): the left column, over
+              {/* The pinned tree (Follow-up X, #2552): the left column, over
                   the chat's veil and under the right-hand panels. */}
               {!isMobile && (
                 <LeftPanelHost pathPrefix={pathPrefix} selectWithShiftClickEvents={selectWithShiftClickEvents}/>

@@ -7,6 +7,7 @@ import useStore from '../../store/useStore'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
 import {PANEL_NOTES} from './panels'
+import {PANEL_SPLIT_MIN_HEIGHT} from './shellLayout'
 
 
 // The host is under test, not Notes: the registry is three stubs. `notes`
@@ -27,6 +28,7 @@ jest.mock('./panels', () => {
     notes: {title: 'Notes', render: () => <div data-testid='MockNotesPanel'/>, isEnabled: (state) => state.isNotesEnabled},
     draft: {title: 'Draft', render: () => <DraftBody/>, isEnabled: () => true},
     off: {title: 'Off', render: () => <div data-testid='MockOff'/>, isEnabled: () => false},
+    third: {title: 'Third', render: () => <div data-testid='MockThird'/>, isEnabled: () => true},
   }
   return {
     PANEL_NOTES: 'notes',
@@ -147,7 +149,7 @@ describe('PanelHost (desktop)', () => {
     expect(mockMounts.draft).toBe(1)
   })
 
-  // Follow-up W (#2552): two pinned panels share the column at a border
+  // Follow-up X (#2552): two pinned panels share the column at a border
   // with a grab handle; one alone keeps its content's height.
   it('splits the column between two open pinned panels, the first over the rest', () => {
     useStore.setState({vh: 800})
@@ -172,6 +174,31 @@ describe('PanelHost (desktop)', () => {
     // A minimized panel is its header and takes no part.
     act(() => useStore.getState().toggleMinimized('draft'))
     expect(queryByRole('separator', {name: 'Resize Notes and Draft'})).toBeNull()
+  })
+
+  // Three pinned (Properties, Notes and Versions on a GitHub model): the
+  // two under the border each need their least, so the border stops two
+  // minimums short of the column's foot, in the drawn height and in the
+  // limit the handle reports and steps to.
+  it('keeps every panel under the border its least height', () => {
+    useStore.setState({vh: 800})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft', 'third']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+      // As far down as a drag could ask for.
+      useStore.getState().setPanelSplit(PANEL_COLUMN_RIGHT, 10000)
+    })
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 800 less the bars (40 + 36) is 724; less two panels' least.
+    const max = 724 - (2 * PANEL_SPLIT_MIN_HEIGHT)
+    expect(handle).toHaveAttribute('aria-valuemax', String(max))
+    expect(handle).toHaveAttribute('aria-valuenow', String(max))
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe(`${max}px`)
+    fireEvent.keyDown(handle, {key: 'ArrowDown'})
+    expect(useStore.getState().panelSplits[PANEL_COLUMN_RIGHT]).toBe(max)
   })
 
   it('closes from its header', () => {

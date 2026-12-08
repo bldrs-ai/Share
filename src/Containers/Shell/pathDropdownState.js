@@ -124,7 +124,7 @@ export function setPathMode(state, mode) {
 
 
 /**
- * The pinned tree's panel id (Follow-up W, #2552): in ShellSlice's
+ * The pinned tree's panel id (Follow-up X, #2552): in ShellSlice's
  * `openPanels` and `pinnedPanels` while the tree is pinned on a desktop,
  * as Properties is while pinned. The panel registry (panels.jsx) draws it
  * in the left column (LeftPanelHost.jsx), never in the right-hand stack or

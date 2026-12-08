@@ -64,7 +64,7 @@ export const PANEL_COLUMN_APPS = 'apps'
 
 
 /**
- * The left column's `panelSplits` key (Follow-up W, #2552): the pinned tree
+ * The left column's `panelSplits` key (Follow-up X, #2552): the pinned tree
  * over the chat. The column's width is the chat's, PANEL_COLUMN_CHAT, which
  * the pinned tree shares, so the column keeps one edge as the right-hand
  * stack does. The right-hand column's split is kept under
@@ -182,7 +182,7 @@ export default function createShellSlice(set) {
     // The chat's width joins under PANEL_COLUMN_CHAT once resized; read it
     // with chatWidthOf, which supplies the default until then.
     panelWidths: {[PANEL_COLUMN_RIGHT]: PANEL_WIDTH_DEFAULT},
-    // Where two pinned panels stacked in a column meet (Follow-up W,
+    // Where two pinned panels stacked in a column meet (Follow-up X,
     // #2552): the upper one's height in px, by column (PANEL_COLUMN_LEFT,
     // PANEL_COLUMN_RIGHT), once the user has moved the border; until then
     // the column is halved. Clamped as drawn (Shell/panelSplit.js), since
