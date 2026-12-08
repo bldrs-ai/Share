@@ -510,7 +510,11 @@ const PARALLEL_EPSILON = 1e-6
  * @return {Array<number>} 16 numbers, column-major
  */
 export function sceneExtrusionMatrix(model, base, direction, rotation = 0) {
-  const zAxis = new Vector3(...direction).normalize()
+  // Scaled by its largest part first: the length of a huge or tiny finite
+  // vector overflows or underflows when squared, and normalize() would
+  // hand back a collapsed axis (codex on #2575).
+  const largest = Math.max(...direction.map(Math.abs))
+  const zAxis = new Vector3(...direction).divideScalar(largest).normalize()
   const xAxis = new Vector3(1, 0, 0)
   xAxis.addScaledVector(zAxis, -xAxis.dot(zAxis))
   if (xAxis.lengthSq() < PARALLEL_EPSILON) {

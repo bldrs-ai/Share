@@ -24,6 +24,16 @@ describe('taskLabels', () => {
       .toBe('Add a 5 × 0.2 rectangular solid, 2.7 high at (4, 5, 6)?')
     expect(approvalQuestion('edit.createExtrusion', {profile: {type: 'polygon', points: [[0, 0], [1, 0], [0, 1]]}, height: 1}))
       .toBe('Add a 3-sided solid, 1 high?')
+    // A sweep that is not up is said: it is a different solid to approve.
+    const rect = {type: 'rectangle', xDim: 1, yDim: 1}
+    expect(approvalQuestion('edit.createExtrusion', {profile: rect, height: 3, direction: [0, 2, 0]}))
+      .toBe('Add a 1 × 1 rectangular solid, 3 high?')
+    expect(approvalQuestion('edit.createExtrusion', {profile: rect, height: 3, direction: [1, 0, 0]}))
+      .toBe('Add a 1 × 1 rectangular solid, 3 long along (1, 0, 0)?')
+    expect(approvalQuestion('edit.createExtrusion', {profile: rect, height: 3, direction: [0, -1, 0], base: [0, 0, 0]}))
+      .toBe('Add a 1 × 1 rectangular solid, 3 long along (0, -1, 0) at (0, 0, 0)?')
+    expect(approvalQuestion('edit.createExtrusion', {profile: rect, direction: 'sideways'}))
+      .toBe('Add a 1 × 1 rectangular solid, swept?')
     // Unvalidated input: a long name is cut, a profile it cannot read is "a solid".
     expect(approvalQuestion('edit.createExtrusion', {profile: 'round', name: 'n'.repeat(500)}))
       .toBe(`Add a solid "${'n'.repeat(40)}"?`)

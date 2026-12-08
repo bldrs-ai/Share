@@ -68,7 +68,18 @@ export function approvalQuestion(name, input) {
       // The name is the model's text: shown as it is, React escapes it, and
       // the schema caps its length once the call runs.
       const named = typeof args.name === 'string' && args.name ? ` "${args.name.slice(0, MAX_NAME_CHARS)}"` : ''
-      const tall = Number.isFinite(args.height) ? `, ${round(args.height)} high` : ''
+      // "high" only for the default, up. Another direction changes what
+      // the user is approving, so it is said (codex on #2575).
+      const isUp = args.direction === undefined ||
+        (isTriple(args.direction) && args.direction[0] === 0 && args.direction[1] > 0 && args.direction[2] === 0)
+      const along = isTriple(args.direction) ? ` along ${triple(args.direction)}` : ''
+      const length = Number.isFinite(args.height) ? round(args.height) : null
+      let tall = ''
+      if (isUp) {
+        tall = length === null ? '' : `, ${length} high`
+      } else {
+        tall = length === null ? `, swept${along}` : `, ${length} long${along}`
+      }
       const at = isTriple(args.base) ? ` at ${triple(args.base)}` : ''
       return `Add ${profileWords(args.profile)}${named}${tall}${at}?`
     }

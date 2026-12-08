@@ -195,6 +195,16 @@ describe('tools/editTools', () => {
     expect(axisOf(model, second, 0)).toEqual([0, 0, 1])
   })
 
+  it('ignores a direction\'s length, however large or small', async () => {
+    for (const direction of [[1e200, 0, 0], [0, 0, -1e-200]]) {
+      await call('edit.createExtrusion', {profile: {type: 'circle', radius: 1}, height: 2, base: [0, 0, 0], direction})
+    }
+    const [first, second] = createdIds()
+    expect(sweepOf(model, first)).toEqual([1, 0, 0])
+    expect(sweepOf(model, second)).toEqual([0, 0, -1])
+    expect(axisOf(model, second, 0)).toEqual([1, 0, 0])
+  })
+
   it('refuses a shape the generator cannot build, and changes nothing', async () => {
     const before = scene(model)
     const base = [0, 0, 0]
