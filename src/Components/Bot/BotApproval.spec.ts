@@ -70,7 +70,11 @@ describeMobileAndDesktop('Assistant approval card', () => {
 
     await askForBox(page)
     await page.getByRole('button', {name: 'Approve'}).click()
-    await expect(page.getByText(SCRIPT.boxAddedAnswer)).toBeVisible()
+    await expect(page.getByText(SCRIPT.boxAddedText)).toBeVisible()
+    // The reply's mention of the new element is live: the element is in
+    // the model, though in no index of its source.
+    await expect(page.getByTestId('BotChat-RefChip')).toHaveText(SCRIPT.boxLabel)
+    await expect(page.getByTestId('BotChat-RefChip-Disabled')).toHaveCount(0)
     await expect(page.getByTestId('BotChat-Action').last()).toContainText('Added Plinth')
     const withBox = await sceneElements(page)
     const added = Object.keys(withBox).filter((id) => !(id in source))

@@ -185,7 +185,13 @@ export const SCRIPT = {
    */
   boxPrompt: 'add a plinth',
   boxArgs: {size: [1, 1, 2], center: [4, 5, 6], name: 'Plinth'},
-  boxAddedAnswer: 'The plinth is in.',
+  boxAddedText: 'The plinth is in:',
+  boxLabel: 'Plinth',
+  /**
+   * @param ref the ref `edit.createBox` returned
+   * @return the answer, naming the new element as a mention
+   */
+  boxAddedAnswer: (ref: string) => `The plinth is in: [Plinth](ref:${ref}).`,
   /**
    * @param code the error code the tool call came back with
    * @return the answer after a call that did not run
@@ -224,7 +230,7 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
     const asked = (text: string) => messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(text))
     if (asked(SCRIPT.boxPrompt)) {
       const code = (result?.error as {code?: string} | undefined)?.code
-      const reply = typeof result?.ref === 'string' ? SCRIPT.boxAddedAnswer : SCRIPT.boxNotAddedAnswer(String(code))
+      const reply = typeof result?.ref === 'string' ? SCRIPT.boxAddedAnswer(result.ref) : SCRIPT.boxNotAddedAnswer(String(code))
       return {chunks: textReply(reply), delayMs: 0}
     }
     if (asked(SCRIPT.mentionPrompt) && Array.isArray(result?.items)) {
