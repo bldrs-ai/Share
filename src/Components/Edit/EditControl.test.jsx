@@ -3,6 +3,7 @@ import {act, cleanup, fireEvent, render} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import {decoratedIfcModel, decoratedIfcTree} from '../../model/batchedModel.fixture'
 import useStore from '../../store/useStore'
+import {loadEditLogText} from '../../workspace/persistence'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import EditControl from './EditControl'
 
@@ -20,7 +21,11 @@ describe('Components/Edit/EditControl', () => {
       useStore.setState({selectedElements: ids.map((id) => `${id}`)})
     })
     useStore.getState().setEditContext(null)
-    useStore.setState({model: null, rootElement: null, isModelReady: false, selectedElements: [], viewer: null})
+    useStore.setState({
+      model: null, rootElement: null, isModelReady: false, selectedElements: [], viewer: null,
+      modelPath: null, isCacheWriteInFlight: false,
+    })
+    localStorage.clear()
   })
 
   afterEach(() => {
@@ -29,7 +34,9 @@ describe('Components/Edit/EditControl', () => {
     cleanup()
     unregister()
     useStore.getState().setEditContext(null)
-    useStore.setState({model: null, rootElement: null, isModelReady: false, selectedElements: []})
+    useStore.setState({
+      model: null, rootElement: null, isModelReady: false, selectedElements: [], modelPath: null, isCacheWriteInFlight: false,
+    })
   })
 
   /** Show the fixture model as a finished load leaves it. */
@@ -90,6 +97,60 @@ describe('Components/Edit/EditControl', () => {
     expect(created()).toBe(0)
     await pick('edit-redo')
     expect(created()).toBe(1)
+  })
+
+  describe('saved edits (L3)', () => {
+    const MODEL_PATH = {downloadUrl: 'https://example.test/model.ifc'}
+    const KEY = 'https://example.test/model.ifc'
+
+    /** Add a box to the model at MODEL_PATH, then take the control down. */
+    async function saveOneEdit() {
+      useStore.setState({modelPath: MODEL_PATH})
+      const {getByTestId, unmount} = render(<ShareMock><EditControl/></ShareMock>)
+      await showModel()
+      fireEvent.click(getByTestId('control-button-edit'))
+      await act(() => {
+        fireEvent.click(getByTestId('edit-add-box'))
+      })
+      unmount()
+      expect(loadEditLogText(KEY)).not.toBeNull()
+    }
+
+    it('saves an edit under the model\'s key and replays it over the model\'s next scene', async () => {
+      await saveOneEdit()
+
+      // The same model, built again: a new scene, so a new backend.
+      render(<ShareMock><EditControl/></ShareMock>)
+      await showModel()
+      const {editContext, canUndoEdit, isEditDirty} = useStore.getState()
+      expect(editContext.backend.createdElements()).toHaveLength(1)
+      expect(canUndoEdit).toBe(true)
+      expect(isEditDirty).toBe(false)
+    })
+
+    it('waits for the source\'s cache write before it installs a model with saved edits', async () => {
+      await saveOneEdit()
+
+      useStore.setState({isCacheWriteInFlight: true})
+      const {queryByTestId} = render(<ShareMock><EditControl/></ShareMock>)
+      await showModel()
+      // Not editable yet: no context, so no button and no keys.
+      expect(useStore.getState().editContext).toBeNull()
+      expect(queryByTestId('control-button-edit')).toBeNull()
+
+      await act(() => {
+        useStore.setState({isCacheWriteInFlight: false})
+      })
+      expect(useStore.getState().editContext.backend.createdElements()).toHaveLength(1)
+      expect(queryByTestId('control-button-edit')).not.toBeNull()
+    })
+
+    it('does not wait for a model with nothing saved', async () => {
+      useStore.setState({modelPath: MODEL_PATH, isCacheWriteInFlight: true})
+      const {queryByTestId} = render(<ShareMock><EditControl/></ShareMock>)
+      await showModel()
+      expect(queryByTestId('control-button-edit')).not.toBeNull()
+    })
   })
 
   it('removes its context when it unmounts, and the model keeps its log for a return', async () => {

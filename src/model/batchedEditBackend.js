@@ -1,5 +1,5 @@
 import {captureException} from '@sentry/react'
-import {Matrix4} from 'three'
+import {BufferAttribute, Matrix4} from 'three'
 import {
   BatchEditKind,
   addBatchedGeometry,
@@ -169,6 +169,34 @@ function copyColor(color) {
  */
 function copyProps(props) {
   return Object.assign(Object.create(null), props)
+}
+
+
+/**
+ * Give a generated geometry every vertex attribute its batch carries.
+ *
+ * three refuses a geometry that lacks one (`BatchedMesh#_validateGeometry`:
+ * "All geometries must have consistent attributes"), and which attributes a
+ * batch has depends on how the model reached the page: a fresh parse builds
+ * position and normal, while a batch read back from the GLB cache also
+ * carries what the artifact's primitives did (a per-vertex `expressID`).
+ * A generator knows neither, so the missing ones are added here, zeroed.
+ * Zero is safe for those: an element of a batched model is named by its
+ * instance row (`instanceParents`), never by a vertex attribute.
+ *
+ * @param {object} geometry a BufferGeometry with at least `position`
+ * @param {object} mesh the BatchedMesh it is for
+ * @return {object} `geometry`
+ */
+function conformToBatch(geometry, mesh) {
+  const vertexCount = geometry.getAttribute('position').count
+  for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) {
+    if (!geometry.hasAttribute(name)) {
+      const array = new attribute.array.constructor(vertexCount * attribute.itemSize)
+      geometry.setAttribute(name, new BufferAttribute(array, attribute.itemSize, attribute.normalized))
+    }
+  }
+  return geometry
 }
 
 
@@ -370,7 +398,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       return kept
     }
     const mesh = batchFor(colorOf(payload).w < OPAQUE_ALPHA)
-    const geometry = extrusionGeometry(payload)
+    const geometry = conformToBatch(extrusionGeometry(payload), mesh)
     const geometryId = addBatchedGeometry(mesh, geometry)
     geometry.dispose()
     const shape = {mesh, geometryId, sourceGeometryId: mintGeometryId(model), payloadKey}

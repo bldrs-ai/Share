@@ -1,5 +1,6 @@
 import React, {ReactElement, useEffect, useMemo, useState} from 'react'
 import {ListItemIcon, ListItemText, Menu, MenuItem} from '@mui/material'
+import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {remountKeyOf} from '../remountKey'
@@ -13,6 +14,7 @@ import {
   redoEdit,
   undoEdit,
 } from './editActions'
+import {followEditLog, isRestoreWaiting, restoreSavedEdits} from './editPersistence'
 import {
   AddBoxOutlined as AddBoxOutlinedIcon,
   ContentCopy as ContentCopyIcon,
@@ -48,6 +50,8 @@ export default function EditControl() {
   const rootElement = useStore((state) => state.rootElement)
   const isModelReady = useStore((state) => state.isModelReady)
   const setEditContext = useStore((state) => state.setEditContext)
+  const modelPath = useStore((state) => state.modelPath)
+  const isCacheWriteInFlight = useStore((state) => state.isCacheWriteInFlight)
   // Each field the tools state is derived from, so the menu follows them.
   const tools = useStore((state) => {
     const {isEditable, hasSelection, canUndo, canRedo} = editToolsState(state)
@@ -61,13 +65,21 @@ export default function EditControl() {
   // keeps the source's. So the effect below runs per model, not per edit.
   const context = useMemo(
     () => (isModelReady ? editContextFor(model, rootElement) : null), [model, rootElement, isModelReady])
+  // The context goes in only once its saved edits can be replayed
+  // (editPersistence.js#isRestoreWaiting), so the menu and the keys cannot
+  // edit a model whose saved edits are still to come.
+  const modelKey = modelPath ? modelIdentity(modelPath) : null
+  const isWaiting = context !== null && isRestoreWaiting(context, modelKey, isCacheWriteInFlight)
   useEffect(() => {
-    if (context === null) {
+    if (context === null || isWaiting) {
       return undefined
     }
     setEditContext(context)
     const stopFollowing = followElementChanges(context.backend, viewer)
+    restoreSavedEdits(context, modelKey, model)
+    const stopSaving = followEditLog(context, model)
     return () => {
+      stopSaving()
       stopFollowing()
       // Only if it is still this model's: the next model's effect may have
       // installed its own before this cleanup runs.
@@ -75,7 +87,10 @@ export default function EditControl() {
         setEditContext(null)
       }
     }
-  }, [context, viewer, setEditContext])
+  // Not `modelKey` or `model`: both are read once per context, at the
+  // restore, and `modelPath` moves to the next model before this one goes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [context, viewer, setEditContext, isWaiting])
 
   if (!isEditable) {
     return null

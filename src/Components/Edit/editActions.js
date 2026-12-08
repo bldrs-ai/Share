@@ -169,6 +169,22 @@ function selectedRefs(state) {
 
 
 /**
+ * The alert for a backend throw. One constant message, with the backend's
+ * own error as the cause, so Sentry groups them and still has the stack.
+ *
+ * @param {Error} error what the slice threw
+ * @return {Error} the Error to hand `setAlert`
+ */
+export function editFailure(error) {
+  const failure = new Error(EDIT_FAILED_MESSAGE, {
+    cause: error instanceof EditInconsistentError ? (error.cause ?? error) : error,
+  })
+  failure.name = 'EditFailedError'
+  return failure
+}
+
+
+/**
  * Run one edit and report how it went.
  *
  * @param {Function} edit `() => {ok, reason?}`, an EditSlice action
@@ -182,11 +198,7 @@ function run(edit) {
   } catch (error) {
     // The backend threw: the scene may be half changed (model-edit.md §6b,
     // "When the backend throws"). Nothing here can put it right.
-    const failure = new Error(EDIT_FAILED_MESSAGE, {
-      cause: error instanceof EditInconsistentError ? (error.cause ?? error) : error,
-    })
-    failure.name = 'EditFailedError'
-    setAlert(failure)
+    setAlert(editFailure(error))
     return {ok: false, reason: 'the edit failed'}
   }
   if (!result.ok) {
