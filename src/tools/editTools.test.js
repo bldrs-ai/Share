@@ -136,6 +136,18 @@ describe('tools/editTools', () => {
     expect(scene(model)).toEqual(after)
   })
 
+  it('does not report an undo the model refused: a later edit\'s failure turned editing off', async () => {
+    const first = await call('edit.delete', {refs: [`e${WALL}`]})
+    const after = scene(model)
+    jest.spyOn(useStore.getState().editContext.backend, 'delete').mockImplementation(() => {
+      throw new Error('allocation failed')
+    })
+    expect(await codeOf(call('edit.delete', {refs: [`e${DOOR}`]}))).toBe('rejected')
+    // The first op is still the log's last, and the slice refuses to undo.
+    expect(await codeOf(first.undo())).toBe('rejected')
+    expect(scene(model)).toEqual(after)
+  })
+
   it('changes nothing when a ref does not resolve, or names what cannot be edited', async () => {
     const before = scene(model)
     expect(await codeOf(call('edit.delete', {refs: [`e${WALL}`, 'e424242']}))).toBe('unresolved_refs')

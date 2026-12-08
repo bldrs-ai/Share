@@ -213,11 +213,18 @@ function apply(state, op) {
       // has gone. The Edit menu's Undo still walks the log in order.
       throw new ToolError('expired', 'This edit is no longer the last one; use Undo in the Edit menu.')
     }
+    let undone
     try {
-      now.undoEdit()
+      undone = now.undoEdit()
     } catch (error) {
       now.setAlert(editFailure(error))
       throw new ToolError('rejected', 'The undo failed and editing is off until the page is reloaded.')
+    }
+    if (!undone.ok) {
+      // Refused, not thrown: a later edit's failure turned editing off
+      // without moving the log, so this op is still its last. The edit is
+      // still in the scene, and the caller must not hear otherwise.
+      throw new ToolError('rejected', `The edit was not undone: ${undone.reason}.`)
     }
     dropDeadSelection()
   })
