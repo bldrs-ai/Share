@@ -30,15 +30,17 @@ describe('assistApprovals', () => {
     expect(answerApproval('d', true)).toBe(false)
   })
 
-  it('declines a question it cannot show: a turn already stopped, no call id, or one already asked', async () => {
+  it('declines a question it cannot show: a turn already stopped, or no call id', async () => {
     const controller = new AbortController()
     controller.abort()
     expect(await confirmInChat({callId: 'e', signal: controller.signal})).toBe(false)
     expect(await confirmInChat({})).toBe(false)
+  })
+
+  it('declines both of two calls in flight under one id, so no card is left that answers nothing', async () => {
     const first = confirmInChat({callId: 'f'})
     expect(await confirmInChat({callId: 'f'})).toBe(false)
-    // The first one still stands.
-    answerApproval('f', true)
-    expect(await first).toBe(true)
+    expect(await first).toBe(false)
+    expect(isApprovalPending('f')).toBe(false)
   })
 })

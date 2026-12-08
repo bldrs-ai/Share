@@ -28,7 +28,16 @@ const pending = new Map()
  */
 export function confirmInChat({callId, signal}) {
   return new Promise((resolve) => {
-    if (typeof callId !== 'string' || signal?.aborted || pending.has(callId)) {
+    if (typeof callId !== 'string' || signal?.aborted) {
+      resolve(false)
+      return
+    }
+    if (pending.has(callId)) {
+      // Two calls in flight under one id (a provider that repeats ids):
+      // the chat's tasks are matched by id, so one card would stand for
+      // both and the denial of this one would take the other's buttons
+      // away while it still waited. Neither runs.
+      pending.get(callId)(false)
       resolve(false)
       return
     }
