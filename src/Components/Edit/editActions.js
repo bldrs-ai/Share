@@ -1,5 +1,4 @@
 import {Box3, Matrix4, Vector3} from 'three'
-import {captureException} from '@sentry/react'
 import {ElementChange, ElementStatus} from '../../model/batchedEditBackend'
 import {modelBatchesOf} from '../../model/batchedModel'
 import {makeBatchedEditContext} from '../../session/edit/batchedEditContext'
@@ -27,8 +26,11 @@ import {getSelectionFunnel} from '../../tools/selectionFunnel'
  * **What the user is told.** An action answers `{ok, reason?}` and has
  * already said so on the snackbar when it was refused. A backend throw
  * (EditSlice's fail-stop) is different: the scene is in an unknown state,
- * so the user gets an alert that says to reload, Sentry gets the error, and
- * every later action is refused by the slice until the model is reloaded.
+ * so the user gets an alert that says to reload, and every later action is
+ * refused by the slice until the model is reloaded. The alert is an Error
+ * with the backend's as its cause, and AlertDialog is what reports it
+ * (alertTracking.js#trackAlert: Sentry once, GA's `alert` once). Nothing
+ * here captures it as well: one failure, one event.
  */
 
 
@@ -39,6 +41,10 @@ const BOX_SIZE_RATIO = 0.1
 const COPY_OFFSET_RATIO = 0.05
 
 const HALF = 0.5
+
+/** What the alert says when the backend throws. A constant: it is counted. */
+export const EDIT_FAILED_MESSAGE =
+  'An edit failed part way and the model may be in a wrong state. Reload the page to continue editing.'
 
 // model root → its `{backend, resolver, refOf}`. One context per built scene
 // for as long as the scene lives: EditSlice keeps a model's log only while
@@ -59,7 +65,7 @@ let copiedRefs = []
  * @param {object|null} spatialTree the store's rootElement
  * @return {object|null} `{backend, resolver, refOf}`, or null for a model
  *   that cannot be edited here: not batched (a scene-graph format, a
- *   volume), or with a tree whose GlobalIds do not identify its elements
+ *   volume), or with a tree node that has no usable GlobalId
  */
 export function editContextFor(model, spatialTree) {
   if (!model || !spatialTree) {
@@ -73,10 +79,12 @@ export function editContextFor(model, spatialTree) {
       // Not a decorated batched model. Remembered, so it is asked once.
       context = null
     }
-    // A tree whose GlobalIds cannot index it (one missing, two alike; an
-    // artifact cached before schema 0.27.0, model-edit.md §5.1) cannot say
+    // A tree with a node that has no usable GlobalId (an artifact cached
+    // before schema 0.27.0, model-edit.md §5.1; a malformed id) cannot say
     // whether any ref is taken, so every op on this model would be refused.
-    // Asked with a ref nothing can hold: a usable index proves it absent.
+    // Asked with a ref nothing can hold: a covering index proves it absent.
+    // Two elements sharing one GlobalId is not this case: the rest of the
+    // model is editable, and `refOf` gives those two no ref.
     if (context && context.resolver.resolve(globalIdRef(mintGlobalId())).status === RefStatus.UNKNOWN) {
       context = null
     }
@@ -160,10 +168,11 @@ function run(edit) {
   } catch (error) {
     // The backend threw: the scene may be half changed (model-edit.md §6b,
     // "When the backend throws"). Nothing here can put it right.
-    captureException(error instanceof EditInconsistentError ? (error.cause ?? error) : error, {
-      tags: {edit: 'inconsistent'},
+    const failure = new Error(EDIT_FAILED_MESSAGE, {
+      cause: error instanceof EditInconsistentError ? (error.cause ?? error) : error,
     })
-    setAlert('An edit failed part way and the model may be in a wrong state. Reload the page to continue editing.')
+    failure.name = 'EditFailedError'
+    setAlert(failure)
     return {ok: false, reason: 'the edit failed'}
   }
   if (!result.ok) {
@@ -331,11 +340,16 @@ function dropDeadSelection() {
  * root with the same placement, so the first stands for all.
  *
  * @param {object} model
- * @return {object} `{box, toLocal}`
+ * @return {object} `{box, toLocal}`; `box` is never empty
  */
 function modelFrame(model) {
   model.updateMatrixWorld(true)
   const box = new Box3().setFromObject(model)
+  if (box.isEmpty()) {
+    // Every element deleted: nothing to measure. A unit box at the origin
+    // keeps a placement finite, so a box can still be added to start again.
+    box.set(new Vector3(-HALF, -HALF, -HALF), new Vector3(HALF, HALF, HALF))
+  }
   const [batch] = modelBatchesOf(model).meshes
   return {box, toLocal: new Matrix4().copy(batch.matrixWorld).invert()}
 }

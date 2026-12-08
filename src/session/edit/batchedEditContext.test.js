@@ -125,6 +125,18 @@ describe('session/edit/batchedEditContext', () => {
       expect(context.refOf(target)).toBe(create.targets[0])
     })
 
+    it('gives no ref to elements that share a GlobalId, and still names the rest', () => {
+      // A real defect of some exporters. The resolver answers unknown for
+      // the shared id, so a ref from it could only be refused.
+      const shared = tree()
+      shared.children[0].children[1].GlobalId = {value: WALL_GID}
+      const context = makeBatchedEditContext(decoratedIfcModel().model, {spatialTree: shared})
+      expect(context.refOf(100)).toBeNull()
+      expect(context.refOf(200)).toBeNull()
+      expect(context.refOf(300)).toBe(WINDOW)
+      expect(context.resolver.resolve(WALL)).toMatchObject({status: 'unknown'})
+    })
+
     it('answers null for every element without a spatial tree', () => {
       const context = makeBatchedEditContext(decoratedIfcModel().model)
       expect(context.refOf(100)).toBeNull()

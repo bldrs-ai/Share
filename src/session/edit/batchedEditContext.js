@@ -1,6 +1,7 @@
 import {ElementStatus, makeBatchedEditBackend} from '../../model/batchedEditBackend'
 import {RefStatus, ifcGlobalIdIndex, makeEditRefResolver} from './editApply'
 import {globalIdRef} from './editRefs'
+import {isGlobalId} from './globalId'
 
 
 /**
@@ -44,7 +45,8 @@ import {globalIdRef} from './editRefs'
  * @return {object} `{backend, resolver, refOf}`: the pair editApply.js
  *   takes, and `refOf(elementId)`, the other direction, for a caller that
  *   holds an element id (a pick, the selection) and needs the ref an op
- *   names it by; null when the element has none
+ *   names it by; null when the element has none (no GlobalId, a
+ *   malformed one, or one another element shares)
  */
 export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
   const backend = makeBatchedEditBackend(model, {firstFreeElementId: firstFreeIdAfter(spatialTree)})
@@ -80,7 +82,9 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
   })
 
   // expressID → GlobalId over the tree, built at the first ask: only a
-  // session that edits pays for the walk.
+  // session that edits pays for the walk. An element whose GlobalId another
+  // shares has no entry: the resolver answers unknown for that id (it names
+  // neither), so a ref built from it could only be refused.
   let globalIdByExpressId = null
   const refOf = (elementId) => {
     const created = backend.createdElement(elementId)
@@ -89,11 +93,19 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
     }
     if (globalIdByExpressId === null) {
       globalIdByExpressId = new Map()
+      const holders = new Map()
       forEachNode(spatialTree, (node) => {
-        if (typeof node.GlobalId?.value === 'string') {
-          globalIdByExpressId.set(node.expressID, node.GlobalId.value)
+        const globalId = node.GlobalId?.value
+        if (isGlobalId(globalId) && Number.isInteger(node.expressID)) {
+          globalIdByExpressId.set(node.expressID, globalId)
+          holders.set(globalId, (holders.get(globalId) ?? new Set()).add(node.expressID))
         }
       })
+      for (const [expressID, globalId] of [...globalIdByExpressId]) {
+        if (holders.get(globalId).size > 1) {
+          globalIdByExpressId.delete(expressID)
+        }
+      }
     }
     const globalId = globalIdByExpressId.get(elementId)
     return globalId === undefined ? null : globalIdRef(globalId)

@@ -1,11 +1,11 @@
 /* eslint-disable no-magic-numbers */
 import {Box3, Matrix4, Vector3} from 'three'
-import {captureException} from '@sentry/react'
 import {forEachActiveInstance} from '../../model/batchedInstanceTables'
 import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../../model/batchedModel.fixture'
 import useStore from '../../store/useStore'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import {
+  EDIT_FAILED_MESSAGE,
   addBox,
   copySelected,
   deleteSelected,
@@ -18,9 +18,6 @@ import {
   resetCopiedForTests,
   undoEdit,
 } from './editActions'
-
-
-jest.mock('@sentry/react', () => ({captureException: jest.fn()}))
 
 
 const WALL = 100
@@ -88,10 +85,24 @@ describe('Components/Edit/editActions', () => {
       expect(editContextFor(decoratedIfcModel().model, tree)).not.toBe(context)
     })
 
-    it('has none for a model whose tree cannot name its elements', () => {
+    it('has none for a model whose tree has a node without a GlobalId', () => {
       const tree = decoratedIfcTree()
       delete tree.children[0].children[0].GlobalId
       expect(editContextFor(decoratedIfcModel().model, tree)).toBeNull()
+    })
+
+    it('has one for a model where two elements share a GlobalId: only those two cannot be edited', () => {
+      const tree = decoratedIfcTree()
+      tree.children[0].children[1].GlobalId = {value: IFC_TREE_GLOBAL_IDS.wall}
+      const shared = decoratedIfcModel().model
+      const context = editContextFor(shared, tree)
+      expect(context).not.toBeNull()
+      useStore.getState().setEditContext(context)
+      useStore.setState({model: shared})
+      select(WALL)
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(false)
+      select(WINDOW)
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(true)
     })
 
     it('has none for a model that is not batched, or before the tree is read', () => {
@@ -200,8 +211,8 @@ describe('Components/Edit/editActions', () => {
       expect(result.ok).toBe(false)
       expect(scene(model)).toEqual(afterDelete)
       expect(useStore.getState().snackMessage.text).toMatch(/^Can't do that: /)
+      // A refusal is not a failure: no alert, so nothing reaches Sentry.
       expect(useStore.getState().alert).toBeNull()
-      expect(captureException).not.toHaveBeenCalled()
     })
   })
 
@@ -231,6 +242,17 @@ describe('Components/Edit/editActions', () => {
       expect(boxBounds.getCenter(new Vector3()).x).toBeCloseTo(bounds.getCenter(new Vector3()).x)
     })
 
+    it('still adds one after every element was deleted', () => {
+      // The model's bounds are empty then; the placement must stay finite.
+      select(WALL, DOOR, WINDOW)
+      deleteSelected()
+      expect(scene(model)).toEqual({})
+
+      expect(addBox()).toEqual({ok: true})
+      const [boxId] = selected()
+      expect(scene(model)).toEqual({[boxId]: [0]})
+    })
+
     it('is undone and redone under one element id', () => {
       const before = scene(model)
       addBox()
@@ -245,24 +267,28 @@ describe('Components/Edit/editActions', () => {
 
 
   describe('when the backend throws', () => {
-    it('alerts, reports once, and refuses every later edit', () => {
+    it('raises one alert that carries the cause, and refuses every later edit', () => {
       const {backend} = useStore.getState().editContext
       const cause = new Error('boom')
       jest.spyOn(backend, 'delete').mockImplementation(() => {
         throw cause
       })
-      jest.spyOn(console, 'error').mockImplementation(() => undefined)
       select(WALL)
 
       expect(deleteSelected()).toEqual({ok: false, reason: 'the edit failed'})
-      expect(useStore.getState().alert).toMatch(/Reload the page/)
-      expect(captureException).toHaveBeenCalledTimes(1)
-      expect(captureException.mock.calls[0][1]).toEqual({tags: {edit: 'inconsistent'}})
+      // An Error alert: AlertDialog is what reports it, once
+      // (AlertDialog.jsx, the `instanceof Error` arm), so nothing here does.
+      const {alert} = useStore.getState()
+      expect(alert).toBeInstanceOf(Error)
+      expect(alert.message).toBe(EDIT_FAILED_MESSAGE)
+      expect(alert.cause).toBe(cause)
       expect(useStore.getState().isEditInconsistent).toBe(true)
-      // The slice is fail-stopped: nothing is offered any more.
+
+      // The slice is fail-stopped: nothing is offered, and a later action
+      // is an ordinary refusal that leaves the one alert as it is.
       expect(editToolsState(useStore.getState()).isEditable).toBe(false)
       expect(addBox().ok).toBe(false)
-      expect(captureException).toHaveBeenCalledTimes(1)
+      expect(useStore.getState().alert).toBe(alert)
     })
   })
 

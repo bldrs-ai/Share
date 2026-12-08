@@ -1013,10 +1013,15 @@ drawn, for:
 
 - a model that is not batched (a scene-graph format, a volume);
 - a model with no spatial tree yet;
-- a tree whose GlobalIds cannot index it: one missing, two alike, or an
-  artifact cached before schema 0.27.0 (§5.1). Every op would be refused,
-  so the model is not offered for editing at all. The check resolves a
-  freshly minted ref, which a usable index proves absent.
+- a tree with a node that has no usable GlobalId: one missing or malformed,
+  or an artifact cached before schema 0.27.0 (§5.1). The index cannot say
+  whether any ref is taken, so every op would be refused, and the model is
+  not offered for editing at all. The check resolves a freshly minted ref,
+  which a covering index proves absent.
+
+Two elements sharing one GlobalId, a defect of some exporters, is not that
+case. The model is editable; `refOf` gives those two elements no ref, so
+Duplicate and Delete are not offered for them.
 
 So STEP models get no button until the `o` lookup lands.
 
@@ -1048,10 +1053,13 @@ So STEP models get no button until the `o` lookup lands.
 
 ### What the user is told
 
-| Condition | User sees | Sentry |
-|---|---|---|
-| An op is refused (a paste of an element deleted since) | Snackbar: "Can't do that: <reason>" | nothing |
-| The backend throws (§6b fail-stop) | Alert: the edit failed part way, reload to continue. The Edit button goes; every later action is refused | `captureException` of the cause, tag `edit: inconsistent`, once |
+| Condition | User sees | Sentry | GA |
+|---|---|---|---|
+| An op is refused (a paste of an element deleted since) | Snackbar: "Can't do that: <reason>" | nothing | nothing |
+| The backend throws (§6b fail-stop) | Alert: the edit failed part way, reload to continue. The Edit button goes; every later action is refused | one error, from `AlertDialog` (`trackAlert`): an `EditFailedError` with the backend's error as its cause | `alert`, with the constant message |
+
+The alert is the one reporter of a backend throw. `editActions.js` raises
+it as an Error and captures nothing itself, so one failure is one event.
 
 ### Known gaps, all in the next slice
 
