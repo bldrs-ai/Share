@@ -1010,18 +1010,29 @@ export function applyEvent(messages, event, turn, provider, times = {}) {
       const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)
       const task = {callId: event.callId, stepId: event.stepId, name: event.name, line: runningLabel(event.name),
         running: true, ok: true, undoable: false, startedAt: now}
+      // The call's question can come first: tools run ahead of the stream's
+      // reader (assist/loop.ts), and `approval-request` is pushed by the
+      // tool while `tool-call` waits for the reader. The task it made
+      // keeps its question.
+      if (chip.tasks.some((known) => known.callId === event.callId)) {
+        return messages
+      }
       return withChip(messages, chatIndex, {...chip, tasks: [...chip.tasks, task]})
     }
     case 'approval-request': {
       // The call waits for the user (assistApprovals.js): its task asks,
-      // with Approve and Decline, until the answer or the turn's end.
-      if (chatIndex < 0) {
-        return messages
-      }
-      const chip = messages[chatIndex]
+      // with Approve and Decline, until the answer or the turn's end. Made
+      // here if the `tool-call` has not been read yet (see above): a
+      // question with no task would wait with nothing to press.
+      const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)
       const ask = approvalQuestion(event.name, event.input)
-      return withChip(messages, chatIndex, {...chip, tasks: chip.tasks.map((task) => (
-        task.callId === event.callId ? {...task, line: ask, ask, awaiting: true} : task))})
+      const asking = {line: ask, ask, awaiting: true}
+      const known = chip.tasks.some((task) => task.callId === event.callId)
+      const tasks = known ?
+        chip.tasks.map((task) => (task.callId === event.callId ? {...task, ...asking} : task)) :
+        [...chip.tasks, {callId: event.callId, stepId: event.stepId, name: event.name, running: true, ok: true,
+          undoable: false, startedAt: now, ...asking}]
+      return withChip(messages, chatIndex, {...chip, tasks})
     }
     case 'tool-result': {
       const chip = chatIndex >= 0 ? messages[chatIndex] : newTasksMessage(turn, times.turnStartedAt ?? now)

@@ -101,6 +101,13 @@ describe('applyEvent: a call that waits for approval', () => {
     expect(after[0].tasks[0]).toMatchObject({line: 'Declined: Delete 1 element?', awaiting: false, running: false, ok: false})
   })
 
+  it('keeps the question when it arrives before its tool-call, which the tool can outrun', () => {
+    const early = fold([[ask, T0]])
+    expect(early[0].tasks).toEqual([expect.objectContaining({callId: 'w', line: 'Delete 1 element?', awaiting: true})])
+    const after = fold([[ask, T0], [write, at(1)]])
+    expect(after[0].tasks).toEqual([expect.objectContaining({line: 'Delete 1 element?', awaiting: true, startedAt: T0})])
+  })
+
   it('a denial nobody was asked about says what it needed', () => {
     const [chip] = fold([[write, T0], [denied, at(1)]])
     expect(chip.tasks[0].line).toBe('Didn\'t run edit.delete: it needs your approval')
