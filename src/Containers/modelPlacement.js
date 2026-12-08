@@ -57,12 +57,36 @@ export function placeModelInScene(viewer, loadedModel, {location, isCameraTakenD
   // The traverse guard skips the Jest MockModel, which isn't an
   // Object3D.
   if (typeof loadedModel.traverse === 'function') {
-    report.framingExclusion(robustBoundsFor(loadedModel))
+    const bounds = robustBoundsFor(loadedModel)
+    // The report's Bounds line (#2550): the whole model's extent, strays
+    // included (`exactBox`), since it reports the model's size rather than
+    // what the camera fits; the Health line below says when the two differ.
+    report.bounds(bounds?.exactBox, {unit: sceneUnitOf(loadedModel)})
+    report.framingExclusion(bounds)
   }
 
   // §6e: apply the active render look's materials to the new model, so a
   // model opened while a non-default look is active still matches.
   viewer.applyLookToModel?.(loadedModel)
+}
+
+
+/**
+ * Loader types whose scene is in metres: conway's world space (IFC and
+ * STEP: the IFC coordination matrix and the STEP root transform both scale
+ * the file's unit to metres) and glTF's (metres by its spec), which is also
+ * every GLB cache hit's. Loader.js stamps the loader type on `model.type`.
+ */
+const METRE_SCENE_TYPES = new Set(['ifc', 'ifczip', 'step', 'stp', 'glb', 'gltf'])
+
+
+/**
+ * @param {object} loadedModel
+ * @return {string|undefined} 'm' for a scene in metres, else undefined (the
+ *   format's numbers have no unit: OBJ, STL, …)
+ */
+export function sceneUnitOf(loadedModel) {
+  return METRE_SCENE_TYPES.has(String(loadedModel?.type ?? '').toLowerCase()) ? 'm' : undefined
 }
 
 

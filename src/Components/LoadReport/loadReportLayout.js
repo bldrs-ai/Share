@@ -15,17 +15,25 @@
  *   header's fields once the header parses; the last is the fuller one.
  * - `location`: the Location line's text after `Location: `
  *   (model/earthFrame.js#earthFrameReportLines: where the model sits on
- *   Earth, or why it doesn't say).
+ *   Earth, or why it doesn't say). IFC only: a STEP report has none.
+ * - `bounds`: the Bounds line's text after `Bounds: ` (the model's size,
+ *   loadProgress.js#boundsLines), which the card shows under Units though
+ *   the report writes it after Total, once the model is framed.
  * - `stages`: completed stage lines, `Label: 1.234s, +N MB heap`, and a
  *   stage frozen before 100%, `Label [0%..56%] 1.234s, …` (line 4). The
  *   time is the line's own text, at the report's precision.
- * - `total`: the Total line (line 5): its time, its `start → end MB heap`,
- *   and the loader's model summary after ` | ` (`vertices=… triangles=…
- *   units=…`), from which `geometry` and `units` are read.
+ * - `total`: the Total line (line 5): its time, and the loader's model
+ *   summary after ` | ` (`vertices=… triangles=… units=…`), from which
+ *   `geometry` and `units` are read.
+ * - `heap`: the JS Heap line, `{start, end, unit, line}` from
+ *   `JS Heap: 74.132 → 277.202 MiB` (loadProgress.js#heapLine).
+ * - `diagnostics`: the warnings line, `{summary, details}`: its text
+ *   (`Warnings: 2 · Errors: 0`) and the messages listed under it, each
+ *   without its indent (`2× warning: …`, and a `+N more …` line).
  * - `notes`: every other line but the host and engine lines (1 and 2), in
- *   order: warnings & errors, health, engine source, preview, renderer.
- *   The host and engine lines are in the full report only, as the mocks
- *   leave them out of the card.
+ *   order: health, source, engine source, preview, renderer. The host and
+ *   engine lines are in the full report only, as the mocks leave them out
+ *   of the card.
  */
 
 
@@ -35,9 +43,14 @@ const HOST_LINE = /^Share v/
 const ENGINE_LINE = /^Conway v/
 const MODEL_LINE = /^Model: (.*)$/
 const LOCATION_LINE = /^Location: (.*)$/
-// `Total: 46.310s, 214.000000 → 852.000000 MB heap | vertices=3 units=m`;
-// the heap is absent where the browser has no performance.memory, and the
-// summary where the loader set none.
+const BOUNDS_LINE = /^Bounds: (.*)$/
+const HEAP_LINE = /^JS Heap: (\S+) → (\S+) (\S+)$/
+const DIAGNOSTICS_LINE = /^Warnings: \d+ · Errors: \d+$/
+// A message listed under the warnings line: indented, which no other line is.
+const DIAGNOSTIC_DETAIL_LINE = /^ {2}(\S.*)$/
+// `Total: 46.310s | vertices=3 units=m`; the summary is absent where the
+// loader set none. The middle group is what follows the time before ` | `:
+// nothing since #2550 moved the heap to its own line.
 const TOTAL_LINE = /^Total: ([^,|\s]+)(?:, ([^|]*?))?(?: \| (.*))?$/
 // A stage: a label without a colon or bracket (so `Preview: first mesh
 // 0.275s` and `Engine source I/O: …` are notes), an optional frozen bar,
@@ -51,18 +64,42 @@ const UNIT_WORDS = {m: 'meters', mm: 'millimeters'}
 
 /**
  * @param {Array<string>} lines The report, one line per load-log line
- * @return {object} `{model, location, stages, total, geometry, units, notes}`:
- *   `model`, `location`, `geometry` and `units` strings or null; `stages` a list of
- *   `{label, time, rest, line}`; `total` `{time, memory, line}` or null;
- *   `notes` a list of lines
+ * @return {object} `{model, location, bounds, stages, total, heap,
+ *   diagnostics, geometry, units, notes}`: `model`, `location`, `bounds`,
+ *   `geometry` and `units` strings or null; `stages` a list of `{label,
+ *   time, rest, line}`; `total` `{time, line}` or null; `heap` `{start, end,
+ *   unit, line}` or null; `diagnostics` `{summary, details}` or null; `notes`
+ *   a list of lines
  */
 export function loadReportLayout(lines) {
-  const layout = {model: null, location: null, stages: [], total: null, geometry: null, units: null, notes: []}
+  const layout = {
+    model: null, location: null, bounds: null, stages: [], total: null, heap: null,
+    diagnostics: null, geometry: null, units: null, notes: [],
+  }
   for (const line of (lines ?? [])) {
     if (typeof line !== 'string' || line.trim() === '') {
       continue
     }
     if (HOST_LINE.test(line) || ENGINE_LINE.test(line)) {
+      continue
+    }
+    if (DIAGNOSTICS_LINE.test(line) && layout.diagnostics === null) {
+      layout.diagnostics = {summary: line, details: []}
+      continue
+    }
+    const detail = DIAGNOSTIC_DETAIL_LINE.exec(line)
+    if (detail && layout.diagnostics !== null) {
+      layout.diagnostics.details.push(detail[1])
+      continue
+    }
+    const bounds = BOUNDS_LINE.exec(line)
+    if (bounds) {
+      layout.bounds = bounds[1]
+      continue
+    }
+    const heap = HEAP_LINE.exec(line)
+    if (heap && layout.heap === null) {
+      layout.heap = {start: heap[1], end: heap[2], unit: heap[3], line}
       continue
     }
     const model = MODEL_LINE.exec(line)
@@ -77,7 +114,7 @@ export function loadReportLayout(lines) {
     }
     const total = TOTAL_LINE.exec(line)
     if (total && layout.total === null) {
-      layout.total = {time: total[1], memory: total[2] ? total[2].trim() : null, line}
+      layout.total = {time: total[1], line}
       const summary = summaryFields(total[3])
       layout.geometry = geometryText(summary)
       layout.units = summary.units ? (UNIT_WORDS[summary.units] ?? summary.units) : null

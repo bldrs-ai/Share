@@ -68,6 +68,47 @@ describe( 'SearchBar', () => {
     expect(screen.getByPlaceholderText('Search')).toBeInTheDocument()
   })
 
+  // #2543: the bar suggests nothing. It once offered a fixed list of
+  // German element names on every model. Break-it: put an options list
+  // back (or drop `open={false}`) and the popup or its options show.
+  it('opens no suggestions on focus, on typing or on ArrowDown', () => {
+    render(<SearchBar placeholder='Search'/>, {wrapper: RouteThemeCtx})
+    const input = screen.getByPlaceholderText('Search')
+    fireEvent.focus(input)
+    fireEvent.mouseDown(input)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    for (const text of ['D', 'Wa', 'Te']) {
+      fireEvent.change(input, {target: {value: text}})
+      expect(input).toHaveValue(text)
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(screen.queryAllByRole('option')).toHaveLength(0)
+    }
+    fireEvent.keyDown(input, {key: 'ArrowDown'})
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.querySelector('.MuiAutocomplete-popper')).toBeNull()
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  // #2543: with nothing to close first, the first Escape reaches the host.
+  // Autocomplete counts itself open once typed in, options or none, and
+  // swallowed that Escape. Break-it: drop `open={false}`.
+  it('hands the first Escape after typing to the host', () => {
+    const onHostEscape = jest.fn()
+    // On the body, past React's root (the render's container), where a
+    // stopped event no longer arrives.
+    const listener = (event) => event.key === 'Escape' && onHostEscape()
+    document.body.addEventListener('keydown', listener)
+    try {
+      render(<SearchBar placeholder='Search'/>, {wrapper: RouteThemeCtx})
+      const input = screen.getByPlaceholderText('Search')
+      fireEvent.change(input, {target: {value: 'Wa'}})
+      fireEvent.keyDown(input, {key: 'Escape'})
+      expect(onHostEscape).toHaveBeenCalledTimes(1)
+    } finally {
+      document.body.removeEventListener('keydown', listener)
+    }
+  })
+
   // #2519: Enter in the new shell's element scope writes the element as the
   // query's scope; every other search writes none and drops a stale one.
   describe('a search\'s scope', () => {

@@ -250,4 +250,58 @@ describe('NavTreePanel, hosted and paged', () => {
     act(() => useStore.setState({selectedOccurrenceRows: null}))
     expect(nutRows()).toEqual(['true', 'true'])
   })
+
+
+  // Follow-up V (#2543): the path dropdown fits its box to the rows, so the
+  // panel reports its count. Paged, that is the whole outline's length (not
+  // the pages built), and it follows a collapse, an expand and a filter.
+  // Break-it: report pagedTree.heldRows instead, or drop the report, and
+  // the counts below go wrong.
+  describe('onRowCount', () => {
+    it('reports the whole outline\'s rows, and follows a collapse and an expand', () => {
+      const onRowCount = jest.fn()
+      renderPanel({onRowCount, rowAllotment: 40})
+      expect(onRowCount).toHaveBeenLastCalledWith(TOTAL)
+      // Far more than the pages built: the count is the outline's, not theirs.
+      expect(Number(tree().getAttribute('data-held-rows'))).toBeLessThan(TOTAL)
+      const storey = () => within(document.querySelector('[data-node-label="Storey 0"]'))
+      fireEvent.click(storey().getByTestId('NavTreeNodeToggle'))
+      expect(onRowCount).toHaveBeenLastCalledWith(TOTAL - 100)
+      fireEvent.click(storey().getByTestId('NavTreeNodeToggle'))
+      expect(onRowCount).toHaveBeenLastCalledWith(TOTAL)
+    })
+
+    it('reports a filter\'s rows, and the Types tab\'s', () => {
+      const onRowCount = jest.fn()
+      const wall = STOREYS[2].children[5]
+      const filtered = {...ROOT, children: [{...STOREYS[2], children: [wall]}]}
+      const filter = {root: filtered, types: [], expandedIds: []}
+      const {rerender} = renderPanel({onRowCount, filter})
+      // Project, the storey, the wall.
+      expect(onRowCount).toHaveBeenLastCalledWith(3)
+      rerender(
+        <ShareMock>
+          <NavTreePanel
+            model={{}}
+            pathPrefix='/share/v/p'
+            selectWithShiftClickEvents={jest.fn()}
+            isHosted
+            isPaged
+            rowMinHeight={ROW}
+            onRowCount={onRowCount}
+            navigationMode='element-types'
+          />
+        </ShareMock>)
+      expect(onRowCount).toHaveBeenLastCalledWith(401)
+    })
+
+    it('reports nothing when not hosted', () => {
+      const onRowCount = jest.fn()
+      render(
+        <ShareMock>
+          <NavTreePanel model={{}} pathPrefix='/share/v/p' selectWithShiftClickEvents={jest.fn()} onRowCount={onRowCount}/>
+        </ShareMock>)
+      expect(onRowCount).not.toHaveBeenCalled()
+    })
+  })
 })
