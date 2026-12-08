@@ -107,10 +107,28 @@ built from the reporter's latched fields with the tool taken from the
 
 The reporter's console tee runs teed text through the same redaction, because
 teed warnings reach the diagnostics event's title and `messages` without
-passing through `beforeBreadcrumb`. That makes the report's own `Warnings &
-errors` line redacted as well; the console prints the warning whole. The model
-line keeps the full header text in the report dialog, the snackbar and the
-console: that is the user reading their own file's header.
+passing through `beforeBreadcrumb`. That makes the messages the report lists
+under its `Warnings: N · Errors: M` line redacted as well; the console prints
+the warning whole. The model line keeps the full header text in the report
+dialog, the snackbar and the console: that is the user reading their own
+file's header.
+
+Three more lines differ in Sentry's copy (#2550), each a fact about the user's
+model or browsing that the report shows the user and Sentry does not need:
+
+- **Bounds**: the model's size. Sentry's copy gives only the largest side's
+  power of ten, `Bounds: largest side 1e1 to 1e2 m`, which still shows a unit
+  gone wrong (a millimetre file read as metres). The line is not echoed to the
+  console, whose lines reach Sentry as breadcrumbs.
+- **Source**: the date a cached copy was saved is left out, `Source: browser
+  cache (GitHub, content unchanged)`; the console echo is that form too.
+- **Listed warnings and errors**: each message is cut at the 80-character
+  sample length, so the listing is the same strings as the event's
+  `messages`. The report the user sees has them whole.
+
+The JS Heap line is the same text in both: the page's heap, not the model's.
+The Location line was already withheld (`Location: from IfcSite`,
+model/earthFrame.js).
 
 Canonical implementation: conway `src/core/progress_log.ts`
 (`LoadLogAccumulator` + formatters), consumed by the conway CLI renderer.
@@ -129,9 +147,13 @@ Model: Arty_Z7.stp — AP214, 38.1 MB, SolidWorks 2021 (SwSTEP 2.0)   ← 3. mod
 Download: 2.145s, +40.001234 MB heap              ← 4. completed stage (no bar)
 Parsing: 3.201s, +210.512000 MB heap
 Geometry [0%........56%] 41.004s, +388.250000 MB heap   ← live OR failed-at-56% stage
-Total: 46.310s, 214.000000 → 852.000000 MB heap   ← 5. separate before/after
-Warnings & errors (1247, 224 distinct): CDT Exception (hemisphere: 0) (×892)  ← 6. one-line summary
+Total: 46.310s | vertices=… triangles=… units=m   ← 5. separate before/after
+JS Heap: 214.000 → 852.000 MiB                    ← 5a. the heap, its own line
+Warnings: 355 · Errors: 892                       ← 6. counts, then the messages
+  892× error: CDT Exception (hemisphere: 0)
+  355× warning: No basis found for brep!
 Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 triangles, tested one by one per pick  ← 7. optional
+Bounds: 41.3 × 12.0 × 9.6 m                       ← 10. once the model is framed
 ```
 
 1. **Host line** — Share version + used-JS-heap before the load begins
@@ -157,19 +179,44 @@ Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 trian
    - A **live** stage always shows its bar — determinate `[0%..56%]`
      (16 dots ≡ 100%), indeterminate `[...]`.
 5. **Total line** — *not* a sum of stages: a separate before/after
-   observation of wall clock and heap (`start → end MB heap`). Stages can
-   overlap, skip, or leave gaps; Total stays honest regardless.
-6. **Warnings & errors** — a **single** summary line for every
-   `console.warn`/`console.error` emitted during the load (this captures
-   conway's engine warnings + CDT exceptions, which route through the
-   console): total count, distinct count when >1, and the most frequent
-   message with its `(×N)` count, truncated to ~80 chars. It is deliberately
-   not a listing — engines emit per-entity diagnostics ("Error processing
-   representation #NNN") that dedup can't collapse because each is textually
-   distinct, and a STEP model producing hundreds of them buried the rest of
-   the report in the snackbar expando and the copyable "i" report alike.
-   Nothing is lost: the console tee passes every message through to the real
-   console, so full detail is one devtools panel away.
+   observation of wall clock. Stages can overlap, skip, or leave gaps; Total
+   stays honest regardless. conway's text adds the heap, `, start → end MB
+   heap`; Share takes it off (`loadProgress.js#totalWithoutHeap`) and writes
+   it on the next line instead (#2550). The loader's model summary follows
+   ` | ` (`vertices=… triangles=… units=…`).
+   - **JS Heap** — `JS Heap: 74.132 → 277.202 MiB`: the page's used JS heap
+     (Chrome's `performance.memory`) at the load's first and last progress
+     events, the same two samples conway's Total printed. Three decimals,
+     enough to compare loads, so it fits one line in the new shell's card.
+     MiB, not MB, because the samples are `usedJSHeapSize / 2^20`; so are
+     the stage lines' `MB heap` and the model line's size, which are
+     conway's text and keep its label. The samples in exact bytes ride
+     beside the lines as the store's `loadReportHeap` (`{startBytes,
+     endBytes}`; a sample is an integer divided by a power of two, so the
+     bytes come back exact), and the card's unit is a button that shows
+     them (`77,733,482 → 290,666,915 B`) and back. The copied text has the
+     MiB form only. No line where the browser has no `performance.memory`.
+     It is not the engine's wasm heap, which a worker keeps: that is the
+     Total line's `engineWasmMb=`.
+6. **Warnings and errors** — one line with a count for each, `Warnings: 2 ·
+   Errors: 0`, for every `console.warn`/`console.error` emitted during the
+   load (this captures conway's engine warnings + CDT exceptions, which route
+   through the console, and an engine worker's forwarded lines, each at its
+   own level), then the distinct messages under it, most frequent first,
+   indented two spaces: `  2× warning: <message>`, whole. A text logged at
+   both levels is listed once per level. The listing stops at 25 messages
+   with `  +N more distinct messages, all in the browser console`: engines
+   emit per-entity diagnostics ("Error processing representation #NNN") that
+   dedup can't collapse because each is textually distinct, and a STEP model
+   producing hundreds of them buried the rest of the report in the snackbar
+   expando and the copyable "i" report alike. Until #2550 that was why this
+   was one line (`Warnings & errors (1247, 224 distinct): <the most frequent,
+   cut at 80 characters> (×892)`), which also lumped warnings and errors.
+   The new shell's card shows the counts line with the messages behind a
+   Details disclosure. Nothing is lost: the console tee passes every message
+   through to the real console. The counts are the page's console, not
+   conway's own tally (the GA `stats_engine*` params), so they include
+   three.js's and Share's own warnings during the load.
 7. **Health** — optional lines after Total, each for a condition the load
    survived but that someone triaging the model wants to know about:
    - `Health: stray geometry excluded from view framing (…)` — auto-framing
@@ -205,33 +252,45 @@ Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 trian
      geometry later is handed no callback and is not the load's.
 
 8. **Source line** — where the model's bytes came from
-   (`loadProgress.js#sourceLine`, written through `LoadReporter#source`).
-   It never says "OPFS" (#2508): the browser storage the copies live in is
-   "this browser's storage", "cache" or "cached copy" on every line a
+   (`loadProgress.js#sourceLine`, written through `LoadReporter#source`),
+   in words that say what this load did: read a copy kept in the browser
+   ("browser cache", with when that copy was saved), or download the file
+   and keep a copy. It never says "OPFS" (#2508): the browser storage the
+   copies live in is "browser cache" or "this browser" on every line a
    person reads, while code, comments and these docs keep the API's name.
    One line per load; a GLB cache hit, known only once the model line is
    reported (a GitHub hit before the source line, every other kind after
    its bytes are hashed), rewrites it in place with the cached GLB's size
-   (`LoadReporter#modelInfo`), so the model line names only the model, its
-   format and its size:
+   and date (`LoadReporter#modelInfo`), so the model line names only the
+   model, its format and its size:
 
    | Origin | First load or miss | GLB cache hit |
    | --- | --- | --- |
-   | GitHub, read from this browser's copy | `Source: cache HIT (GitHub content unchanged)` | `Source: cached GLB 1.3 MB (GitHub content unchanged)` |
-   | GitHub, downloaded | `Source: network download (GitHub), cached in this browser` | `Source: cached GLB 1.3 MB (GitHub content unchanged)` |
-   | A local or Drive file (an upload) | `Source: this browser's storage (uploaded file)` | `Source: cached GLB 1.3 MB (uploaded file)` |
-   | A hosted model or a web link | none (the storage worker decides hit or miss and doesn't say) | `Source: cached GLB 1.3 MB` |
+   | GitHub, read from this browser's copy | `Source: browser cache; downloaded <date> (GitHub, content unchanged)` | `Source: browser cache, GLB 1.3 MB; saved <date> (GitHub content unchanged)` |
+   | GitHub, downloaded | `Source: network download (GitHub); cached in this browser` | as above |
+   | A local or Drive file (an upload) | `Source: browser cache; saved <date> (uploaded file)` | `Source: browser cache, GLB 1.3 MB; saved <date> (uploaded file)` |
+   | A hosted model or a web link | none (the storage worker decides hit or miss and doesn't say) | `Source: browser cache, GLB 1.3 MB; saved <date>` |
 
+   `<date>` is when the copy read was written to this browser's storage:
+   its OPFS file's `lastModified`, which the browser keeps for every entry,
+   so entries written before #2550 have one too (the source file's for a
+   source read, the artifact's for a GLB hit). Printed in the reader's
+   locale, date and time to the minute (`12/8/26, 3:04 PM` in en-US); a
+   line with no date to give leaves the `; downloaded <date>` part out.
    A GitHub hit always says the content is unchanged: the artifact is keyed
    by the upstream sha the loader just read (`sourceCacheKey.js`). An
    artifact that predates the source-size stamp has no source size, so its
    model line reads `Model: Momentum.ifc — IFC (source size not recorded)`.
-   Before #2508 the model line carried the GLB, `Momentum.ifc — IFC, 5.6 MB
-   (cached GLB 1.3 MB)`, beside `Source: OPFS cache HIT (GitHub content
-   unchanged)`. A cached copy found unusable adds `Source: cached copy was
-   truncated — evicted, re-fetching from network` or `Source: cached copy
-   was a stale Git LFS pointer — evicted, re-fetching from network`. The
-   line names no file, so Sentry's copy is the same text.
+   Before #2550 these read `Source: cache HIT (GitHub content unchanged)`,
+   `Source: network download (GitHub), cached in this browser`, `Source:
+   this browser's storage (uploaded file)` and `Source: cached GLB 1.3 MB
+   (…)`; before #2508 the model line carried the GLB, `Momentum.ifc — IFC,
+   5.6 MB (cached GLB 1.3 MB)`, beside `Source: OPFS cache HIT (GitHub
+   content unchanged)`. A cached copy found unusable adds `Source: cached
+   copy was truncated — evicted, re-fetching from network` or `Source:
+   cached copy was a stale Git LFS pointer — evicted, re-fetching from
+   network`. The line names no file; Sentry's copy and the console echo
+   leave the date out.
 
 9. **Engine source lines** — an engine-worker load (engine-worker.md
    §5.6, §7) adds up to three lines after its stages, each a fact about how
@@ -269,8 +328,50 @@ Health: picking index hit its depth cap (40) in 3 trees; largest leaf 3400 trian
      reopen reports the digest the sidecar was saved with, not the current
      flag's.
 
-**Precision** — seconds to millisecond precision (3 decimals), memory to
-byte precision (6 decimals of MB), per the report's diagnostic purpose.
+10. **Bounds line** — `Bounds: 41.3 × 12.0 × 9.6 m`: the model's
+    axis-aligned size, width × depth × height, i.e. its x, z and y extents,
+    y being the viewer's up axis (`loadProgress.js#boundsLines`, written by
+    `LoadReporter#bounds`). The extent is the whole model's, strays
+    included: the framing's `exactBox` (`model/robustBounds.js`), which
+    `modelPlacement.js` already measures to fit the camera, so nothing is
+    walked again; the Health line says when the camera left strays out.
+    Three significant digits on the largest side, the same decimals on
+    every side (`0.120 × 0.086 × 0.021 m`). Measured once the model is in
+    the scene, which is after Total, so the line comes after it as the
+    framing Health line does; a second framing replaces it. The new shell's
+    card shows it under Units. In metres for IFC, STEP, glTF and every GLB
+    cache hit: conway's world space is metres for both IFC and STEP (the IFC
+    coordination matrix and the STEP root transform each scale the file's
+    unit to metres), and glTF's by its spec. Other formats (OBJ, STL, …)
+    have no unit, and the line says `model units`.
+
+    **What `units=` on the Total line means** (the card's Units row): for
+    IFC, the file's own length unit (conway's `GetLinearScalingFactor`,
+    metres per file unit), so a millimetre IFC reads `millimeters` while
+    its scene, and so its Bounds, are in metres. For STEP it is always
+    `meters`: conway's AP214 extraction never sets that factor (it stays
+    1), because the file's unit is applied in the root transform instead
+    (`ap214_geometry_extraction.ts#rootUnitScaleTransform`). So for STEP
+    the row names the scene's unit, which the Bounds line agrees with, not
+    the unit the file was authored in. Naming the authored unit needs conway
+    to expose it separately: the factor itself cannot change, as the
+    preview path multiplies by it.
+
+**Location line** — IFC only: `Location: 46.9000° N, 8.2500° E, 402 m
+(IfcSite)`, or why there is none (`no IfcSite location`, …;
+`model/earthFrame.js#earthFrameReportLines`, written by
+`ShareIfcLoader.js#stampEarthFrame`). A STEP report has no Location line
+(#2550): AP203/214/242 have no site or geolocation entity, so "no IfcSite
+location" told a STEP reader nothing. What a STEP file has instead is
+placements: the root product's placement and the representation context's
+axes, which are a local origin, not a place on Earth. Conway's applied
+coordination matrix holds the offset the engine recentred the model by,
+derived from the geometry rather than written by the author. None of these
+is reported.
+
+**Precision** — seconds to millisecond precision (3 decimals); the stage
+lines' heap deltas to byte precision (6 decimals of MB, conway's text); the
+JS Heap line to 3 decimals of MiB, its exact bytes beside it.
 
 After the report, the engine's info/warn summary follows in the console
 (unchanged): the statistics line (parse/geometry/total ms, geometry memory,
@@ -285,7 +386,10 @@ Every format gets the format-independent core; richer formats add layers:
 | Layer | GLB / FBX / OBJ / … | IFC | STEP (AP203/214/242) |
 |---|---|---|---|
 | Host + engine + Total lines | ✓ | ✓ | ✓ |
+| JS Heap line (Chrome) | ✓ | ✓ | ✓ |
 | Model line | name, tag, size | + header fields | + header fields |
+| Location line | — | ✓ (IfcSite) | — (no geolocation in the schema) |
+| Bounds line | ✓ (`model units`; metres for glTF/GLB) | ✓ (metres) | ✓ (metres) |
 | Download stage (bytes, determinate) | ✓ | ✓ | ✓ |
 | Parse stage | indeterminate (opaque three.js parse) | determinate (bytes) | determinate (bytes) |
 | Geometry stage | — (part of parse) | determinate (products) | indeterminate heartbeat (thunk-tree walk) |

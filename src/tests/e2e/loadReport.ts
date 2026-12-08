@@ -91,11 +91,16 @@ const PREVIEW_RE = new RegExp(
   '\\s+(\\d+)\\s+retried\\s*$')
 // Share appends a geometry-health suffix after a `|` on the Total line
 // (design/new/load-log-format.md), e.g.
-// "Total: 2.231s, 57.5 → 57.5 MB heap | vertices=5689 triangles=3326 units=m".
+// "Total: 2.231s | vertices=5689 triangles=3326 units=m", and since #2550
+// takes conway's heap off it (HEAP_RE).
 // It is kept verbatim rather than parsed: its fields are conway's to
 // change, and a strict parse here would drop the whole Total line the
 // first time one is added.
 const TOTAL_RE = /^Total:\s+([\d.]+)s(?:,\s+([\d.]+)\s+→\s+([\d.]+)\s+MB heap)?(?:\s*\|\s*(.*))?\s*$/
+// Share's own heap line, after Total since #2550: `JS Heap: 74.132 → 277.202
+// MiB`. Its figures fill TotalStats' heap fields, which conway's Total line
+// (in a CLI report, or a browser report from before #2550) fills directly.
+const HEAP_RE = /^JS Heap:\s+([\d.]+)\s+→\s+([\d.]+)\s+MiB\s*$/
 // A *finished* stage drops its progress bar (progress_log formatStageLine),
 // so `Label: 1.234s[, ±N MB heap]`. A stage frozen mid-flight keeps its bar
 // and deliberately does not match here — it is not a completed measurement.
@@ -154,7 +159,13 @@ export function parseReportLines(lines: string[]): ParsedReport {
   let previewError: string | null = null
   let total: TotalStats | null = null
   let modelLine: string | null = null
+  let heap: RegExpExecArray | null = null
   for (const line of lines) {
+    const heapMatch = HEAP_RE.exec(line)
+    if (heapMatch !== null) {
+      heap = heapMatch
+      continue
+    }
     if (line.startsWith('Preview:')) {
       preview = parsePreviewLine(line)
       previewError = preview === null ? line : null
@@ -186,6 +197,10 @@ export function parseReportLines(lines: string[]): ParsedReport {
           parseFloat(stageMatch[4]) * (stageMatch[3] === '-' ? -1 : 1),
       })
     }
+  }
+  if (total !== null && heap !== null && total.heapStartMb === null) {
+    total.heapStartMb = parseFloat(heap[1])
+    total.heapEndMb = parseFloat(heap[2])
   }
   return {lines, modelLine, stages, preview, previewError, total}
 }
