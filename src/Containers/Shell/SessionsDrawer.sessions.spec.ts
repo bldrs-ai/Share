@@ -235,7 +235,8 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await expect(home).toHaveAttribute('aria-current', 'page')
     await expect(home.getByTestId('SessionsDrawer-RowLabel')).toHaveCSS('font-weight', '500')
     await expect(home.locator(':scope > svg')).toHaveCount(0)
-    await expect(home.getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName('1 model')
+    // The count, a button beside the row's since Follow-up W (#2547).
+    await expect(home.locator('..').getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName('Hide 1 model of index.ifc')
     // No Add model directly under a project: the empty project says so.
     await expect(project.getByText('Add model')).toHaveCount(0)
     await expect(project.getByText('No sessions yet.')).toBeVisible()
@@ -258,7 +259,7 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     expect(await isSameDocument(page), 'the open must not load a page').toBe(true)
     await rememberShownModel(page, 'caffeine')
     await reopenDrawerOnPhone(page, ff.isMobile)
-    await expect(session.getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName('2 models')
+    await expect(session.locator('..').getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName(/^Hide 2 models of /)
     const models = drawer.getByTestId('SessionsDrawer-SessionModel')
     await expect(models.getByTestId('SessionsDrawer-RowLabel')).toHaveText(['index.ifc', 'caffeine.pdb'])
     for (const model of await models.all()) {
@@ -303,7 +304,8 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
 
     // Move the first session to the project, and find it there.
     await recents.getByRole('button', {name: `Actions for ${label}`}).click()
-    await page.getByRole('menuitem', {name: 'Move to Maple Street'}).click()
+    await page.getByRole('menuitem', {name: 'Move to project'}).click()
+    await page.getByRole('menu', {name: 'Move to project'}).getByRole('menuitemradio', {name: 'Maple Street'}).click()
     await expect(sessionRow(project, label)).toHaveCount(1)
     await expect(sessionRow(recents, label)).toHaveCount(0)
     await expect(project.getByText('No sessions yet.')).toHaveCount(0)
@@ -390,7 +392,7 @@ describeMobileAndDesktop('SessionsDrawer saved chats (?feature=shell2)', (ff) =>
     await openDrawer(page)
     const row = sessionRow(page.getByTestId('SessionsDrawer'), chipSummary ?? MARKDOWN_SUMMARY)
     await expect(row).toHaveCount(1)
-    await expect(row.getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName('1 model')
+    await expect(row.locator('..').getByTestId('SessionsDrawer-ModelCount')).toHaveAccessibleName(/^Show 1 model of /)
     await row.click()
 
     await expect(page).toHaveURL(new RegExp(BOX_PATH))

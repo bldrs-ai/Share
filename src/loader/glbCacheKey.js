@@ -20,6 +20,22 @@
  * it (`BLDRS_GLB_BATCHED_SCHEMA_VERSION` below) — deliberately, since that
  * is the slot most users actually read. Nothing extra to do here; the note
  * exists so the coupling is visible from where the bump gets written.
+ * 0.27.0 — retires artifacts whose `BLDRS_spatial_tree` carries no IFC
+ *         GlobalId (Share#2347; owner's decision 2026-11-24). Edit ops name
+ *         source elements by `g<GlobalId>` (design/new/model-edit.md §5),
+ *         and the tree is where a cache-hit load reads GlobalId → expressID
+ *         from, so on an older artifact every source edit ref is unresolved
+ *         for as long as the artifact lives. The field is additive and an
+ *         old artifact reads fine; the bump is so GlobalId's presence is a
+ *         property of the schema, which is what lets the edit resolver
+ *         treat a miss as proof of absence
+ *         (`session/edit/editApply.js#ifcGlobalIdIndex`). This is a
+ *         deliberate exception to reading old artifacts in place
+ *         (glb-export-premium.md §1.1a): the alternative, a reverse map
+ *         inflated from every `BLDRS_element_properties` block on the first
+ *         edit, was turned down. Every artifact pays one re-parse. A STEP
+ *         artifact's content is unchanged (STEP has no GUID; its edit refs
+ *         are occurrence paths, already in the tree).
  * 0.26.0 — retires artifacts written before a model's place on Earth
  *         (`earthFrame`, Share#2412) rode in `scenes[0].extras` beside
  *         `appliedCoordination`. A cache hit skips the IFC parse that stamps
@@ -338,7 +354,7 @@
  * 0.2.0 — generalised cache key from GitHub-only (owner/repo/branch) to a
  *         per-source-kind 3-level namespace (ns1/ns2/ns3).
  */
-export const BLDRS_GLB_SCHEMA_VERSION = '0.26.0'
+export const BLDRS_GLB_SCHEMA_VERSION = '0.27.0'
 
 
 /**

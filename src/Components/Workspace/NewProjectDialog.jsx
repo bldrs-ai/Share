@@ -15,9 +15,13 @@ import useStore from '../../store/useStore'
  *
  * @property {boolean} isOpen Whether it is shown
  * @property {Function} onClose Called on Cancel, Create and the backdrop
+ * @property {Function} [onCreated] `(projectId) => void`, after a project is
+ *   made (not on a blank name or a cancel), before `onClose`: the Sessions
+ *   drawer's Move to project > New project moves its session into it
+ *   (interface-shell.md "Follow-up W", #2547)
  * @return {ReactElement}
  */
-export default function NewProjectDialog({isOpen, onClose}) {
+export default function NewProjectDialog({isOpen, onClose, onCreated}) {
   const createWorkspaceProject = useStore((state) => state.createWorkspaceProject)
   const [newProjectName, setNewProjectName] = useState('')
   const nameFieldRef = useRef(null)
@@ -25,7 +29,8 @@ export default function NewProjectDialog({isOpen, onClose}) {
   const onCreateProject = () => {
     const name = newProjectName.trim()
     if (name !== '') {
-      createWorkspaceProject(name)
+      const projectId = createWorkspaceProject(name)
+      onCreated?.(projectId)
     }
     setNewProjectName('')
     onClose()

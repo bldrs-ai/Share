@@ -127,6 +127,39 @@ describe('store/WorkspaceSlice', () => {
     })
   })
 
+  it('returns a new project\'s id', () => {
+    const store = makeStore()
+    const id = store.getState().createWorkspaceProject('A')
+    expect(store.getState().workspaceProjects[0].id).toBe(id)
+  })
+
+  // Follow-up W (#2547): the Sessions drawer's Archive on a model row.
+  describe('archived models', () => {
+    it('archives and unarchives every entry of a path, persisting it', () => {
+      const store = makeStore()
+      const id = store.getState().createWorkspaceProject('A')
+      store.getState().addWorkspaceModel(id, {label: 'a.ifc', path: '/v/a.ifc'})
+      store.getState().addUngroupedModel({label: 'b.ifc', path: '/v/b.ifc'})
+      store.getState().setWorkspaceModelArchived('/v/a.ifc', true)
+      expect(store.getState().workspaceProjects[0].models[0].archived).toBe(true)
+      expect(store.getState().ungroupedModels[0].archived).toBeUndefined()
+      expect(makeStore().getState().workspaceProjects[0].models[0].archived).toBe(true)
+      store.getState().setWorkspaceModelArchived('/v/a.ifc', false)
+      expect(Object.prototype.hasOwnProperty.call(store.getState().workspaceProjects[0].models[0], 'archived'))
+        .toBe(false)
+    })
+
+    it('a move given archived keeps it archived; recording an opened model never unarchives', () => {
+      const store = makeStore()
+      const id = store.getState().createWorkspaceProject('A')
+      store.getState().addWorkspaceModel(id, {label: 'a.ifc', path: '/v/a.ifc', archived: true})
+      expect(store.getState().workspaceProjects[0].models[0].archived).toBe(true)
+      store.getState().addUngroupedModel({label: 'b.ifc', path: '/v/b.ifc', archived: true})
+      store.getState().addUngroupedModel({label: 'b2.ifc', path: '/v/b.ifc'})
+      expect(store.getState().ungroupedModels[0]).toMatchObject({label: 'b2.ifc', archived: true})
+    })
+  })
+
   it('arms and disarms capture', () => {
     const store = makeStore()
     store.getState().armWorkspaceCapture('p1', '/share')

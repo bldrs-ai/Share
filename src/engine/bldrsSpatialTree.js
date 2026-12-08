@@ -10,7 +10,7 @@
 // design/new/glb-model-sharing.md §"Extension catalogue".
 //
 // Wire shape (per node, recursive):
-//   {expressID, type, Name?, LongName?, children: [...]}
+//   {expressID, type, Name?, LongName?, GlobalId?, children: [...]}
 //
 // `type` is preserved as the source emitted it (web-ifc-three returns
 // numeric IFC type IDs; Conway may return string names — both are
@@ -89,6 +89,19 @@ function serializeNode(node, depth = 0) {
   }
   if (node.LongName !== undefined) {
     out.LongName = node.LongName
+  }
+  // Preserve the IFC GlobalId, in the `{value}` shape the live `'names'` tree
+  // gives it. It is what an edit ref names (`g<GlobalId>`, model-edit.md §5),
+  // so without it no source element can be addressed on a cache hit, which is
+  // the default reload path (#2347). `session/edit/editApply.js#ifcGlobalIdIndex`
+  // reads it and proves a miss absent only when EVERY node carries one, so a
+  // tree written before schema 0.27.0 must never be a hit: that is why the
+  // field came with a bump (`loader/glbCacheKey.js`). Absent for STEP, which
+  // has no GUID; a STEP edit ref is its occurrence path (below), source-pinned
+  // (model-edit.md §5.2). Only a string value is kept, so a malformed live
+  // node cannot put anything else in the artifact.
+  if (typeof node.GlobalId?.value === 'string') {
+    out.GlobalId = {value: node.GlobalId.value}
   }
   // Preserve the STEP occurrence path (NAUO express ids) so a cache-hit tree
   // can still key selection per-occurrence — without it, a reloaded (GLB-cached)

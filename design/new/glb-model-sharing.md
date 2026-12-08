@@ -87,7 +87,7 @@ Built:
 
 | Extension | Carries | Reader |
 |---|---|---|
-| `BLDRS_spatial_tree` | Spatial hierarchy, `{expressID, type, Name?, LongName?, children}`, gzipped JSON (`bldrsSpatialTree.js`) | Eager; NavTree |
+| `BLDRS_spatial_tree` | Spatial hierarchy, `{expressID, type, Name?, LongName?, GlobalId?, children}` (GlobalId on every IFC node since 0.27.0), gzipped JSON (`bldrsSpatialTree.js`) | Eager; NavTree |
 | `BLDRS_element_properties` | Properties and psets of every entity reachable from the tree, block-indexed (`BPRI`) so no giant string is needed (`bldrsElementPropertiesCapture.js`) | Lazy, per block |
 | `BLDRS_instance_tables` | Per-instance identity of the batched artifact: id tables, STEP occurrence paths, source colours; v2 adds collapsed rows with ranges and an exact canary (`bldrsInstanceTables.js`) | Eager; batched model |
 | `BLDRS_face_ids` | Per-triangle ids of the merged artifact, kept out of vertex attributes so a codec cannot corrupt them (`bldrsFaceIds.js`) | Eager; `IfcInstanceMap` |
@@ -113,9 +113,11 @@ uncompressed files.
 **Rule: the schema version is in the artifact's path, and any bump makes
 every older artifact a cache miss.** It is `BLDRS_GLB_SCHEMA_VERSION` in
 [`glbCacheKey.js`](https://github.com/bldrs-ai/Share/blob/8c28c7db619f81dab318885715af5f26d85e0549/src/loader/glbCacheKey.js#L334)
-(0.26.0 since Share#2412), whose comment logs each bump. Bump it whenever an older
+(0.27.0 since Share#2347), whose comment logs each bump. Bump it whenever an older
 reader would misread the writer's output; the miss re-parses and rewrites,
-so there is no migration code. The container's own version is separate
+so there is no migration code. 0.27.0 is the one bump made for a field an
+older reader would have ignored safely: the tree's GlobalId became required
+for edit refs (model-edit.md §5.1), by the owner's decision. The container's own version is separate
 (glb-export-premium.md §1.1a).
 
 A GLB opened as a file has no path, so each extension judges its own

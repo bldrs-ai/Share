@@ -208,6 +208,18 @@ export default function createShellSlice(set) {
     landingStage: LANDING_OFF,
     sessionsQuery: '',
     isRecentsCollapsed: false,
+    // Follow-up W (#2547), both in memory like Recents' collapse, so a
+    // reload starts from the defaults:
+    // - A session's model list, opened or closed by its model count, by
+    //   session key: `true` open, `false` closed; absent, the default (open
+    //   for the open session only). Not persisted: it overrides a default
+    //   that follows the session on screen, and kept keys would outlive
+    //   their sessions.
+    // - The groups listing their archived sessions (Show > Archived):
+    //   project ids, '' for Recents. Not persisted, so archived sessions are
+    //   out of the way again after a reload.
+    sessionModelListOpen: {},
+    sessionsArchivedShownIn: [],
     // The Bldrs menu's Shortcuts dialog (D7). Here rather than in the menu,
     // which is mounted only while open: ShellMounts draws the dialog.
     isShortcutsVisible: false,
@@ -344,6 +356,14 @@ export default function createShellSlice(set) {
     setLandingStage: (stage) => set(() => ({landingStage: stage})),
     setSessionsQuery: (query) => set(() => ({sessionsQuery: query})),
     setIsRecentsCollapsed: (is) => set(() => ({isRecentsCollapsed: is})),
+    setSessionModelListOpen: (sessionKey, isOpen) =>
+      set((state) => ({sessionModelListOpen: {...state.sessionModelListOpen, [sessionKey]: isOpen}})),
+    toggleSessionsArchivedShown: (place) =>
+      set((state) => ({
+        sessionsArchivedShownIn: state.sessionsArchivedShownIn.includes(place) ?
+          state.sessionsArchivedShownIn.filter((p) => p !== place) :
+          [...state.sessionsArchivedShownIn, place],
+      })),
     setIsShortcutsVisible: (is) => set(() => ({isShortcutsVisible: is})),
 
     // Pinning and unpinning restore a minimized chat, as a pinned panel's

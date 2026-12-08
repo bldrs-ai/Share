@@ -64,6 +64,60 @@ export function seedBatchedGeometryBounds(mesh) {
 }
 
 
+/**
+ * Seed the box and sphere of geometries whose VERTEX range is exactly the set
+ * of corners their index names, by walking those vertices in order instead of
+ * the index (Share#2451).
+ *
+ * The caller vouches for that property; `addGeometryRanges` proves it per
+ * range in the integrity walk it already makes over the index. Given it, the
+ * values are the ones {@link seedBatchedGeometryBounds} and three compute:
+ * the box is a min and max over the same set of float32 corners, and the
+ * sphere a max over the same distances, so the order of the walk changes
+ * nothing but the sign of a zero (the allowance above). What changes is the
+ * cost. On a collapsed artifact each vertex is named by about four index
+ * entries (PSB: 31.6M of them over 7.8M vertices), and the index walk reads
+ * the positions out of order through it; this reads each vertex once, in
+ * order. On PSB's cache hit the index walks were 0.4–0.57 s of "Applying
+ * model fixups".
+ *
+ * A geometry that already has both bounds is left alone, as there. Same
+ * preconditions on the batch's POSITION as {@link seedBatchedGeometryBounds};
+ * when they fail this seeds nothing, and the ids keep their null bounds for
+ * the index walk (or three's lazy one) to fill.
+ *
+ * @param {object} mesh THREE.BatchedMesh
+ * @param {Array<number>} geometryIds ids whose vertex range is exactly the
+ *   corners their index range names
+ * @return {number} how many geometries were seeded
+ */
+export function seedVertexRangeBounds(mesh, geometryIds) {
+  const infos = mesh?._geometryInfo
+  const position = mesh?.geometry?.attributes?.position
+  if (!Array.isArray(infos) || !isPlainFloat32Xyz(position) || !Array.isArray(geometryIds)) {
+    return 0
+  }
+  const pos = position.array
+  let seeded = 0
+  for (const id of geometryIds) {
+    const info = infos[id]
+    if (!info || info.active === false || (info.boundingBox !== null && info.boundingSphere !== null)) {
+      continue
+    }
+    const start = info.vertexStart
+    const end = start + info.vertexCount
+    if (info.boundingBox === null) {
+      info.boundingBox = boxOver(pos, null, start, end)
+    }
+    if (info.boundingSphere === null) {
+      info.boundingSphere = sphereOver(pos, null, start, end, info.boundingBox)
+    }
+    seeded++
+  }
+  return seeded
+}
+
+
 const XYZ = 3
 const HALF = 0.5
 

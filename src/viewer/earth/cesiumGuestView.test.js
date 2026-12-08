@@ -2,7 +2,7 @@
 import {Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {
   WGS84_RADII, cesiumFov, ecefViewMatrix, heightOverEllipsoid, monthBlendOf, nearFarOf, projectionFor,
-  subsolarDirection, viewOf,
+  localNoonMs, viewOf,
 } from './cesiumGuestView'
 
 
@@ -83,18 +83,6 @@ describe('cesiumGuestView', () => {
     expect([q[10], q[11], q[14]]).toEqual([p[10], p[11], p[14]])
   })
 
-  it('points the sunlight away from the subsolar point', () => {
-    // The June solstice: the Sun over the Tropic of Cancer, so the light
-    // travels south; at 12:00 UTC it's near the prime meridian.
-    const june = subsolarDirection(Date.UTC(2026, 5, 21, 12))
-    expect(Math.hypot(...june)).toBeCloseTo(1, 12)
-    expect(Math.asin(-june[2]) * 180 / Math.PI).toBeCloseTo(23.44, 0)
-    expect(Math.atan2(-june[1], -june[0]) * 180 / Math.PI).toBeCloseTo(0, -1)
-    // The March equinox: over the equator.
-    const march = subsolarDirection(Date.UTC(2026, 2, 20, 15))
-    expect(Math.abs(march[2])).toBeLessThan(0.01)
-  })
-
   it('blends the two months a date falls between', () => {
     const mid = monthBlendOf(Date.UTC(2026, 2, 16, 12))
     expect(mid.a).toBe(3)
@@ -102,5 +90,32 @@ describe('cesiumGuestView', () => {
     const early = monthBlendOf(Date.UTC(2026, 0, 1))
     expect([early.a, early.b]).toEqual([12, 1])
     expect(early.w).toBeGreaterThan(0.4)
+  })
+
+  describe('localNoonMs', () => {
+    // Sarnen, where index.ifc is placed: about 8.25 degrees east.
+    const SARNEN = 8.25 * (Math.PI / 180)
+
+    it('gives noon of the same local day late at night', () => {
+      // 23:27 local in Sarnen.
+      const noon = localNoonMs(Date.UTC(2026, 11, 7, 22, 27), SARNEN)
+      // 12:00 local, 8.25 degrees east: 11:27 UTC.
+      expect(new Date(noon).toISOString()).toBe('2026-12-07T11:27:00.000Z')
+    })
+
+    it('keeps the local date across UTC midnight, east and west', () => {
+      // 00:30 local on the 8th, east of Greenwich, is still the 7th in UTC.
+      const early = Date.UTC(2026, 11, 7, 23, 58)
+      expect(new Date(localNoonMs(early, SARNEN)).toISOString().slice(0, 10)).toBe('2026-12-08')
+      // 20:00 local on the 7th in New York is the 8th in UTC.
+      const nyc = -74 * (Math.PI / 180)
+      expect(new Date(localNoonMs(Date.UTC(2026, 11, 8, 1), nyc)).toISOString().slice(0, 10)).toBe('2026-12-07')
+    })
+
+    it('is the same all local day long, so a still view settles', () => {
+      const a = localNoonMs(Date.UTC(2026, 11, 7, 8), SARNEN)
+      const b = localNoonMs(Date.UTC(2026, 11, 7, 20), SARNEN)
+      expect(a).toBe(b)
+    })
   })
 })

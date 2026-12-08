@@ -1,6 +1,8 @@
 # Model edit — the create-300 substrate (Track `create-t300`)
 
-**Status:** L0 landed (#1915). L1 landing (#1916). L2–L3 planned.
+**Status:** L0 landed (#1915). L1 landed (#1916). GlobalId in the cached
+tree landed (#2347). L2 in flight (#1917): the batched apply backend, §6c.
+L3 planned.
 **Epics:** `create-300` (#1914), `create-310` (#1919), `create-320` (#1920).
 **Related:** #1913 (evict + rematerialize; the memory half builds on L0), #1710
 (S5 scoped application: the selection→ref wiring is shared),
@@ -58,7 +60,7 @@ Each layer is one story of #1914, in dependency order.
 |---|---|---|
 | **L0** | #1915 | Mutation-safe batches. Consumers tolerate deleted and reused instance ids; side tables can grow; `addGeometry` works after load. No UI. §6. |
 | **L1** | #1916 | The op log and undo/redo. Pure data, `{id, kind, targets, payload, layer}`, kinds `create` / `delete` / `transform` / `duplicate` / `setProperty` / `setGeometry`. Invertible ops; undo is a cursor over the log. The applier and resolver are pure, modelled on `src/viewer/display/overrideStack.js`. An `EditSlice` holds the log, cursor and `dirty`. §6b. |
-| **L2** | #1917 | Apply backends. Delete → `deleteInstance`, transform → `setMatrixAt` (plus BVH and bounds refit), duplicate → `addInstance`, create primitive → `addGeometry` + `addInstance`, swap shape → `setGeometryIdAt`. Batched first, then the scene graph. Minimal UI behind the flag. |
+| **L2** | #1917 | Apply backends (§6c). Delete → `deleteInstance`, transform → `setMatrixAt` (plus BVH and bounds refit), duplicate → `addInstance`, create primitive → `addGeometry` + `addInstance`, swap shape → `setGeometryIdAt`. Batched first, then the scene graph. Minimal UI behind the flag. |
 | **L3** | #1918 | Persistence. The `document`-layer ops as a JSONL sidecar, replayed over the source on both cache-miss and cache-hit loads. The edited-model cache-key rule (§7). |
 
 
@@ -142,45 +144,46 @@ and a list lets an op carry that set later without a schema change. L1 gives
 the list no meaning beyond "apply to each, or refuse them all if one does
 not resolve" (§6b).
 
-### 5.1 GlobalId on a cache-hit load: missing today
+### 5.1 GlobalId on a cache-hit load: carried since schema 0.27.0 (#2347)
 
-Checked against `public/index.ifc` (Conway parse in Jest, then the GLB writer's
-own capture, `engine/glbEngineCapture.js#captureEngineExtensions`):
+A cache-hit load reads its spatial tree from `BLDRS_spatial_tree`, not from
+Conway. Until artifact schema 0.27.0 that tree dropped `GlobalId`, so on a
+cache hit, which is the default reload path, every source `g` ref was
+unresolved. Measured then against `public/index.ifc` (Conway parse in Jest,
+then the GLB writer's own capture,
+`engine/glbEngineCapture.js#captureEngineExtensions`): 11 of 11 nodes carried
+a GlobalId on a fresh parse and 0 of 11 on a cache hit.
 
-| | fresh parse | cache hit |
-|---|---|---|
-| spatial-tree nodes | 11 | 11 |
-| nodes carrying `GlobalId` | 11 | **0** |
-| `SearchIndex.eltsByGlobalId` keys | 22 (11 GlobalIds and their lower-cased aliases) | **0** |
-| `getExpressIdByGlobalId('3hm2qpxcLC2QR6PjoCX$Ma')` | `'771'` | **`undefined`** |
-
-- **Why.** `CadView.jsx#installModelTree` builds the search index from the
-  spatial tree (`initSearch`). On a fresh parse that tree is Conway's `'names'`
-  mode, which carries Name, LongName and GlobalId. On a cache hit it is
-  `BLDRS_spatial_tree`, and `engine/bldrsSpatialTree.js#serializeNode` keeps
-  `expressID`, `type`, `Name`, `LongName`, the STEP fields and `children`,
-  but not `GlobalId`. `export/glbPortable.js#nodeNameOf` already notes this.
-- **The GlobalId is still in the artifact,** in `BLDRS_element_properties`:
-  #771's decodes from the container. But that payload is keyed by expressID
-  and inflated lazily, one block at a time. Going from GlobalId to expressID
-  would mean inflating every block, which is what its design avoids.
-- **Consequence.** On a cache hit, which is the default reload path, every
-  source `g` ref is unresolved. L1's resolver reports it rather than failing
-  silently (`editApply.test.js` pins this: the test flips when the artifact
-  carries GlobalId). The index answers **unknown** there, not absent (§6b):
-  it cannot see the source, so a miss proves nothing, and a `create` under a
-  source element's GlobalId is refused rather than allowed to overwrite it. Assist's `tools/refs.js` resolves `g` refs through
-  `SearchIndex` too, and has the same gap today.
-- **Proposed fix, for L2 (not done here, because it changes the artifact
-  payload).** Keep `GlobalId` in `serializeNode`. The live tree already has
-  it, so this is one field per node. It costs at least 16 bytes per node
-  compressed, since a GlobalId is 128 random bits and doesn't gzip: about
-  16 KB per 1,000 nodes. The field is additive, so readers that ignore it are
-  unaffected. Artifacts written before it lack it, and L2 needs one of two
-  answers for them:
-  - a cache-key bump, so they are rewritten; or
-  - a one-time reverse map built by inflating the element-properties blocks.
-  That choice is the owner's.
+- **The fix (owner's decision, 2026-11-24).**
+  `engine/bldrsSpatialTree.js#serializeNode` keeps each node's GlobalId as
+  `{value}`, and `BLDRS_GLB_SCHEMA_VERSION` went to 0.27.0
+  (`loader/glbCacheKey.js`), so an artifact without the field is no longer a
+  hit. The alternative, a reverse map inflated from every
+  `BLDRS_element_properties` block on the first edit, was turned down: that
+  payload is keyed by expressID and inflated lazily one block at a time, and
+  the map would undo that.
+- **Why a bump for an additive field.** `ifcGlobalIdIndex` proves a miss
+  absent only when every node of the tree carries a GlobalId (§6b). With the
+  bump, that holds for every cached artifact, so a `create` under a fresh
+  ref is allowed on a cache hit as on a fresh parse. Without it, an old
+  artifact would answer unknown for as long as it lived. It is recorded as
+  an exception to reading old artifacts in place in
+  [glb-export-premium.md](glb-export-premium.md) §1.1a.
+- **Cost.** Every cached artifact misses once and re-parses. In the
+  artifact, the field measured 21.1 bytes per node gzipped on
+  `public/index.ifc` (11 nodes) and 19.5 on `Momentum.ifc` (69 nodes): a
+  GlobalId is 128 random bits and doesn't compress. That is about 20 KB per
+  1,000 tree nodes.
+- **What still answers unknown.** A tree in which some node lacks a valid
+  GlobalId: a GLB an older build wrote and that is opened as a file (no
+  cache key, so no schema check), or a source whose exporter wrote a
+  malformed id. The index cannot see every source element there, so a miss
+  proves nothing, and a `create` under a source element's GlobalId is
+  refused rather than allowed to overwrite it.
+- **STEP.** STEP has no GUID and its tree gains nothing. A STEP edit ref is
+  the occurrence path the tree already carries (§5.2).
+- **Assist.** `SearchIndex` is built from the same tree, so the assistant's
+  `g` refs (`tools/refs.js`) resolve on a cache hit too.
 
 Two more things about `SearchIndex` as a resolver:
 
@@ -488,7 +491,7 @@ Left to L2:
 
 Numbered 6b so §7–§9, which other docs cite, keep their numbers. All of it is
 pure data and pure functions, with no THREE and no model. It ships
-unconditionally and nothing calls it until L2. Tests run against the fake
+unconditionally and nothing calls it until L2's UI. Tests run against the fake
 backend in `editBackend.fixture.js`.
 
 | File | Holds |
@@ -621,6 +624,8 @@ into targets through a resolver. L2 implements both.
   After `create`, `duplicate` and `restore` return, the resolver must resolve
   the ref they were given. `restore` takes the ref, not a target, because a
   deleted element may no longer resolve.
+  - An optional `unsupported(op, targets)` lets a backend refuse an op it
+    cannot perform, before anything runs (§6c).
 - **The resolver** is `makeEditRefResolver({g, o, n})`, one lookup per ref
   kind the model can answer. It gives one of three answers per ref
   (`editApply.js#RefStatus`):
@@ -800,23 +805,192 @@ were captured against.
 
 ### Left to L2 and L3
 
-- **L2 (#1917).**
-  - Implement `EditBackend` over `batchedEdit.js`: `delete` →
-    `deleteBatchedInstance`, `restore` / `duplicate` → `addBatchedInstance`
-    with minted ids (§6.2), `transform` / `setMatrix` →
-    `setBatchedInstanceMatrix`, `setGeometry` → `setBatchedInstanceGeometry`.
-  - Add the resolver's expressID → instances leg and the created-ref
-    registry.
-  - Make GlobalId resolvable on a cache hit (§5.1).
-  - Install the context per model.
-  - Ship the first UI behind `?feature=edit`. The flag exists, default off,
-    and gates nothing in L1.
+- **L2 (#1917).** The batched backend and its resolver are §6c, which also
+  lists the slices still to come: the UI behind `?feature=edit` (the flag
+  exists, default off, and gates nothing yet), tree and Properties, STEP.
 - **L3 (#1918).**
   - Serialize `appliedOps`.
   - Bind any log holding a non-portable ref to its source's content key
     (§5.2).
   - Validate untrusted logs with `validateEditOp` plus resolution, and report
     what did not apply.
+
+
+## 6c. L2: the batched apply backend (#1917)
+
+L2 lands in slices. This section covers the first: the `EditBackend` and
+resolver for a batched IFC model, with no UI. The table at the end says what
+each later slice adds.
+
+| File | Layer | Holds |
+|---|---|---|
+| `src/model/batchedEditBackend.js` | model | `makeBatchedEditBackend(model)`: the `EditBackend` over `batchedEdit.js`, the registry of created elements, `unsupported`, `onElementChange` |
+| `src/model/extrusionGeometry.js` | model | The Tier 1 generator's mesh (§8): a closed profile swept along +Z |
+| `src/model/batchedEdit.js` | model | Adds `mintElementId` and `reserveElementIds` to L0's mint |
+| `src/session/edit/batchedEditContext.js` | session | `makeBatchedEditContext(model, {spatialTree})`: the `{backend, resolver}` pair EditSlice drives |
+
+The split follows the layers (design/tracks/open-t200/layering.md): the
+backend touches only the batch, so it is model code, and the model layer may
+not import the op log. The resolver needs `ifcGlobalIdIndex` and `RefStatus`,
+so it is session code.
+
+### An element is a parent id
+
+The backend acts on **elements**. An element is every live instance whose
+`instanceParents` row holds one id. For a source IFC element the id is its
+expressID. For an element the log made it is an id minted for this load.
+That id is the `target` the resolver returns. It is per-load and never
+reaches an op.
+
+- An IFC product with several representation items has several instances.
+  Every method reaches all of them: the fixture's element 100 has two.
+- The index from element id to instances is built at the first use, then
+  kept in step by an `onBatchEdit` listener. An edit made by anything else
+  that goes through `batchedEdit.js` (#1913's eviction) is seen too.
+- **Minted element ids** (`batchedEdit#mintElementId`) start above every
+  row's parent, like L0's other mints. They also start above
+  `firstFreeElementId`, which the session sets to one past the spatial
+  tree's largest expressID. The rows show only elements that have geometry;
+  a storey still owns its id in the tree and the selection. An element
+  outside both (a property set, an opening) can share an id with a created
+  element. Nothing keys the scene by those, but a Properties read by
+  expressID must ask the backend first (the UI slice).
+
+### What each method does
+
+| Method | Batch calls | Notes |
+|---|---|---|
+| `delete` | `deleteBatchedInstance` per instance | The element is then *deleted*, which the resolver answers as proven absent |
+| `capture` | reads | Per instance: its batch, batch geometry id, matrix and whole row. Colours come from `instanceColors`, the table the highlight restores from, so a delete made while the element is selected does not bake the highlight in |
+| `restore` | `addBatchedInstance` per instance | The row as it was, occurrence id included. The batch id is whatever three gives |
+| `duplicate` | `addBatchedInstance` per instance | A minted element id, a minted occurrence id per instance, the source's shape and source geometry id (so export writes the shape once), `payload.matrix` pre-multiplied |
+| `transform` | `setBatchedInstanceMatrix` per instance | The delta is pre-multiplied: it acts in the batch frame, after the placement |
+| `getMatrix` / `setMatrix` | reads / `setBatchedInstanceMatrix` | An element's placement is `[occurrenceId, matrix]` pairs, not one matrix. L1 passes it back without looking inside. Keyed by occurrence id because a delete and its undo change the batch ids but keep the row |
+| `create` | `addBatchedGeometry`, `addBatchedInstance` | Below |
+| `getProperty` / `setProperty` | none | Created elements only (below) |
+| `getGeometry` / `setGeometry` | none | Not supported yet; `unsupported` refuses the op |
+
+**A redo gets the same element id.** `create` and `duplicate` reuse the id
+the ref had before an undo deleted it, so a selection or panel that named
+the element this load names it again.
+
+**Carry-overs from L0 (§6.4) that needed no new code.** A transform goes
+through `setBatchedInstanceMatrix`, which bumps the batch revision, so
+residency re-measures the moved instance, the pick tree walks it and three
+recomputes the whole-batch bounds. L0's suite already pins each of those.
+
+### `create`: the extrusion payload
+
+The first generator is Tier 1 of [create-engine.md](create-engine.md):
+
+```
+{generator: 'extrusion',
+ profile: {type: 'rectangle', xDim, yDim} | {type: 'circle', radius} | {type: 'polygon', points: [[x, y], …]},
+ depth,
+ matrix?, color?: [r, g, b, a], name?, ifcClass?}
+```
+
+- **The frame is `IfcExtrudedAreaSolid`'s.** The profile lies in the local
+  XY plane, a rectangle centred on the origin, and is swept `depth` along
+  local +Z. `matrix` places that solid in the batch frame. A caller in a
+  Y-up scene rotates it there; the generator does not guess.
+- **The schema is exact.** `batchedEditBackend.js#createPayloadError` refuses
+  any key it does not list, a polygon past 1,024 points, and anything that
+  cannot be built. This is the exact schema §6b asked each generator to
+  bring; L1's per-load key scan still runs first.
+- **The mesh is derived.** It is built from the payload on every replay and
+  is never stored. It is flat-shaded, with `position` and `normal`, the
+  attribute set every batch build path uses.
+- **Which batch.** Alpha below 1 goes to the transparent batch, otherwise the
+  opaque one. A model without the batch the colour needs refuses the op.
+- **A redo reuses the shape.** three cannot give a geometry's space back, so
+  the backend keeps the shape a ref built and adds it again only if the
+  payload's profile, depth or opacity changed.
+- **Properties.** A created element starts with `{Name, Type}`: `name` and
+  `ifcClass`, the class defaulting to `IfcBuildingElementProxy`. The backend
+  holds them, and they are the whole truth for that element.
+
+### `unsupported`: a refusal instead of a throw
+
+L1's contract is that a throw from the backend means the scene's state is
+unknown, and the log fail-stops (§6b). A backend that simply cannot do
+something must not reach that state. So `EditBackend` gained one optional
+method:
+
+- `unsupported(op, targets)` returns why the backend cannot perform the op,
+  or null.
+- `applyEditOp` asks after the refs resolve and before the first call, the
+  undo capture included. A non-null answer is a refusal that changes
+  nothing: `{ok: false, reason}`.
+- It is not asked on undo. What was applied can be reverted.
+- If it throws, that is a broken backend and fail-stops like any other
+  throw.
+
+What the batched backend refuses today:
+
+| Op | Refused when |
+|---|---|
+| `create` | the payload fails `createPayloadError`, or the model has no batch for the colour's opacity |
+| `setProperty` | any target is a source element. Its properties live in the engine, which the backend cannot read synchronously, so it could not record what an undo puts back |
+| `setGeometry` | always |
+
+### The resolver
+
+`makeBatchedEditContext` answers `g` refs in this order:
+
+1. **A ref whose created element is live** resolves to it, through the
+   backend's registry.
+2. **Otherwise the source is asked**: `ifcGlobalIdIndex` over the spatial
+   tree (§5.1). A ref the tree does not hold, which the log created and has
+   since deleted, is proven absent. That is what lets the redo of an undone
+   create proceed. The source is asked first because a `create` may take the
+   ref of a deleted source element: with both ops undone the registry still
+   holds the ref for the create's redo, and the source element is the live
+   one.
+3. **A source element** is then looked up by expressID in the backend:
+
+   | The element | Answer |
+   |---|---|
+   | has live instances | live; the expressID is the target |
+   | was deleted by this log | absent |
+   | is in the tree with nothing in the scene (a storey, a site, an element whose geometry failed) | **unknown** |
+
+   The third row is deliberate. The element exists, so it is not absent and
+   a `create` must not take its GlobalId. It has nothing an op here could
+   act on, so it is not live.
+
+`o` and `n` refs have no lookup, so they answer unknown and every op naming
+one is refused before the backend is called.
+
+**Still open from §6b:** the index covers the spatial tree only. An IfcRoot
+outside it (an opening, a type) is not seen, so a hand-written `create`
+under its GlobalId would be allowed. The in-process editor always mints, so
+this is L3's untrusted-log check (#1918).
+
+### Open decision for L3: the frame of a persisted matrix
+
+Every matrix in an op (`transform`, `duplicate`, a `create`'s placement) is
+in the batch's own frame, the one its instance matrices are in. That frame
+is the authored one moved by the engine's coordination and Share's recentre
+(`appliedCoordination`, `coordinationOffset`; `glbCacheKey.js`, 0.21.0). It
+is the same for the same source bytes and the same build, which is all an
+in-memory log needs.
+
+A persisted log outlives a build. If either offset ever changes for a
+source, a stored matrix would place its element somewhere else. L3 (#1918)
+has to choose before it writes one: store matrices in the authored frame and
+convert at the backend, or bind the log to the frame it was recorded in. The
+backend keeps the frame in one place so either is a small change. This is
+the owner's decision; it is not made here.
+
+### What is left of L2
+
+| Slice | Adds |
+|---|---|
+| UI | Install the context per loaded model behind `?feature=edit`; Delete, duplicate, undo, redo and an "Add box" action; re-issue the selection after a delete; add a created element to the isolator's product list; the desktop and mobile E2E the story asks for |
+| Tree and Properties | A deleted element leaves the NavTree; created elements appear under a "Created" node with their `{Name, Type}` |
+| STEP | The `o` lookup and an occurrence-keyed element: a STEP part's rows share a parent across occurrences, so its element is the occurrence path (§5.2, §9). Named here per the IFC-and-STEP rule; nothing reaches the backend for a STEP model until then |
+| Later | Scene-graph models (`n` refs); `setGeometry`; source-element properties; moving an instance between batches when an op crosses alpha 1; one notification for a bulk op; the reveal-hidden ghost overlay (§6.4) |
 
 
 ## 7. Constraints

@@ -74,6 +74,13 @@ describe('load report parsing', () => {
       expect(parsed.total?.heapEndMb).toBeCloseTo(120, 3)
     })
 
+    it('reads the heap from Share\'s JS Heap line, which took it off Total (#2550)', () => {
+      const parsed = parseReportLines(['Parsing: 1.500s', 'Total: 2.000s', 'JS Heap: 74.132 → 277.202 MiB'])
+      expect(parsed.total?.seconds).toBeCloseTo(2, 3)
+      expect(parsed.total?.heapStartMb).toBeCloseTo(74.132, 3)
+      expect(parsed.total?.heapEndMb).toBeCloseTo(277.202, 3)
+    })
+
     it('leaves preview null when the report carries no Preview line', () => {
       // Today's state for every browser load, and the reason the field is
       // nullable rather than absent: a run must record "not reported"

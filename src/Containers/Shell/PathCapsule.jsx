@@ -335,6 +335,7 @@ function FormatChip() {
   const routeResult = useStore((state) => state.modelPath)
   const model = useStore(selectReadModel)
   const loadReportLines = useStore((state) => state.loadReportLines)
+  const loadReportHeap = useStore((state) => state.loadReportHeap)
   const currentLoadLine = useStore((state) => state.currentLoadLine)
   const [isReportOpen, setIsReportOpen] = useState(false)
   // State, not a ref: BarDropdown is drawn once the chip exists.
@@ -369,7 +370,7 @@ function FormatChip() {
         sx={{width: LOAD_REPORT_WIDTH, maxHeight: `calc(100dvh - ${LOAD_REPORT_VIEWPORT_MARGIN}px)`}}
         data-testid='TopBar2-LoadReport'
       >
-        <LoadReportCard lines={loadReportLines}/>
+        <LoadReportCard lines={loadReportLines} heap={loadReportHeap}/>
       </BarDropdown>
     </>
   )

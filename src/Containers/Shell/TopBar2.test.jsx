@@ -50,6 +50,24 @@ async function armClickAway() {
 }
 
 
+/**
+ * A viewer with an Earth under the model (ShareViewer#earthState), shown.
+ *
+ * @param {object} [base] the rest of the viewer
+ * @return {object}
+ */
+function earthViewer(base = {}) {
+  const state = {available: true, shown: true, credits: [{text: '© OpenStreetMap contributors'}]}
+  return {...base, earthState: () => state, onEarthChange: () => unsubscribeNothing, setEarthShown: jest.fn()}
+}
+
+
+/** The fake viewer's unsubscribe: its state never changes. */
+function unsubscribeNothing() {
+  // Nothing was subscribed.
+}
+
+
 describe('TopBar2', () => {
   let initial
   let auth
@@ -472,6 +490,31 @@ describe('TopBar2', () => {
       useStore.setState({isNotesEnabled: false, isLoginEnabled: false, isAppsEnabled: false})
       renderBar()
       expect(screen.queryByRole('button', {name: 'More'})).toBeNull()
+    })
+  })
+
+  // view-310 (#2528): Codex found the new shell drew no Layers button.
+  describe('Layers', () => {
+    it('is absent while the model has no Earth', () => {
+      renderBar()
+      expect(screen.queryByTestId('control-button-layers')).toBeNull()
+      expect(screen.queryByTestId('TopBar2-LayersCapsule')).toBeNull()
+    })
+
+    it('is a capsule after the path on a desktop', () => {
+      act(() => useStore.setState({viewer: earthViewer()}))
+      renderBar()
+      const capsule = screen.getByTestId('TopBar2-LayersCapsule')
+      expect(within(screen.getByTestId('TopBar2-PathGroup')).getByTestId('TopBar2-LayersCapsule')).toBe(capsule)
+      expect(within(capsule).getByTestId('control-button-layers')).toBeInTheDocument()
+    })
+
+    it('is in the actions on a phone', () => {
+      mockIsMobile.mockReturnValue(true)
+      act(() => useStore.setState({viewer: earthViewer()}))
+      renderBar()
+      expect(within(screen.getByTestId('TopBar2-Actions')).getByTestId('control-button-layers')).toBeInTheDocument()
+      expect(screen.queryByTestId('TopBar2-LayersCapsule')).toBeNull()
     })
   })
 })
