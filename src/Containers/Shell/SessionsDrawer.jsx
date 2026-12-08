@@ -42,10 +42,12 @@ import {
   disarmAssistSessionJoin,
   listSavedAssistChats,
   moveAssistSession,
+  startEmptyAssistSession,
   startNewAssistSession,
   switchAssistSession,
 } from '../../Components/Bot/assistForward'
-import {assistScope} from '../../Components/Bot/assistSessionKey'
+import {assistEmptySessionList} from '../../Components/Bot/assistEmptySessions'
+import {assistScope, isEmptyAssistSessionKey} from '../../Components/Bot/assistSessionKey'
 import {assistSessionList, noteAssistSessionModelPath} from '../../Components/Bot/assistSessions'
 import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
@@ -58,6 +60,7 @@ import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import {PANEL_COLUMN_SESSIONS} from '../../store/ShellSlice'
+import {isSpaModelNavOn} from '../../utils/spaModelNavMode'
 import useStore from '../../store/useStore'
 import {useRemoveWorkspaceEntries} from '../ProjectsDrawer'
 import BarDropdown from './BarDropdown'
@@ -90,8 +93,10 @@ import {
  *
  * Sessions are what it lists (the owner, 2026-12-07: "sessions are primary,
  * can be grouped into projects, and models are indented/owned by a
- * session"). Its body starts with two rows, New (an empty chat on the model
- * on screen, in the group of the session it was started from) and Search;
+ * session"). Its body starts with two rows, New (a session with no model,
+ * in the group of the session it was started from, shown as the empty view
+ * with the landing page's prompt box: EmptySession.jsx, Follow-up Z, #2551)
+ * and Search;
  * then the projects and Recents, each listing sessions
  * (Components/Workspace/groupByProject.js#groupSessionsByProject says where
  * each sits). A session is a saved chat (assistSessions.js) holding one or
@@ -115,10 +120,13 @@ import {
  * - A workspace model no listed session holds (opened with no chat, or its
  *   chats deleted) is listed where the workspace keeps it, as a session of
  *   one model named after it, so every model stays reachable.
- * - A row's menu (Follow-up W): Move to project >, a sub-menu of every
+ * - A row's menu (Follow-up W): on a model's row, New session first (a
+ *   session that starts with that model, Follow-up Z); Move to project >, a sub-menu of every
  *   project (its own checked), Remove from <its project> and New project
  *   (made, and the row moved into it); then Archive (Unarchive) and Delete.
- *   A project's menu: Show > Archived and Delete project; Recents': Show >
+ *   A session with no model has no Archive: it has no record to keep it.
+ *   A project's menu: New session (a session with no model, listed there),
+ *   Show > Archived and Delete project; Recents': Show >
  *   Archived. An archived row is listed only where its group shows them, or
  *   by a search, marked "Archived" (groupByProject.js has the rule). There
  *   is no New project row: a project is made from a session's menu.
@@ -203,6 +211,19 @@ export default function SessionsDrawer() {
       {drawer}
     </Box>
   )
+}
+
+
+/** A session with no model and nothing said, and the menus' item that starts one. */
+const NEW_SESSION_LABEL = 'New session'
+
+
+/**
+ * @param {object} row a drawer row: a model row, or a session
+ * @return {string|undefined} its model's in-app path (a session's first), if any
+ */
+function rowModelPath(row) {
+  return row.kind === 'model' ? row.model.path : row.models[0]?.path
 }
 
 
@@ -323,7 +344,8 @@ function OpenSessionsDrawer() {
     expandedProjectIds,
     // The mocks' Recents: what was opened last is what is looked for.
     recentsOrder: RECENTS_NEWEST_FIRST,
-    sessionLabelOf: (session) => session.summary ?? modelNameOf(session.models[0]),
+    // A session with no model and nothing said is "New session".
+    sessionLabelOf: (session) => session.summary ?? (session.models[0] ? modelNameOf(session.models[0]) : NEW_SESSION_LABEL),
     modelNameOf,
     workspaceLabelOf: workspaceModelLabel,
     isRecentsCollapsed,
@@ -356,6 +378,9 @@ function OpenSessionsDrawer() {
   // join left armed would pull an unrelated model into the session.
   const openModel = (path) => {
     disarmAssistSessionJoin()
+    // The model behind a session with no model, picked, joins it too, though
+    // no route changes: the open is noted by navigateToModel
+    // (app/modelOpenSignal.js; Follow-up Z).
     actions.openModel(path)
     closeOnPhone()
   }
@@ -369,24 +394,100 @@ function OpenSessionsDrawer() {
     }
     return placed.recents.rows.some(isCurrent) ? '' : undefined
   })()
-  // New: an empty chat on the model on screen, opened with its input
-  // focused (the mocks' "the chat open with the caret in its input"); the
-  // chat that was open stays in the list. It lands in the group of the
-  // session it was started from: stored on it only when its model alone
-  // wouldn't place it there (groupByProject.js), so it follows its model's
-  // filing otherwise, as every session with nothing stored does.
-  const newSession = () => {
+  // New (Follow-up Z, #2551; the owner, 2026-12-08): a session with no
+  // model, shown as the empty view over the canvas (EmptySession.jsx: the
+  // landing page's prompt box and its ways to open a model), not a chat on
+  // the model on screen. The first model opened joins it
+  // (assistForward.js). It lands in the group of the session it was started
+  // from; with no model to be placed by, that place is held on it. The chat
+  // isn't opened: the empty view's prompt box is where to type, and on a
+  // phone nothing takes focus, so no keyboard comes up on its own. One
+  // already open is closed, since it would cover the view (a sheet on a
+  // phone); it opens again when a held message is sent (EmptySession.jsx).
+  // A start with a model (`modelRoute`) shows no empty view, and its caller
+  // opens the chat.
+  const startEmpty = (projectId, {modelRoute = null} = {}) => {
+    disarmAssistSessionJoin()
+    if (!startEmptyAssistSession({scope: saved.scope, projectId, modelRoute})) {
+      return false
+    }
+    if (modelRoute === null) {
+      useStore.getState().setIsBotVisible(false)
+    }
+    hostedSettingsView.set(false)
+    closeOnPhone()
+    return true
+  }
+  // With in-app model navigation off (the `disableSpaModelNav` rollback or
+  // its per-session kill switch, utils/spaModelNavMode.js), every open is a
+  // page load, and a session with no model lives only in this page's memory
+  // (assistEmptySessions.js): typed into, then given a model, it would be
+  // gone with the page, the typed text with it, and nothing would say so.
+  // So there no session with no model is ever started: New, and a project's
+  // New session, are what New was before Follow-up Z, a new chat on the
+  // model on screen, and a model row's New session is offered only for the
+  // model on screen, which needs no open.
+  const isInAppNav = isSpaModelNavOn()
+  // The pre-Follow-up Z New: an empty chat on the model on screen, opened
+  // with its input focused, listed in `place` ('' for Recents; undefined
+  // for wherever its model puts it). Stored on it only when its model alone
+  // wouldn't place it there (groupByProject.js).
+  const startOnScreen = (place) => {
     disarmAssistSessionJoin()
     const naturalPlace = workspaceProjects.find((project) =>
       project.models.some((m) => m.path === currentModelPath))?.id ?? ''
-    const placement = currentPlace === undefined || currentPlace === naturalPlace ?
-      {} : {projectId: currentPlace === '' ? null : currentPlace}
+    const placement = place === undefined || place === naturalPlace ?
+      {} : {projectId: place === '' ? null : place}
     if (!startNewAssistSession({modelRoute: saved.modelRoute, scope: saved.scope, ...placement})) {
-      return
+      return false
     }
     hostedSettingsView.set(false)
     closeOnPhone()
     openChat({focus: true})
+    return true
+  }
+  const newSession = () => {
+    if (!isInAppNav) {
+      startOnScreen(currentPlace)
+      return
+    }
+    startEmpty(currentPlace === undefined || currentPlace === '' ? null : currentPlace)
+  }
+  // A project's New session (Follow-up Z): a session with no model, listed
+  // in that project, which is expanded so its row shows.
+  const newSessionIn = (project) => {
+    const isStarted = isInAppNav ? startEmpty(project.id) : startOnScreen(project.id)
+    if (isStarted && !expandedProjectIds.includes(project.id)) {
+      toggleWorkspaceProjectExpanded(project.id)
+    }
+  }
+  // A model row's New session (Follow-up Z): a session that starts with
+  // that model, listed where the row is (its project, or Recents). The
+  // model on screen joins at once; another one is opened in the app, through
+  // the in-app model switch, and joins when it is ready.
+  const newSessionWith = (row, place) => {
+    const path = rowModelPath(row)
+    if (!path) {
+      return
+    }
+    // The model on screen by its route, as the other rows tell it; its key
+    // is then the one the session is attached under.
+    const isOnScreen = path === currentModelPath && saved.modelRoute !== null
+    if (!isInAppNav) {
+      // Offered only on the model on screen here (see `isInAppNav`).
+      if (isOnScreen) {
+        startOnScreen(place)
+      }
+      return
+    }
+    const modelRoute = isOnScreen ? saved.modelRoute : keyOfPath(path)
+    if (!modelRoute || !startEmpty(place === '' ? null : place, {modelRoute})) {
+      return
+    }
+    if (!isOnScreen) {
+      actions.openModel(path)
+    }
+    openChat({focus: !isMobile})
   }
   // A session: shown in the bld chat, which opens. When none of its models
   // is on screen, the one it last showed (else its first) opens in the app,
@@ -410,6 +511,11 @@ function OpenSessionsDrawer() {
     }
     hostedSettingsView.set(false)
     closeOnPhone()
+    if (isEmptyAssistSessionKey(session.key)) {
+      // A session with no model shows the empty view, which the chat covers.
+      useStore.getState().setIsBotVisible(false)
+      return
+    }
     openChat({focus: !isMobile})
   }
   // One of the open session's models: shown, and the chat stays this
@@ -434,7 +540,8 @@ function OpenSessionsDrawer() {
   // whatever had it as it opened, and the row is gone with the drawer by
   // then. On a desktop the drawer stays and the row gets it back.
   const addModel = () => {
-    if (!armAssistSessionJoin()) {
+    // Under a session with no model, any model opened joins it: no arming.
+    if (!saved.isEmptyCurrent && !armAssistSessionJoin()) {
       return
     }
     disarmWorkspaceCapture()
@@ -488,8 +595,9 @@ function OpenSessionsDrawer() {
     deleteAssistSession(row.session.key)
     // A session with no messages looks like its model: deleting only the
     // chat would bring the same row back (the open one restarts empty), so
-    // its models go from the workspace too, as a model row's would.
-    if (row.session.summary === null) {
+    // its models go from the workspace too, as a model row's would. (A
+    // session with no model has none to remove.)
+    if (row.session.summary === null && row.models.length > 0) {
       removeModels(row.models.map((model) => model.path).filter(Boolean))
     }
   }
@@ -568,7 +676,30 @@ function OpenSessionsDrawer() {
   // is in one, and New project, which moves it into the project it makes.
   const rowMenuItems = (row, place) => (onClose) => {
     const current = workspaceProjects.find((project) => project.id === place)
+    const isEmptySession = row.kind === 'session' && isEmptyAssistSessionKey(row.session.key)
+    // A model's own row, or a session of one model with nothing said in it:
+    // the model on screen's never-stored session in its row's place, or the
+    // stored empty chat a Delete leaves it with. Either is that model's row
+    // to the user until something is said.
+    const isModelRow = row.kind === 'model' || row.session.isUnsaved === true ||
+      (!isEmptySession && row.session.summary === null && row.session.models?.length === 1)
+    // Under the rollback, only the model on screen's (see `isInAppNav`).
+    const isNewSessionOffered = isInAppNav || (rowModelPath(row) === currentModelPath && saved.modelRoute !== null)
     return [
+      ...(isModelRow && isAssistOn && isNewSessionOffered ? [
+        <MenuItem
+          key='newSession'
+          onClick={() => {
+            onClose()
+            newSessionWith(row, place)
+          }}
+          disabled={!saved.scope || saved.isUndoPending}
+          sx={menuItemSx}
+          data-testid='SessionsDrawer-SessionMenu-NewSession'
+        >
+          <ListItemText>{NEW_SESSION_LABEL}</ListItemText>
+        </MenuItem>,
+      ] : []),
       <SubmenuItem
         key='move'
         label='Move to project'
@@ -617,17 +748,21 @@ function OpenSessionsDrawer() {
         ]}
       />,
       <Divider key='divider'/>,
-      <MenuItem
-        key='archive'
-        onClick={() => {
-          onClose()
-          archiveRow(row, !row.isArchived)
-        }}
-        sx={menuItemSx}
-        data-testid='SessionsDrawer-SessionMenu-Archive'
-      >
-        <ListItemText>{row.isArchived ? 'Unarchive' : 'Archive'}</ListItemText>
-      </MenuItem>,
+      // A session with no model has no record to keep it archived in
+      // (assistEmptySessions.js): left with nothing held it is gone anyway.
+      ...(isEmptySession ? [] : [
+        <MenuItem
+          key='archive'
+          onClick={() => {
+            onClose()
+            archiveRow(row, !row.isArchived)
+          }}
+          sx={menuItemSx}
+          data-testid='SessionsDrawer-SessionMenu-Archive'
+        >
+          <ListItemText>{row.isArchived ? 'Unarchive' : 'Archive'}</ListItemText>
+        </MenuItem>,
+      ]),
       <MenuItem
         key='delete'
         onClick={() => {
@@ -685,7 +820,10 @@ function OpenSessionsDrawer() {
     const isOpenSession = row.kind === 'session' && row.session.key === saved.currentKey
     // A model's row is marked while its model is on screen with no chat
     // attached (the assistant still loading, or off).
-    const isCurrent = isOpenSession || (row.kind === 'model' && row.model.path === currentModelPath)
+    // Not while a session with no model is shown: the model behind it is
+    // not that session's (Follow-up Z).
+    const isCurrent = isOpenSession ||
+      (row.kind === 'model' && row.model.path === currentModelPath && !saved.isEmptyCurrent)
     const key = row.kind === 'session' ? row.session.key : `model-${row.model.id}`
     const count = row.models.length
     // A session's model list: open for the open session, closed for the
@@ -863,7 +1001,10 @@ function OpenSessionsDrawer() {
             aria-label='New session'
             icon={<AddIcon sx={{fontSize: metrics.actionIconSize, color: 'action.active'}}/>}
             onClick={newSession}
-            disabled={!saved.modelRoute || !saved.scope || saved.isUndoPending}
+            // No model needed: New starts a session with none (Follow-up Z),
+            // unless in-app navigation is off, where it is a chat on the
+            // model on screen (see `isInAppNav`).
+            disabled={!saved.scope || saved.isUndoPending || (!isInAppNav && !saved.modelRoute)}
             metrics={metrics}
             kind='action'
             data-testid='SessionsDrawer-New'
@@ -914,6 +1055,21 @@ function OpenSessionsDrawer() {
             // New project is gone from here (Follow-up W): a project is
             // made from a session's Move to project, which moves it in.
             menu={(onClose) => [
+              // New session first, as on a model's row (Follow-up Z).
+              ...(isAssistOn ? [
+                <MenuItem
+                  key='newSession'
+                  onClick={() => {
+                    onClose()
+                    newSessionIn(project)
+                  }}
+                  disabled={!saved.scope || saved.isUndoPending || (!isInAppNav && !saved.modelRoute)}
+                  sx={menuItemSx}
+                  data-testid='SessionsDrawer-ProjectMenu-NewSession'
+                >
+                  <ListItemText>{NEW_SESSION_LABEL}</ListItemText>
+                </MenuItem>,
+              ] : []),
               showArchivedItem(project.id, `SessionsDrawer-Project-${project.id}`, onClose),
               <MenuItem
                 key='delete'
@@ -1549,7 +1705,7 @@ function CheckMenuItem({role, isChecked, label, onClick, ...props}) {
  * @param {boolean} isAssistOn the assistant is on (`shell2` implies it)
  * @param {?string} currentModelPath the model on screen's route
  *   (useRecordOpenedModel#currentModelPathOf)
- * @return {object} `{sessions, currentKey, modelRoute, scope, isUndoPending}`
+ * @return {object} `{sessions, currentKey, modelRoute, scope, isUndoPending, isEmptyCurrent}`
  */
 function useSavedChats(isAssistOn, currentModelPath) {
   const {isAuthenticated, isLoading, user} = useAuth0()
@@ -1558,6 +1714,7 @@ function useSavedChats(isAssistOn, currentModelPath) {
   const modelRoute = modelPath ? modelIdentity(modelPath) : null
   const listVersion = useSyncExternalStore(assistSessionList.subscribe, assistSessionList.get)
   const current = useSyncExternalStore(assistCurrentSession.subscribe, assistCurrentSession.get)
+  const empties = useSyncExternalStore(assistEmptySessionList.subscribe, assistEmptySessionList.get)
   const messages = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().messages)
   const isUndoPending = useSyncExternalStore(assistChat.subscribe, () => assistChat.get().undoPending)
 
@@ -1580,7 +1737,10 @@ function useSavedChats(isAssistOn, currentModelPath) {
   // listVersion: re-read when the index changes, here or in another tab.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stored = useMemo(() => (scope ? listSavedAssistChats(scope) : []), [scope, listVersion])
-  const isCurrentHere = current.key !== null && current.scope === scope && current.modelRoute === modelRoute
+  // A session with no model is on screen over whatever model is behind it.
+  const isEmptyCurrent = isEmptyAssistSessionKey(current.key) && current.scope === scope
+  const isCurrentHere = current.key !== null && current.scope === scope &&
+    (current.modelRoute === modelRoute || isEmptyCurrent)
   const currentKey = isCurrentHere ? current.key : null
   const live = isCurrentHere ? sessionSummary(messages) : null
   // An empty chat (`summary` null: New's, or a model's opened with nothing
@@ -1590,7 +1750,7 @@ function useSavedChats(isAssistOn, currentModelPath) {
   const sessions = stored
     .filter((session) => session.summary !== null || session.archived === true || session.key === currentKey)
     .map((session) => (session.key === currentKey ? {...session, summary: live} : session))
-  if (currentKey !== null && !sessions.some((session) => session.key === currentKey)) {
+  if (currentKey !== null && !isEmptyCurrent && !sessions.some((session) => session.key === currentKey)) {
     // Not stored yet (a model's first chat before anything is in it). It
     // has never changed, so it has no time to be listed by: it takes its
     // model's row's place (groupByProject.js `isUnsaved`), rather than the
@@ -1601,7 +1761,32 @@ function useSavedChats(isAssistOn, currentModelPath) {
       models: [{modelRoute, path: currentModelPath}], lastModelRoute: modelRoute,
     })
   }
-  return {sessions, currentKey, modelRoute, scope, isUndoPending}
+  // Sessions with no model (Follow-up Z): the one on screen, and any left
+  // with a message held in it (assistEmptySessions.js), newest first, at
+  // the top of their group. No models; listed where they were started.
+  const emptyRows = empties.filter((entry) => entry.scope === scope).map((entry) => ({
+    key: entry.key,
+    models: [],
+    projectId: entry.projectId,
+    lastModelRoute: null,
+    isEmpty: true,
+    summary: entry.key === currentKey ? live :
+      (entry.heldPrompt === null ? null : sessionSummary([{kind: 'user', text: entry.heldPrompt}])),
+  }))
+  return {sessions: [...emptyRows, ...sessions], currentKey, modelRoute, scope, isUndoPending, isEmptyCurrent}
+}
+
+
+/**
+ * @param {string} path an in-app model path
+ * @return {?string} the key its model opens under (modelKeyOfPath), null for none
+ */
+function keyOfPath(path) {
+  try {
+    return modelKeyOfPath(path)
+  } catch {
+    return null
+  }
 }
 
 

@@ -89,8 +89,9 @@ const COVER_LIMIT_MS = 20000
 const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)'
 
 
-/** How much of the canvas shows through the veil. */
-const MODEL_STRENGTH = 0.26
+/** How much of the canvas shows through the veil (the empty session's too). */
+export const LANDING_MODEL_STRENGTH = 0.26
+const MODEL_STRENGTH = LANDING_MODEL_STRENGTH
 
 
 /** How strong the sheet grid is drawn. */
@@ -175,15 +176,12 @@ function LandingPage({stage}) {
   const isModelReady = useStore((state) => state.isModelReady)
   const isFirstMeshShown = useStore((state) => state.isFirstMeshShown)
   const hasAlert = useStore((state) => state.alert !== null)
-  const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
-  const setAlert = useStore((state) => state.setAlert)
-  const setIsDropQuotaDialogVisible = useStore((state) => state.setIsDropQuotaDialogVisible)
   const setLandingStage = useStore((state) => state.setLandingStage)
   const setIsSessionsDrawerOpen = useStore((state) => state.setIsSessionsDrawerOpen)
   const setIsBotVisible = useStore((state) => state.setIsBotVisible)
   const modelPath = useStore((state) => state.modelPath)
   const {isAuthenticated, isLoading: isAuthLoading, user} = useAuth0()
-  const [isDragActive, setIsDragActive] = useState(false)
+  const drop = useModelDrop()
   // The prompt box's move to the bld chip, measured as the page leaves.
   const [tween, setTween] = useState(null)
   const promptRef = useRef(null)
@@ -332,31 +330,6 @@ function LandingPage({stage}) {
 
   const onPrompt = (text) => setQueuedPrompt(text)
 
-  const onDrop = async (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    setIsDragActive(false)
-    // The quota wiring is ViewerContainer's dropzone's (OnboardingOverlay
-    // has the reasons). A refusal's dialog and alert are modals, which
-    // paint over this page, so the page stays for another try.
-    await handleFileDrop(
-      event, navigate, appPrefix, isOpfsAvailable, setAlert, noop, noop,
-      {record, onExceeded: () => setIsDropQuotaDialogVisible(true)},
-    )
-  }
-  const onDragOver = (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    handleDragOverOrEnter(event, setIsDragActive)
-  }
-  const onDragLeave = (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    handleDragLeave(event, setIsDragActive)
-  }
-
-  const shell = theme.palette.secondary
-  const gridLine = shell.workspaceEdge
   const fade = {
     'opacity': isGoing ? 0 : 1,
     'transform': isGoing ? 'translateY(-12px)' : 'none',
@@ -365,10 +338,7 @@ function LandingPage({stage}) {
   }
   return (
     <Box
-      onDragOver={onDragOver}
-      onDragEnter={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      {...drop.handlers}
       sx={{
         position: 'fixed',
         inset: 0,
@@ -388,22 +358,8 @@ function LandingPage({stage}) {
       <Box
         aria-hidden
         sx={{
+          ...veilSx(theme, isCovering ? 1 : 1 - MODEL_STRENGTH),
           'position': 'fixed',
-          'inset': 0,
-          'zIndex': -1,
-          'backgroundColor': alpha(theme.palette.background.default, isCovering ? 1 : 1 - MODEL_STRENGTH),
-          // The sheet grid, on its own layer so it can be fainter than the
-          // edge token it is drawn in.
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            inset: 0,
-            opacity: GRID_STRENGTH,
-            backgroundImage:
-              `linear-gradient(${gridLine} 1px, transparent 1px), ` +
-              `linear-gradient(90deg, ${gridLine} 1px, transparent 1px)`,
-            backgroundSize: `${GRID_PX}px ${GRID_PX}px`,
-          },
           'opacity': isLeaving ? 0 : 1,
           'transition': `opacity ${REVEAL_MS}ms ${EASE}, background-color ${DIVE_MS}ms ${EASE}`,
           '@media (prefers-reduced-motion: reduce)': {transition: 'none'},
@@ -444,24 +400,12 @@ function LandingPage({stage}) {
         <Hero isMobile={isMobile} sx={fade}/>
         <PromptBox
           boxRef={promptRef}
-          isDragActive={isDragActive}
+          isDragActive={drop.isDragActive}
           isLeaving={isGoing}
           tween={tween}
           onPrompt={onPrompt}
         />
-        <Box sx={{width: '100%', mt: 3, ...fade}}>
-          <Typography
-            sx={{fontFamily: MONO, fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', mb: 1}}
-            color='text.secondary'
-          >
-            Or start from a sample
-          </Typography>
-          <Box sx={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1}}>
-            {LANDING_SAMPLES.map((sample) => (
-              <SampleCard key={sample.name} sample={sample} onClick={() => onSample(sample)}/>
-            ))}
-          </Box>
-        </Box>
+        <LandingSamples onSample={onSample} sx={fade}/>
       </Stack>
       <LandingFooter isMobile={isMobile} sx={fade}/>
     </Box>
@@ -593,18 +537,34 @@ function Hero({isMobile, sx}) {
  * @property {boolean} isLeaving The page is leaving
  * @property {object|null} tween Where the box goes as the page leaves
  * @property {Function} onPrompt Called with the trimmed text on Enter
+ * @property {boolean} [isDemoOn] Whether it types its example questions
+ *   while untouched: the landing page's; not the empty session's
+ *   (EmptySession.jsx), whose user has already chosen to start something
+ * @property {boolean} [isFocusedOnMount] Focus the input on mount (a desktop's
+ *   empty session; never a phone's, whose keyboard would come up unasked)
+ * @property {boolean} [clearsOnPrompt] Empty the input once sent: the
+ *   empty session stays on screen after a prompt, the landing page doesn't
  * @return {ReactElement}
  */
-function PromptBox({boxRef, isDragActive, isLeaving, tween, onPrompt}) {
+export function PromptBox({
+  boxRef, isDragActive, isLeaving = false, tween = null, onPrompt, isDemoOn = true, isFocusedOnMount = false,
+  clearsOnPrompt = false,
+}) {
   const theme = useTheme()
   const shell = theme.palette.secondary
   const isDriveEnabled = useExistInFeature('googleDrive')
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const setCurrentTab = useStore((state) => state.setCurrentTab)
   const [value, setValue] = useState('')
+  const inputRef = useRef(null)
+  useEffect(() => {
+    if (isFocusedOnMount) {
+      inputRef.current?.focus()
+    }
+  }, [isFocusedOnMount])
   // Once the user has been in the box the demo is over for the page.
   const [hasFocused, setHasFocused] = useState(false)
-  const demo = useTypedDemo(!hasFocused && !isLeaving && !prefersReducedMotion())
+  const demo = useTypedDemo(isDemoOn && !hasFocused && !isLeaving && !prefersReducedMotion())
   const isDemoShown = demo !== null && value === ''
   const openDialog = (tab) => {
     setCurrentTab(tab)
@@ -616,6 +576,9 @@ function PromptBox({boxRef, isDragActive, isLeaving, tween, onPrompt}) {
       const text = value.trim()
       if (text) {
         onPrompt(text)
+        if (clearsOnPrompt) {
+          setValue('')
+        }
       }
     }
   }
@@ -681,6 +644,7 @@ function PromptBox({boxRef, isDragActive, isLeaving, tween, onPrompt}) {
             onChange={(event) => setValue(event.target.value)}
             onFocus={() => setHasFocused(true)}
             onKeyDown={onKeyDown}
+            ref={inputRef}
             // The demo draws its own text over an empty box.
             placeholder={isDemoShown ? '' : (isDragActive ? 'Release to open' : PLACEHOLDER)}
             aria-label={PLACEHOLDER}
@@ -757,6 +721,113 @@ function PromptBox({boxRef, isDragActive, isLeaving, tween, onPrompt}) {
       </Stack>
     </Box>
   )
+}
+
+
+/**
+ * "Or start from a sample" and the four sample cards: the landing page's,
+ * and the empty session's (EmptySession.jsx).
+ *
+ * @property {Function} onSample Called with the LANDING_SAMPLES entry clicked
+ * @property {object} [sx] Its box's styles (the landing page's leave fade)
+ * @return {ReactElement}
+ */
+export function LandingSamples({onSample, sx = {}}) {
+  return (
+    <Box sx={{width: '100%', mt: 3, ...sx}}>
+      <Typography
+        sx={{fontFamily: MONO, fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', mb: 1}}
+        color='text.secondary'
+      >
+        Or start from a sample
+      </Typography>
+      <Box sx={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1}}>
+        {LANDING_SAMPLES.map((sample) => (
+          <SampleCard key={sample.name} sample={sample} onClick={() => onSample(sample)}/>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
+
+/**
+ * @param {object} sample a LANDING_SAMPLES entry
+ * @return {string} the roster's route for it (sampleModelRoster.js), with its permalink camera
+ */
+export function landingSamplePath(sample) {
+  return SAMPLE_MODELS.find((entry) => entry.name === sample.name).path
+}
+
+
+/**
+ * A file dropped anywhere on the element opens through `handleFileDrop`
+ * with the dropzone's quota wiring (ViewerContainer's; OnboardingOverlay has
+ * the reasons). A refusal's dialog and alert are modals, which paint over
+ * the page, so it stays for another try. The landing page's and the empty
+ * session's.
+ *
+ * @return {{isDragActive: boolean, handlers: object}} whether a file is
+ *   over the element, and the handlers to spread on it
+ */
+export function useModelDrop() {
+  const navigate = useNavigate()
+  const {record} = useQuota()
+  const appPrefix = useStore((state) => state.appPrefix)
+  const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
+  const setAlert = useStore((state) => state.setAlert)
+  const setIsDropQuotaDialogVisible = useStore((state) => state.setIsDropQuotaDialogVisible)
+  const [isDragActive, setIsDragActive] = useState(false)
+  const onDrop = async (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragActive(false)
+    await handleFileDrop(
+      event, navigate, appPrefix, isOpfsAvailable, setAlert, noop, noop,
+      {record, onExceeded: () => setIsDropQuotaDialogVisible(true)},
+    )
+  }
+  const onDragOver = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    handleDragOverOrEnter(event, setIsDragActive)
+  }
+  const onDragLeave = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    handleDragLeave(event, setIsDragActive)
+  }
+  return {isDragActive, handlers: {onDragOver, onDragEnter: onDragOver, onDragLeave, onDrop}}
+}
+
+
+/**
+ * The veil over the canvas and its faint sheet grid: the landing page's
+ * backdrop, and the empty session's.
+ *
+ * @param {object} theme
+ * @param {number} strength How opaque the page background is over the canvas
+ * @return {object} sx for an absolutely or fixed positioned layer
+ */
+export function veilSx(theme, strength) {
+  const gridLine = theme.palette.secondary.workspaceEdge
+  return {
+    'inset': 0,
+    'zIndex': -1,
+    'backgroundColor': alpha(theme.palette.background.default, strength),
+    // The sheet grid, on its own layer so it can be fainter than the edge
+    // token it is drawn in.
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      opacity: GRID_STRENGTH,
+      backgroundImage:
+        `linear-gradient(${gridLine} 1px, transparent 1px), ` +
+        `linear-gradient(90deg, ${gridLine} 1px, transparent 1px)`,
+      backgroundSize: `${GRID_PX}px ${GRID_PX}px`,
+    },
+  }
 }
 
 

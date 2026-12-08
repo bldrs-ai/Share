@@ -253,7 +253,7 @@ function asTool(fn) {
  * @param {Function} fn `(input) => ToolResult`
  * @return {Function} `(input, ctx) => Promise<ToolResult>`
  */
-function asViewTool(name, fn) {
+export function asViewTool(name, fn) {
   return (input, ctx = {}) => Promise.resolve().then(() => {
     if (typeof ctx.shouldCommit === 'function' && !ctx.shouldCommit()) {
       throw new ToolError('rolled_back',

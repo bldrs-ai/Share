@@ -1,11 +1,25 @@
 import {v4 as uuid} from 'uuid'
 import {sessionSummary, storedSessionLabel} from '../../Containers/Shell/chatState'
+import {onInAppModelOpen} from '../../app/modelOpenSignal'
 import modelIdentity from '../../routes/modelIdentity'
 import modelKeyOfPath from '../../routes/modelKeyOfPath'
 import useStore from '../../store/useStore'
 import {currentModelPathOf} from '../Workspace/useRecordOpenedModel'
 import {expiresAt, openAssistLog, sweepAssistLogs} from './assistLog'
-import {assistSessionKey, newAssistSessionId, parseAssistSessionKey} from './assistSessionKey'
+import {
+  dropEmptyAssistSession,
+  putEmptyAssistSession,
+  readEmptyAssistSession,
+  resetEmptyAssistSessions,
+  updateEmptyAssistSession,
+} from './assistEmptySessions'
+import {
+  assistSessionKey,
+  isEmptyAssistSessionKey,
+  newAssistSessionId,
+  newEmptyAssistSessionKey,
+  parseAssistSessionKey,
+} from './assistSessionKey'
 import {
   activeAssistSession,
   assistSessionHolds,
@@ -89,6 +103,21 @@ import {
  * shown with (`modelRoute`), so an element chip never resolves its ref in
  * another model (RefChip.jsx).
  *
+ * Sessions with no model (Follow-up Z, #2551): New starts a session with no
+ * model ({@link startEmptyAssistSession}). It has no log, since a log is
+ * keyed by a model: it is an entry of assistEmptySessions.js, in page memory
+ * only, and the chat shows a fresh conversation for it. A message sent in it
+ * is held, not sent ({@link submitTurn}): shown as the chat's first bubble
+ * with a line asking for a model. The first model then opened in the app
+ * joins it once that model is ready (`maybeJoinEmpty`): the session becomes
+ * an ordinary saved chat, keyed by that model as every session is, and the
+ * held message is sent through submitTurn, the seam the landing page's
+ * prompt goes through too, exactly once. The model left on screen behind the
+ * empty view never joins it on its own. A session the drawer picks instead
+ * (a row, `intent`) is shown as before, and the empty one is dropped unless
+ * something is held in it. Nothing about it is stored: left with nothing
+ * held, or on a reload, it is gone.
+ *
  * What the log holds stays on the device: none of it is sent to analytics,
  * Sentry or the console (assistLog.js says what it holds and when it goes).
  */
@@ -123,10 +152,23 @@ export const SWITCHED_CHAT_NOTICE = 'Stopped when you switched chats. Ask again 
  * own capture's TTL (workspace/persistence.ts CAPTURE_TTL_MS), mirrored.
  */
 export const JOIN_TTL_MS = 10 * 60 * 1000 // eslint-disable-line no-magic-numbers
+/**
+ * Under a message sent in a session with no model (Follow-up Z): it is held
+ * until a model is opened, and this asks for one.
+ */
+export const HELD_PROMPT_NOTICE = 'Open a model to send this: a file, GitHub, Drive or a sample.'
+/**
+ * The same line for a message typed while a model is already opening into
+ * the session (a model's New session, or a model picked before it was
+ * typed): it is held only until that model has opened.
+ */
+export const HELD_OPENING_NOTICE = 'This is sent once the model has opened.'
 /** Restored under a turn whose reply a reload cut off. */
 export const CUT_OFF_NOTICE = 'The reply was cut off when the page reloaded. Ask again to carry on.'
 
 
+// `emptyKey`, on a session with no model only (Follow-up Z): its key in
+// assistEmptySessions.js. Its `log` is then a memory-only one, never written.
 let session = {log: openAssistLog(null), modelRoute: null, scope: null}
 // One log object per key for the page, so a saved chat switched away from
 // and back to keeps what only this tab's memory holds when storage is
@@ -155,20 +197,29 @@ let intent = null
 let timer = null
 let refusedAgain = 0
 let listening = false
+// Counts the models the store has held since the listeners were installed
+// (each new `model` object), so a session with no model can tell a model
+// opened into it from the one left behind it, without keeping a reference
+// to that model (it can be large): `isModelReady` alone can still be the
+// last model's for a moment after the route changes.
+let modelGeneration = 0
 
 
 /**
  * The chat on screen, for the new shell's Sessions drawer (which marks it
  * and labels it live) and BotChat's draft: `{key, modelRoute, scope,
- * switches}`, an external store for `useSyncExternalStore`. `key` is the
+ * switches, heldSends}`, an external store for `useSyncExternalStore`. `key` is the
  * saved chat's log key, null until a model's chat is attached. `switches`
  * counts switches between saved chats (new, switch, delete), not model
  * changes: BotChat swaps its input's text to the new chat's draft on one,
- * and keeps what is typed across the other, as it always has.
+ * and keeps what is typed across the other, as it always has. `heldSends`
+ * counts messages held in a session with no model and sent as its first
+ * model joined (Follow-up Z): the shell opens the chat on one, so the user
+ * sees the message go (EmptySession.jsx).
  */
 export const assistCurrentSession = (() => {
   const listeners = new Set()
-  let value = {key: null, modelRoute: null, scope: null, switches: 0}
+  let value = {key: null, modelRoute: null, scope: null, switches: 0, heldSends: 0}
   return {
     get: () => value,
     /** @param {object} next */
@@ -211,12 +262,13 @@ function openLog(key) {
  * @param {object} next the session: `{log, modelRoute, scope}`
  * @param {object} [options]
  * @param {boolean} [options.isSwitch] a switch between saved chats, not a model change
+ * @param {boolean} [options.isHeldSend] a session with no model joined, with a message held to send
  */
-function setSession(next, {isSwitch = false} = {}) {
+function setSession(next, {isSwitch = false, isHeldSend = false} = {}) {
   session = next
   const current = assistCurrentSession.get()
-  assistCurrentSession.set({key: next.log.key, modelRoute: next.modelRoute, scope: next.scope,
-    switches: current.switches + (isSwitch ? 1 : 0)})
+  assistCurrentSession.set({key: next.emptyKey ?? next.log.key, modelRoute: next.modelRoute, scope: next.scope,
+    switches: current.switches + (isSwitch ? 1 : 0), heldSends: current.heldSends + (isHeldSend ? 1 : 0)})
 }
 
 
@@ -272,6 +324,9 @@ export const assistLoggedConversationStore = {
  * @return {Promise<void>} once the chat shows the session
  */
 export function attachAssistSession({modelRoute, scope}) {
+  if (session.emptyKey && modelRoute && scope) {
+    return attachToEmpty(modelRoute, scope)
+  }
   if (!modelRoute || !scope || (session.modelRoute === modelRoute && session.scope === scope)) {
     return Promise.resolve()
   }
@@ -328,6 +383,328 @@ export function attachAssistSession({modelRoute, scope}) {
   }
   noteRow(session.log)
   return Promise.resolve()
+}
+
+
+/**
+ * A model came on screen while a session with no model is shown
+ * (Follow-up Z). A session the drawer picked for it (`intent`) is shown, as
+ * from any session. Otherwise the model is the one opened into the empty
+ * session: it joins once it is ready (`maybeJoinEmpty`), whichever way it
+ * was opened. The model left behind the empty view, attached again (the
+ * drawer and the chat each attach on mount), is not.
+ *
+ * @param {string} modelRoute
+ * @param {string} scope
+ * @return {Promise<void>}
+ */
+function attachToEmpty(modelRoute, scope) {
+  listen()
+  const key = session.emptyKey
+  if (scope !== session.scope) {
+    // A sign-in while it is shown: it is the new scope's now, as a chat on
+    // a model is carried into the account.
+    updateEmptyAssistSession(key, {scope})
+    setSession({...session, scope})
+  }
+  const wanted = intent?.modelRoute === modelRoute && intent.scope === scope ? intent.key : null
+  if (wanted) {
+    intent = null
+    joining = null
+    leaveEmpty()
+    refusedAgain = 0
+    setSession({log: openLog(wanted), modelRoute, scope}, {isSwitch: true})
+    return restore({replace: true})
+  }
+  const entry = readEmptyAssistSession(key)
+  if (entry && (entry.joinRoute !== null || modelRoute !== entry.backdropRoute)) {
+    if (entry.joinRoute !== modelRoute) {
+      // Called from the store listener on the route change, before the
+      // model the route names reaches the store (CadView's load, or a kept
+      // session's bind, both follow the route): only a model after this
+      // one joins.
+      setJoinRoute(key, modelRoute)
+    }
+    maybeJoinEmpty()
+  }
+  return Promise.resolve()
+}
+
+
+/**
+ * New (the new shell's Sessions drawer, Follow-up Z, #2551): a session with
+ * no model, shown at once. The chat that was open stays saved as its own
+ * session, and a reply streaming in it stops, as on any switch. A session
+ * with no model already shown is dropped first unless a message is held in
+ * it. Refused while an undo waits, as every switch is.
+ *
+ * With `modelRoute` (a model row's New session): the session starts with
+ * that model. On screen, it joins at once; else the caller opens it in the
+ * app and it joins when it is ready, as any first model does.
+ *
+ * @param {object} inputs
+ * @param {?string} inputs.scope assistSessionKey.js assistScope
+ * @param {?string} [inputs.projectId] the project it is listed in; null for Recents
+ * @param {?string} [inputs.modelRoute] a model to start it with (modelIdentity)
+ * @return {boolean} whether it was started
+ */
+export function startEmptyAssistSession({scope, projectId = null, modelRoute = null}) {
+  if (!scope || assistChat.get().undoPending) {
+    return false
+  }
+  listen()
+  joining = null
+  intent = null
+  stopForSwitch()
+  leaveEmpty()
+  const key = newEmptyAssistSessionKey()
+  const route = currentModelRoute()
+  // Aborts the reply in flight, and opens a fresh conversation on the
+  // assistant (assistState.js), as the old New chat does.
+  newAssistChat()
+  putEmptyAssistSession({
+    key, scope, projectId, heldPrompt: null, conversationId: assistChat.get().conversationId,
+    joinRoute: null, joinGeneration: null, backdropRoute: route,
+  })
+  setSession({log: openAssistLog(null), modelRoute: null, scope, emptyKey: key}, {isSwitch: true})
+  if (modelRoute !== null) {
+    if (modelRoute === route) {
+      joinEmpty(route)
+    } else {
+      // The caller opens it after this returns, so its model comes later.
+      setJoinRoute(key, modelRoute)
+    }
+  }
+  return true
+}
+
+
+/**
+ * The user opened a model in the app (app/modelOpenSignal.js, noted by
+ * `navigateToModel` before it navigates). An open of the model behind the
+ * session with no model on screen changes no route (Share.jsx keeps the
+ * model path for the same model), so the attach never sees it: it joins
+ * here instead, whichever way it was opened (the Open dialog's tabs, a
+ * sample card, a drawer row). Ready, it joins at once; still loading, it
+ * waits as any model opened into the session does (`maybeJoinEmpty`). An
+ * open of another model is the attach's, through its route change, and
+ * nothing is done here without a session with no model on screen.
+ *
+ * Picked twice quickly, it still joins once: the first join drops the
+ * entry, and a session with no model is then no longer on screen.
+ *
+ * @param {string} path the in-app path being opened
+ */
+function joinOpenedBackdrop(path) {
+  const key = session.emptyKey
+  if (!key) {
+    return
+  }
+  const route = currentModelRoute()
+  const opened = modelKeyOfPath(path.split(/[?#]/)[0])
+  if (route === null || opened !== route) {
+    return
+  }
+  const entry = readEmptyAssistSession(key)
+  if (!entry) {
+    return
+  }
+  const {model, isModelReady} = useStore.getState()
+  if (model && isModelReady) {
+    joinEmpty(route)
+    return
+  }
+  // The backdrop is still loading: it joins when ready, by the route join's
+  // rule. CadView puts the model in the store a moment before it says ready
+  // (job.set({model}) then {isModelReady: true}), so a model already there
+  // but not ready is this load's, already counted: the generation before it
+  // is the one to be newer than. With none there yet, its model is still to
+  // come and the current generation is.
+  setJoinRoute(key, route, model ? modelGeneration - 1 : modelGeneration)
+  maybeJoinEmpty()
+}
+
+
+/**
+ * Leave the session with no model on screen (the caller shows another):
+ * forgotten when nothing is held in it, so it leaves no row; kept, with its
+ * held message, otherwise (it waits in the list for the user to come back).
+ */
+function leaveEmpty() {
+  const key = session.emptyKey
+  if (!key) {
+    return
+  }
+  const entry = readEmptyAssistSession(key)
+  if (entry?.heldPrompt === null) {
+    dropEmptyAssistSession(key)
+  } else if (entry) {
+    updateEmptyAssistSession(key, {joinRoute: null, joinGeneration: null})
+  }
+}
+
+
+/**
+ * Show a session with no model again (its row in the drawer): its chat,
+ * with what is held in it, over whatever model is on screen now, which
+ * becomes the one behind it.
+ *
+ * @param {string} key
+ * @return {string} 'shown' or 'refused'
+ */
+function showEmpty(key) {
+  const entry = readEmptyAssistSession(key)
+  if (!entry || assistChat.get().undoPending) {
+    return 'refused'
+  }
+  if (session.emptyKey === key) {
+    return 'shown'
+  }
+  joining = null
+  intent = null
+  stopForSwitch()
+  assistInstance.current?.session?.abort()
+  leaveEmpty()
+  updateEmptyAssistSession(key, {joinRoute: null, joinGeneration: null, backdropRoute: currentModelRoute()})
+  const chat = {...initialAssistChat(), conversationId: entry.conversationId,
+    messages: entry.heldPrompt === null ? [] : heldMessages(key, entry.heldPrompt, null)}
+  assistChat.update(() => chat)
+  const instance = assistInstance.current
+  if (instance) {
+    instance.session = instance.assist.open(chat.conversationId)
+  }
+  setSession({log: openAssistLog(null), modelRoute: null, scope: entry.scope, emptyKey: key}, {isSwitch: true})
+  return 'shown'
+}
+
+
+/**
+ * The model opened into the session with no model, once it is ready: the
+ * route is the one being opened, the store says ready, and its model came
+ * after the open (`joinGeneration`, recorded with `joinRoute`).
+ *
+ * The generation is read when the open is, not when the session was shown:
+ * the model on screen then may still have been loading, and finish behind
+ * the empty view before the user picks another. Its model would then be
+ * newer than the session, ready, and still in the store for a moment after
+ * the route moves on (the store's model follows the route only once the next
+ * load or a kept session's bind writes it), so a check against the session's
+ * start would join and send a held message with the old model on screen
+ * (review of #2567).
+ */
+function maybeJoinEmpty() {
+  const entry = readEmptyAssistSession(session.emptyKey)
+  if (!entry || entry.joinRoute === null) {
+    return
+  }
+  const {isModelReady} = useStore.getState()
+  if (currentModelRoute() === entry.joinRoute && isModelReady && modelGeneration > entry.joinGeneration) {
+    joinEmpty(entry.joinRoute)
+  }
+}
+
+
+/**
+ * Point the session with no model `key` at the model being opened into it,
+ * with the generation its model has to be newer than (see
+ * `maybeJoinEmpty`). Every write of a `joinRoute` goes through here, so the
+ * two never disagree.
+ *
+ * A message already held keeps its line: a load that fails leaves
+ * `joinRoute` set (no single signal says a load ended without a model,
+ * "Follow-up Z"), so a line changed here to "sent once the model has opened"
+ * would then be wrong. Only a message typed while a model opens gets that
+ * line (`holdPrompt`).
+ *
+ * @param {string} key
+ * @param {string} route the model being opened (modelIdentity)
+ * @param {number} [generation] the generation to be newer than; the current one by default
+ */
+function setJoinRoute(key, route, generation = modelGeneration) {
+  updateEmptyAssistSession(key, {joinRoute: route, joinGeneration: generation})
+}
+
+
+/**
+ * The session with no model on screen takes `route` as its first model: it
+ * becomes an ordinary saved chat, keyed by that model like every session
+ * (so nothing about keys or stored rows changes), its chat stays (no switch:
+ * what is typed stays), and it is listed where it was. A message held in it
+ * is then sent, once: the entry is dropped first, so nothing sends it again.
+ *
+ * @param {string} route
+ */
+function joinEmpty(route) {
+  const entry = dropEmptyAssistSession(session.emptyKey)
+  if (!entry) {
+    return
+  }
+  const {scope} = session
+  const key = assistSessionKey({modelRoute: route, scope, sessionId: newAssistSessionId()})
+  setActiveAssistSession(key)
+  const log = openLog(key)
+  // The held bubble and its line go: submitTurn shows the message again as
+  // the turn it now is.
+  const held = heldMessageIds(entry.key)
+  assistChat.update((chat) => ({...chat, messages: chat.messages.filter((m) => !held.includes(m.id))}))
+  setSession({log, modelRoute: route, scope}, {isHeldSend: entry.heldPrompt !== null})
+  log.begin(assistChat.get().conversationId)
+  // Never archived (the user just made it), and listed where it was: its
+  // project stored only when its model alone wouldn't place it there, as
+  // New's always was (interface-shell.md "Follow-up F").
+  const shownPath = currentModelPathOf(window.location.pathname)
+  const natural = useStore.getState().workspaceProjects
+    ?.find((project) => project.models.some((m) => m.path === shownPath))?.id ?? null
+  noteRow(log, {archived: false, ...(entry.projectId === natural ? {} : {projectId: entry.projectId})})
+  if (entry.heldPrompt !== null) {
+    void submitTurn(entry.heldPrompt)
+  }
+}
+
+
+/**
+ * @param {string} key a session with no model's
+ * @return {Array<string>} the ids of its held bubble and the line under it
+ */
+function heldMessageIds(key) {
+  return [`${key}|held`, `${key}|ask`]
+}
+
+
+/**
+ * @param {string} key a session with no model's
+ * @param {string} text what is held
+ * @param {?string} joinRoute the model being opened into it, or null
+ * @return {Array<object>} the chat's bubbles for it: the user's, and the
+ *   line asking for a model, or saying it goes once the one opening has
+ */
+function heldMessages(key, text, joinRoute) {
+  const [heldId, askId] = heldMessageIds(key)
+  return [{id: heldId, kind: 'user', text},
+    {id: askId, kind: 'notice', text: joinRoute === null ? HELD_PROMPT_NOTICE : HELD_OPENING_NOTICE}]
+}
+
+
+/**
+ * A message sent in a session with no model: held, never sent to the
+ * assistant (it has no model to be about). A second one is added to it as a
+ * new paragraph, so the first turn holds everything the user said.
+ *
+ * @param {string} text
+ */
+function holdPrompt(text) {
+  const key = session.emptyKey
+  const entry = readEmptyAssistSession(key)
+  if (!entry) {
+    return
+  }
+  const held = entry.heldPrompt === null ? text : `${entry.heldPrompt}\n\n${text}`
+  updateEmptyAssistSession(key, {heldPrompt: held})
+  const ids = heldMessageIds(key)
+  assistChat.update((chat) => ({
+    ...chat,
+    messages: [...chat.messages.filter((m) => !ids.includes(m.id)), ...heldMessages(key, held, entry.joinRoute)],
+  }))
 }
 
 
@@ -396,6 +773,9 @@ export function startNewAssistSession({modelRoute, scope, ...placement}) {
  *   chat's key, or an undo is running)
  */
 export function switchAssistSession(sessionKey, {modelRoute: wantedRoute} = {}) {
+  if (isEmptyAssistSessionKey(sessionKey)) {
+    return showEmpty(sessionKey)
+  }
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed || assistChat.get().undoPending) {
     return 'refused'
@@ -411,6 +791,14 @@ export function switchAssistSession(sessionKey, {modelRoute: wantedRoute} = {}) 
     return 'otherModel'
   }
   setActiveAssistSession(sessionKey, {modelRoute: route})
+  if (session.emptyKey) {
+    // From a session with no model to one holding the model behind it.
+    stopForSwitch()
+    leaveEmpty()
+    setSession({log: openLog(sessionKey), modelRoute: route, scope: parsed.scope}, {isSwitch: true})
+    void restore({replace: true})
+    return 'shown'
+  }
   if (session.log.key === sessionKey || session.modelRoute !== route || session.scope !== parsed.scope) {
     // Already shown, or not attached here yet: the pointer is enough.
     return 'shown'
@@ -466,6 +854,10 @@ export function disarmAssistSessionJoin() {
  * @param {?string} projectId
  */
 export function moveAssistSession(sessionKey, projectId) {
+  if (isEmptyAssistSessionKey(sessionKey)) {
+    updateEmptyAssistSession(sessionKey, {projectId})
+    return
+  }
   if (!parseAssistSessionKey(sessionKey)) {
     return
   }
@@ -539,6 +931,9 @@ function stayInSession(modelRoute) {
  * @return {boolean} whether it was deleted (not while an undo runs in it)
  */
 export function deleteAssistSession(sessionKey) {
+  if (isEmptyAssistSessionKey(sessionKey)) {
+    return deleteEmpty(sessionKey)
+  }
   const parsed = parseAssistSessionKey(sessionKey)
   if (!parsed) {
     return false
@@ -554,6 +949,38 @@ export function deleteAssistSession(sessionKey) {
   }
   openLog(sessionKey).clear()
   forgetAssistSession(sessionKey)
+  return true
+}
+
+
+/**
+ * Delete a session with no model: it goes, with what is held in it. When it
+ * is the one shown, the chat goes back to the model on screen's active
+ * session, as if it had never been started.
+ *
+ * @param {string} key
+ * @return {boolean} whether it was deleted
+ */
+function deleteEmpty(key) {
+  if (session.emptyKey === key && assistChat.get().undoPending) {
+    return false
+  }
+  if (!dropEmptyAssistSession(key)) {
+    return false
+  }
+  if (session.emptyKey !== key) {
+    return true
+  }
+  const route = currentModelRoute()
+  const {scope} = session
+  stopForSwitch()
+  if (route === null) {
+    setSession({log: openAssistLog(null), modelRoute: null, scope: null}, {isSwitch: true})
+    newAssistChat()
+    return true
+  }
+  setSession({log: openLog(activeAssistSession({scope, modelRoute: route})), modelRoute: route, scope}, {isSwitch: true})
+  void restore({replace: true})
   return true
 }
 
@@ -687,6 +1114,11 @@ function isModelArchivedInWorkspace(sessionKey, shownPath) {
  * @return {Promise<void>}
  */
 export function submitTurn(text) {
+  if (session.emptyKey) {
+    // No model to be about yet (Follow-up Z): held until one joins.
+    holdPrompt(text)
+    return Promise.resolve()
+  }
   const messageId = uuid()
   const turn = uuid()
   assistChat.update((chat) => ({
@@ -754,6 +1186,8 @@ export function resetAssistForward() {
   refusedAgain = 0
   joining = null
   intent = null
+  modelGeneration = 0
+  resetEmptyAssistSessions()
 }
 
 
@@ -1108,16 +1542,23 @@ function listen() {
   }
   listening = true
   assistChat.subscribe(stampModel)
+  onInAppModelOpen(joinOpenedBackdrop)
   // The model route, watched here rather than only by the panel, which is
   // unmounted while closed: a switch to another model with the panel away
   // still moves the chat to that model's session and stops A's timer.
   useStore.subscribe((state, previous) => {
-    if (state.modelPath === previous.modelPath || session.scope === null) {
-      return
+    if (state.model !== previous.model && state.model) {
+      modelGeneration++
     }
-    const route = currentModelRoute()
-    if (route !== null) {
-      void attachAssistSession({modelRoute: route, scope: session.scope})
+    if (state.modelPath !== previous.modelPath && session.scope !== null) {
+      const route = currentModelRoute()
+      if (route !== null) {
+        void attachAssistSession({modelRoute: route, scope: session.scope})
+      }
+    }
+    // A model opened into a session with no model joins it once ready.
+    if (session.emptyKey && (state.model !== previous.model || state.isModelReady !== previous.isModelReady)) {
+      maybeJoinEmpty()
     }
   })
   document.addEventListener('visibilitychange', () => {

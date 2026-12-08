@@ -1280,6 +1280,62 @@ that the reload shows the source with no Edit button while its write is
 held, the edits once it is let go, and a hit on the load after.
 
 
+## 6g. `create-310`: the assistant's write tools (#1919)
+
+**The agent writes ops, never scene code.** `src/tools/editTools.js` is an
+Assist tool provider, `edit`, beside `model` and `view`. Each tool builds
+one op and hands it to the store's `applyEdit`, the door the Edit menu's
+actions take. An assistant's edit is therefore in the model's log like a
+user's: the Edit menu undoes it, L3 saves it, and the precondition table
+(§6b) refuses it on the same grounds.
+
+| Tool | Op | Input | Returns |
+|---|---|---|---|
+| `edit.delete` | `delete` | `refs` | how many |
+| `edit.move` | `transform` | `refs`, `by: [x, y, z]` | the elements' refs |
+| `edit.duplicate` | `duplicate` | `refs`, `by?` | the copies' refs |
+| `edit.createBox` | `create` (extrusion) | `size`, `center`, `name?` | the box's ref |
+
+- **Behind `?feature=edit`.** `assistHost.js` adds the provider only then,
+  so without the flag the tools are not on the wire and cost a turn
+  nothing. What the model needs to know is in the tools' descriptions, not
+  in the system prompt: the hosted relay owns that text
+  (`netlify/functions/ai-chat.js`) and it cannot follow a flag.
+- **Every tool is `mutatesDocument`**, so Assist's policy for it is
+  `confirm` (`assist/policy.ts`): the loop asks the host before it runs
+  one. The chat has no approval card yet, so a call from the chat is
+  denied and the user is told. The card is the next slice. The dev hook
+  (`window.__bldrsAssistTools.call(name, input, {approve: true})`) is how
+  the specs, and a person at the console, say yes meanwhile.
+- **Refs.** A tool takes what the read tools return (`e<id>`, a GlobalId)
+  and names each element in the op by its `g` ref (`editContext.refOf`).
+  An element with no GlobalId of its own, and a STEP occurrence, is
+  `unsupported_ref`. `tools/refs.js#resolveRefs` asks the edit context
+  first for a GlobalId, so a created element's ref resolves in every tool
+  (`view.select` included) and a deleted element's does not.
+- **Coordinates are the scene's**, the ones `view.focus` and
+  `model.measure` report. `editActions.js#sceneMoveMatrix` and
+  `#sceneBoxShape` turn them into the instances' frame an op's matrix is
+  in.
+- **Undo.** The result's `undo` takes the op back only while it is still
+  the log's last applied one, and is `expired` otherwise: the log is
+  walked in order, by the Edit menu, and an undo out of order would take
+  back someone else's edit.
+- **Failures.** A refusal (unresolved ref, no edit context, the model
+  says no) is a `ToolError` the model reads, with nothing changed. A
+  backend throw is the fail-stop of §6b: the one alert, and the tool
+  answers that editing is off.
+
+Not built: the approval card and a preview of the pending change (ghosted
+overlay, accept or reject as a group); which apps may call write tools
+(§9); property edits and geometry beyond a box (`create-320`).
+
+Tests: `tools/editTools.test.js` (each tool against the batches' tables,
+undo, every refusal, the backend throw) and `tools/editTools.spec.ts`
+(desktop and mobile: the four tools through the dev hook, the scene read
+back in world space, five Edit-menu undos back to the source; no `edit.*`
+tool without the flag).
+
 ## 7. Constraints
 
 - **Feature flag.** Every user-visible piece ships behind `?feature=edit`,
