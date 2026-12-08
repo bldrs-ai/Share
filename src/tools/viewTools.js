@@ -782,12 +782,17 @@ function select({refs, mode = 'replace'}) {
 
 /**
  * The occurrence rows (store `selectedOccurrenceRows`, #2531) of a
- * multi-selection `select` makes, when an `o` ref is among its targets: an
- * `o` ref names one copy of a reused part, and its id alone would select
- * every copy. The rows then have to be all of the selection's pathful
- * occurrences: the held selection's (in `add` mode), each `o` target's, and
- * every occurrence of an `e` target's id, as resolving it by id would. Null
- * without an `o` target: the funnel resolves the ids itself, as before.
+ * multi-selection `select` makes, when something in it names a copy: an
+ * `o` ref among its targets, or, in `add` mode, a held selection that
+ * already carries its occurrences (its rows, or a single selection's
+ * path). An `o` ref names one copy of a reused part, and its id alone
+ * would select every copy; a held copy added to by id must stay that copy,
+ * or the add would widen it to its twins and the next Hide or Isolate
+ * would take them too (Codex on #2541). The rows then have to be all of
+ * the selection's pathful occurrences: the held selection's, each `o`
+ * target's, and every occurrence of an `e` target's id, as resolving it by
+ * id would. Null when nothing names a copy: the funnel resolves the ids
+ * itself, as before.
  *
  * @param {Array<object>} occurrenceTargets the targets that are occurrences
  * @param {Array<object>} targets every target
@@ -797,7 +802,10 @@ function select({refs, mode = 'replace'}) {
  * @return {Array<object>|null}
  */
 function occurrenceRowsFor(occurrenceTargets, targets, held, before, rootElement) {
-  if (occurrenceTargets.length === 0) {
+  const isHeldByOccurrence = held.length > 0 && (
+    (Array.isArray(before.rows) && before.rows.length > 0) ||
+    (Array.isArray(before.occurrencePath) && before.occurrencePath.length > 0))
+  if (occurrenceTargets.length === 0 && !isHeldByOccurrence) {
     return null
   }
   const heldRows = held.length === 0 ? [] : selectedOccurrences({

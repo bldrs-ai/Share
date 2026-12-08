@@ -339,6 +339,25 @@ describe('tools on a reused STEP sub-assembly', () => {
     expect(useStore.getState().selectedOccurrenceRows).toBeNull()
   })
 
+  // Codex on #2541: adding by id to a selection that names its copies
+  // handed the funnel no rows, so the held Bolt under A was resolved by id
+  // again and its twin under B joined the selection.
+  // Break-it: return null from `occurrenceRowsFor` whenever no target is an
+  // `o` ref, and both tests see the twin's path [40, 10, 11].
+  it('adding by id keeps the held copies of a multi-selection as they were', async () => {
+    await registry.call('view.select', {refs: ['o30.10.11', 'o40.10']})
+    await registry.call('view.select', {refs: ['e30'], mode: 'add'})
+    expect(useStore.getState().selectedOccurrenceRows.map(({occurrencePath}) => occurrencePath))
+      .toEqual([[30, 10, 11], [40, 10], [30]])
+  })
+
+  it('adding by id keeps a single held occurrence as that copy', async () => {
+    await registry.call('view.select', {refs: ['o30.10.11']})
+    await registry.call('view.select', {refs: ['e30'], mode: 'add'})
+    expect(useStore.getState().selectedOccurrenceRows.map(({occurrencePath}) => occurrencePath))
+      .toEqual([[30, 10, 11], [30]])
+  })
+
   it('lists each copy by its own occurrence ref in model.query', async () => {
     expect((await registry.call('model.query', {name: 'Bolt'})).refs).toEqual(['o30.10.11', 'o40.10.11'])
   })
