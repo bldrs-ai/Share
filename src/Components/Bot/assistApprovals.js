@@ -21,6 +21,33 @@ const pending = new Map()
 
 
 /**
+ * Ids two calls of one turn shared, by the turn's abort signal: every
+ * later question under such an id in that turn is declined too. The
+ * chat's tasks are matched by id, so the calls share one task, and a
+ * third call asking after the first two were declined would wait behind a
+ * task their denials have already closed. Per turn, not per page: a
+ * provider that numbers its calls from zero each turn reuses ids honestly.
+ */
+const collided = new WeakMap()
+const collidedWithoutSignal = new Set()
+
+
+/**
+ * @param {AbortSignal} [signal] the turn's
+ * @return {Set<string>} the ids that have collided in that turn
+ */
+function collidedIn(signal) {
+  if (!signal) {
+    return collidedWithoutSignal
+  }
+  if (!collided.has(signal)) {
+    collided.set(signal, new Set())
+  }
+  return collided.get(signal)
+}
+
+
+/**
  * `policy.confirm` for Share's assistant.
  *
  * @param {object} request the loop's ApprovalRequest (assist/session.ts)
@@ -28,11 +55,12 @@ const pending = new Map()
  */
 export function confirmInChat({callId, signal}) {
   return new Promise((resolve) => {
-    if (typeof callId !== 'string' || signal?.aborted) {
+    if (typeof callId !== 'string' || signal?.aborted || collidedIn(signal).has(callId)) {
       resolve(false)
       return
     }
     if (pending.has(callId)) {
+      collidedIn(signal).add(callId)
       // Two calls in flight under one id (a provider that repeats ids):
       // the chat's tasks are matched by id, so one card would stand for
       // both and the denial of this one would take the other's buttons

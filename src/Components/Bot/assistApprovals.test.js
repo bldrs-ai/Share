@@ -43,4 +43,19 @@ describe('assistApprovals', () => {
     expect(await first).toBe(false)
     expect(isApprovalPending('f')).toBe(false)
   })
+
+  it('keeps a collided id declined for the rest of its turn, and asks again in the next', async () => {
+    const turn = new AbortController()
+    const first = confirmInChat({callId: 'g', signal: turn.signal})
+    expect(await confirmInChat({callId: 'g', signal: turn.signal})).toBe(false)
+    expect(await first).toBe(false)
+    // A third call under the id: its task was closed by the first two's denials.
+    expect(await confirmInChat({callId: 'g', signal: turn.signal})).toBe(false)
+    expect(isApprovalPending('g')).toBe(false)
+    // A provider that reuses the id in a later turn is asked as usual.
+    const next = confirmInChat({callId: 'g', signal: new AbortController().signal})
+    expect(isApprovalPending('g')).toBe(true)
+    answerApproval('g', true)
+    expect(await next).toBe(true)
+  })
 })
