@@ -56,6 +56,29 @@ export function splitMax(columnHeight, lowerCount = 1) {
 
 
 /**
+ * A floating panel's margin on each side in px (PanelHost's HostedPanel),
+ * named here because the split has to leave room for it (floatReserve).
+ */
+export const PANEL_FLOAT_MARGIN = 8
+
+
+/**
+ * The right-hand stack draws its floating panels under the pinned column,
+ * in the same slot. Without room kept for them a border dragged to its
+ * limit fills the slot with the pinned panels and pushes a floating one
+ * (Versions, say) under the bottom bar, its header out of reach. So the
+ * split's column is the slot less this: each floating panel's least height
+ * and its two margins.
+ *
+ * @param {number} floatingCount The floating panels drawn in the stack
+ * @return {number} px of the slot the split leaves them
+ */
+export function floatReserve(floatingCount) {
+  return floatingCount * (PANEL_SPLIT_MIN_HEIGHT + (2 * PANEL_FLOAT_MARGIN))
+}
+
+
+/**
  * @param {number} px The upper panel's height asked for
  * @param {number} columnHeight px
  * @param {number} [lowerCount] The open panels under the border (splitMax)

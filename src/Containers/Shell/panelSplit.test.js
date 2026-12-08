@@ -1,11 +1,13 @@
 /* eslint-disable no-magic-numbers */
 import {
+  PANEL_FLOAT_MARGIN,
   LEFT_CHAT_FLOATING,
   LEFT_CHAT_NONE,
   LEFT_CHAT_PINNED,
   LEFT_CHAT_SCENE,
   clampSplit,
   columnHeightOf,
+  floatReserve,
   leftColumnLayout,
   rightSplitOf,
   splitKeyStep,
@@ -44,6 +46,12 @@ describe('Shell/panelSplit (Follow-up X, #2552)', () => {
       expect(splitTopOf(700, 600, 2)).toBe(600 - (2 * MIN))
       // Too short for three: shared out evenly.
       expect(clampSplit(590, 300, 2)).toBe(100)
+    })
+
+    it('keeps a floating panel its least height and its margins', () => {
+      expect(floatReserve(0)).toBe(0)
+      expect(floatReserve(1)).toBe(MIN + (2 * PANEL_FLOAT_MARGIN))
+      expect(floatReserve(2)).toBe(2 * (MIN + (2 * PANEL_FLOAT_MARGIN)))
     })
 
     it('halves a column too short for two panels', () => {

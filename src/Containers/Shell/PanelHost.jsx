@@ -13,7 +13,7 @@ import {
 import PanelHeader from './PanelHeader'
 import SplitHandle from './SplitHandle'
 import {PANELS, isLeftColumnPanel} from './panels'
-import {columnHeightOf, rightSplitOf, splitTopOf} from './panelSplit'
+import {PANEL_FLOAT_MARGIN, columnHeightOf, floatReserve, rightSplitOf, splitTopOf} from './panelSplit'
 import {
   PANEL_HEADER_HEIGHT_DESKTOP,
   PANEL_SPLIT_MIN_HEIGHT,
@@ -79,10 +79,14 @@ export default function PanelHost() {
   const enabledIds = useStore((state) => Object.keys(PANELS).filter((id) => PANELS[id].isEnabled(state)).join(' '))
   const drawnPinned = stack.filter((id) => isPinnedId(id) && enabledIds.split(' ').includes(id))
   const split = rightSplitOf(drawnPinned, minimizedPanels)
-  // The split's column is the slot's height less the minimized pinned
-  // panels' headers, which sit in it too.
+  // The split's column is the slot's height less what else sits in it: the
+  // minimized pinned panels' headers, and room for the floating panels
+  // drawn under the column (panelSplit.js#floatReserve), which a border at
+  // its limit would otherwise push under the bottom bar.
   const minimizedCount = drawnPinned.filter((id) => minimizedPanels.includes(id)).length
-  const splitColumn = columnHeightOf(vh, barHeights(false)) - (minimizedCount * PANEL_HEADER_HEIGHT_DESKTOP)
+  const floatingCount = stack.filter((id) => !isPinnedId(id) && enabledIds.split(' ').includes(id)).length
+  const splitColumn = Math.max(0, columnHeightOf(vh, barHeights(false)) -
+    (minimizedCount * PANEL_HEADER_HEIGHT_DESKTOP) - (split ? floatReserve(floatingCount) : 0))
   // Every open panel under the border needs its least, so with three
   // pinned the border stops two minimums short of the column's foot.
   const lowerCount = split ? split.lower.length : 1
@@ -184,7 +188,7 @@ export function HostedPanel({
         width,
         maxWidth: (theme_) => `calc(100vw - ${theme_.spacing(2)})`,
         maxHeight: (theme_) => (isPinned ? '100%' : `calc(100% - ${theme_.spacing(2)})`),
-        m: isPinned ? 0 : 1,
+        m: isPinned ? 0 : `${PANEL_FLOAT_MARGIN}px`,
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',

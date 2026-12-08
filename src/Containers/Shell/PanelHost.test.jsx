@@ -6,6 +6,7 @@ import {PANEL_COLUMN_RIGHT, SHEET_FULL} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import PanelHost from './PanelHost'
 import PanelSheet from './PanelSheet'
+import {floatReserve} from './panelSplit'
 import {PANEL_NOTES} from './panels'
 import {PANEL_SPLIT_MIN_HEIGHT} from './shellLayout'
 
@@ -199,6 +200,32 @@ describe('PanelHost (desktop)', () => {
     expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe(`${max}px`)
     fireEvent.keyDown(handle, {key: 'ArrowDown'})
     expect(useStore.getState().panelSplits[PANEL_COLUMN_RIGHT]).toBe(max)
+  })
+
+  // Two pinned and one floating (Properties and Notes pinned, Versions
+  // floating): the floating panel is drawn under the column in the same
+  // slot, so the border stops short of its least height and its margins
+  // too, or it would be pushed under the bottom bar.
+  it('leaves a floating panel under the split its least height and margins', () => {
+    useStore.setState({vh: 800})
+    const {getByRole} = render(<ShareMock><PanelHost/></ShareMock>)
+    act(() => {
+      for (const id of [PANEL_NOTES, 'draft']) {
+        useStore.getState().openPanel(id)
+        useStore.getState().pinPanel(id)
+      }
+      useStore.getState().openPanel('third')
+      useStore.getState().setPanelSplit(PANEL_COLUMN_RIGHT, 10000)
+    })
+    expect(getByRole('region', {name: 'Third'})).toHaveAttribute('data-pinned', 'false')
+    const handle = getByRole('separator', {name: 'Resize Notes and Draft'})
+    // 724 between the bars, less Draft's least, less the floating panel's.
+    const max = 724 - PANEL_SPLIT_MIN_HEIGHT - floatReserve(1)
+    expect(handle).toHaveAttribute('aria-valuemax', String(max))
+    expect(getComputedStyle(getByRole('region', {name: 'Notes'})).height).toBe(`${max}px`)
+    // Closed, its room goes back to the split.
+    act(() => useStore.getState().closePanel('third'))
+    expect(handle).toHaveAttribute('aria-valuemax', String(724 - PANEL_SPLIT_MIN_HEIGHT))
   })
 
   it('closes from its header', () => {
