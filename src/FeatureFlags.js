@@ -411,8 +411,8 @@ export const flags = [
   // Edit menu in the bottom bar (Add box, Duplicate, Delete, Undo, Redo) and
   // its keys, over the op log. Gates the user-visible pieces only: the op
   // log, the applier, the backend and the store's EditSlice ship
-  // unconditionally and nothing else calls them. Edits are not saved yet
-  // (L3, #1918) and the tree and Properties do not show them. Default off.
+  // unconditionally and nothing else calls them. The NavTree and Properties
+  // follow the log (§6e). Edits are not saved yet (L3, #1918). Default off.
   {name: 'edit', isActive: false},
   // OFF-switch for adaptive residency during camera motion (B3 of
   // design/new/demand-tiled-rendering.md; viewer/residency/MotionResidency.js),

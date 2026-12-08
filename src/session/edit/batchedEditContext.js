@@ -42,8 +42,10 @@ import {isGlobalId} from './globalId'
  * @param {object|null} [options.spatialTree] the model's spatial tree
  *   root, with `GlobalId: {value}` on its nodes; without one no source
  *   element resolves
- * @return {object} `{backend, resolver, refOf}`: the pair editApply.js
- *   takes, and `refOf(elementId)`, the other direction, for a caller that
+ * @return {object} `{backend, resolver, refOf, sourceTree}`: the pair
+ *   editApply.js takes; `sourceTree`, the tree it was given, which stays
+ *   the source's while the store's tree follows the log (editedTree.js);
+ *   and `refOf(elementId)`, the other direction, for a caller that
  *   holds an element id (a pick, the selection) and needs the ref an op
  *   names it by; null when the element has none (no GlobalId, a
  *   malformed one, or one another element shares)
@@ -110,7 +112,7 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
     const globalId = globalIdByExpressId.get(elementId)
     return globalId === undefined ? null : globalIdRef(globalId)
   }
-  return {backend, resolver, refOf}
+  return {backend, resolver, refOf, sourceTree: spatialTree}
 }
 
 

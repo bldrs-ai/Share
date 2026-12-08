@@ -206,6 +206,65 @@ describeMobileAndDesktop('Edit: the menu', () => {
 })
 
 
+describeMobileAndDesktop('Edit: the tree and Properties follow the log', ({isMobile}) => {
+  test('a created element gets a row and properties; a deleted one loses its row until undo', async ({page}) => {
+    await openModel(page)
+    const centre = await canvasCentre(page)
+    // Selecting the wall opens the tree's path to it, so its row is drawn.
+    await doubleClickSelects(page, centre, WALL)
+    await editMenu(page, 'edit-add-box')
+    const [boxId] = await selectedIds(page)
+
+    await page.getByTestId('control-button-navigation').click()
+    const tree = page.getByTestId('NavTreePanel')
+    const row = (id: number) => tree.locator(`[data-testid="NavTreeNode"][data-express-id="${id}"]`)
+    // On a phone the tree is a bottom sheet over the bottom bar, so the
+    // user closes it to reach the Edit menu and opens it again to look. On
+    // a desktop it is a side drawer and stays open.
+    const editBesideTree = async (item: string) => {
+      if (isMobile) {
+        await page.getByTestId('control-button-navigation').click()
+        await expect(tree).toBeHidden()
+      }
+      await editMenu(page, item)
+      if (isMobile) {
+        await page.getByTestId('control-button-navigation').click()
+        await expect(tree).toBeVisible()
+      }
+    }
+    await expect(row(WALL)).toBeVisible()
+    await expect(row(boxId)).toBeVisible()
+    await expect(row(boxId)).toContainText('Box')
+
+    // Delete the wall from its row; the row goes with it, and an undo
+    // brings it back.
+    await row(WALL).getByTestId('NavTreeNodeLabel').click()
+    await expect.poll(() => selectedIds(page)).toEqual([WALL])
+    await editBesideTree('edit-delete')
+    await expect(row(BOX)).toBeVisible()
+    await expect(row(WALL)).toHaveCount(0)
+    await editBesideTree('edit-undo')
+    await expect(row(WALL)).toBeVisible()
+
+    // With the create undone too the tree is the source's again; a redo
+    // gives the box its row back, under the same id.
+    await editBesideTree('edit-undo')
+    await expect(row(WALL)).toBeVisible()
+    await expect(row(boxId)).toHaveCount(0)
+    await editBesideTree('edit-redo')
+    await expect(row(boxId)).toBeVisible()
+
+    // Properties describes the created element, selected from its row.
+    await row(boxId).getByTestId('NavTreeNodeLabel').click()
+    await expect.poll(() => selectedIds(page)).toEqual([boxId])
+    await page.getByTestId('control-button-properties').click()
+    const properties = page.getByTestId('PropertiesPanel')
+    await expect(properties).toContainText('Box')
+    await expect(properties).toContainText(`${boxId}`)
+  })
+})
+
+
 test.describe('Edit: the keys', () => {
   test('Delete, undo, redo, copy and paste', async ({page}) => {
     await openModel(page)
