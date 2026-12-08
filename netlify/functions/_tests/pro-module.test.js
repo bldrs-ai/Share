@@ -378,7 +378,14 @@ describe('pro-module function', () => {
     })
 
     it('gets the slots back once the period they were taken in has ended', async () => {
-      mockAuth0({usageQuota: {loads: [slotDaysAgo(MODEL, 1), slotDaysAgo(OTHER, 31)]}})
+      // 32 days, not 31: a period from a 31-day-old row ends exactly one day
+      // ago, where the 1-day-old row sits. Each row reads the clock on its
+      // own, so whether that row fell just inside the ended period (and was
+      // dropped with it) or started the next one turned on whether a
+      // millisecond ticked between the two reads, and the test failed now
+      // and then. The edge itself is src/quota/period.test.js's to pin, with
+      // fixed times.
+      mockAuth0({usageQuota: {loads: [slotDaysAgo(MODEL, 1), slotDaysAgo(OTHER, 32)]}})
       axios.patch.mockResolvedValue({data: {}})
 
       const res = await handler(getEvent({}, LOCAL))
