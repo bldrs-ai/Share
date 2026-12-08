@@ -53,9 +53,15 @@ export const EDIT_FAILED_MESSAGE =
 // Weak, so a model the page has let go takes its backend with it.
 const contexts = new WeakMap()
 
-// Refs put aside by Copy, for Paste. Module state: it is the page's
-// clipboard for elements, not part of any model's log.
-let copiedRefs = []
+// Refs put aside by Copy, for Paste, with the backend of the scene they
+// were copied in. Module state: it is the page's clipboard for elements,
+// not part of any model's log. The backend is kept because a ref names an
+// element by GlobalId, and another version of the same model can hold that
+// GlobalId too: without it, Paste after a switch would duplicate the other
+// model's element with no sign that it was not the one copied. Pasting
+// across models is not built, so Paste is offered only in the scene the
+// copy was made in.
+let copied = {backend: null, refs: []}
 
 
 /**
@@ -133,7 +139,7 @@ export function editToolsState(state) {
   return {
     isEditable,
     hasSelection: isEditable && selectedRefs(state).length > 0,
-    canPaste: isEditable && copiedRefs.length > 0,
+    canPaste: isEditable && copiedHere(state).length > 0,
     canUndo: isEditable && state.canUndoEdit,
     canRedo: isEditable && state.canRedoEdit,
   }
@@ -272,19 +278,31 @@ export function duplicateSelected() {
 
 /** Put the selection aside for {@link pasteCopied}. */
 export function copySelected() {
-  copiedRefs = selectedRefs(useStore.getState())
+  const state = useStore.getState()
+  copied = {backend: state.editContext?.backend ?? null, refs: selectedRefs(state)}
+}
+
+
+/**
+ * @param {object} state the store's
+ * @return {Array<string>} the copied refs, if they were copied in this scene
+ */
+function copiedHere(state) {
+  const backend = state.editContext?.backend ?? null
+  return backend !== null && copied.backend === backend ? copied.refs : []
 }
 
 
 /**
  * Duplicate what Copy put aside. A ref that no longer resolves (its element
- * was deleted since, or another model is shown) makes the whole op a
- * refusal, as any op naming it would be.
+ * was deleted since) makes the whole op a refusal, as any op naming it would
+ * be. So does a copy made in another model's scene: there is nothing to
+ * paste here, the same as with nothing copied.
  *
  * @return {object} `{ok, reason?}`
  */
 export function pasteCopied() {
-  return duplicate(copiedRefs)
+  return duplicate(copiedHere(useStore.getState()))
 }
 
 
@@ -417,5 +435,5 @@ function copyOffset(model) {
 
 /** Forget what Copy put aside. For tests. */
 export function resetCopiedForTests() {
-  copiedRefs = []
+  copied = {backend: null, refs: []}
 }
