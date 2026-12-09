@@ -427,14 +427,18 @@ Slices, in order of value:
    template set, and B-rep is out of reach. Defer.
 
 **As built (2026-12).** Slice 1 is in conway, under `src/step/writing/` and
-`src/ifc/` (conway#861 and the property-set PR after it); the writer, encoder
+`src/ifc/` (conway#861 and conway#862); the writer, encoder
 and overlay are as above. `setStepAttributes` sets named attributes and copies
 the others as their source bytes. `IfcPropertyEditor#setProperty(object, pset,
 property, value)` sets an `IfcPropertySingleValue` as one object reads it and
 copies on write whatever else reads it: a property another pset holds, a pset
 shared through the object's rel (new pset and rel, the object taken out of
-the old rel's list) or through other rels (new pset, the object's rel
-repointed). GlobalIds are minted by `ifc_global_id.ts` (§B3). The round-trip
+the old rel's list) or through other rels or a type object (new pset, the
+object's rel repointed). Readers include `IfcTypeObject.HasPropertySets`,
+`IfcComplexProperty` and `IfcExtendedProperties`, and IFC4's
+`IFCPROPERTYSETDEFINITIONSET` members. Ambiguous shapes are refused before
+anything is written: two psets of one name, one pset through two rels, a
+property of another kind. GlobalIds are minted by `ifc_global_id.ts` (§B3). The round-trip
 tests re-parse what was written and check what every object reads, not just
 the edited one. Writing the round trip also fixed three bugs in conway's
 STEP string reader (`''`, `\\`, and multi-character `\X2\` runs), which
