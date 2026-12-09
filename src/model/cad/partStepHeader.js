@@ -38,9 +38,6 @@ export const MAX_PART_ENTRY_CHARS = 256 * 1024 // eslint-disable-line no-magic-n
  */
 export const PART_HEADER_READ_BYTES = 2 * MAX_PART_ENTRY_CHARS
 
-const FILE_DESCRIPTION = /FILE_DESCRIPTION\s*\(\s*\(/
-
-
 /**
  * @param {string} step a STEP file as SMLib's toStep writes it
  * @param {{name: string, tree: object}} part
@@ -55,18 +52,15 @@ export function embedPartInStep(step, {name, tree}) {
   if (entry.length > MAX_PART_ENTRY_CHARS) {
     return {step, isEmbedded: false}
   }
-  const header = headerOf(step)
-  const match = header === null ? null : FILE_DESCRIPTION.exec(header)
-  if (!match) {
+  const at = descriptionListStart(step)
+  if (at === null) {
     return {step, isEmbedded: false}
   }
   // First in the list, so a reader stopping at the first string finds it;
-  // the writer's own description follows. The match is in the header's
-  // slice, which starts at HEADER;.
-  const at = step.indexOf('HEADER;') + match.index + match[0].length
+  // the writer's own description follows.
   const literal = `'${entry.replace(/\\/g, '\\\\').replace(/'/g, '\'\'')}'`
-  const rest = step.slice(at).trimStart()
-  const separator = rest.startsWith(')') ? '' : ','
+  const next = skipBlank(step, at)
+  const separator = next !== null && step[next] === ')' ? '' : ','
   return {step: `${step.slice(0, at)}${literal}${separator}${step.slice(at)}`, isEmbedded: true}
 }
 
@@ -77,21 +71,14 @@ export function embedPartInStep(step, {name, tree}) {
  *   null when it holds none, or one this reader refuses
  */
 export function readPartFromStep(text) {
-  const header = headerOf(text)
-  const match = header === null ? null : FILE_DESCRIPTION.exec(header)
-  if (!match) {
-    return null
-  }
+  let i = descriptionListStart(text)
   // The list's strings, in order, until its closing parenthesis.
-  let i = match.index + match[0].length
-  while (i < header.length) {
-    while (/[\s,]/.test(header[i])) {
-      i++
-    }
-    if (header[i] !== '\'') {
+  while (i !== null && i < text.length) {
+    i = skipBlank(text, i, true)
+    if (i === null || text[i] !== '\'') {
       return null
     }
-    const literal = readStringLiteral(header, i)
+    const literal = readStringLiteral(text, i)
     if (literal === null) {
       return null
     }
@@ -123,16 +110,79 @@ function parseEntry(json) {
 
 
 /**
+ * Where FILE_DESCRIPTION's list of strings starts (just past its two
+ * opening parentheses), found by reading the file as Part 21 tokens from
+ * the top: strings and `/* … *\/` comments are stepped over, so a
+ * FILE_DESCRIPTION or an `ENDSEC;` inside either is not one (codex on
+ * #2579: a commented-out record was matched, and a part named `ENDSEC;`
+ * ended the header early). Only the HEADER section is searched.
+ *
  * @param {string} text
- * @return {?string} the HEADER section's body, or null without one
+ * @return {?number} the index, or null with no such record in the header
  */
-function headerOf(text) {
-  const start = text.indexOf('HEADER;')
-  if (start < 0) {
-    return null
+function descriptionListStart(text) {
+  let isInHeader = false
+  let i = 0
+  while (i < text.length) {
+    i = skipBlank(text, i)
+    if (i === null || i >= text.length) {
+      return null
+    }
+    if (text[i] === '\'') {
+      const literal = readStringLiteral(text, i)
+      if (literal === null) {
+        return null
+      }
+      i = literal.end
+      continue
+    }
+    const word = /^[A-Z_][A-Z0-9_-]*/i.exec(text.slice(i, i + MAX_KEYWORD_CHARS))?.[0]
+    if (!word) {
+      i++
+      continue
+    }
+    const upper = word.toUpperCase()
+    if (upper === 'HEADER') {
+      isInHeader = true
+    } else if (upper === 'ENDSEC' && isInHeader) {
+      return null
+    } else if (upper === 'FILE_DESCRIPTION' && isInHeader) {
+      const first = skipBlank(text, i + word.length)
+      const second = first !== null && text[first] === '(' ? skipBlank(text, first + 1) : null
+      return second !== null && text[second] === '(' ? second + 1 : null
+    }
+    i += word.length
   }
-  const end = text.indexOf('ENDSEC;', start)
-  return end < 0 ? null : text.slice(start, end)
+  return null
+}
+
+// Longer than any Part 21 keyword this reader looks for.
+const MAX_KEYWORD_CHARS = 64
+
+
+/**
+ * @param {string} text
+ * @param {number} start
+ * @param {boolean} [isList] step over commas too, between a list's items
+ * @return {?number} the next index that is not whitespace or a comment;
+ *   null inside an unterminated comment
+ */
+function skipBlank(text, start, isList = false) {
+  let i = start
+  while (i < text.length) {
+    if (/\s/.test(text[i]) || (isList && text[i] === ',')) {
+      i++
+    } else if (text.startsWith('/*', i)) {
+      const close = text.indexOf('*/', i + 2)
+      if (close < 0) {
+        return null
+      }
+      i = close + 2
+    } else {
+      break
+    }
+  }
+  return i
 }
 
 

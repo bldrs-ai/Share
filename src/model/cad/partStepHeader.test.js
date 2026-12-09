@@ -88,6 +88,30 @@ describe('model/cad/partStepHeader', () => {
     expect(readPartFromStep(SMLIB_STEP.replace('FILE_DESCRIPTION((\'smlibwasm model\')', 'FILE_DESCRIPTION((\'open'))).toBeNull()
   })
 
+  it('reads the file as Part 21 tokens: nothing inside a comment or a string counts (codex on #2579)', () => {
+    const tree = {op: 'box', size: [1, 2, 3]}
+    const entry = `'${PART_ENTRY_PREFIX}{"name":"X","tree":${JSON.stringify(tree)}}'`
+    // A commented-out record before the real one, which holds no part.
+    const commented = SMLIB_STEP.replace('FILE_DESCRIPTION((', `/* FILE_DESCRIPTION((${entry}),'2;1'); */\nFILE_DESCRIPTION((`)
+    expect(readPartFromStep(commented)).toBeNull()
+    // ... and the writer puts its entry in the real record, not the comment.
+    const written = embedPartInStep(commented, {name: 'Y', tree})
+    expect(readPartFromStep(written.step)).toEqual({name: 'Y', tree})
+    expect(written.step).toContain(`/* FILE_DESCRIPTION((${entry}),'2;1'); */`)
+    // A name holding ENDSEC; or FILE_DESCRIPTION(( round-trips: neither ends or opens anything in a string.
+    for (const name of ['ENDSEC;', 'FILE_DESCRIPTION((\'x\'', 'a */ b /* c']) {
+      const {step, isEmbedded} = embedPartInStep(SMLIB_STEP, {name, tree})
+      expect(isEmbedded).toBe(true)
+      expect(readPartFromStep(step)).toEqual({name, tree})
+    }
+    // A comment between the list's strings, and around the parentheses.
+    const spaced = SMLIB_STEP.replace('FILE_DESCRIPTION((\'smlibwasm model\')',
+      `FILE_DESCRIPTION /* a */ ( /* b */ ( 'smlibwasm model' /* c */ , ${entry})`)
+    expect(readPartFromStep(spaced)).toEqual({name: 'X', tree})
+    // An unterminated comment ends the search.
+    expect(readPartFromStep(`ISO-10303-21;\nHEADER;\n/* never closed FILE_DESCRIPTION((${entry}`)).toBeNull()
+  })
+
   it('reads the entry after another tool\'s description, foreign escapes and all, but never from DATA', () => {
     const tree = {op: 'box', size: [1, 2, 3]}
     const entry = `'${PART_ENTRY_PREFIX}{"name":"X","tree":${JSON.stringify(tree)}}'`
