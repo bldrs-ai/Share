@@ -19,13 +19,14 @@ const TEST_TIMEOUT_MS = 90_000
  * assistant's write tools.
  *
  * @param page
+ * @param features the `?feature=` list; cadTools.spec.ts asks for `assist,cad`
  */
-export async function openEditChat(page: Page) {
+export async function openEditChat(page: Page, features = 'assist,edit') {
   test.setTimeout(TEST_TIMEOUT_MS)
   await homepageSetup(page)
   await setIsReturningUser(page.context())
   await setupVirtualPathIntercept(page, EDIT_MODEL, '')
-  await page.goto(`${EDIT_MODEL}?feature=assist,edit`)
+  await page.goto(`${EDIT_MODEL}?feature=${features}`)
   await waitForModelReady(page)
   await page.getByTestId('control-button-ai-assistant').click()
   await expect(page.getByTestId('BotChat')).toBeVisible()

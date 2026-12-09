@@ -93,6 +93,30 @@ const engineWorkerBuild = esbuild.build({
   define: {...config.define, 'process.env.FORCE_SINGLE_THREAD': '"true"'},
 })
 
+// CAD kernel worker (create-320 Tier 2; design/new/create-engine.md
+// §"Tier 2: SMLib"): SMLib's wasm, loaded only when a part is first built.
+// ESM only, because `@classcad/smlibwasm` instantiates its wasm in a
+// top-level await, which a classic worker cannot hold; every browser that
+// runs Share's engine has module workers. Two settings no other bundle
+// needs: the top-level await is allowed past the 2018 target (as `bigint`
+// is in common.js, for the same reason), and the Emscripten glue's `node:`
+// imports, reached only under Node, are left unresolved. The module finds
+// its wasm with `new URL('smlibwasm.wasm', import.meta.url)`, which esbuild
+// leaves as it is, so the file is copied beside the bundle.
+const cadWorkerBuild = esbuild.build({
+  ...config,
+  entryPoints: [path.resolve(repoRoot, 'src', 'model', 'cad', 'Cad.worker.js')],
+  outdir: undefined,
+  outfile: path.join(buildDir, 'Cad.worker.js'),
+  format: 'esm',
+  supported: {...config.supported, 'top-level-await': true},
+  external: ['node:*'],
+}).then((result) => {
+  const wasm = path.resolve(repoRoot, 'node_modules', '@classcad', 'smlibwasm', 'wasm', 'smlibwasm.wasm')
+  fs.copyFileSync(wasm, path.join(buildDir, 'smlibwasm.wasm'))
+  return result
+})
+
 // Render-worker measurement page (open-205 §9.1; offscreen-rendering.md §5b,
 // tools/spikes/offscreen/README.md), served at /spike/offscreen/: its two
 // bundles and its static index.html. Only when MEASUREMENT_TOOLS is set
@@ -120,7 +144,7 @@ const proBuilds = proModuleBuilds()
 
 
 // Wait for every build to complete
-Promise.all([mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, ...proBuilds, ...spikeBuilds])
+Promise.all([mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds])
   .then(([result]) => {
     // Remove development resources from non-development builds
     if (config.define['process.env.MSW_IS_ENABLED'] !== 'true') {

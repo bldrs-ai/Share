@@ -426,6 +426,67 @@ describe('Bot/assistForward: saved chats', () => {
       await flush()
     })
 
+    it('a turn that opens a model itself carries on there, in this chat (cad.buildPart, #2577)', async () => {
+      // The opposite of the test above: the turn's own tool opened the model
+      // and armed the carry, so the move neither aborts nor stops it.
+      let release
+      const tab = page([{wait: new Promise((resolve) => {
+        release = resolve
+      })}])
+      await goTo(tab, A)
+      void tab.forward.submitTurn('build a part')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      const turn = tab.state.assistChat.get().streamingTurn
+      expect(turn).not.toBeNull()
+      let aborts = 0
+      tab.state.assistInstance.current = {
+        session: {abort: () => {
+          aborts++
+        }},
+        assist: {open: () => ({abort: () => undefined})},
+      }
+      expect(tab.forward.carryAssistTurnToNextModel()).toBe(true)
+      await goTo(tab, B)
+      expect(aborts).toBe(0)
+      expect(tab.state.assistChat.get()).toMatchObject({streamingTurn: turn, stoppedTurn: null})
+      expect(tab.forward.assistCurrentSession.get()).toMatchObject({key, modelRoute: B})
+      expect(models(tab, key)).toEqual([A, B])
+      tab.state.assistInstance.current = null
+      release()
+      await flush()
+      expect(shown(tab)).toEqual([['user', 'build a part'], ['assistant', 're: build a part']])
+      // Taken once: the next model opened is an ordinary switch.
+      await goTo(tab, C)
+      expect(tab.forward.assistCurrentSession.get().key).toBe(assistSessionKey({modelRoute: C, scope: SCOPE}))
+    })
+
+    it('a turn carry is refused with no turn in flight, and expires', async () => {
+      const tab = page()
+      await goTo(tab, A)
+      await tab.forward.submitTurn('about a')
+      await flush()
+      const key = tab.forward.assistCurrentSession.get().key
+      expect(tab.forward.carryAssistTurnToNextModel()).toBe(false)
+      await goTo(tab, B)
+      expect(tab.forward.assistCurrentSession.get().key).not.toBe(key)
+      // Armed while a turn streams, but the open never reached the route in time.
+      let release
+      const slow = page([{wait: new Promise((resolve) => {
+        release = resolve
+      })}])
+      await goTo(slow, A)
+      void slow.forward.submitTurn('slow')
+      await flush()
+      const slowKey = slow.forward.assistCurrentSession.get().key
+      expect(slow.forward.carryAssistTurnToNextModel()).toBe(true)
+      jest.advanceTimersByTime(slow.forward.CARRY_TTL_MS + 1)
+      await goTo(slow, C)
+      expect(slow.forward.assistCurrentSession.get().key).not.toBe(slowKey)
+      release()
+      await flush()
+    })
+
     it('each bubble records the model it was shown with, after a reload too', async () => {
       const tab = page()
       await goTo(tab, A)
