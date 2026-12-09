@@ -232,6 +232,20 @@ export const SCRIPT = {
    * @return the answer
    */
   partBuiltAnswer: (sizeMm: number[]) => `The bracket is ${sizeMm.join(' × ')} mm.`,
+  /**
+   * A prompt containing this reads the part on screen back with `cad.part`,
+   * widens every cylinder in the tree it got to `partEditRadius`, builds that
+   * with `cad.buildPart`, and answers with the volume the build reported. So
+   * the answer only comes out right if the tree really came back from the
+   * part's own file.
+   */
+  partEditPrompt: 'widen the bracket holes',
+  partEditRadius: 5,
+  /**
+   * @param volumeMm3 what the rebuild reported
+   * @return the answer
+   */
+  partEditedAnswer: (volumeMm3: number) => `The holes are wider: ${volumeMm3.toFixed(1)} mm³.`,
   /** Any other prompt gets this, as the old bot mock did. */
   fallback: 'Test received.',
   queryType: 'IfcBuildingElementProxy',
@@ -270,6 +284,19 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
     if (added) {
       const code = (result?.error as {code?: string} | undefined)?.code
       const reply = typeof result?.ref === 'string' ? added.answer(result.ref) : SCRIPT.boxNotAddedAnswer(String(code))
+      return {chunks: textReply(reply), delayMs: 0}
+    }
+    if (asked(SCRIPT.partEditPrompt)) {
+      const part = result?.part as {name: string, tree: unknown} | undefined
+      if (part) {
+        return {
+          chunks: toolCalls([{id: `call_rebuild_${messages.length}`, name: 'cad_buildPart',
+            args: {name: part.name, tree: widenCylinders(part.tree, SCRIPT.partEditRadius)}}]),
+          delayMs: 0,
+        }
+      }
+      const reply = typeof result?.volumeMm3 === 'number' ? SCRIPT.partEditedAnswer(result.volumeMm3) :
+        `I could not change it: ${JSON.stringify(result)}`
       return {chunks: textReply(reply), delayMs: 0}
     }
     if (asked(SCRIPT.partPrompt)) {
@@ -312,6 +339,9 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
       delayMs: 0,
     }
   }
+  if (prompt.includes(SCRIPT.partEditPrompt)) {
+    return {chunks: toolCalls([{id: `call_read_${messages.length}`, name: 'cad_part', args: {}}]), delayMs: 0}
+  }
   if (prompt.includes(SCRIPT.partPrompt)) {
     return {
       chunks: toolCalls([{id: `call_part_${messages.length}`, name: 'cad_buildPart', args: SCRIPT.partArgs}]),
@@ -332,6 +362,23 @@ export function scriptedReply(body: {messages?: WireMessage[]}): {chunks: Chunk[
     return {chunks: textReply(SCRIPT.longWord.repeat(SCRIPT.longWords), SCRIPT.longWords), delayMs: SCRIPT.longDelayMs}
   }
   return {chunks: textReply(SCRIPT.fallback), delayMs: 0}
+}
+
+
+/**
+ * @param node a part tree (model/cad/partTree.js), as cad.part returned it
+ * @param radius
+ * @return a copy with every cylinder's radius set to `radius`
+ */
+function widenCylinders(node: unknown, radius: number): unknown {
+  if (Array.isArray(node)) {
+    return node.map((child) => widenCylinders(child, radius))
+  }
+  if (!node || typeof node !== 'object') {
+    return node
+  }
+  const copy = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, widenCylinders(value, radius)]))
+  return copy.op === 'cylinder' ? {...copy, radius} : copy
 }
 
 

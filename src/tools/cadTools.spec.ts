@@ -39,6 +39,8 @@ const MM_PER_M = 1000
 // what the four r2 rounds take from its corners. The kernel integrates the
 // exact surfaces, so it agrees to the decimal.
 const BRACKET_VOLUME = 18368.3
+// The same with SCRIPT.partEditRadius (5 mm) holes: the chat's edit.
+const WIDENED_VOLUME = 8 * ((60 * 40) - (2 * Math.PI * 5 * 5) - ((4 - Math.PI) * 2 * 2))
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type CallResult = {ok: boolean, content?: any, echo?: string | null, error?: {code: string, message: string}}
@@ -99,6 +101,10 @@ describeMobileAndDesktop('Assistant part authoring', () => {
     await waitForModelReady(page)
     await page.waitForFunction(() => Boolean((window as any).__bldrsAssistTools)) // eslint-disable-line @typescript-eslint/no-explicit-any
 
+    // A model that wasn't built here has no part to read.
+    const none = await callTool(page, 'cad.part', {})
+    expect(none.content.part).toBeNull()
+
     // Not without the user's yes, and nothing is opened.
     const unapproved = await callTool(page, 'cad.buildPart', {name: 'Bracket', tree: BRACKET}, false)
     expect(unapproved.error?.code).toBe('rejected')
@@ -123,6 +129,7 @@ describeMobileAndDesktop('Assistant part authoring', () => {
     expect(built.content.valid).toBe(true)
     expect(built.content.sizeMm).toEqual(BRACKET_SIZE)
     expect(built.content.volumeMm3).toBeCloseTo(BRACKET_VOLUME, 0)
+    expect(built.content.editable).toBe(true)
 
     // The STEP file opens like a dropped one, and conway draws the part at
     // its size: the file says mm, the scene is in metres, and the up-axis
@@ -132,6 +139,17 @@ describeMobileAndDesktop('Assistant part authoring', () => {
     const extents = (await sceneExtents(page)).sort((a, b) => b - a)
     expect(extents).toHaveLength(3)
     BRACKET_SIZE.forEach((mm, i) => expect(extents[i] * MM_PER_M).toBeCloseTo(mm, 3))
+
+    // Its source came with it, in the file's own header: read back from
+    // storage, after a reload too, where nothing of the build is left in
+    // the page.
+    const read = await callTool(page, 'cad.part', {})
+    expect(read.content.part).toEqual({name: 'Bracket', tree: BRACKET})
+    await page.reload()
+    await waitForModelReady(page)
+    await page.waitForFunction(() => Boolean((window as any).__bldrsAssistTools)) // eslint-disable-line @typescript-eslint/no-explicit-any
+    const reread = await callTool(page, 'cad.part', {})
+    expect(reread.content.part).toEqual({name: 'Bracket', tree: BRACKET})
   })
 
   test('asked in the chat, the build opens the part and the same reply reports it', async ({page}) => {
@@ -157,5 +175,19 @@ describeMobileAndDesktop('Assistant part authoring', () => {
     await waitForModelReady(page)
     const extents = (await sceneExtents(page)).sort((a, b) => b - a)
     BRACKET_SIZE.forEach((mm, i) => expect(extents[i] * MM_PER_M).toBeCloseTo(mm, 3))
+
+    // Then changed by asking: the model reads the part back (cad.part, no
+    // card: a read), widens its holes and builds again. The volume in the
+    // answer is the rebuilt part's, so it is right only if the tree came
+    // back whole from the part's own file.
+    const firstPartUrl = page.url()
+    await page.getByRole('textbox', {name: 'Message the assistant'}).fill(SCRIPT.partEditPrompt)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('group', {name: question})).toBeVisible({timeout: BUILD_TIMEOUT_MS})
+    await page.getByRole('button', {name: 'Approve'}).click()
+    await expect(page.getByText(SCRIPT.partEditedAnswer(WIDENED_VOLUME))).toBeVisible({timeout: BUILD_TIMEOUT_MS})
+    // A new version, in a new file: the first is still in Recents.
+    await expect(page).toHaveURL(LOCAL_STEP_URL)
+    expect(page.url()).not.toBe(firstPartUrl)
   })
 })

@@ -1,9 +1,13 @@
 import {captureException} from '@sentry/react'
 import {ToolError} from '../assist'
 import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
+import {readUploadStartFromOPFS} from '../OPFS/utils'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
+import {getInMemoryUpload} from '../loader/inMemoryUploads'
 import {CadBuildError, cadService} from '../model/cad/cadService'
+import {PART_HEADER_READ_BYTES, embedPartInStep, readPartFromStep} from '../model/cad/partStepHeader'
 import {FACE_SELECTORS, MAX_PART_NODES, PartSelector, partTreeError} from '../model/cad/partTree'
+import useStore from '../store/useStore'
 
 
 /**
@@ -27,6 +31,11 @@ import {FACE_SELECTORS, MAX_PART_NODES, PartSelector, partTreeError} from '../mo
  * - **The result reports the solid** (exact volume, bounding box, whether
  *   the kernel calls it valid) so the assistant can check its own work, and
  *   a kernel refusal comes back as `rejected` with SMLib's message.
+ * - **The part keeps its source.** Its name and tree go in the STEP file's
+ *   own header (model/cad/partStepHeader.js), and `cad.part` reads them
+ *   back from the model on screen, so the assistant changes a part it built
+ *   by editing that tree and building again, after a reload or in another
+ *   chat. Each build is a new file, so the versions stay in Recents.
  */
 
 
@@ -77,7 +86,8 @@ export function createCadToolProvider() {
         'chamfers and shell. Returns the part\'s exact volume (mm³), its bounding box and whether the ' +
         'solid is valid; check them against what was asked. If the kernel refuses a step (a fillet too ' +
         'large for its edges, say) the error says why: change the tree and call again. ' +
-        'The user is asked to approve first.',
+        'To change a part built earlier, read its tree with cad.part, edit it, and call this with the ' +
+        'whole revised tree: a new version opens. The user is asked to approve first.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -90,6 +100,17 @@ export function createCadToolProvider() {
       },
       annotations: {mutatesDocument: true},
       run: (input, ctx) => buildPart(input, ctx),
+    },
+    {
+      name: 'cad.part',
+      description:
+        'Read the part tree and name that the model on screen was built from by cad.buildPart, to change ' +
+        'it: edit the tree and build it again. Returns {part: null} with the reason when the model on ' +
+        'screen was not built that way (any other model, or a part opened from somewhere other than ' +
+        'this device).',
+      inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+      annotations: {readOnly: true},
+      run: () => readCurrentPart(),
     },
   ]
   return {id: 'cad', tools: () => tools}
@@ -155,7 +176,8 @@ async function buildPart({name, tree}, ctx = {}) {
     throw stopped()
   }
   const fileName = `${stem}.step`
-  const file = new File([built.step], fileName, {type: 'model/step', lastModified: Date.now()})
+  const {step, isEmbedded} = embedPartInStep(built.step, {name: stem, tree})
+  const file = new File([step], fileName, {type: 'model/step', lastModified: Date.now()})
   // Asked again after the file is stored, before it opens: the store is a
   // worker round trip the user can stop the turn during.
   // From the chat (the loop passes the turn's signal), the switch to the
@@ -175,10 +197,46 @@ async function buildPart({name, tree}, ctx = {}) {
       bboxMax: built.bboxMax.map((v) => Number(v.toFixed(MM3_DIGITS))),
       sizeMm: sizeOf(built.bboxMin, built.bboxMax),
       valid: built.valid,
-      stepBytes: built.step.length,
+      // Whether cad.part can read the tree back from the file (a tree near
+      // its caps is opened without it).
+      editable: isEmbedded,
+      stepBytes: step.length,
       buildMs: built.buildMs,
     },
     echo: `Built ${stem} and opened it as a STEP model`,
   }
 }
 
+
+const NOT_A_PART = 'The model on screen was not built by cad.buildPart on this device, so it has no part tree to edit.'
+
+
+/**
+ * The part the model on screen was built from, read from its own file's
+ * header. Only a model opened from this device's storage (a build opens as
+ * one) is looked at: a file in memory (no OPFS, or a failed store) or in
+ * OPFS, never a download. A tree in a file is untrusted: the header reader
+ * checks it as a tree from the assistant is checked.
+ *
+ * @return {Promise<object>} ToolResult
+ */
+async function readCurrentPart() {
+  const {modelPath} = useStore.getState()
+  const storageId = modelPath?.isUploadedFile && typeof modelPath.filepath === 'string' ? modelPath.filepath : null
+  if (storageId === null || !/\.(step|stp)$/i.test(storageId)) {
+    return {content: {part: null, reason: NOT_A_PART}}
+  }
+  const held = getInMemoryUpload(storageId)
+  let text
+  try {
+    text = held ? await held.slice(0, PART_HEADER_READ_BYTES).text() :
+      await readUploadStartFromOPFS(storageId, PART_HEADER_READ_BYTES)
+  } catch (e) {
+    throw new ToolError('not_ready', `The model's file could not be read from this device's storage: ${e?.message ?? e}`)
+  }
+  const part = text ? readPartFromStep(text) : null
+  if (part === null) {
+    return {content: {part: null, reason: NOT_A_PART}}
+  }
+  return {content: {part}, echo: `Read the part tree of ${part.name}`}
+}
