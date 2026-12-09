@@ -426,6 +426,25 @@ Slices, in order of value:
    deletes work the same way; *creating* AP214 geometry needs a separate
    template set, and B-rep is out of reach. Defer.
 
+**As built (2026-12).** Slice 1 is in conway, under `src/step/writing/` and
+`src/ifc/` (conway#861 and the property-set PR after it); the writer, encoder
+and overlay are as above. `setStepAttributes` sets named attributes and copies
+the others as their source bytes. `IfcPropertyEditor#setProperty(object, pset,
+property, value)` sets an `IfcPropertySingleValue` as one object reads it and
+copies on write whatever else reads it: a property another pset holds, a pset
+shared through the object's rel (new pset and rel, the object taken out of
+the old rel's list) or through other rels (new pset, the object's rel
+repointed). GlobalIds are minted by `ifc_global_id.ts` (§B3). The round-trip
+tests re-parse what was written and check what every object reads, not just
+the edited one. Writing the round trip also fixed three bugs in conway's
+STEP string reader (`''`, `\\`, and multi-character `\X2\` runs), which
+changes some property strings Share shows. Share does not call the writer
+yet: that is the edit-log export, after slices 2 and 3. Two things found on
+the way: the generated reflection lists inverse attributes as positional
+fields, so anything that maps attribute names to argument positions must
+drop them (conway's `reflectedFields` does); and an appended record is
+written in append order, not id order.
+
 Before export, a new element can be displayed either by meshing it in Share
 (three `ExtrudeGeometry`, cheapest) or by emitting its closure into a tiny
 standalone IFC buffer and running it through `parseDataToModel` and the normal
