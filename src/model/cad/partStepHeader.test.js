@@ -62,7 +62,7 @@ describe('model/cad/partStepHeader', () => {
 
   it('leaves a part too big for the header out, and the file as it was', () => {
     const points = Array.from({length: 1000}, (_, i) => [Math.cos(i) * 12.3456789, Math.sin(i) * 12.3456789])
-    const tree = {op: 'union', children: Array.from({length: 20}, () => ({op: 'extrude', depth: 1, profile: {type: 'polygon', points}}))}
+    const tree = {op: 'extrude', depth: 1, profile: {type: 'polygon', points}}
     expect(JSON.stringify(tree).length).toBeGreaterThan(MAX_PART_ENTRY_CHARS)
     expect(embedPartInStep(SMLIB_STEP, {name: 'Big', tree})).toEqual({step: SMLIB_STEP, isEmbedded: false})
   })

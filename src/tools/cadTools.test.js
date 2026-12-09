@@ -1,10 +1,10 @@
 /* eslint-disable no-magic-numbers */
 import {captureException} from '@sentry/react'
-import {ToolError} from '../assist'
+import {DEFAULT_MAX_RESULT_CHARS, ToolError, createRegistry} from '../assist'
 import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
 import {readUploadStartFromOPFS} from '../OPFS/utils'
 import {getInMemoryUpload} from '../loader/inMemoryUploads'
-import {embedPartInStep} from '../model/cad/partStepHeader'
+import {MAX_PART_ENTRY_CHARS, embedPartInStep} from '../model/cad/partStepHeader'
 import useStore from '../store/useStore'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
 import {CadBuildError, cadService} from '../model/cad/cadService'
@@ -166,6 +166,29 @@ describe('tools/cadTools', () => {
       expect((await tool('cad.part').run({})).content.part).toBeNull()
       readUploadStartFromOPFS.mockResolvedValueOnce(null)
       expect((await tool('cad.part').run({})).content.part).toBeNull()
+    })
+
+    it('hands back the largest part the header keeps, within the registry\'s result cap (codex on #2579)', async () => {
+      // The longest name partFileStem allows, and a polygon tree as close to
+      // the entry cap as it gets: the largest part `editable: true` promises.
+      const name = 'Ø'.repeat(120)
+      // Two extrusions, so each polygon stays within partTree's point cap.
+      const polygon = (n) => ({op: 'extrude', depth: 1, profile: {type: 'polygon',
+        points: Array.from({length: n}, (_, i) => [Number((Math.cos(i / n * 2 * Math.PI) * 123.456).toFixed(3)),
+          Number((Math.sin(i / n * 2 * Math.PI) * 123.456).toFixed(3))])}})
+      const treeOf = (n) => ({op: 'union', children: [polygon(n), polygon(n)]})
+      let n = 3
+      while (embedPartInStep(SMLIB_HEADER, {name, tree: treeOf(n + 1)}).isEmbedded) {
+        n++
+      }
+      expect(embedPartInStep(SMLIB_HEADER, {name, tree: treeOf(n)}).step.length - SMLIB_HEADER.length)
+        .toBeGreaterThan(MAX_PART_ENTRY_CHARS - 100)
+      useStore.setState({modelPath: {isUploadedFile: true, filepath: 'big.step'}})
+      readUploadStartFromOPFS.mockResolvedValueOnce(embedPartInStep(SMLIB_HEADER, {name, tree: treeOf(n)}).step)
+      const registry = createRegistry([createCadToolProvider()])
+      const result = await registry.call('cad.part', {})
+      expect(result.content.part).toEqual({name, tree: treeOf(n)})
+      expect(JSON.stringify({content: result.content, echo: result.echo}).length).toBeLessThan(DEFAULT_MAX_RESULT_CHARS)
     })
 
     it('is not ready when storage can\'t be read', async () => {

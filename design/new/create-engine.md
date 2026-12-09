@@ -154,8 +154,10 @@ and its booleans compute union and intersection as difference (geom#228).
   without it), and checks the tree as a tree from the assistant is checked:
   a file is untrusted input. To change a part, the assistant edits that tree
   and builds again; each build is a new file, so the versions stay in
-  Recents. A tree over 256 KiB of JSON is built and opened without its
-  source (`editable: false`).
+  Recents. An entry over 30,000 characters (a tree of long polygons) is
+  built and opened without its source (`editable: false`): the cap is what
+  `cad.part` can hand back under the assistant registry's 32,000-character
+  result limit, not anything in STEP.
 - **Measured** in headless Chromium, the kernel loaded: a plate with two
   holes and four rounds in 172 ms; a filleted box shelled open at the top in
   229 ms. The kernel's first load was not measured on its own.

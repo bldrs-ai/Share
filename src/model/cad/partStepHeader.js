@@ -27,10 +27,17 @@ import {partTreeError} from './partTree'
 export const PART_ENTRY_PREFIX = 'bldrs-part/1:'
 
 /**
- * The most JSON the header carries: a part over this (a tree near its node
- * and point caps) is still built and opened, just without its source.
+ * The most the header carries: a part over this (a tree of long polygons,
+ * near the node and point caps) is still built and opened, just without its
+ * source, and the build says `editable: false`. Sized by what cad.part can
+ * hand back, not by STEP: the assistant registry refuses a tool result over
+ * 32,000 characters (assist/registry.ts DEFAULT_MAX_RESULT_CHARS), so a
+ * bigger tree would be kept here and never readable (codex on #2579).
+ * cad.part's result is the entry's JSON (non-ASCII shorter, as raw
+ * characters) plus a short wrapper and echo; cadTools.test.js reads the
+ * largest part this allows through the real registry.
  */
-export const MAX_PART_ENTRY_CHARS = 256 * 1024 // eslint-disable-line no-magic-numbers
+export const MAX_PART_ENTRY_CHARS = 30000
 
 /**
  * How much of a file's start a reader needs to find the entry: the cap plus
