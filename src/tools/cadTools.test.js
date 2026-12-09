@@ -2,6 +2,10 @@
 import {captureException} from '@sentry/react'
 import {ToolError} from '../assist'
 import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
+import {readUploadStartFromOPFS} from '../OPFS/utils'
+import {getInMemoryUpload} from '../loader/inMemoryUploads'
+import {embedPartInStep} from '../model/cad/partStepHeader'
+import useStore from '../store/useStore'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
 import {CadBuildError, cadService} from '../model/cad/cadService'
 import {createCadToolProvider, partFileStem} from './cadTools'
@@ -12,6 +16,8 @@ jest.mock('../app/openGeneratedModel', () => ({
   canOpenGeneratedModel: jest.fn(() => true),
   openGeneratedModel: jest.fn(() => Promise.resolve('blob-id.step')),
 }))
+jest.mock('../OPFS/utils', () => ({readUploadStartFromOPFS: jest.fn(() => Promise.resolve(null))}))
+jest.mock('../loader/inMemoryUploads', () => ({getInMemoryUpload: jest.fn(() => undefined)}))
 jest.mock('../Components/Bot/assistForward', () => ({carryAssistTurnToNextModel: jest.fn(() => true)}))
 jest.mock('../model/cad/cadService', () => {
   const actual = jest.requireActual('../model/cad/cadService')
@@ -22,17 +28,22 @@ jest.mock('../model/cad/cadService', () => {
 
 const tree = {op: 'box', size: [10, 20, 30]}
 
-/** @return {object} the tool */
-function tool() {
-  return createCadToolProvider().tools().find((t) => t.name === 'cad.buildPart')
+/**
+ * @param {string} [name]
+ * @return {object} the tool
+ */
+function tool(name = 'cad.buildPart') {
+  return createCadToolProvider().tools().find((t) => t.name === name)
 }
+
+const SMLIB_HEADER = 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'smlibwasm model\'),\'2;1\');\nENDSEC;\nDATA;\nENDSEC;\n'
 
 
 describe('tools/cadTools', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     cadService().build.mockResolvedValue({
-      step: 'ISO-10303-21;', volume: 6000.0004, bboxMin: [-5, -10, -15], bboxMax: [5, 10, 15],
+      step: SMLIB_HEADER, volume: 6000.0004, bboxMin: [-5, -10, -15], bboxMax: [5, 10, 15],
       valid: true, buildMs: 12, loadMs: 300,
     })
   })
@@ -47,11 +58,12 @@ describe('tools/cadTools', () => {
     const [file, type] = openGeneratedModel.mock.calls[0]
     expect(type).toBe('step')
     expect(file.name).toBe('Spacer.step')
-    // jsdom's File has no text(); its size is the STEP text's
-    expect(file.size).toBe('ISO-10303-21;'.length)
+    // jsdom's File has no text(); its size is the STEP text's, part entry included
+    const stepBytes = embedPartInStep(SMLIB_HEADER, {name: 'Spacer', tree}).step.length
+    expect(file.size).toBe(stepBytes)
     expect(result.content).toEqual({
       file: 'Spacer.step', volumeMm3: 6000, bboxMin: [-5, -10, -15], bboxMax: [5, 10, 15],
-      sizeMm: [10, 20, 30], valid: true, stepBytes: 13, buildMs: 12,
+      sizeMm: [10, 20, 30], valid: true, editable: true, stepBytes, buildMs: 12,
     })
   })
 
@@ -110,6 +122,57 @@ describe('tools/cadTools', () => {
     await tool().run({name: 'X', tree}, {})
     openGeneratedModel.mock.calls[1][2].beforeOpen()
     expect(carryAssistTurnToNextModel).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the part\'s name and tree in the file it opens, and says it can be edited', async () => {
+    const result = await tool().run({name: 'Bracket', tree}, {})
+    const expected = embedPartInStep(SMLIB_HEADER, {name: 'Bracket', tree}).step
+    expect(result.content).toMatchObject({editable: true, stepBytes: expected.length})
+    expect(openGeneratedModel.mock.calls[0][0].size).toBe(expected.length)
+  })
+
+  describe('cad.part', () => {
+    const built = embedPartInStep(SMLIB_HEADER, {name: 'Bracket', tree}).step
+    afterEach(() => useStore.setState({modelPath: null}))
+
+    it('is a read: it runs without asking', () => {
+      expect(tool('cad.part').annotations).toEqual({readOnly: true})
+    })
+
+    it('reads the tree back from the stored file of the part on screen', async () => {
+      useStore.setState({modelPath: {isUploadedFile: true, filepath: 'abc.step'}})
+      readUploadStartFromOPFS.mockResolvedValueOnce(built)
+      const result = await tool('cad.part').run({})
+      expect(result.content).toEqual({part: {name: 'Bracket', tree}})
+      expect(result.echo).toBe('Read the part tree of Bracket')
+      expect(readUploadStartFromOPFS).toHaveBeenCalledWith('abc.step', expect.any(Number))
+    })
+
+    it('reads a part held in memory (no OPFS) without asking OPFS', async () => {
+      useStore.setState({modelPath: {isUploadedFile: true, filepath: 'held.step'}})
+      getInMemoryUpload.mockReturnValueOnce({slice: () => ({text: () => Promise.resolve(built)})})
+      expect((await tool('cad.part').run({})).content.part.name).toBe('Bracket')
+      expect(readUploadStartFromOPFS).not.toHaveBeenCalled()
+    })
+
+    it('answers null with the reason for any other model', async () => {
+      for (const modelPath of [null, {isUploadedFile: false, filepath: 'x.step'}, {isUploadedFile: true, filepath: 'x.ifc'}]) {
+        useStore.setState({modelPath})
+        expect((await tool('cad.part').run({})).content).toEqual({part: null, reason: expect.stringContaining('not built by')})
+      }
+      // A STEP file with no part in its header, or one gone from storage.
+      useStore.setState({modelPath: {isUploadedFile: true, filepath: 'abc.step'}})
+      readUploadStartFromOPFS.mockResolvedValueOnce(SMLIB_HEADER)
+      expect((await tool('cad.part').run({})).content.part).toBeNull()
+      readUploadStartFromOPFS.mockResolvedValueOnce(null)
+      expect((await tool('cad.part').run({})).content.part).toBeNull()
+    })
+
+    it('is not ready when storage can\'t be read', async () => {
+      useStore.setState({modelPath: {isUploadedFile: true, filepath: 'abc.step'}})
+      readUploadStartFromOPFS.mockRejectedValueOnce(new Error('SecurityError'))
+      await expect(tool('cad.part').run({})).rejects.toMatchObject({code: 'not_ready'})
+    })
   })
 
   it('is not ready without a mounted viewer to open the part in', async () => {

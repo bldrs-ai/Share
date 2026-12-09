@@ -42,6 +42,7 @@ describe('taskLabels', () => {
 
   it('says a built part replaces the model on screen', () => {
     expect(runningLabel('cad.buildPart')).toBe('Building the part…')
+    expect(runningLabel('cad.part')).toBe('Reading the part…')
     expect(approvalQuestion('cad.buildPart', {name: 'Bracket', tree: {}}))
       .toBe('Build the part "Bracket" and open it in place of this model?')
     expect(approvalQuestion('cad.buildPart', {tree: {}})).toBe('Build the part and open it in place of this model?')

@@ -23,6 +23,7 @@ const RUNNING_LABELS = {
   'edit.createBox': 'Adding a box…',
   'edit.createExtrusion': 'Adding a solid…',
   'cad.buildPart': 'Building the part…',
+  'cad.part': 'Reading the part…',
 }
 
 /** The most of a model's name for a new element that a question shows. */

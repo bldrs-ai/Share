@@ -145,12 +145,26 @@ and its booleans compute union and intersection as difference (geom#228).
 - **The tool reports the solid** (exact volume, bounding box, validity) so
   the assistant can check its work; a kernel refusal comes back with SMLib's
   message.
+- **A part keeps its source in its own file.** The name and tree go in the
+  STEP header, as one more string of `FILE_DESCRIPTION`'s list
+  (`model/cad/partStepHeader.js`): `'bldrs-part/1:{"name":…,"tree":…}'`, JSON
+  escaped to ASCII. The DATA section is SMLib's, untouched, and other STEP
+  tools keep header descriptions. `cad.part` (a read, no card) reads it back
+  from the model on screen, from this device's storage (OPFS, or memory
+  without it), and checks the tree as a tree from the assistant is checked:
+  a file is untrusted input. To change a part, the assistant edits that tree
+  and builds again; each build is a new file, so the versions stay in
+  Recents. A tree over 256 KiB of JSON is built and opened without its
+  source (`editable: false`).
 - **Measured** in headless Chromium, the kernel loaded: a plate with two
   holes and four rounds in 172 ms; a filleted box shelled open at the top in
   229 ms. The kernel's first load was not measured on its own.
 - **Not built:** adding a part to an open model (an IFC element, or a part
-  in an existing STEP assembly through the splice writer, §B2); editing a
-  built part's parameters; assemblies; a preview in the chat before opening.
+  in an existing STEP assembly through the splice writer, §B2); reading a
+  part back from a STEP file that isn't in this device's storage (one opened
+  from GitHub, Drive or a URL: the header reader is source-agnostic, the
+  read of the bytes is not); named parameters (a dimension the user changes
+  without the assistant); assemblies; a preview in the chat before opening.
 
 
 ## Part A: CADAM
