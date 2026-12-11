@@ -171,6 +171,7 @@ export default function CadView({
   const setSelectedInstanceIds = useStore((state) => state.setSelectedInstanceIds)
   const setSelectedOccurrencePath = useStore((state) => state.setSelectedOccurrencePath)
   const setSelectedSolidExpressId = useStore((state) => state.setSelectedSolidExpressId)
+  const setSelectionLocation = useStore((state) => state.setSelectionLocation)
   const setCutPlaneDirections = useStore((state) => state.setCutPlaneDirections)
   const setIsNavTreeVisible = useStore((state) => state.setIsNavTreeVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
@@ -370,6 +371,11 @@ export default function CadView({
   // Begin Hooks //
   const isMobile = useIsMobile()
   const location = useLocation()
+  // The location the latest render shows, for the apply step
+  // (applyViewTerms), which runs from a load's or a return's async closure
+  // and marks the location it applied (store `selectionLocation`).
+  const locationRef = useRef(location)
+  locationRef.current = location
   // Auth
   const {isLoading: isAuthLoading, isAuthenticated} = useAuth0()
   // The latest auth state, for model_view's tier, which is read after auth
@@ -948,6 +954,9 @@ export default function CadView({
       applyVisibilityHash(window.location, viewer, rootElt)
     }
     applyCutPlaneTerms(viewer, shownModel, {location: window.location, keptPlanes: viewState?.planes ?? null})
+    // The selection is this location's now, so the `#sel:` writer may
+    // follow it (SelectionHashWriter.jsx, #2479).
+    setSelectionLocation(locationRef.current)
   }
 
 
@@ -3017,9 +3026,16 @@ export default function CadView({
       // path: it is this selection, not a click on the row (#2089).
       const isRootPickOfRow = (state.selectedRootGeometryId ?? null) !== null &&
         (state.selectedAnchorIds ?? []).includes(`${targetId}`)
+      // The viewer's ids only while the store holds a selection: the viewer
+      // follows the store a later effect behind, never ahead, so with the
+      // store empty its ids are the last selection's. A Forward from a
+      // search to a hit's path cleared the store (onSearchParams), and the
+      // hit, still among the viewer's search ids, was skipped and nothing
+      // selected (#2479).
+      const isStoreSelection = state.selectedElements.length > 0
       const idSelected =
         state.selectedElements.includes(`${targetId}`) ||
-        viewer.getSelectedIds().includes(targetId) || isRootPickOfRow
+        (isStoreSelection && viewer.getSelectedIds().includes(targetId)) || isRootPickOfRow
       // Occurrence identity is the path — plus the solid id when the URL
       // addresses one piece of a multibody part. For a piece that shares its
       // part's path (an anonymous conway#387 piece, a pre-conway#628 solid)
@@ -3384,6 +3400,14 @@ export default function CadView({
       }
       lastPathSelectionRef.current = {pathname: location.pathname, rootElement}
     }
+    // The selection now holds what this location says, with the
+    // [searchParams] effect's run above (a query taken away or added), so
+    // the `#sel:` writer may follow it. Until here, on a Back or Forward,
+    // the store held the left entry's selection, and the writer, a child
+    // whose effects run before these, wrote it into the entry reached
+    // (#2479). Not on a switch's commit (returned above): the incoming
+    // model's apply step marks it, at the end of its load or return.
+    setSelectionLocation(location)
   }, [location, model, rootElement])
 
 

@@ -1,6 +1,6 @@
-import React from 'react'
+import React, {useEffect} from 'react'
 import {act, render} from '@testing-library/react'
-import {BrowserRouter, useNavigate} from 'react-router-dom'
+import {BrowserRouter, useLocation, useNavigate} from 'react-router-dom'
 import useStore from '../store/useStore'
 import SelectionHashWriter, {modelFileInPath} from './SelectionHashWriter'
 
@@ -20,10 +20,38 @@ function NavigateGrabber() {
 }
 
 
+let applyLocation = null
+let hashesSeenAtApply = []
+/**
+ * CadView's part, as its parent: its effects run after the writer's in each
+ * commit, as CadView's do. Each location is applied (`applyLocation`, the
+ * selection the location names, if the test gives one), then marked as the
+ * selection's (store `selectionLocation`). The hash it finds is what
+ * CadView's location effect would read a `#sel:` from.
+ *
+ * @param {object} props
+ * @param {object} props.children the writer
+ * @return {object}
+ */
+function CadViewStandIn({children}) {
+  const location = useLocation()
+  useEffect(() => {
+    hashesSeenAtApply.push(window.location.hash)
+    if (applyLocation) {
+      applyLocation(window.location)
+    }
+    useStore.getState().setSelectionLocation(location)
+  }, [location])
+  return children
+}
+
+
 describe('Containers/SelectionHashWriter', () => {
   const viewer = {isolator: {ifcModel: {}, _isSceneGraphModel: () => false}}
 
   beforeEach(() => {
+    applyLocation = null
+    hashesSeenAtApply = []
     window.history.replaceState(null, '', '/share/v/p/index.ifc/81/621')
     act(() => useStore.setState({
       viewer,
@@ -37,7 +65,9 @@ describe('Containers/SelectionHashWriter', () => {
   const renderWriter = () => render(
     <BrowserRouter>
       <NavigateGrabber/>
-      <SelectionHashWriter/>
+      <CadViewStandIn>
+        <SelectionHashWriter/>
+      </CadViewStandIn>
     </BrowserRouter>)
 
   it('writes a single selection the path no longer names, within its model', () => {
@@ -45,6 +75,37 @@ describe('Containers/SelectionHashWriter', () => {
     expect(window.location.hash).toBe('')
     act(() => navigateRef('/share/v/p/index.ifc/81/999'))
     expect(window.location.hash).toBe('#sel:e621')
+  })
+
+  // #2479: a Back or Forward lands with the left entry's selection (here a
+  // search's hits) still in the store. The writer wrote it into the entry
+  // reached, CadView's location effect then found a `#sel:` there and
+  // restored the hits from it, and the entry kept it.
+  it('writes nothing into a location until it is applied, then the selection it names', () => {
+    window.history.replaceState(null, '', '/share/v/p/index.ifc?q=together')
+    act(() => useStore.setState({selectedAnchorIds: [265, 396, 471]}))
+    renderWriter()
+    expect(window.location.hash, 'a search\'s hits are not written').toBe('')
+    applyLocation = (loc) => {
+      const id = Number(loc.pathname.split('/').pop())
+      useStore.setState({selectedAnchorIds: Number.isFinite(id) ? [id] : []})
+    }
+    hashesSeenAtApply = []
+    // A Forward: the browser moves to the entry and fires popstate, which
+    // react-router reads as a POP.
+    act(() => {
+      window.history.pushState(null, '', '/share/v/p/index.ifc/89/396')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(hashesSeenAtApply, 'the location as it came, when applied').toEqual([''])
+    expect(useStore.getState().selectedAnchorIds).toEqual([396])
+    expect(window.location.hash, 'the path names the selection').toBe('')
+  })
+
+  it('writes nothing while the store\'s selection is another location\'s', () => {
+    renderWriter()
+    act(() => useStore.setState({selectionLocation: null, selectedAnchorIds: [7, 8]}))
+    expect(window.location.hash).toBe('')
   })
 
   // open-205 #2021: an in-app open (or a Back) changes the path before the

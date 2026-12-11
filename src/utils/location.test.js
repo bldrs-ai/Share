@@ -145,6 +145,20 @@ test('removeHashParams', () => {
   expect(loc.hash).toBe('p:x=1')
 })
 
+
+// #2479: removing the last set from the page's hash is one step back, not
+// two (an entry ending in `#`, then another without it).
+test('removeHashParams removing the last set makes one history entry, without a bare #', async () => {
+  window.history.replaceState(null, '', '/share/v/p/index.ifc#n:')
+  const lengthBefore = window.history.length
+  removeHashParams(window.location, 'n')
+  expect(window.location.href.endsWith('/share/v/p/index.ifc')).toBe(true)
+  expect(window.history.length).toBe(lengthBefore + 1)
+  // Let jsdom's queued hashchange run here, not in a later test's listener.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  window.history.replaceState(null, '', '/')
+})
+
 test('getEncodedParam', () => {
   const objectParams = {x: 1, y: 2, z: 3}
   const withNames = getEncodedParam(objectParams, true)

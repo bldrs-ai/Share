@@ -41,6 +41,9 @@ const PROXIES_IN_MODEL = 63
 // Momentum is a large fixture; its load takes longer than the home model's.
 const MOMENTUM_TIMEOUT_MS = 180000
 const SEARCH_HASH = /[#;]s:/
+// Back or Forward steps to try before a URL is reached: the dropdown's hash
+// writers (`#s:`, `#n:`) are history steps of their own.
+const MAX_HISTORY_STEPS = 4
 
 
 type ShellWindow = Window & {
@@ -385,5 +388,50 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
     await expect(dropdown.getByTestId('PathDropdown-ShowTree')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('TopBar2-Crumb-element')).toHaveText('Together')
     await expect.poll(async () => (await selection(page)).anchors).toEqual(['621'])
+  })
+
+
+  // #2479 in this shell: its search is the same SearchBar and its hit the
+  // tree's funnel, so a Back to the search and a Forward to the hit is the
+  // URL speaking, and the hit's entry is not rewritten with the search's
+  // hits as `#sel:`.
+  test('Back to a search and Forward to a picked hit selects just the hit', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await expectShell2(page)
+    const dropdown = page.getByTestId('PathDropdown')
+    await page.getByTestId('TopBar2-PathButton-model').click()
+    await dropdown.getByTestId('PathDropdown-ShowList').click()
+    const field = dropdown.getByRole('combobox')
+    await field.fill('together')
+    await field.press('Enter')
+    await expect(page).toHaveURL(/[?&]q=together/)
+    await expect.poll(async () => (await selection(page)).anchors.length).toBe(TOGETHER_COUNT)
+    const hits = (await selection(page)).anchors
+    await dropdown.locator(`[data-testid="PathDropdown-Result"][data-express-id="${TOGETHER_ID}"]`).click()
+    await expect(page).toHaveURL(new RegExp(`/${TOGETHER_ID}(\\?|#|$)`))
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([`${TOGETHER_ID}`])
+    const hitUrl = page.url()
+    expect(new URL(hitUrl).hash).not.toMatch(/sel:/)
+    const entries = await page.evaluate(() => window.history.length)
+
+    // The page's own URL: `page.url()` can lag a same-document Back, and a
+    // loop reading it stepped past the search.
+    const pageUrl = async () => new URL(await page.evaluate(() => window.location.href))
+    const isSearch = async () => (await pageUrl()).searchParams.get('q') === 'together'
+    for (let step = 0; step < MAX_HISTORY_STEPS && !await isSearch(); step++) {
+      await page.goBack()
+    }
+    await expect.poll(isSearch).toBe(true)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual(hits)
+
+    const isHit = async () => (await pageUrl()).pathname.endsWith(`/${TOGETHER_ID}`)
+    for (let step = 0; step < MAX_HISTORY_STEPS && !await isHit(); step++) {
+      await page.goForward()
+    }
+    await expect.poll(isHit).toBe(true)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([`${TOGETHER_ID}`])
+    await expect.poll(async () => (await selection(page)).sceneSelected).toEqual([`${TOGETHER_ID}`])
+    expect((await pageUrl()).href, 'the entry is not rewritten').toBe(hitUrl)
+    expect(await page.evaluate(() => window.history.length), 'Back and Forward add no entry').toBe(entries)
   })
 })
