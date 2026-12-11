@@ -14,7 +14,7 @@ import {panelText} from '../../Containers/Shell/panelText'
  * @property {string} detail Content of the panel
  * @property {boolean} expandState global control of the panel
  * @property {boolean} [isHosted] The new shell's look (`?feature=shell2`,
- *   interface-shell.md "Follow-up: Properties in the new look", #2583): a
+ *   interface-shell.md "Follow-up AE: Properties in the new look", #2583): a
  *   flat section under a small uppercase label, not a rounded card
  * @property {boolean} [isInitiallyOpen] Open on first draw though
  *   `expandState` is off (the hosted body opens its first set)

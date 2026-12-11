@@ -52,7 +52,7 @@ export const HOSTED_BODY_PAD = '12px 12px 12px 16px'
  * Properties displays IFC element properties and possibly PropertySets
  *
  * @property {boolean} [isHosted] The new shell's body (`?feature=shell2`,
- *   interface-shell.md "Follow-up: Properties in the new look", #2583): the
+ *   interface-shell.md "Follow-up AE: Properties in the new look", #2583): the
  *   same table, drawn flat on the host's surface in the shell's own type,
  *   labels and values in mono, sets as labelled sections. The top bar's
  *   dropdown, the pinned panel and the phone sheet all draw this one body.

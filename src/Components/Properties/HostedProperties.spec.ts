@@ -6,7 +6,7 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
 
 /**
  * interface-200 "Properties in the new look" (#2583; design/new/
- * interface-shell.md "Follow-up: Properties in the new look"): under
+ * interface-shell.md "Follow-up AE: Properties in the new look"): under
  * `?feature=shell2` the top bar's Properties dropdown, the pinned panel and
  * the phone's sheet all draw one flat body: no card, no row hairlines, no
  * "Property sets" heading; labels and values in mono; each property set a
