@@ -293,12 +293,14 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     const apps = await openApps(page, ff.isMobile)
     const row = apps.getByTestId(`AppsDrawer-Available-${APP}`)
     await expect(row).toBeVisible()
-    await expect(row.getByText('Events Logger')).toBeVisible()
+    await expect(row.getByText(APP, {exact: true})).toBeVisible()
     expect((await row.boundingBox())?.height ?? Infinity).toBeLessThan(OLD_CARD_IMAGE_HEIGHT)
     await expect(row.locator('img[src*="LogoBWithDomain"]')).toHaveCount(0)
-    await expect(row.getByRole('button', {name: `Pin ${APP} to the Apps bar`})).toBeVisible()
+    // The pin shows on hover on a desktop (always on a phone).
+    await row.hover()
+    await expect(row.getByRole('button', {name: `Pin ${APP} to the Apps bar`})).toHaveCSS('opacity', '1')
 
-    await row.getByText('Events Logger').click()
+    await row.getByRole('button', {name: APP, exact: true}).click()
     const header = apps.getByTestId('AppsDrawer-AppHeader')
     await expect(header).toBeVisible()
     // A panel header's height (the drawer's own floating header, a
