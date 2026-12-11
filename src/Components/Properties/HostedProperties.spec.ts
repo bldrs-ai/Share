@@ -261,7 +261,11 @@ describeMobileAndDesktop('Properties in the new look (#2583)', (ff) => {
   test('a STEP part shows its rows and no sets', async ({page}) => {
     test.setTimeout(TEST_TIMEOUT_MS)
     const path = `${STEP_MODEL}/${STEP_ROOT}/${STEP_J1}`
-    await setupVirtualPathIntercept(page, path, '')
+    // The model's path, not the element's: the intercept's fallback route is
+    // built from the file path, and one that ends in element ids never matches
+    // the Contents request, so a request the service worker misses just after
+    // the cold navigation would go to the network and the model never load.
+    await setupVirtualPathIntercept(page, STEP_MODEL, '')
     await openLinkCold(page, `${path}${SHELL2}#p:`)
     await waitForModelReady(page, READY_TIMEOUT_MS)
     await expectShell2(page)
