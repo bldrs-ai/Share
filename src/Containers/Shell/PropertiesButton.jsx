@@ -129,8 +129,8 @@ export default function PropertiesButton({size}) {
               <PinIcon sx={{fontSize: theme.typography.body1.fontSize}}/>
             </ShellIconButton>
           </Box>
-          <Box sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto', px: 1, pb: 1}}>
-            <PropertiesBody/>
+          <Box sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto'}}>
+            <PropertiesBody isHosted/>
           </Box>
         </BarDropdown>
       )}

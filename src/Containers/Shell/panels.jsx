@@ -1,5 +1,4 @@
 import React, {ReactElement} from 'react'
-import {Box} from '@mui/material'
 import {TITLE_APPS} from '../../Components/Apps/component'
 import NotesPanel from '../../Components/Notes/NotesPanel'
 import {PropertiesBody} from '../../Components/Properties/PropertiesPanel'
@@ -102,12 +101,9 @@ export const PANELS = {
     // PropertiesPanel's content without its own title bar (the header is
     // the shell's). On a desktop Properties is a dropdown from the top bar
     // and is here only while pinned; on a phone it is the sheet
-    // (Shell/PropertiesButton.jsx, ShellMounts#PropertiesSync).
-    render: () => (
-      <Box sx={{p: 1}}>
-        <PropertiesBody/>
-      </Box>
-    ),
+    // (Shell/PropertiesButton.jsx, ShellMounts#PropertiesSync). The hosted
+    // body, as the dropdown draws it, brings its own padding (#2583).
+    render: () => <PropertiesBody isHosted/>,
     isEnabled: (state) => state.isPropertiesEnabled,
   },
   // The pinned tree (Follow-up X, #2552): the path dropdown's tree, pinned
