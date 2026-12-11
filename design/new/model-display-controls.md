@@ -601,6 +601,25 @@ the sender saw (the workspace's link-recipient direction,
 terms through a load and a resume and compares the result. A term added to
 the load then cannot silently miss a return.
 
+**A Back or Forward within a model is the URL speaking too** (#2479). The
+page applies the entry it lands on: `?q=` (CadView's `[searchParams]`
+effect), then the element path or `#sel:` (its location effect). The
+selection link's writer (`SelectionHashWriter.jsx`), on a location the page
+reached by a history step (react-router's POP), writes `#sel:` only once
+CadView has applied it to the selection (store `selectionLocation`, set by
+the location effect and by `applyViewTerms`). Until then the store holds the
+selection of the entry left. The app's own navigations (PUSH, REPLACE) come
+from the selection funnel after it set the store, so there the writer keeps
+`#sel:` in step at once, as before; waiting there let the location effect
+read a multi-selection's old `#sel:` back over a new pick. A trailing `#`
+left by removing the last hash term is dropped in place
+(`utils/location.js#removeHashParams`), so that removal is one entry, not
+two. Before this
+rule, a Forward from a search to a clicked hit wrote the search's hits
+into the hit's entry as `#sel:`, and the hits came back from it. So a
+landing never rewrites the entry it reached and never adds one, and it
+shows what a cold open of that URL shows.
+
 `#d:`'s model axes (colour, shading, residency, volume, and the grid) are
 read by one reader, `ResidencyControl`'s effect on the store's model, which
 every path runs: a load sets a new model, a return sets the kept one back.

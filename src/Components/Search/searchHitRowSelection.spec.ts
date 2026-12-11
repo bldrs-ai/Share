@@ -18,6 +18,11 @@ const HIT_ID = '396'
 const HIT_LINK = `/share/v/p/index.ifc/89/112/139/154/${HIT_ID}`
 // A row that is no hit: "Every" (139), an ancestor of the hits.
 const NON_HIT_LABEL = 'Every'
+// A second search whose one hit is "Every" (#2479's second case).
+const SECOND_QUERY = 'every'
+const SECOND_QUERY_HIT_ID = '139'
+// Open the search panel, search, open the tree panel, click the hit.
+const STEPS_SEARCH_THEN_CLICK = 4
 
 
 type Selection = {
@@ -82,12 +87,70 @@ async function searchFor(page: Page): Promise<string[]> {
  * @param isThere whether the URL is the wanted one
  */
 async function goBackUntil(page: Page, isThere: (url: URL) => boolean) {
-  for (let step = 0; step < MAX_BACK_STEPS && !isThere(new URL(page.url())); step++) {
+  for (let step = 0; step < MAX_BACK_STEPS && !isThere(await pageUrl(page)); step++) {
     await page.goBack()
   }
-  await expect.poll(() => isThere(new URL(page.url()))).toBe(true)
+  await expect.poll(async () => isThere(await pageUrl(page))).toBe(true)
 }
 const MAX_BACK_STEPS = 4
+
+
+/**
+ * Step Forward until the URL is the one wanted (goBackUntil's twin).
+ *
+ * @param page
+ * @param isThere whether the URL is the wanted one
+ */
+async function goForwardUntil(page: Page, isThere: (url: URL) => boolean) {
+  for (let step = 0; step < MAX_BACK_STEPS && !isThere(await pageUrl(page)); step++) {
+    await page.goForward()
+  }
+  await expect.poll(async () => isThere(await pageUrl(page))).toBe(true)
+}
+
+
+/**
+ * The page's own URL: `page.url()` can lag a same-document Back or Forward,
+ * and a loop stepping by it can step past the URL it wants.
+ *
+ * @param page
+ * @return window.location
+ */
+async function pageUrl(page: Page): Promise<URL> {
+  return new URL(await page.evaluate(() => window.location.href))
+}
+
+
+/** @return the tab's session history length */
+function historyLength(page: Page): Promise<number> {
+  return page.evaluate(() => window.history.length)
+}
+
+
+/**
+ * Search, then click the hit row for HIT_ID, the issue's (#2479) first
+ * steps.
+ *
+ * @param page
+ * @return the hits, the URL the click left, and the history length before
+ *   the search
+ */
+async function searchThenClickHit(page: Page): Promise<{hits: string[], hitUrl: string, entriesBefore: number}> {
+  await visitHomepageWaitForModel(page)
+  const entriesBefore = await historyLength(page)
+  const hits = await searchFor(page)
+  const panel = await navTree(page)
+  await panel.locator(`[data-express-id="${HIT_ID}"]`).getByTestId('NavTreeNodeLabel').click()
+  await expect(page).toHaveURL(new RegExp(`/index\\.ifc/(\\d+/)*${HIT_ID}(\\?|#|$)`))
+  await expectSelectionSettledOn(page, [HIT_ID])
+  return {hits, hitUrl: (await pageUrl(page)).href, entriesBefore}
+}
+
+
+/** @return whether the URL path ends at HIT_ID and has no query */
+function isHitUrl(url: URL): boolean {
+  return url.pathname.endsWith(`/${HIT_ID}`) && url.searchParams.get('q') === null
+}
 
 
 /**
@@ -209,6 +272,62 @@ describeMobileAndDesktop('Search: selecting a row after a search', () => {
     await expect(page).toHaveURL(/\/index\.ifc(#|$)/)
     await expectSelectionSettledOn(page, [])
     expect((await selection(page)).selectedElements).toEqual([])
+  })
+
+  // #2479: a Back or Forward that takes the query away and changes the path
+  // is the URL speaking. Before the fix the `#sel:` writer, a child of
+  // CadView whose effects run first, saw the search's hits still in the
+  // store with no `?q=` in the URL, wrote them into the entry it had just
+  // landed on as `#sel:`, and the path watcher then restored them from it.
+  test('Forward to a clicked hit selects just that hit and leaves its entry as it was', async ({page}) => {
+    const {hits, hitUrl} = await searchThenClickHit(page)
+    expect(new URL(hitUrl).hash).not.toMatch(/sel:/)
+    const entries = await historyLength(page)
+
+    await goBackUntil(page, (url) => url.searchParams.get('q') === QUERY)
+    await expectSelectionSettledOn(page, hits)
+
+    await goForwardUntil(page, isHitUrl)
+    await expectSelectionSettledOn(page, [HIT_ID])
+    expect((await pageUrl(page)).href, 'the entry is not rewritten').toBe(hitUrl)
+    expect(await historyLength(page), 'Back and Forward add no entry').toBe(entries)
+  })
+
+  test('Back from a second search to a clicked hit selects just that hit', async ({page}) => {
+    await searchThenClickHit(page)
+
+    // `every` matches only "Every" (139), an ancestor of the hit.
+    const searchInput = page.getByPlaceholder(SEARCH_BAR_PLACEHOLDER_TEXT)
+    if (!await searchInput.isVisible()) {
+      await page.getByTestId('control-button-search').click()
+    }
+    // Opening the search panel may be an entry of its own (`#s:`): the
+    // entry the second search leaves is this one.
+    await expect(searchInput).toBeVisible()
+    const hitUrl = (await pageUrl(page)).href
+    await searchInput.fill(SECOND_QUERY)
+    await searchInput.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`[?&]q=${SECOND_QUERY}`))
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([SECOND_QUERY_HIT_ID])
+    const searchUrl = (await pageUrl(page)).href
+
+    await goBackUntil(page, isHitUrl)
+    await expectSelectionSettledOn(page, [HIT_ID])
+    expect((await pageUrl(page)).href, 'the entry is not rewritten').toBe(hitUrl)
+    // A write on landing was a new entry, which dropped the second search
+    // from Forward.
+    await goForwardUntil(page, (url) => url.searchParams.get('q') === SECOND_QUERY)
+    expect((await pageUrl(page)).href).toBe(searchUrl)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([SECOND_QUERY_HIT_ID])
+  })
+
+  // One entry per step the user took, so each Back undoes one: opening the
+  // search panel (`#s:`) and the tree panel (`#n:`) are steps of their own
+  // (hooks/useHashState.js), as are the search and the click. The `#sel:`
+  // writer adds none here: the hit's path names it.
+  test('a search and a hit click add one history entry per step', async ({page}) => {
+    const {entriesBefore} = await searchThenClickHit(page)
+    expect(await historyLength(page) - entriesBefore).toBe(STEPS_SEARCH_THEN_CLICK)
   })
 
   test('shift-clicking a row after a search adds it to the hits', async ({page}) => {

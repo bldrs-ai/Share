@@ -116,6 +116,18 @@ export default function createNavTreeSlice(set, get) {
     // whole tree, as before. Set and cleared by every `selectItemsInScene`.
     setSelectedOccurrenceRows: (rows) => set(() => ({selectedOccurrenceRows: rows})),
 
+    // The react-router location whose link terms the selection holds: the
+    // one CadView last applied (its location effect, or applyViewTerms at
+    // the end of a load or a return). SelectionHashWriter writes `#sel:`
+    // only while this is the page's location. A Back or Forward lands with
+    // the last entry's selection still in the store, and writing it then
+    // put that selection into the entry just reached (#2479). The location
+    // object, not its `key`: an entry made by setting `location.hash`
+    // carries no history state, so every such entry reads as key
+    // 'default'. Page-wide, not per model: a switch's apply step sets it.
+    selectionLocation: null,
+    setSelectionLocation: (location) => set(() => ({selectionLocation: location})),
+
     // Transient NavTree rows for anonymous below-product geometry
     // (conway#387): parent occurrence-path key → [{expressID, label}].
     // Session-only by design — rows materialize from a scene pick, a
