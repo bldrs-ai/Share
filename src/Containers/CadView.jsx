@@ -3002,6 +3002,18 @@ export default function CadView({
       if (transientGeometryId !== null) {
         materializeTransientNode(occurrencePath, transientGeometryId)
       }
+      // An element the tree is up without names nothing to select. A path is
+      // written only from a tree row, so this is an element an edit took
+      // away (an edited tree, session/edit/editedTree.js, leaves a deleted
+      // one out): its delete, or the undo of a duplicate or an added box,
+      // cleared the selection (editActions.js#dropDeadSelection) without a
+      // navigation, the path still names it, and the tree's swap re-runs the
+      // location watcher. It was skipped only by accident before #2479, while
+      // the viewer still held the deleted id a later effect would clear.
+      // With no tree yet (an early apply) the scalar id is selected as before.
+      if (occurrencePath === null && state.rootElement && !elementsById[targetId]) {
+        return
+      }
       // Skip re-selecting when this element is already the active
       // selection. We consult the store (selectItemsInScene updates it
       // synchronously) and not only viewer.getSelectedIds(), because this
