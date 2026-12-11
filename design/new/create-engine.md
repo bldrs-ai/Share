@@ -40,11 +40,10 @@ with a reference) or **[I]** (inferred or recommended).
      of truth. IFC export is a triangulated mesh only
      (`IfcTriangulatedFaceSet` / `IfcFacetedBrep`), never B-rep.
 3. **Conway has no writer, but has the hooks for a cheap, exact byte-splice
-   writer** (§B1). Smallest useful slices, in order: attribute and pset values,
-   placements, appended `IfcExtrudedAreaSolid` products (Tier 1 export), then
-   triangulated-mesh products (Tier 2 export). About 1.5–2.5k lines of
-   TypeScript including tests, no conway-geom (C++) change; 2–4 engineer-weeks
-   for slices 1–3. [I]
+   writer** (§B1). About 1.5–2.5k lines of TypeScript including tests, no
+   conway-geom (C++) change. *(Since 2026-12-11 the writer plan covers IFC
+   and STEP together, one verb at a time, so users get one model of what an
+   edit does in either format: §B2.)* [I]
 4. **GlobalIds are minted when the `create` op is created**, stored in it as
    the element's ref (`g<GlobalId>`, model-edit.md §5), and never re-minted.
    Express ids are allocated only at export and never stored in the log. [I]
@@ -388,45 +387,171 @@ implemented, so GlobalId-keyed view settings (e.g. through the WidgetApi
 since open-t200 slice V, #2318, deleted the file; the handler now answers
 success and applies nothing.)
 
-### B2. Smallest useful slice [I]
+### B2. The writer plan: one edit model for IFC and STEP [I]
 
-**A record-level splice writer**, Conway-side, TypeScript only.
+*Rewritten 2026-12-11. The earlier plan put IFC first and left STEP
+(AP214) as a deferred last slice. The owner asked for both formats to be
+planned together, for two reasons: so the code is shared rather than
+copied, and so that users and developers have one model of what an edit
+does, whatever the file is. The writer itself, the value encoder and
+slices 1 and 2 below were built under the earlier plan; they fit this one
+unchanged.*
+
+**The writer.** A record-level splice writer, conway-side, TypeScript only.
 `writeStep(model, overlay)` copies the header and every untouched record
 verbatim by its byte span, substitutes replaced records, drops tombstoned ones
 and appends new records before `ENDSEC;`. It writes to a chunked sink (OPFS),
 so PSB-class files never need a second full copy in memory. It needs a STEP
 value encoder: strings (including `\X2\…\X0\` escaping, the inverse of
 `step_string_parser.ts`), reals (always with a `.`), `.ENUM.`, `#ref`, `$`, `*`,
-typed selects like `IFCLABEL('x')`, and lists.
+typed selects like `IFCLABEL('x')`, and lists. None of that is IFC's: it is
+ISO 10303-21, and the same writer edits an AP214 file.
 
-Slices, in order of value:
+#### Why one model
 
-1. **Attribute and pset values.** Splice `Name` / `Description` /
-   `ObjectType` / `Tag`; replace `IfcPropertySingleValue.NominalValue`.
-   **Copy-on-write is mandatory** when an `IfcRelDefinesByProperties` has
-   several `RelatedObjects`: mint a new pset, property and rel, and rewrite the
-   old rel's list. Maps to `setProperty`.
-2. **Placements.** Mint a new `IfcCartesianPoint`, `IfcDirection` ×2,
-   `IfcAxis2Placement3D` and `IfcLocalPlacement` (keeping `PlacementRelTo`) and
-   splice the element's `ObjectPlacement`. Never mutate a shared placement in
-   place. Maps to `transform`.
-3. **New extruded products** (Tier 1 `create`). A closure template: the
-   product (class + GlobalId), `IfcLocalPlacement` → `IfcAxis2Placement3D`,
-   `IfcProductDefinitionShape` → `IfcShapeRepresentation` (reusing the model's
-   `Body` subcontext, `SweptSolid`), `IfcExtrudedAreaSolid` →
-   `IfcRectangleProfileDef` / `IfcArbitraryClosedProfileDef`,
-   `IfcRelContainedInSpatialStructure` to an existing storey, and optionally a
-   pset and an `IfcStyledItem` for colour. `OwnerHistory` is mandatory in
-   IFC2x3 (reuse one) and optional in IFC4/4x3. Delete is a tombstone plus a
-   rewrite of the containing rel lists.
-4. **Mesh products** (Tier 2 `create`): the same closure with
-   `IfcTriangulatedFaceSet` (IFC4+) or `IfcFacetedBrep` /
-   `IfcShellBasedSurfaceModel` (IFC2x3).
-5. **STEP (AP214) export.** The splice writer is schema-agnostic, so edits and
-   deletes work the same way; *creating* AP214 geometry needs a separate
-   template set, and B-rep is out of reach. Defer.
+Share shows an IFC building and a STEP assembly in one viewer, with one
+Edit menu, one assistant and one undo. If Move, Delete or Duplicate meant
+different things in the two, a user could not predict an edit without
+knowing the file format, and the assistant would need two sets of rules.
+The two formats are closer than they look. Both take their geometry and
+placements from ISO 10303-42, both place one shape many times, both share
+records between elements. So the plan starts from what an edit means to the
+person making it, and treats each format's records as one way to write
+that down.
 
-**As built (2026-12).** Slice 1 is in conway, under `src/step/writing/` and
+#### What a user can count on
+
+| | IFC | STEP (AP214) |
+|---|---|---|
+| **What you select and edit** | an element (an `IfcProduct`) | a part or sub-assembly *as placed*: one occurrence in the assembly tree |
+| **How an edit names it** | `g<GlobalId>`, portable across re-exports | `o<occurrence path>`, valid only over the same file (model-edit.md §5.2) |
+| **Rename** | `Name`, `Description`, `ObjectType`, `Tag` | the product's name and description |
+| **Property values** | pset values | none yet; the file's own properties are read-only |
+| **Move** | the element moves, and its openings with it | the occurrence moves, and everything placed under it |
+| **Duplicate** | a new element using the same shape | another occurrence of the same part |
+| **Delete** | the element and its openings | the occurrence and everything under it |
+| **Create** | a new element in a storey | a new part placed in an assembly |
+| **Save** | an IFC file: the source with the log applied | a STEP file, the same way |
+
+The rules behind those rows are the same for both formats:
+
+1. **What you selected is what changes.** An edit acts on the selection and
+   on whatever is drawn as part of it: an IFC element's holes, a STEP
+   sub-assembly's parts. Separate elements stay where they are unless the
+   selection includes them. A storey or an assembly chosen in the tree
+   selects what is under it, so a move of it moves all of that. On screen
+   this is already true (model-edit.md §6c); the writer makes the saved file
+   match the screen. It also picks the smallest change that does: one
+   transform on a sub-assembly occurrence, rather than one per part.
+2. **An edit never reaches siblings by accident.** Both formats share
+   records between elements: a placement, a property set, a part or
+   sub-assembly used in many places. An edit to one use copies the shared
+   record first (copy-on-write), so the other uses keep what they had. The
+   IFC editors already do this for psets and placements. In STEP it means
+   that moving one nut inside a sub-assembly used four times gives that
+   copy of the sub-assembly its own definition, and the other three keep
+   theirs. Editing *every* use of a shared part or type at once is a
+   separate, explicit action that shows how many uses it reaches. It is
+   proposed here for both formats at once and not built yet (model-edit.md
+   §9 "STEP shared-part edits" asked this; the owner decides).
+3. **Moves are rigid.** Rotation and translation only, in both formats. A
+   scale or a mirror is refused, because both formats place by axis
+   placements, which cannot carry one.
+4. **A new element goes where the selection is.** In the selected element's
+   container: its storey in IFC, its assembly in STEP. With nothing
+   selected, the model's first storey, or the root assembly.
+5. **A refusal changes nothing, and says why.** Every editor checks an edit
+   completely before it writes anything (a grid placement, a cycle, an
+   ambiguous property set). The message names what blocked it.
+6. **A saved file is the source plus the log, in the source's format.** An
+   IFC model saves as IFC, and a STEP model as STEP. Records the log did not
+   touch are copied byte for byte. Converting one format to the other is not
+   offered.
+
+Two things differ, and the UI says so instead of hiding it:
+
+- **Identity.** A STEP occurrence has no GUID, so a STEP model's saved log
+  replays only over the same file. A re-exported base drops those edits
+  and reports each one (model-edit.md §5.2, §6f).
+- **What a property is.** IFC carries property sets; AP214 has names and
+  descriptions, and what conway reads of the rest is read-only.
+
+#### What a developer can count on
+
+- **One op vocabulary.** `setProperty`, `transform`, `duplicate`,
+  `delete`, `create`, with the same payload in both formats. A `create`
+  payload is a generator's recipe (Tier 1 `extrusion`, Tier 2 SMLib's part
+  tree), never a format's records. The format is chosen when the log is
+  written out, not when the op is made.
+- **One backend in Share.** `EditBackend` acts on elements. An IFC element
+  is a parent id; a STEP element is an occurrence path (model-edit.md
+  §6c, "What is left of L2"). The resolver, the precondition table, undo
+  and the saved log do not branch on format.
+- **One editor shape in conway, per format.** Each format has an editor
+  over the same `StepEditOverlay`, with the same verbs as the ops (set
+  attributes, transform, duplicate, remove, create). Each returns what it
+  did, including what moved along (`followers`), and throws
+  `StepSpliceError` before writing anything when it refuses. The edit-log
+  export picks the editor by the model's schema and replays the log
+  through it.
+- **One shared layer under them** (`conway/src/step/writing/`), which
+  holds everything that is the same in both formats:
+  - the writer, the encoder, and the overlay;
+  - `StepEditRecords`, record access through the overlay;
+  - `step_axis_placement.ts`: Part 42 axis placements (the axes, the
+    first_proj_axis default, rigid moves), read and written from a schema
+    given as data;
+  - next, a generic copy-on-write step ("clone this record for one of its
+    referrers, repoint that one"), which pset, placement and STEP
+    sub-assembly copies are all instances of.
+
+  A per-format module holds only what really differs. The rule from CLAUDE.md
+  ("IFC and STEP converge") applies here: a difference that stays is data,
+  with its reason beside it.
+- **One frame.** Op matrices are in the batch frame for both formats. The
+  export converts them to the file's own frame through the same
+  coordination offsets. Deciding the frame of a saved matrix
+  (model-edit.md §6c) settles it for both.
+
+#### What stays different, as data
+
+| | IFC | AP214 |
+|---|---|---|
+| Axis placement records | `IFCAXIS2PLACEMENT3D(loc,axis,ref)` | `AXIS2_PLACEMENT_3D('',loc,axis,ref)`: the same entity with a name |
+| What places an element | an `IfcLocalPlacement` chain from the element | an `item_defined_transformation` between two axis placements, on the occurrence's `next_assembly_usage_occurrence` (through its context-dependent shape representation) |
+| What moves along | openings (`IfcRelVoidsElement`) | the occurrence's sub-tree, which is relative to it, so nothing more is written |
+| Containment for a new element | `IfcRelContainedInSpatialStructure` to a storey | a new `next_assembly_usage_occurrence` in an assembly |
+| Shape of a new element | Tier 1: `IfcExtrudedAreaSolid`. Tier 2: `IfcAdvancedBrep` from SMLib's B-rep (IFC4+; to verify), else a tessellation | SMLib's B-rep records, spliced in (Tier 1 extrusions are built through SMLib too) |
+| Identity of a new element | a minted GlobalId (§B3) | the new occurrence's path, minted at write |
+
+#### Slices, in order
+
+Each verb is built for both formats before the next verb starts, so no
+verb ships that works on one format and not the other.
+
+| # | Slice | IFC | STEP | Status |
+|---|---|---|---|---|
+| 0 | Writer, encoder, overlay | yes | yes | done (conway#861) |
+| 1 | Rename and property values: `setStepAttributes`; pset copy-on-write | yes | rename only (`setStepAttributes`) | done (conway#861, conway#862) |
+| 2 | Move: `IfcPlacementEditor` | yes | no | done (conway#864) |
+| 2a | The shared layer: records and axis placements | yes | yes | conway#865 |
+| 3 | **Move for STEP**: an occurrence editor that rewrites the occurrence's transform (copy-on-write) and copies a shared sub-assembly the path runs through. In Share, the `o` lookup and occurrence-keyed elements, so STEP models get the Edit menu | | yes | next |
+| 4 | **Delete and duplicate**, both formats. IFC: a tombstone plus a rewrite of the containing rel lists; a new product sharing the representation. STEP: remove the occurrence and its transform records; a new occurrence of the same definition | yes | yes | |
+| 5 | **Create**, both formats, from one payload. IFC: the product closure (class and GlobalId, `IfcLocalPlacement`, `IfcProductDefinitionShape` → `IfcShapeRepresentation` in the model's `Body` subcontext, `IfcExtrudedAreaSolid` → a profile, `IfcRelContainedInSpatialStructure`; `OwnerHistory` reused in IFC2x3, optional in IFC4+). STEP: SMLib's DATA records renumbered into the overlay, plus the part's product closure and an occurrence in the chosen assembly | yes | yes | |
+| 6 | **Save the edited model**: the edit-log export in Share, replaying the log through the format's editor. Settles the frame decision | yes | yes | |
+| 7 | **Tier 2 parts into IFC**: `IfcAdvancedBrep` from SMLib's B-rep if conway's reader and other tools take it, else `IfcTriangulatedFaceSet` (IFC4+) / `IfcFacetedBrep` (IFC2x3) | yes | (slice 5) | |
+| — | Later, both formats: "every use" edits of shared parts and types; STEP properties; meshes from scene-graph formats | | | |
+
+Before slice 6, a new element is shown by meshing it in Share, as the
+Tier 1 generator already does. Slice 5 can also check its records by
+writing the new element's closure into a small standalone file and running
+it through conway's parser and extraction. That proves on every create that
+the records the writer would save actually render, which makes it the test
+oracle for both formats.
+
+#### As built
+
+**Slice 1 (2026-12).** In conway under `src/step/writing/` and
 `src/ifc/` (conway#861 and conway#862); the writer, encoder
 and overlay are as above. `setStepAttributes` sets named attributes and copies
 the others as their source bytes. `IfcPropertyEditor#setProperty(object, pset,
@@ -443,13 +568,13 @@ tests re-parse what was written and check what every object reads, not just
 the edited one. Writing the round trip also fixed three bugs in conway's
 STEP string reader (`''`, `\\`, and multi-character `\X2\` runs), which
 changes some property strings Share shows. Share does not call the writer
-yet: that is the edit-log export, after slice 3. Two things found on
+yet: that is slice 6. Two things found on
 the way: the generated reflection lists inverse attributes as positional
 fields, so anything that maps attribute names to argument positions must
 drop them (conway's `reflectedFields` does); and an appended record is
 written in append order, not id order.
 
-Slice 2 is conway#864's `IfcPlacementEditor`.
+**Slice 2 (2026-12)** is conway#864's `IfcPlacementEditor`.
 `transformPlacement(product, delta)` takes a rigid world-frame delta, the
 shape of the `transform` op. `setPlacement(product, {location, axis,
 refDirection})` sets the placement relative to the unchanged
@@ -478,11 +603,21 @@ and this call. The tests check every product's absolute placement after
 a write, against hand-derived values and against conway's own geometry
 extraction.
 
-Before export, a new element can be displayed either by meshing it in Share
-(three `ExtrudeGeometry`, cheapest) or by emitting its closure into a tiny
-standalone IFC buffer and running it through `parseDataToModel` and the normal
-extraction. The second proves on every create that the records the writer
-would export actually render, which makes it a natural test oracle.
+**Slice 2a (2026-12), conway#865.** What the IFC editors stood on was moved
+out of `src/ifc/` into `src/step/writing/`, where it serves both formats:
+
+- `StepEditRecords`: overlay-aware record access over any STEP model.
+- `step_axis_placement.ts`: the Part 42 math and axis-placement read,
+  append and rewrite, driven by an `AxisPlacementSchema` (type IDs, entity
+  names, attribute layout with defaults). IFC's schema and AP214's (whose
+  records carry a mandatory name, written `''`) are data files beside
+  each schema's code.
+
+The IFC editors run on it unchanged, and their tests pass as before. The
+new tests run every operation over an IFC file and an AP214 file holding
+the same placements. Each reads the result back through that schema's
+own parser and typed entities. One test applies the same move in both
+formats and gets the same transform.
 
 ### B3. GlobalId minting [I; the format is IFC-spec]
 
@@ -502,6 +637,9 @@ would export actually render, which makes it a natural test oracle.
 
 ### B4. Size [I]
 
+The estimate made for the IFC-first plan (2026-10), with its slices renamed
+to the §B2 numbering:
+
 | Piece | Lines, incl. tests |
 |---|---|
 | STEP value encoder | 250–400 |
@@ -509,13 +647,17 @@ would export actually render, which makes it a natural test oracle.
 | GlobalId mint/compress, express-id allocator | 80–120 |
 | Slice 1: attribute splice, pset copy-on-write | 250–400 |
 | Slice 2: placement copy-on-write | 150–250 |
-| Slice 3: extruded-product templates (IFC2x3 + IFC4) | 300–500 |
+| Slice 5, IFC: extruded-product templates (IFC2x3 + IFC4) | 300–500 |
 | Round-trip harness (write → `parseDataToModel` → compare) | 200–300 |
 | **Total** | **~1.5–2.5k** |
 
-Slice 4 adds about 300 lines. The risk is not volume but **referential
-correctness**: shared psets and placements, inverse relationships, and IFC2x3
-versus IFC4 templates. The round-trip harness is where that gets paid down.
+Slice 7 adds about 300 lines. The STEP half of slices 3–5 and the IFC half
+of slice 4 are not estimated yet. Slice 2 came in at about 1,000 lines of
+code and 500 of tests, several times its row: copy-on-write of shared
+placements, openings and 2D parents took most of it. The risk is not volume but **referential
+correctness**: shared psets, placements and sub-assemblies, inverse
+relationships, and IFC2x3 versus IFC4 templates. The round-trip harness is
+where that gets paid down.
 
 
 ## Risks
