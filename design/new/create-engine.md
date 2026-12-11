@@ -443,11 +443,40 @@ tests re-parse what was written and check what every object reads, not just
 the edited one. Writing the round trip also fixed three bugs in conway's
 STEP string reader (`''`, `\\`, and multi-character `\X2\` runs), which
 changes some property strings Share shows. Share does not call the writer
-yet: that is the edit-log export, after slices 2 and 3. Two things found on
+yet: that is the edit-log export, after slice 3. Two things found on
 the way: the generated reflection lists inverse attributes as positional
 fields, so anything that maps attribute names to argument positions must
 drop them (conway's `reflectedFields` does); and an appended record is
 written in append order, not id order.
+
+Slice 2 is conway#864's `IfcPlacementEditor`.
+`transformPlacement(product, delta)` takes a rigid world-frame delta, the
+shape of the `transform` op. `setPlacement(product, {location, axis,
+refDirection})` sets the placement relative to the unchanged
+PlacementRelTo. The other rules:
+
+- **No source placement record is edited.** The element gets its own
+  IfcLocalPlacement chain, and a later move rewrites that chain in place.
+  It does so only while every product using the chain moves in the same
+  edit.
+- **Openings that void the element follow it; nothing else does.** The
+  viewer draws the element with its holes cut, so the openings must move
+  with it. A filling, an aggregate's parts and other dependants stay put,
+  as they do on screen (model-edit.md §6c). An opening placed relative
+  to the element's old placement is re-related to its new one. Any other
+  opening is moved by the same delta.
+- **Under a 2D parent the placement stays 2D** (IFC's
+  `IfcCorrectLocalPlacement`), and a move out of that plane is refused.
+- **Defaults follow `IfcFirstProjAxis`.**
+- **Refused before writing:** grid placements, placement cycles and
+  non-rigid deltas.
+
+Values are in the model's length unit and IFC's frame (Z up). Share's
+scene frame, and so the frame decision for a persisted matrix
+(model-edit.md, "the frame of a persisted matrix"), sits between the op
+and this call. The tests check every product's absolute placement after
+a write, against hand-derived values and against conway's own geometry
+extraction.
 
 Before export, a new element can be displayed either by meshing it in Share
 (three `ExtrudeGeometry`, cheapest) or by emitting its closure into a tiny
