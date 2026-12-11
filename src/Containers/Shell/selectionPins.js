@@ -143,12 +143,32 @@ const CANONICAL_GLOBAL_ID = /^[0-3][0-9A-Za-z_$]{21}$/
 
 
 /**
+ * The selection on screen as the chips key it: the tools' refs for it
+ * (viewTools.js#selectionRefs), sorted (#selectionKey). All the row needs at
+ * render, to mark the active chip and find its pin; nothing is resolved.
+ *
+ * @param {object} state the store's
+ * @return {string} '' with nothing selected or no viewer
+ */
+export function selectionPinKey(state) {
+  return state.viewer ? selectionKey(selectionRefs(state.viewer)) : ''
+}
+
+
+/**
  * The selection on screen as a pin's refs: the tools' refs for it
  * (viewTools.js#selectionRefs: `o` for a STEP occurrence, a multi-selection's
  * own occurrences included, `n` on a scene graph, else `e`), each `e`
  * upgraded to `g<GlobalId>` when the element carries a canonical GlobalId
  * that resolves back to it now. The same rule as a chat mention's ref
  * (selectionChipState.js#selectionMention), for every element.
+ *
+ * Worked out when the user pins, not at render (review of #2592), and in
+ * one resolveRefs call for the whole selection: each call indexes the
+ * model's tree and geometry (refs.js#resolveRefs), so a call per element
+ * cost the selection's size times the model's. resolveRefs drops a repeated
+ * ref, so two elements whose GlobalIds are the same share one answer, and
+ * only the element it names takes the `g` ref, as a call each gave.
  *
  * @param {object} state the store's
  * @return {{key: string, refs: Array<string>}} key '' and no refs with
@@ -161,21 +181,40 @@ export function selectionPinRefs(state) {
     return {key: '', refs: []}
   }
   const canonical = selectionRefs(viewer)
-  const refs = canonical.map((ref) => {
+  const key = selectionKey(canonical)
+  if (!rootElement) {
+    return {key, refs: canonical}
+  }
+  // Each `e` ref's candidate `g` ref, or null.
+  const candidates = canonical.map((ref) => {
     const parsed = parseRef(ref)
-    if (parsed?.kind !== 'e' || !rootElement) {
-      return ref
+    if (parsed?.kind !== 'e') {
+      return null
     }
     const fromIndex = searchIndex?.getGlobalIdByExpressId?.(String(parsed.id))
     const fromProps = Number(selectedElement?.expressID) === parsed.id ? selectedElement?.GlobalId?.value : null
     const globalId = typeof fromIndex === 'string' ? fromIndex : fromProps
     if (typeof globalId !== 'string' || !CANONICAL_GLOBAL_ID.test(globalId)) {
-      return ref
+      return null
     }
-    const {targets} = resolveRefs([`g${globalId}`], {viewer, rootElement, searchIndex, editContext})
-    return targets.length === 1 && targets[0].id === parsed.id ? `g${globalId}` : ref
+    return {id: parsed.id, ref: `g${globalId}`}
   })
-  return {key: selectionKey(canonical), refs}
+  const asked = candidates.filter(Boolean).map(({ref}) => ref)
+  if (asked.length === 0) {
+    return {key, refs: canonical}
+  }
+  let idOf
+  try {
+    const {targets} = resolveRefs(asked, {viewer, rootElement, searchIndex, editContext})
+    idOf = new Map(targets.filter((target) => target.kind === 'id').map((target) => [target.ref, target.id]))
+  } catch {
+    return {key, refs: canonical}
+  }
+  const refs = canonical.map((ref, i) => {
+    const candidate = candidates[i]
+    return (candidate && idOf.get(candidate.ref) === candidate.id) ? candidate.ref : ref
+  })
+  return {key, refs}
 }
 
 
@@ -232,20 +271,38 @@ export function selectionCount(state) {
 
 
 /**
+ * The pins whose every ref resolves in the model on screen, in one
+ * resolveRefs call for all of them (review of #2592): each call indexes the
+ * model's tree and geometry, so a call per pin, or per element, would cost
+ * that many passes over the model at every render of the row.
+ *
+ * @param {Array<object>} pins
+ * @param {object} state the store's
+ * @return {Set<string>} the keys of the pins that resolve
+ */
+export function resolvingPinKeys(pins, state) {
+  const {viewer, rootElement, searchIndex, editContext, isModelReady} = state
+  if (pins.length === 0 || !isModelReady || !viewer?.isolator || !rootElement) {
+    return new Set()
+  }
+  let unresolved
+  try {
+    const refs = [...new Set(pins.flatMap((pin) => pin.refs))]
+    unresolved = new Set(resolveRefs(refs, {viewer, rootElement, searchIndex, editContext}).unresolved.map(({ref}) => ref))
+  } catch {
+    return new Set()
+  }
+  return new Set(pins.filter((pin) => pin.refs.every((ref) => !unresolved.has(ref))).map((pin) => pin.key))
+}
+
+
+/**
  * @param {object} pin
  * @param {object} state the store's
  * @return {boolean} every ref of the pin resolves in the model on screen
  */
 export function pinResolves(pin, state) {
-  const {viewer, rootElement, searchIndex, editContext, isModelReady} = state
-  if (!isModelReady || !viewer?.isolator || !rootElement) {
-    return false
-  }
-  try {
-    return resolveRefs(pin.refs, {viewer, rootElement, searchIndex, editContext}).unresolved.length === 0
-  } catch {
-    return false
-  }
+  return resolvingPinKeys([pin], state).has(pin.key)
 }
 
 

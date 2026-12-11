@@ -4,6 +4,7 @@ import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/
 import ShareMock from '../../ShareMock'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import * as refsModule from '../../tools/refs'
 import BottomBar2 from './BottomBar2'
 import {resetSelectionPins} from './selectionPins'
 import {resetNoteMentionRequests, takeNoteMentionRequests} from '../../Components/Notes/noteMentions'
@@ -43,6 +44,7 @@ const TREE = {
 }
 const TOGETHER_ID = 396
 const LAST_ID = 11
+const GLOBAL_ID_TAIL = 21
 const MODEL_A = {filepath: '/a.ifc'}
 const MODEL_B = {filepath: '/b.ifc'}
 
@@ -352,6 +354,37 @@ describe('BottomBar2', () => {
 
   // #2487 (interface-shell.md "Follow-up AC"): pinned selection chips.
   describe('pinned selection chips', () => {
+    // Review of #2592: the refs a pin keeps are resolved when the user pins,
+    // not at each render, and every pin is checked in one call.
+    it('resolves nothing at render for a selection, and once when it is pinned', () => {
+      const ids = [7, 8, 9, 10, LAST_ID]
+      // A canonical GlobalId per element: 22 characters.
+      const gOf = (id) => `0${String(id).padStart(GLOBAL_ID_TAIL, 'A')}`
+      act(() => useStore.setState({
+        searchIndex: {
+          getGlobalIdByExpressId: (id) => gOf(Number(id)),
+          getExpressIdByGlobalId: (g) => String(ids.find((id) => gOf(id) === g)),
+        },
+      }))
+      const spy = jest.spyOn(refsModule, 'resolveRefs')
+      try {
+        renderBar()
+        selectIds(ids, {expressID: LAST_ID, Name: {value: 'E11'}})
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B \+4$/)
+        expect(spy).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+        spy.mockClear()
+        fireEvent.click(screen.getByTestId('SelectionMenu-Pin'))
+        // The pin's refs in one call, every element upgraded; after it, each
+        // render checks the pin in one call of all its refs, never one per
+        // element.
+        expect(spy.mock.calls[0][0]).toEqual(ids.map((id) => `g${gOf(id)}`))
+        expect(spy.mock.calls.map(([refs]) => refs.length)).toEqual(spy.mock.calls.map(() => ids.length))
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     it('keeps a pinned chip after the selection moves on, its name alone, and selects it again', () => {
       renderBar()
       selectOne()

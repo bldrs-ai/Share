@@ -1,5 +1,7 @@
 import useStore from '../../store/useStore'
+import * as refsModule from '../../tools/refs'
 import {loadFixture} from '../../tools/tools.fixture'
+import {selectionRefs} from '../../tools/viewTools'
 import {
   addPin,
   chipRow,
@@ -7,10 +9,12 @@ import {
   pinSelection,
   pinsOf,
   removePin,
+  resolvingPinKeys,
   resetSelectionPins,
   selectionCount,
   selectionKey,
   selectionName,
+  selectionPinKey,
   selectionPinRefs,
   serialFor,
   shownPins,
@@ -29,6 +33,13 @@ const CANONICAL = '2O2Fr$t4X7Zf8NOew3FLOH'
 // The fixture's walls (tools.fixture.js makeTree).
 const WALL_A = 100
 const WALL_B = 101
+const WINDOW_1 = 102
+const WINDOW_2 = 103
+const WALL_C = 200
+const WINDOW_3 = 201
+const DOOR = 202
+// A canonical GlobalId is 22 characters.
+const GLOBAL_ID_TAIL = 21
 const MAX_DESKTOP = 3
 const MAX_PHONE = 1
 
@@ -228,6 +239,82 @@ describe('Containers/Shell/selectionPins', () => {
     it('has no refs with nothing selected', () => {
       select([], null)
       expect(selectionPinRefs(useStore.getState())).toEqual({key: '', refs: []})
+    })
+
+    // Review of #2592: resolveRefs indexes the whole model on each call, so
+    // a call per element cost the selection's size times the model's.
+    describe('resolver work for many elements', () => {
+      const MANY = [WALL_A, WALL_B, WINDOW_1, WINDOW_2, WALL_C, WINDOW_3, DOOR]
+      // A canonical GlobalId per element, the index answering both ways.
+      const gOf = (id) => `0${String(id).padStart(GLOBAL_ID_TAIL, 'A')}`
+      let spy
+
+      beforeEach(() => {
+        useStore.setState({
+          searchIndex: {
+            getGlobalIdByExpressId: (id) => gOf(Number(id)),
+            getExpressIdByGlobalId: (g) => {
+              const id = MANY.find((each) => gOf(each) === g)
+              return id === undefined ? undefined : String(id)
+            },
+          },
+        })
+        spy = jest.spyOn(refsModule, 'resolveRefs')
+      })
+
+      afterEach(() => {
+        spy.mockRestore()
+      })
+
+      it('keys the selection without resolving anything', () => {
+        select(MANY, null)
+        expect(selectionPinKey(useStore.getState())).toBe(MANY.map((id) => `e${id}`).sort().join(' '))
+        expect(spy).not.toHaveBeenCalled()
+      })
+
+      it('upgrades every element\'s ref in one resolver call', () => {
+        select(MANY, null)
+        const {refs} = selectionPinRefs(useStore.getState())
+        expect(refs).toEqual(MANY.map((id) => `g${gOf(id)}`))
+        expect(spy).toHaveBeenCalledTimes(1)
+      })
+
+      it('checks every pin in one resolver call', () => {
+        const state = {...useStore.getState(), isModelReady: true}
+        const pins = [pin('e100 e101'), pin('e102 e103 e200'), pin('e201 e999'), pin('e202')]
+        expect([...resolvingPinKeys(pins, state)]).toEqual(['e100 e101', 'e102 e103 e200', 'e202'])
+        expect(spy).toHaveBeenCalledTimes(1)
+      })
+
+      it('gives the same refs as a call each: some with GlobalIds, some without, one shared, a STEP row', () => {
+        const shared = gOf(WALL_A)
+        useStore.setState({
+          searchIndex: {
+            // 101 has none; 102 carries 100's GlobalId, which names 100.
+            getGlobalIdByExpressId: (id) => ({[WALL_A]: shared, [WINDOW_1]: shared, [WALL_C]: gOf(WALL_C)})[Number(id)],
+            getExpressIdByGlobalId: (g) => ({[shared]: String(WALL_A), [gOf(WALL_C)]: String(WALL_C)})[g],
+          },
+        })
+        select([WALL_A, WALL_B, WINDOW_1, WALL_C, WINDOW_3], null)
+        // 201 picked as one occurrence of a STEP row: its `o` ref stays.
+        useStore.setState({selectedOccurrenceRows: [{nodeId: WINDOW_3, occurrencePath: [WINDOW_3], solidExpressId: null}]})
+        const tools = selectionRefs(useStore.getState().viewer)
+        expect(tools[4]).toMatch(/^o/)
+        expect(selectionPinRefs(useStore.getState()).refs).toEqual([`g${shared}`, 'e101', 'e102', `g${gOf(WALL_C)}`, tools[4]])
+        expect(spy).toHaveBeenCalledTimes(1)
+      })
+
+      it('keeps both elements\' `e` refs when their shared GlobalId names neither', () => {
+        const shared = gOf(WALL_A)
+        useStore.setState({
+          searchIndex: {
+            getGlobalIdByExpressId: (id) => ({[WALL_B]: shared, [WINDOW_1]: shared})[Number(id)],
+            getExpressIdByGlobalId: (g) => (g === shared ? String(WALL_A) : undefined),
+          },
+        })
+        select([WALL_B, WINDOW_1], null)
+        expect(selectionPinRefs(useStore.getState()).refs).toEqual(['e101', 'e102'])
+      })
     })
 
     it('resolves a pin while its elements are in the model, and not after', () => {

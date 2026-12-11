@@ -29,11 +29,12 @@ import {
   SELECTION_CHIPS_MAX_DESKTOP,
   SELECTION_CHIPS_MAX_PHONE,
   chipRow,
-  pinResolves,
   pinSelection,
   pinsOf,
+  resolvingPinKeys,
   selectionCount,
   selectionName,
+  selectionPinKey,
   selectionPinRefs,
   serialFor,
   shownPins,
@@ -122,11 +123,16 @@ export default function SelectionChip({height, deselectItems}) {
 
   const state = useStore.getState()
   const {isSelected} = elementToolsState({selectedElements, isModelReady})
-  const active = isSelected ? selectionPinRefs(state) : {key: '', refs: []}
-  const shown = shownPins(pins, (pin) => pinResolves(pin, state))
+  // The key alone at render: the refs a pin keeps are worked out when the
+  // user pins (ActiveChip#togglePin), and every pin is checked in one
+  // resolver call (review of #2592: a call per element or per pin cost that
+  // many passes over the model at each render).
+  const activeKey = isSelected ? selectionPinKey(state) : ''
+  const resolving = resolvingPinKeys(pins, state)
+  const shown = shownPins(pins, (pin) => resolving.has(pin.key))
   const {chips, overflow} = chipRow({
     pins: shown,
-    activeKey: active.key,
+    activeKey,
     hasActive: isSelected,
     max: isMobile ? SELECTION_CHIPS_MAX_PHONE : SELECTION_CHIPS_MAX_DESKTOP,
   })
@@ -143,7 +149,7 @@ export default function SelectionChip({height, deselectItems}) {
           key='-active'
           height={height}
           pin={pin}
-          active={active}
+          activeKey={activeKey}
           modelId={modelId}
           deselectItems={deselectItems}
         /> :
@@ -327,13 +333,13 @@ function OverflowChip({height, pins}) {
  *
  * @property {number} height The capsule's height
  * @property {object|null} pin the selection's pin, null while it isn't pinned
- * @property {{key: string, refs: Array<string>}} active the selection's refs
- *   (selectionPins.js#selectionPinRefs)
+ * @property {string} activeKey the selection's key, '' before the model can
+ *   name it (selectionPins.js#selectionPinKey)
  * @property {string|null} modelId the model's identity, the pins' key
  * @property {Function} deselectItems CadView's, for Clear
  * @return {ReactElement}
  */
-function ActiveChip({height, pin, active, modelId, deselectItems}) {
+function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
   const viewer = useStore((state) => state.viewer)
@@ -366,7 +372,7 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
   const crumb = selectedElements.length === 1 ?
     (elementCrumb(model, currentSelectedElement(state))?.label ?? null) : null
   const {name, isKnown} = selectionName(state)
-  const serial = (!name && isKnown) ? serialFor(modelId, active.key) : null
+  const serial = (!name && isKnown) ? serialFor(modelId, activeKey) : null
   const live = selectionChipLabel({count, name, serial, isMobile})
   // A pinned chip keeps the text it was pinned with.
   const text = pin ? pin.label : live.text
@@ -417,13 +423,18 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
     if (pin) {
       unpinSelection(modelId, pin.key)
     } else {
-      pinSelection(modelId, {key: active.key, refs: active.refs, label: live.text, count})
+      // The refs, with their stable GlobalIds, only now
+      // (selectionPins.js#selectionPinRefs).
+      const {key, refs} = selectionPinRefs(useStore.getState())
+      if (key === activeKey) {
+        pinSelection(modelId, {key, refs, label: live.text, count})
+      }
     }
   }
   // A pin needs the selection's refs (the model's tree and viewer) and a
   // name to keep; until then the row says what it waits for.
   let pinHint = null
-  if (!pin && (active.key === '' || !modelId)) {
+  if (!pin && (activeKey === '' || !modelId)) {
     pinHint = HINT_MODEL_NOT_READY
   } else if (!pin && !live.isName) {
     pinHint = HINT_NAME_PENDING
