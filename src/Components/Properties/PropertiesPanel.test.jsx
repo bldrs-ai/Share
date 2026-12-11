@@ -6,7 +6,11 @@ import useStore from '../../store/useStore'
 import {reportRehydrateFailure} from '../../app/reportRehydrateFailure'
 import {MockModel} from '../../utils/IfcMock.test'
 import {PROPERTIES_UNAVAILABLE_MESSAGE} from './Properties'
-import PropertiesPanel, {PROPERTIES_RENDER_FAILED_MESSAGE} from './PropertiesPanel'
+import PropertiesPanel, {
+  PROPERTIES_NO_SELECTION_MESSAGE,
+  PROPERTIES_RENDER_FAILED_MESSAGE,
+  PropertiesBody,
+} from './PropertiesPanel'
 import {createPropertyTable} from './itemProperties'
 import {TITLE} from './component'
 
@@ -164,5 +168,28 @@ describe('PropertiesPanel keeps the panel\'s state across selections', () => {
     await act(() => useStore.setState({selectedElement: {expressID: 2}}))
     await screen.findByText('Second')
     expect(screen.getByRole('checkbox')).toBeChecked()
+  })
+})
+
+
+/**
+ * The new shell's body (#2583): with nothing selected, a pinned panel or a
+ * phone's sheet shows one line, not the old card with its icon.
+ */
+describe('PropertiesBody hosted', () => {
+  it('shows one line with nothing selected', async () => {
+    await act(() => useStore.setState({selectedElement: null}))
+    const {container} = render(<PropertiesBody isHosted/>, {wrapper: RouteThemeCtx})
+    expect(screen.getByText(PROPERTIES_NO_SELECTION_MESSAGE)).toBeInTheDocument()
+    expect(screen.queryByText(/Please select an element/)).not.toBeInTheDocument()
+    expect(container.querySelector('.MuiPaper-root')).toBeNull()
+    expect(container.querySelector('svg')).toBeNull()
+  })
+
+  it('the old shell keeps its own prompt', async () => {
+    await act(() => useStore.setState({selectedElement: null}))
+    render(<PropertiesBody/>, {wrapper: RouteThemeCtx})
+    expect(screen.getByText(/Please select an element/)).toBeInTheDocument()
+    expect(screen.queryByText(PROPERTIES_NO_SELECTION_MESSAGE)).not.toBeInTheDocument()
   })
 })

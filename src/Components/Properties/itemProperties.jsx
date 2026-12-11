@@ -1,4 +1,4 @@
-import React, {useState} from 'react'
+import React, {createContext, useContext, useState} from 'react'
 import {Typography} from '@mui/material'
 import debug from '../../utils/debug'
 import {prettyType} from '../../utils/ifc'
@@ -14,6 +14,16 @@ import {
 
 
 export {MAX_ARRAY_MEMBERS, MAX_NESTED_TABLE_DEPTH} from '../../engine/propertyTable'
+
+
+/**
+ * The new shell's row look (`?feature=shell2`, #2583), or null for the old
+ * shell's. The tables are built as React elements before they are drawn
+ * (createPropertyTable), so the look reaches each Row at render time through
+ * this context rather than as an argument to every builder. Properties.jsx
+ * provides it in its hosted body: `{labelWidth, columnGap, labelSx, valueSx}`.
+ */
+export const PropertiesLook = createContext(null)
 
 
 /**
@@ -322,6 +332,7 @@ function renderValue(value, serial) {
  */
 function Row({d1, d2, nested = false}) {
   const [isActive, setIsActive] = useState(false)
+  const look = useContext(PropertiesLook)
   const toggleActive = () => {
     setIsActive(!isActive)
   }
@@ -337,8 +348,18 @@ function Row({d1, d2, nested = false}) {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   }
-  const labelCellStyle = {...truncate, width: '1%', maxWidth: '40%', paddingRight: '8px'}
-  const valueCellStyle = {...truncate, width: '99%', maxWidth: 0}
+  //
+  // Hosted (the new shell), nothing is cut: a fixed label column, the value
+  // taking the rest, both wrapping anywhere, so a long label or an unbroken
+  // value (a GUID) is read in full on a phone too, where there is no hover
+  // for the title.
+  const wrap = {overflowWrap: 'anywhere', wordBreak: 'break-word'}
+  const labelCellStyle = look ?
+    {...wrap, width: look.labelWidth, maxWidth: look.labelWidth, paddingRight: look.columnGap} :
+    {...truncate, width: '1%', maxWidth: '40%', paddingRight: '8px'}
+  const valueCellStyle = look ? {...wrap, maxWidth: 0} : {...truncate, width: '99%', maxWidth: 0}
+  const labelSx = look?.labelSx
+  const valueSx = look?.valueSx
   const valueTitle = (typeof d2 === 'string' || typeof d2 === 'number') ? String(d2) : undefined
   if (d1 === null || d1 === undefined || d2 === undefined) {
     debug().warn('Row with invalid data: ', d1, d2)
@@ -350,7 +371,7 @@ function Row({d1, d2, nested = false}) {
     return (
       <tr role='row'>
         <td colSpan={2} role='cell' aria-label={`Property: ${d1}`}>
-          <Typography variant='propTitle' sx={{display: 'block'}}>{d1}</Typography>
+          <Typography variant='propTitle' sx={{...labelSx, display: 'block'}}>{d1}</Typography>
           <div className='prop-nested'>{d2}</div>
         </td>
       </tr>
@@ -360,17 +381,17 @@ function Row({d1, d2, nested = false}) {
     isActive ? (
       <tr onDoubleClick={toggleActive} role='row' aria-expanded='true'>
         <td colSpan={2} role='cell'>
-          <Typography variant='propTitle' sx={{display: 'block'}}>{d1}</Typography>
-          <Typography variant='propValue'>{d2}</Typography>
+          <Typography variant='propTitle' sx={{...labelSx, display: 'block'}}>{d1}</Typography>
+          <Typography variant='propValue' sx={valueSx}>{d2}</Typography>
         </td>
       </tr>
     ) : (
       <tr onDoubleClick={toggleActive} role='row' aria-expanded='false'>
         <td style={labelCellStyle} role='cell' title={String(d1)} aria-label={`Property: ${d1}`}>
-          <Typography variant='propTitle'>{d1}</Typography>
+          <Typography variant='propTitle' sx={labelSx}>{d1}</Typography>
         </td>
         <td style={valueCellStyle} role='cell' title={valueTitle} aria-label={`Value: ${d2}`}>
-          <Typography variant='propValue'>{d2}</Typography>
+          <Typography variant='propValue' sx={valueSx}>{d2}</Typography>
         </td>
       </tr>
     )

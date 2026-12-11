@@ -1,29 +1,65 @@
 import React, {ReactElement, useEffect, useState} from 'react'
 import {captureException} from '@sentry/react'
 import {decodeIFCString} from '@bldrs-ai/ifclib'
-import {Box, Paper, Typography} from '@mui/material'
+import {Box, Button, Paper, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {useIsMobile} from '../Hooks'
 import NoContent from '../NoContent'
 import Toggle from '../Toggle'
 import {isReportedRehydrateFailure} from '../../app/reportRehydrateFailure'
+import {panelText} from '../../Containers/Shell/panelText'
+import {PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Containers/Shell/shellLayout'
 import useStore from '../../store/useStore'
 import {selectReadModel} from '../../store/IFCSlice'
 import {hexToRgba} from '../../utils/color'
 import ExpansionPanel from './ExpansionPanel'
-import {createPropertyTable, createPropertyTables} from './itemProperties'
+import {PropertiesLook, createPropertyTable, createPropertyTables} from './itemProperties'
 
 
 /** Shown in place of a property table that could not be built. */
 export const PROPERTIES_UNAVAILABLE_MESSAGE = 'Properties for this element are not available.'
 
 
+/** The hosted body's line while the first table is still being read */
+export const PROPERTIES_LOADING_MESSAGE = 'Loading properties…'
+
+
+/**
+ * The hosted body's monospace (the redesign's "mono for data": property
+ * labels and values). The theme names no mono token, so this is the stack the
+ * load report card uses (LoadReport/LoadReportCard.jsx).
+ */
+const MONO = 'monospace'
+
+
+/**
+ * The hosted body's label column, from the mocks: 96px on a desktop, 104px
+ * on a phone. The value takes the rest of the panel's width.
+ */
+const LABEL_WIDTH_DESKTOP = 96
+const LABEL_WIDTH_PHONE = 104
+
+
+/** Between the label and value columns */
+const COLUMN_GAP = '12px'
+
+
+/** The hosted body's padding: 12px, 16px on the left, as Notes' (shellLayout.js NOTES_BODY_PAD) */
+export const HOSTED_BODY_PAD = '12px 12px 12px 16px'
+
+
 /**
  * Properties displays IFC element properties and possibly PropertySets
  *
+ * @property {boolean} [isHosted] The new shell's body (`?feature=shell2`,
+ *   interface-shell.md "Follow-up AE: Properties in the new look", #2583): the
+ *   same table, drawn flat on the host's surface in the shell's own type,
+ *   labels and values in mono, sets as labelled sections. The top bar's
+ *   dropdown, the pinned panel and the phone sheet all draw this one body.
+ *   The old shell's card (false) is unchanged.
  * @return {ReactElement}
  */
-export default function Properties() {
+export default function Properties({isHosted = false}) {
   // The indexed model while geometry still streams, so a row picked in the
   // tree before the load finishes shows its properties (open-205 #2029).
   const model = useStore(selectReadModel)
@@ -118,7 +154,9 @@ export default function Properties() {
           // Reported, as the unhandled rejection this used to be was (Sentry's
           // GlobalHandlers), so the next bad reference shape is still heard.
           reportBuildFailure(e, 'table', element)
-          table = <NoContent message={PROPERTIES_UNAVAILABLE_MESSAGE}/>
+          table = isHosted ?
+            <HostedLine>{PROPERTIES_UNAVAILABLE_MESSAGE}</HostedLine> :
+            <NoContent message={PROPERTIES_UNAVAILABLE_MESSAGE}/>
         }
         if (isStale) {
           return
@@ -126,7 +164,7 @@ export default function Properties() {
         setPropTable(table)
         let psets = null
         try {
-          psets = isCreated ? null : await createPsetsList(model, fullElement, expandAll)
+          psets = isCreated ? null : await createPsetsList(model, fullElement, expandAll, isHosted)
         } catch (e) {
           console.warn('Properties: could not build the property sets', e)
           reportBuildFailure(e, 'psets', element)
@@ -140,7 +178,20 @@ export default function Properties() {
     return () => {
       isStale = true
     }
-  }, [model, element, expandAll])
+  }, [model, element, expandAll, isHosted])
+
+  if (isHosted) {
+    return (
+      <HostedProperties
+        isMobile={isMobile}
+        showCacheAffordance={showCacheAffordance}
+        propTable={propTable}
+        psetsList={psetsList}
+        expandAll={expandAll}
+        onToggleExpandAll={() => setExpandAll(!expandAll)}
+      />
+    )
+  }
 
   const propSeparatorBorderOpacity = 0.3
   const propSeparatorColor = hexToRgba(theme.palette.primary.contrastText, propSeparatorBorderOpacity)
@@ -206,6 +257,117 @@ export default function Properties() {
 
 
 /**
+ * The new shell's body (see Properties' `isHosted`). No card, no hairline
+ * under each row and no "Property sets" heading: the host draws the surface
+ * and the title (the redesign README's rule 1). Sets follow the element's
+ * own rows, each a section with its label; "Expand all" only where there is
+ * more than one set to expand.
+ *
+ * @property {boolean} isMobile A phone's sizes
+ * @property {boolean} showCacheAffordance The cache writer is busy
+ * @property {ReactElement|null} propTable The element's own rows, null while read
+ * @property {Array<ReactElement>|null} psetsList One panel per set
+ * @property {boolean} expandAll Every set open
+ * @property {Function} onToggleExpandAll Flips expandAll
+ * @return {ReactElement}
+ */
+function HostedProperties({isMobile, showCacheAffordance, propTable, psetsList, expandAll, onToggleExpandAll}) {
+  const theme = useTheme()
+  const text = panelText(isMobile)
+  const labelWidth = isMobile ? LABEL_WIDTH_PHONE : LABEL_WIDTH_DESKTOP
+  const look = {
+    labelWidth: `${labelWidth}px`,
+    columnGap: COLUMN_GAP,
+    labelSx: {
+      fontFamily: MONO,
+      fontSize: text.smallTextSize,
+      lineHeight: `${text.lineHeight}px`,
+      fontWeight: 'fontWeightRegular',
+      color: 'text.secondary',
+    },
+    valueSx: {fontFamily: MONO, fontSize: text.textSize, lineHeight: `${text.lineHeight}px`, color: 'text.primary'},
+  }
+  const setCount = psetsList?.length ?? 0
+  return (
+    <PropertiesLook.Provider value={look}>
+      <Box
+        sx={{
+          'padding': HOSTED_BODY_PAD,
+          'fontSize': text.textSize,
+          'lineHeight': `${text.lineHeight}px`,
+          '& table': {
+            tableLayout: 'auto',
+            width: '100%',
+            borderSpacing: 0,
+          },
+          // Rows sit flat, a 4px gap between them and no hairline (rule 2).
+          '& td': {
+            verticalAlign: 'top',
+            padding: '2px 0',
+          },
+          // Members of a list of nested tables keep one hairline between them,
+          // from the theme's divider.
+          '& .prop-member + .prop-member': {
+            marginTop: '4px',
+            paddingTop: '4px',
+            borderTop: `1px solid ${theme.palette.divider}`,
+          },
+          '& .prop-nested': {
+            paddingLeft: '8px',
+          },
+        }}
+        data-testid='HostedProperties'
+      >
+        {showCacheAffordance && <CacheWriteAffordance fontSize={text.smallTextSize}/>}
+        {propTable ?? <HostedLine>{PROPERTIES_LOADING_MESSAGE}</HostedLine>}
+        {setCount > 0 &&
+          <Box sx={{mt: 1}}>
+            {setCount > 1 &&
+              <Box sx={{display: 'flex', justifyContent: 'flex-end'}}>
+                <Button
+                  variant='text'
+                  size='small'
+                  onClick={onToggleExpandAll}
+                  aria-pressed={expandAll}
+                  sx={{
+                    minHeight: isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP,
+                    fontSize: text.smallTextSize,
+                    textTransform: 'none',
+                    color: 'text.secondary',
+                  }}
+                  data-testid='Properties-ExpandAll'
+                >
+                  {expandAll ? 'Collapse all' : 'Expand all'}
+                </Button>
+              </Box>
+            }
+            {psetsList}
+          </Box>
+        }
+      </Box>
+    </PropertiesLook.Provider>
+  )
+}
+
+
+/**
+ * One line of secondary text in the hosted body: an empty, loading or error
+ * state (the redesign README's rule 7: no icon, no card).
+ *
+ * @property {ReactElement|string} children The line's text
+ * @return {ReactElement}
+ */
+export function HostedLine({children}) {
+  const text = panelText(useIsMobile())
+  return (
+    <Typography variant='body2' sx={{color: 'text.secondary', fontSize: text.textSize, lineHeight: `${text.lineHeight}px`}}>
+      {children}
+    </Typography>
+  )
+}
+
+
+/**
  * Send a failed property build to Sentry. Console output is not captured
  * there (loadProgress.js says why), so the panel's catches must report
  * explicitly or the failure is seen by no one.
@@ -238,7 +400,7 @@ function reportBuildFailure(error, part, element) {
  *
  * @return {ReactElement}
  */
-function CacheWriteAffordance() {
+function CacheWriteAffordance({fontSize}) {
   return (
     <Box
       sx={{
@@ -265,7 +427,7 @@ function CacheWriteAffordance() {
           },
         }}
       />
-      <Typography variant='caption' sx={{lineHeight: 1.2}}>
+      <Typography variant='caption' sx={{lineHeight: 1.2, fontSize}}>
         Caching for next load…
       </Typography>
     </Box>
@@ -277,21 +439,25 @@ function CacheWriteAffordance() {
  * @param {object} model IFC model
  * @param {object} element IFC element
  * @param {boolean} expandAll React state expansion toggle
- * @return {Array<ReactElement>} A list of property elts
+ * @param {boolean} [isHosted] the new shell's look, whose first set opens
+ * @return {Promise<Array<ReactElement>>} One panel per property set, so an
+ *   element with none gives an empty list (and no sets heading)
  */
-async function createPsetsList(model, element, expandAll) {
+export async function createPsetsList(model, element, expandAll, isHosted = false) {
   const psets = await model.getPropertySets(element.expressID)
   // One resolve for every set: under the engine worker that is one request,
   // not one per set and one per property in each (Share#2070).
   const tables = await createPropertyTables(model, psets.map((ps) => ({record: ps, isPset: true})))
-  return [
-    psets.map((ps, ndx) => (
-      <ExpansionPanel
-        key={`pset-${ndx}`}
-        summary={decodeIFCString(ps.Name.value) || 'Property Set'}
-        detail={tables[ndx]}
-        expandState={expandAll}
-      />
-    )),
-  ]
+  // The list itself, not wrapped in another array: wrapped, its length was
+  // always 1, so the sets heading showed for an element with none (#2583).
+  return psets.map((ps, ndx) => (
+    <ExpansionPanel
+      key={`pset-${ndx}`}
+      summary={decodeIFCString(ps.Name.value) || 'Property Set'}
+      detail={tables[ndx]}
+      expandState={expandAll}
+      isHosted={isHosted}
+      isInitiallyOpen={isHosted && ndx === 0}
+    />
+  ))
 }
