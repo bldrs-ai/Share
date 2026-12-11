@@ -28,13 +28,14 @@ import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForMod
 const SHELL2 = '?feature=shell2'
 const HOME_MODEL = '/share/v/p/index.ifc'
 const APP = 'ExampleApp'
-// The registry entry's card text; the card itself has no accessible name.
-const APP_CARD_TEXT = 'Events Logger'
+// The registry entry's description, the row's tooltip; its row reads the name.
+const APP_DESCRIPTION = 'Events Logger'
 const APPS_HASH = /[#;]apps:/
 const TYPED = 'still here'
 const DRAWER_WIDTH = 280
 const APP_BAR_WIDTH = 46
 const TOUCH_TARGET = 44
+const DESKTOP_ROW_HEIGHT = 28
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
 
@@ -139,7 +140,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       await expect(page).toHaveURL(APPS_HASH)
       expect((await drawer.boundingBox())?.width).toBeCloseTo(DRAWER_WIDTH, 0)
 
-      await drawer.getByText(APP_CARD_TEXT).click()
+      await drawer.getByTestId(`AppsDrawer-Available-${APP}`).getByRole('button', {name: APP, exact: true}).click()
       await expectFrameOverSlot(page)
       await startAndMarkApp(page)
 
@@ -210,6 +211,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       await drawer.getByRole('button', {name: `Stop ${APP}`}).click()
       await expect(page.getByTestId(`AppFrame-${APP}`)).toHaveCount(0)
       await expect(drawer.getByTestId(`AppsDrawer-Running-${APP}`)).toHaveCount(0)
+      await expect(drawer.getByTestId('AppsDrawer-NoRunning')).toHaveText('No apps running.')
     })
 
     test('Escape closes the floating drawer and returns focus to the Apps button', async ({page}) => {
@@ -236,7 +238,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
       await expect(sheet).toHaveAttribute('data-panel', 'apps')
       await expect(page).toHaveURL(APPS_HASH)
 
-      await sheet.getByText(APP_CARD_TEXT).click()
+      await sheet.getByTestId(`AppsDrawer-Available-${APP}`).getByRole('button', {name: APP, exact: true}).click()
       await expectFrameOverSlot(page)
       await startAndMarkApp(page)
       const stop = sheet.getByRole('button', {name: `Stop ${APP}`})
@@ -274,9 +276,77 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
 
       await sheet.getByRole('button', {name: `Stop ${APP}`}).click()
       await expect(page.getByTestId(`AppFrame-${APP}`)).toHaveCount(0)
-      await expect(sheet.getByText(APP_CARD_TEXT)).toBeVisible()
+      await expect(sheet.getByTestId(`AppsDrawer-Available-${APP}`)).toBeVisible()
+      await expect(sheet.getByTestId('AppsDrawer-NoRunning')).toHaveText('No apps running.')
     })
   }
+
+  test('the listing: empty Running, one-line rows, search after the lists, open, stop', async ({page}) => {
+    await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+    await expectShell2(page)
+    let scope: Locator
+    if (ff.isMobile) {
+      await page.getByRole('button', {name: 'More'}).click()
+      await page.getByRole('menuitem', {name: 'Apps', exact: true}).click()
+      scope = page.getByTestId('PanelSheet')
+      await expect(scope).toHaveAttribute('data-panel', 'apps')
+    } else {
+      await page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true}).click()
+      scope = page.getByRole('region', {name: 'Apps'})
+    }
+    const rowHeight = ff.isMobile ? TOUCH_TARGET : DESKTOP_ROW_HEIGHT
+    // Nothing runs yet: Running is there and says so.
+    await expect(scope.getByRole('heading', {name: 'Running'})).toBeVisible()
+    await expect(scope.getByTestId('AppsDrawer-NoRunning')).toHaveText('No apps running.')
+    await expect(scope.getByRole('heading', {name: 'Running'})).toHaveCSS('font-size', '12px')
+
+    // One line, ending in an add button; the description is the tooltip.
+    const row = scope.getByTestId(`AppsDrawer-Available-${APP}`)
+    await expect(row).toBeVisible()
+    await expect(row).not.toContainText(APP_DESCRIPTION)
+    expect((await row.boundingBox())?.height).toBeCloseTo(rowHeight, 0)
+    await expect(row.getByRole('button', {name: `Add ${APP}`})).toBeVisible()
+    await expect(row.getByRole('button', {name: APP, exact: true})).toHaveAccessibleDescription(APP_DESCRIPTION)
+
+    // The pin is there for the keyboard; a pointer over the row shows it, a
+    // phone always shows it.
+    const pin = row.getByTestId(`app-pin-${APP}`)
+    if (ff.isMobile) {
+      await expect(pin).toHaveCSS('opacity', '1')
+      expect((await pin.boundingBox())?.height).toBeGreaterThanOrEqual(TOUCH_TARGET)
+    } else {
+      await page.mouse.move(0, 0)
+      await expect(pin).toHaveCSS('opacity', '0')
+      await row.hover()
+      await expect(pin).toHaveCSS('opacity', '1')
+      await page.mouse.move(0, 0)
+      await page.keyboard.press('Tab')
+      await pin.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(pin).toBeFocused()
+      await expect(pin).toHaveCSS('opacity', '1')
+    }
+
+    // The search sits below the lists.
+    const search = scope.getByRole('textbox', {name: 'Search apps'})
+    await expect(search).toHaveAttribute('placeholder', 'Search more apps')
+    expect((await search.boundingBox())?.y).toBeGreaterThan((await row.boundingBox())?.y ?? Infinity)
+    await search.fill('zzz')
+    await expect(scope.getByTestId('AppsDrawer-NoMatch')).toHaveText('No apps match.')
+    await expect(row).toHaveCount(0)
+    await search.fill('example')
+    await expect(row).toBeVisible()
+
+    // Open the app from its row, go back: it runs; stop it: Running is empty.
+    await row.getByRole('button', {name: APP, exact: true}).click()
+    await expect(scope.getByTestId('AppsDrawer-AppSlot')).toHaveAttribute('data-app', APP)
+    await scope.getByRole('button', {name: 'Back to apps'}).click()
+    await expect(scope.getByTestId(`AppsDrawer-Running-${APP}`)).toBeVisible()
+    await expect(scope.getByTestId('AppsDrawer-NoRunning')).toHaveCount(0)
+    await scope.getByRole('button', {name: `Stop ${APP}`}).click()
+    await expect(scope.getByTestId('AppsDrawer-NoRunning')).toHaveText('No apps running.')
+  })
 
   test('a cold `#apps:` link opens Apps in the new shell', async ({page}) => {
     await openLinkCold(page, `${HOME_MODEL}${SHELL2}#apps:`)
