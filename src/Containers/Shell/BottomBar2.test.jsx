@@ -4,7 +4,10 @@ import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/
 import ShareMock from '../../ShareMock'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import * as refsModule from '../../tools/refs'
 import BottomBar2 from './BottomBar2'
+import {resetSelectionPins} from './selectionPins'
+import {resetNoteMentionRequests, takeNoteMentionRequests} from '../../Components/Notes/noteMentions'
 import {ViewHostsProvider} from './viewHosts'
 
 
@@ -12,6 +15,11 @@ const mockNoteUserDisplayChange = jest.fn()
 jest.mock('../../Components/Share/viewLink', () => ({
   ...jest.requireActual('../../Components/Share/viewLink'),
   noteUserDisplayChange: () => mockNoteUserDisplayChange(),
+}))
+const mockSelectAndFrame = jest.fn()
+jest.mock('../../tools/viewTools', () => ({
+  ...jest.requireActual('../../tools/viewTools'),
+  selectAndFrame: (refs) => mockSelectAndFrame(refs),
 }))
 const mockIsMobile = jest.fn(() => false)
 jest.mock('../../Components/Hooks', () => ({
@@ -21,6 +29,24 @@ jest.mock('../../Components/Hooks', () => ({
 
 
 const TOGETHER = {expressID: 396, type: 'IFCBUILDINGELEMENTPROXY', Name: {value: 'Together'}}
+// The model's tree, so pins resolve (selectionPins.js#pinResolves): the
+// Together and a few more elements, two of them named.
+const TREE = {
+  expressID: 1,
+  children: [
+    {expressID: 396},
+    {expressID: 7},
+    {expressID: 8, Name: {value: 'Wall B'}},
+    {expressID: 9, Name: {value: 'Wall C'}},
+    {expressID: 10},
+    {expressID: 11},
+  ],
+}
+const TOGETHER_ID = 396
+const LAST_ID = 11
+const GLOBAL_ID_TAIL = 21
+const MODEL_A = {filepath: '/a.ifc'}
+const MODEL_B = {filepath: '/b.ifc'}
 
 
 /**
@@ -39,7 +65,31 @@ function renderBar(deselectItems = jest.fn()) {
 
 /** Select TOGETHER, with the model ready. */
 function selectOne() {
-  act(() => useStore.setState({selectedElements: ['396'], selectedElement: TOGETHER, isModelReady: true}))
+  act(() => useStore.setState({
+    selectedElements: ['396'], selectedAnchorIds: ['396'], selectedElement: TOGETHER, isModelReady: true,
+  }))
+}
+
+
+/**
+ * Select elements as the funnel does: the last one's properties are
+ * `selectedElement` (CadView's properties effect reads the last anchor's).
+ *
+ * @param {Array<number>} ids
+ * @param {object} [last] the last one's properties; by default unnamed
+ */
+function selectIds(ids, last = {expressID: ids[ids.length - 1], type: 'IFCWALL'}) {
+  act(() => useStore.setState({
+    selectedElements: ids.map(String), selectedAnchorIds: ids.map(String), selectedElement: last,
+  }))
+}
+
+
+/** Pin the selection on screen through its chip's menu. */
+function pinIt() {
+  fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+  fireEvent.click(screen.getByTestId('SelectionMenu-Pin'))
+  fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
 }
 
 
@@ -89,6 +139,7 @@ describe('BottomBar2', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockIsMobile.mockReturnValue(false)
+    resetSelectionPins()
     viewer = {
       isolator: {toggleIsolationMode: jest.fn(), hideSelectedElements: jest.fn(), unHideAllElements: jest.fn()},
       clipper: {deleteAllPlanes: jest.fn()},
@@ -97,7 +148,12 @@ describe('BottomBar2', () => {
     useStore.setState({
       viewer,
       model: null,
+      modelPath: MODEL_A,
+      rootElement: TREE,
+      searchIndex: null,
+      editContext: null,
       selectedElements: [],
+      selectedAnchorIds: [],
       selectedElement: null,
       isModelReady: true,
       isTempIsolationModeOn: false,
@@ -152,15 +208,31 @@ describe('BottomBar2', () => {
       expect(within(screen.getByTestId('SelectionMenu')).getByText('Together')).toBeInTheDocument()
     })
 
-    it('names an unnamed element by its type and id, the card\'s fallback', () => {
+    // #2487: an unnamed element is "Selection <serial>"; its card still
+    // heads with the crumb, its type and id.
+    it('names an unnamed element "Selection N", keeping the number for the same selection', () => {
       renderBar()
-      act(() => useStore.setState({
-        selectedElements: ['7'], selectedElement: {expressID: 7, type: 'IFCWALL'}, isModelReady: true,
-      }))
-      const chip = screen.getByTestId('SelectionChip-Label')
-      expect(chip.textContent).toMatch(/: 7$/)
+      selectIds([7])
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Selection 1$/)
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
-      expect(within(screen.getByTestId('SelectionMenu')).getByText(chip.textContent)).toBeInTheDocument()
+      expect(within(screen.getByTestId('SelectionMenu')).getByText(/: 7$/)).toBeInTheDocument()
+      fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+      selectIds([10])
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Selection 2$/)
+      selectIds([7])
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Selection 1$/)
+    })
+
+    // D17: several are named after the first named one, and how many more.
+    it.each([[false], [true]])('names several after the first named one and +N (phone: %s)', (isPhone) => {
+      mockIsMobile.mockReturnValue(isPhone)
+      renderBar()
+      selectIds([7, 10, TOGETHER_ID], TOGETHER)
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Together \+2$/)
+      expect(screen.getByRole('button', {name: 'The selection: Together +2 (3 elements)'})).toBeInTheDocument()
+      // The first unnamed: the next named one, from the tree.
+      selectIds([7, 8, 10])
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B \+2$/)
     })
 
     it('names the element and offers Isolate, Hide, Mention in chat and Clear on a desktop', () => {
@@ -169,7 +241,7 @@ describe('BottomBar2', () => {
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       expect(within(screen.getByTestId('SelectionMenu')).getByText('Together')).toBeInTheDocument()
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Mention in chat', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Mention in chat', 'Mention in a new issue', 'Pin', 'Clear'])
     })
 
     it('isolates the selection through the isolator and notes the change', () => {
@@ -215,7 +287,9 @@ describe('BottomBar2', () => {
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Properties', 'Isolate', 'Hide', 'Mention in chat', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual([
+        'Properties', 'Isolate', 'Hide', 'Mention in chat', 'Mention in a new issue', 'Pin', 'Clear',
+      ])
       fireEvent.click(screen.getByTestId('SelectionMenu-Properties'))
       expect(useStore.getState().isPropertiesVisible).toBe(true)
       expect(screen.queryByTestId('SelectionMenu')).toBeNull()
@@ -228,6 +302,249 @@ describe('BottomBar2', () => {
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       expect(screen.queryByTestId('SelectionMenu-Properties')).toBeNull()
+    })
+  })
+
+
+  // #2488 (interface-shell.md "Follow-up AD"): a chip into a note.
+  describe('a selection chip into Notes', () => {
+    beforeEach(() => {
+      resetNoteMentionRequests()
+      useStore.setState({isNotesEnabled: true, isNotesVisible: false, isCreateNoteVisible: false})
+    })
+
+    it.each([[false], [true]])('opens a new issue holding the element\'s mention (phone: %s)', (isPhone) => {
+      mockIsMobile.mockReturnValue(isPhone)
+      renderBar()
+      selectOne()
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      fireEvent.click(screen.getByTestId('SelectionMenu-NewIssue'))
+      expect(screen.queryByTestId('SelectionMenu')).toBeNull()
+      expect(useStore.getState().isNotesVisible).toBe(true)
+      expect(useStore.getState().isCreateNoteVisible).toBe(true)
+      expect(takeNoteMentionRequests()).toEqual([{label: 'Together', ref: 'e396'}])
+    })
+
+    it('offers no new issue where Notes are off, or for several', () => {
+      useStore.setState({isNotesEnabled: false})
+      renderBar()
+      selectOne()
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+      fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+      act(() => useStore.setState({isNotesEnabled: true}))
+      selectIds([7, 8])
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+    })
+
+    it('drags a pinned chip of one element as its mention, on a desktop', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      const pinned = screen.getByTestId('SelectionChip-Pinned')
+      expect(pinned).toHaveAttribute('draggable', 'true')
+      const setData = jest.fn()
+      fireEvent.dragStart(pinned, {dataTransfer: {setData, effectAllowed: 'none'}})
+      expect(setData).toHaveBeenCalledWith('application/x-bldrs-element', JSON.stringify({label: 'Together', ref: 'e396'}))
+    })
+  })
+
+
+  // #2487 (interface-shell.md "Follow-up AC"): pinned selection chips.
+  describe('pinned selection chips', () => {
+    // Review of #2592: the refs a pin keeps are resolved when the user pins,
+    // not at each render, and every pin is checked in one call.
+    it('resolves nothing at render for a selection, and once when it is pinned', () => {
+      const ids = [7, 8, 9, 10, LAST_ID]
+      // A canonical GlobalId per element: 22 characters.
+      const gOf = (id) => `0${String(id).padStart(GLOBAL_ID_TAIL, 'A')}`
+      act(() => useStore.setState({
+        searchIndex: {
+          getGlobalIdByExpressId: (id) => gOf(Number(id)),
+          getExpressIdByGlobalId: (g) => String(ids.find((id) => gOf(id) === g)),
+        },
+      }))
+      const spy = jest.spyOn(refsModule, 'resolveRefs')
+      try {
+        renderBar()
+        selectIds(ids, {expressID: LAST_ID, Name: {value: 'E11'}})
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B \+4$/)
+        expect(spy).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+        spy.mockClear()
+        fireEvent.click(screen.getByTestId('SelectionMenu-Pin'))
+        // The pin's refs in one call, every element upgraded; after it, each
+        // render checks the pin in one call of all its refs, never one per
+        // element.
+        expect(spy.mock.calls[0][0]).toEqual(ids.map((id) => `g${gOf(id)}`))
+        expect(spy.mock.calls.map(([refs]) => refs.length)).toEqual(spy.mock.calls.map(() => ids.length))
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('keeps a pinned chip after the selection moves on, its name alone, and selects it again', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      const pinned = screen.getByTestId('SelectionChip-Pinned')
+      expect(pinned).toHaveTextContent(/^Together$/)
+      expect(pinned).toHaveAttribute('aria-label', 'Select Together, pinned')
+      // Only the active chip carries the mark.
+      expect(within(pinned).queryByTestId('SelectionChip-ActiveMark')).toBeNull()
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B$/)
+      expect(screen.getAllByTestId('SelectionChip-ActiveMark')).toHaveLength(1)
+      // Pinned first, the selection's own chip after it.
+      const chips = within(screen.getByTestId('SelectionChips')).getAllByRole('button')
+      expect(chips.map((chip) => chip.textContent)).toEqual(['Together', 'Wall B'])
+
+      fireEvent.click(pinned)
+      expect(mockSelectAndFrame).toHaveBeenCalledWith(['e396'])
+    })
+
+    it('draws a pinned selection once, as the active chip, when it is the selection again', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      selectOne()
+      expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
+      const chip = screen.getByTestId('SelectionChip-Button')
+      expect(chip).toHaveTextContent(/^Together$/)
+      expect(chip).toHaveAttribute('aria-current', 'true')
+      expect(chip).toHaveAttribute('data-pin-key', 'e396')
+      expect(within(chip).getByTestId('SelectionChip-ActiveMark')).toBeInTheDocument()
+      // Its Pin row is ticked; a second press unpins it.
+      fireEvent.click(chip)
+      expect(screen.getByTestId('SelectionMenu-Pin')).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(screen.getByTestId('SelectionMenu-Pin'))
+      expect(screen.getByTestId('SelectionMenu-Pin')).toHaveAttribute('aria-checked', 'false')
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
+    })
+
+    it('stays when nothing is selected, and Pin waits for a name', () => {
+      renderBar()
+      // Properties not arrived yet: the count, and nothing to pin by.
+      act(() => useStore.setState({selectedElements: ['396'], selectedAnchorIds: ['396'], selectedElement: null}))
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(screen.getByTestId('SelectionMenu-Pin')).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByTestId('SelectionMenu-Pin')).toHaveTextContent('Once its name has loaded')
+      fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+      selectOne()
+      pinIt()
+      act(() => useStore.setState({selectedElements: [], selectedAnchorIds: [], selectedElement: null}))
+      expect(screen.queryByTestId('SelectionChip')).toBeNull()
+      expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Together$/)
+    })
+
+    // Review of #2592: CadView keeps the selection before's properties until
+    // the read for the new one lands.
+    it.each([[false], [true]])('names and pins nothing while the properties are the selection before\'s (phone: %s)',
+      (isPhone) => {
+        mockIsMobile.mockReturnValue(isPhone)
+        renderBar()
+        selectOne()
+        selectIds([8], TOGETHER)
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(isPhone ? /^1$/ : /^Selected 1$/)
+        fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+        const pinRow = screen.getByTestId('SelectionMenu-Pin')
+        expect(pinRow).toHaveAttribute('aria-disabled', 'true')
+        expect(pinRow).toHaveTextContent('Once its name has loaded')
+        expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+        expect(within(screen.getByTestId('SelectionMenu')).queryByText('Together')).toBeNull()
+        fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+        selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B$/)
+        pinIt()
+        selectOne()
+        expect(screen.getByTestId(isPhone ? 'SelectionChip-Overflow' : 'SelectionChip-Pinned'))
+          .toHaveTextContent(isPhone ? /^\+1$/ : /^Wall B$/)
+      })
+
+    it('pins an unnamed selection under its serial, and keeps that label', () => {
+      renderBar()
+      selectIds([7])
+      pinIt()
+      selectIds([10])
+      expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Selection 1$/)
+      expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Selection 2$/)
+    })
+
+    it('overflows past three on a desktop into a +N menu whose rows select', () => {
+      renderBar()
+      for (const id of [7, 8, 9, 10]) {
+        selectIds([id], {expressID: id, Name: {value: `E${id}`}})
+        pinIt()
+      }
+      selectIds([LAST_ID], {expressID: LAST_ID, Name: {value: 'E11'}})
+      const chips = within(screen.getByTestId('SelectionChips')).getAllByRole('button')
+      // The two oldest pins overflow; the newest two and the selection stay.
+      expect(chips.map((chip) => chip.textContent)).toEqual(['+2', 'E9', 'E10', 'E11'])
+      fireEvent.click(screen.getByTestId('SelectionChip-Overflow'))
+      const rows = within(screen.getByRole('menu', {name: 'Pinned selections'})).getAllByRole('menuitem')
+      expect(rows.map((row) => row.textContent)).toEqual(['E7', 'E8'])
+      fireEvent.click(rows[1])
+      expect(mockSelectAndFrame).toHaveBeenCalledWith(['e8'])
+      expect(screen.queryByTestId('SelectionChip-OverflowMenu')).toBeNull()
+    })
+
+    it('shows one chip on a phone, the rest in the +N menu', () => {
+      mockIsMobile.mockReturnValue(true)
+      renderBar()
+      selectOne()
+      pinIt()
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      const chips = within(screen.getByTestId('SelectionChips')).getAllByRole('button')
+      expect(chips.map((chip) => chip.textContent)).toEqual(['+1', 'Wall B'])
+      act(() => useStore.setState({selectedElements: [], selectedAnchorIds: [], selectedElement: null}))
+      expect(within(screen.getByTestId('SelectionChips')).getAllByRole('button').map((c) => c.textContent))
+        .toEqual(['Together'])
+    })
+
+    it('takes the same elements selected in another order as the same pin', () => {
+      renderBar()
+      selectIds([TOGETHER_ID, 8], {expressID: 8, Name: {value: 'Wall B'}})
+      pinIt()
+      selectOne()
+      expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Wall B \+1$/)
+      selectIds([8, TOGETHER_ID], TOGETHER)
+      // One chip, the pinned one, now active; its Pin row ticked.
+      expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
+      const chip = screen.getByTestId('SelectionChip-Button')
+      expect(chip).toHaveAttribute('data-pin-key', 'e396 e8')
+      expect(chip).toHaveTextContent(/^Wall B \+1$/)
+      fireEvent.click(chip)
+      expect(screen.getByTestId('SelectionMenu-Pin')).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('keeps pins per model: another model has none, and they come back on return', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      act(() => useStore.setState({modelPath: MODEL_B, selectedElements: [], selectedAnchorIds: [], selectedElement: null}))
+      expect(screen.queryByTestId('SelectionChips')).toBeNull()
+      act(() => useStore.setState({modelPath: MODEL_A}))
+      expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Together$/)
+    })
+
+    it('leaves out a pin whose element no longer resolves, and shows it again when it does', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      act(() => useStore.setState({selectedElements: [], selectedAnchorIds: [], selectedElement: null}))
+      expect(screen.getByTestId('SelectionChip-Pinned')).toBeInTheDocument()
+      // The element gone from the tree (an edit deleted it).
+      act(() => useStore.setState({rootElement: {...TREE, children: TREE.children.slice(1)}}))
+      expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
+      act(() => useStore.setState({rootElement: TREE}))
+      expect(screen.getByTestId('SelectionChip-Pinned')).toBeInTheDocument()
+      // And none while the model isn't ready.
+      act(() => useStore.setState({isModelReady: false}))
+      expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
     })
   })
 

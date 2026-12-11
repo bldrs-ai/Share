@@ -2,7 +2,7 @@ import {createTheme, decomposeColor, getContrastRatio, hexToRgb} from '@mui/mate
 import useStore from '../../store/useStore'
 import {day, night} from '../../theme/Palette'
 import {loadFixture} from '../../tools/tools.fixture'
-import {selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
+import {currentSelectedElement, selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
 import {SELECTION_WASH_ALPHA} from './shellLayout'
 
 
@@ -58,6 +58,21 @@ describe('Containers/Shell/selectionChipState', () => {
       expect(selectionChipLabel({count: 3, name: null, isMobile: true}).text).toBe('3')
     })
 
+    // D17 (#2487): several are the first named element's name and +N.
+    it('is the first name and +N for several, on both form factors', () => {
+      expect(selectionChipLabel({count: 3, name: 'Wall A', isMobile: false}))
+        .toEqual({text: 'Wall A +2', isName: true, label: 'The selection: Wall A +2 (3 elements)'})
+      expect(selectionChipLabel({count: 3, name: 'Wall A', isMobile: true}).text).toBe('Wall A +2')
+    })
+
+    // #2487: a selection known to have no name is "Selection <serial>".
+    it('is "Selection N" for an unnamed selection given its serial', () => {
+      expect(selectionChipLabel({count: 1, name: null, serial: 4, isMobile: false}))
+        .toEqual({text: 'Selection 4', isName: true, label: 'The selection: Selection 4'})
+      expect(selectionChipLabel({count: 2, name: null, serial: 5, isMobile: true}))
+        .toEqual({text: 'Selection 5', isName: true, label: 'The selection: Selection 5 (2 elements)'})
+    })
+
     it('is the count for one whose name has not arrived yet', () => {
       expect(selectionChipLabel({count: 1, name: null, isMobile: false}))
         .toEqual({text: 'Selected 1', isName: false, label: 'The selection: 1 element'})
@@ -85,6 +100,47 @@ describe('Containers/Shell/selectionChipState', () => {
       const under = paint(theme.palette.secondary.workspacePaper, selectionWash(theme, true))
       const ink = paint(under, theme.palette.text.primary)
       expect(getContrastRatio(ink, under)).toBeGreaterThanOrEqual(AA_CONTRAST)
+    })
+  })
+
+  // Review of #2592: CadView keeps the selection before's properties until
+  // the read for this one lands (its properties effect).
+  describe('currentSelectedElement', () => {
+    const props = (id) => ({expressID: id, Name: {value: `E${id}`}})
+
+    it('is the properties when they are the last anchor\'s', () => {
+      const state = {selectedElements: ['5', '6', '7'], selectedAnchorIds: ['5', '7'], selectedElement: props(7)}
+      expect(currentSelectedElement(state)).toBe(state.selectedElement)
+    })
+
+    it('is null while they are another element\'s', () => {
+      expect(currentSelectedElement({selectedAnchorIds: ['5', '7'], selectedElement: props(5)})).toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: props(3)})).toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElement: props(3)})).toBeNull()
+    })
+
+    it('reads the last selected id without anchors', () => {
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElements: ['4', '9'], selectedElement: props(9)}))
+        .not.toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElements: ['4', '9'], selectedElement: props(4)}))
+        .toBeNull()
+    })
+
+    it('takes a STEP occurrence path\'s leaf as this selection\'s', () => {
+      // The anchor is the shared shape; the properties are the part's.
+      const leaf = 901
+      const state = {selectedAnchorIds: ['900'], selectedOccurrencePath: [1, leaf], selectedElement: props(leaf)}
+      expect(currentSelectedElement(state)).not.toBeNull()
+      expect(currentSelectedElement({...state, selectedOccurrencePath: [1, leaf + 1]})).toBeNull()
+    })
+
+    it('takes properties it cannot check, a molecule\'s with no expressID, as before', () => {
+      const atom = {id: 3, element: 'Carbon'}
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: atom})).toBe(atom)
+    })
+
+    it('is null with no properties', () => {
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: null})).toBeNull()
     })
   })
 
