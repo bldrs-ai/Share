@@ -1,6 +1,9 @@
 import React, {ReactElement, useMemo} from 'react'
 import Markdown from 'react-markdown'
 import {Box, CardContent, Typography} from '@mui/material'
+import {useTheme} from '@mui/material/styles'
+import {panelText} from '../../Containers/Shell/panelText'
+import {useIsMobile} from '../Hooks'
 import useStore from '../../store/useStore'
 import {modifyPlaceMarkHash, parsePlacemarkFromURL} from '../Markers/hashState'
 import {getHashParamsFromHashStr, getObjectParams} from '../../utils/location'
@@ -13,10 +16,15 @@ import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
  * @property {boolean} [isHosted] Drawn in the new shell's Notes panel
  *   (NoteRow): no card padding, paragraphs at body2 with no margins, so
  *   the text sits in the row as the mocks draw it. Links and placemarks
- *   behave the same.
+ *   behave the same. Whatever the markdown holds stays inside the panel:
+ *   code blocks (fenced and inline), long unbroken strings, wide tables and
+ *   images wrap, scroll in their own box or shrink, and never widen the
+ *   panel (`hostedContainSx`).
  * @return {ReactElement}
  */
 export default function NoteContent({markdownContent, issueID, commentID, isHosted = false}) {
+  const theme = useTheme()
+  const isMobile = useIsMobile()
   const setSelectedPlaceMarkInNoteIdData = useStore((state) => state.setSelectedPlaceMarkInNoteIdData)
   const setSelectedPlaceMarkId = useStore((state) => state.setSelectedPlaceMarkId)
 
@@ -91,7 +99,7 @@ export default function NoteContent({markdownContent, issueID, commentID, isHost
   const paragraphVariant = isHosted ? 'body2' : 'body1'
   const Wrapper = isHosted ? Box : CardContent
   const wrapperProps = isHosted ?
-    {'data-testid': 'note-content', 'sx': {'overflowWrap': 'anywhere', '& img': {maxWidth: '100%'}}} :
+    {'data-testid': 'note-content', 'sx': hostedContainSx(theme, panelText(isMobile).smallTextSize)} :
     {}
   return (
     <Wrapper {...wrapperProps}>
@@ -121,4 +129,54 @@ export default function NoteContent({markdownContent, issueID, commentID, isHost
       </Markdown>
     </Wrapper>
   )
+}
+
+
+/**
+ * What keeps a hosted note's markdown inside the panel (#2586). The body is
+ * a flex item of a column, whose default `min-width: auto` lets a wide child
+ * (a code line, a table) widen the whole thread, so the wrapper opts out of
+ * that and each wide kind is contained in its own way:
+ *
+ * - `pre` (a fenced block) wraps, since a wrapped line still reads and a
+ *   panel scrolling sideways does not; a line it cannot break (a hash) is
+ *   broken anywhere. It scrolls inside its own box only as a last resort.
+ * - inline `code` wraps the same way, in the same mono face.
+ * - a `table` is its own scroller, so its columns keep their widths. The
+ *   markdown here has no table extension (no remark-gfm), so a GitHub table
+ *   arrives as a paragraph of pipes and wraps like any text; this rule is
+ *   for the day a plugin renders a real one.
+ * - an image shrinks to the panel.
+ * - any other long unbroken string (a URL, a hash) breaks anywhere.
+ *
+ * The old shell's NoteContent (a CardContent) gets none of it.
+ *
+ * @param {object} theme
+ * @param {number} codeSize The mono text's px size (the panel's small size)
+ * @return {object} sx for the hosted wrapper
+ */
+export function hostedContainSx(theme, codeSize) {
+  // The same monospace stack the load report card uses; the theme names no
+  // Mono token yet.
+  const mono = {fontFamily: 'monospace', fontSize: `${codeSize}px`}
+  return {
+    'minWidth': 0,
+    'maxWidth': '100%',
+    'overflowWrap': 'anywhere',
+    '& img': {maxWidth: '100%', height: 'auto'},
+    '& pre': {
+      ...mono,
+      margin: '4px 0',
+      padding: '6px 8px',
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      whiteSpace: 'pre-wrap',
+      overflowWrap: 'anywhere',
+      overflowX: 'auto',
+      borderRadius: `${theme.shape.borderRadius}px`,
+      backgroundColor: theme.palette.action.hover,
+    },
+    '& code': {...mono, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+    '& table': {display: 'block', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse'},
+  }
 }

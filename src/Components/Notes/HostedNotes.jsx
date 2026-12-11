@@ -96,7 +96,7 @@ export default function HostedNotes() {
   } else {
     newIssue = (
       <Box sx={composerSx} data-testid='notes-new-issue-signin'>
-        <Typography variant='body2' sx={messageSx}>Please login to create notes.</Typography>
+        <Typography variant='body2' sx={messageSx}>Sign in to add notes.</Typography>
         <ShellIconButton label='Cancel' onClick={toggleIsCreateNoteVisible} size={buttonSize}>
           <CloseIcon sx={iconSx}/>
         </ShellIconButton>
@@ -154,7 +154,7 @@ export default function HostedNotes() {
                ))}
                {user && !note.locked && <NoteCardCreate isHosted isNote={false} noteNumber={note.number}/>}
                {!user &&
-                <Typography variant='body2' sx={{color: 'text.secondary'}}>Please login to leave comments.</Typography>}
+                <Typography variant='body2' sx={{color: 'text.secondary'}}>Sign in to comment.</Typography>}
                {user && note.locked &&
                 <Typography variant='body2' sx={{color: 'text.secondary'}}>The note is locked.</Typography>}
              </Stack>}

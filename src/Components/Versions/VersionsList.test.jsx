@@ -2,6 +2,7 @@
 // Dates, counts and sha lengths are fixture data.
 import React from 'react'
 import {act, fireEvent, render, screen, within} from '@testing-library/react'
+import {mockedUseAuth0, mockedUserLoggedIn, mockedUserLoggedOut} from '../../__mocks__/authentication'
 import {ThemeCtx} from '../../theme/Theme.fixture'
 import VersionsList from './VersionsList'
 
@@ -38,13 +39,18 @@ function renderList(props = {}) {
 
 
 describe('Versions/VersionsList', () => {
+  beforeEach(() => {
+    mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
+  })
   afterEach(() => {
     jest.useRealTimers()
   })
 
   it('draws a row per commit: the title, who and when, the short sha; the current one checked', () => {
     const {onSelect} = renderList()
-    expect(screen.getByTestId('VersionsList-Header')).toHaveTextContent('Versionsmain')
+    // The host's header says "Versions"; the body does not say it again.
+    expect(screen.getByTestId('VersionsList-Header')).toHaveTextContent('On main')
+    expect(screen.queryByText('Versions')).toBeNull()
     const rows = screen.getAllByRole('menuitemradio')
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveAttribute('aria-checked', 'true')
@@ -52,6 +58,12 @@ describe('Versions/VersionsList', () => {
     expect(within(rows[0]).getByText('Roof deck revised')).toBeInTheDocument()
     expect(within(rows[0]).getByText(/^Latest\. Ana Kim, /)).toBeInTheDocument()
     expect(within(rows[0]).getByText('9c41e07')).toBeInTheDocument()
+    // The sha is data: monospace, kept off the message line.
+    expect(within(rows[0]).getByTestId('VersionsList-Sha')).toHaveStyle({fontFamily: 'monospace'})
+    expect(within(rows[0]).getByTestId('VersionsList-Message')).not.toContainElement(within(rows[0]).getByTestId('VersionsList-Sha'))
+    // A long message is cut at two lines (the E2E reads the computed clamp,
+    // which jsdom doesn't); the whole text is the row's tooltip, above.
+    expect(within(rows[0]).getByTestId('VersionsList-Message')).toHaveStyle({overflow: 'hidden'})
     expect(within(rows[0]).getByTestId('VersionsList-Check')).toBeInTheDocument()
     expect(within(rows[1]).queryByTestId('VersionsList-Check')).toBeNull()
     expect(within(rows[1]).getByText(/^Marco Rossi, /)).toBeInTheDocument()
@@ -73,7 +85,7 @@ describe('Versions/VersionsList', () => {
     expect(onLatest).toHaveBeenCalled()
   })
 
-  it('says it is loading, then to sign in when no commits come', () => {
+  it('says it is loading, then that a signed-in copy has no saved versions', () => {
     jest.useFakeTimers()
     renderList({commits: []})
     expect(screen.getByTestId('VersionsList-Status')).toHaveTextContent('Loading versions…')
@@ -81,11 +93,23 @@ describe('Versions/VersionsList', () => {
     act(() => {
       jest.advanceTimersByTime(4000)
     })
-    expect(screen.getByTestId('VersionsList-Status')).toHaveTextContent('Please log into GitHub')
+    expect(screen.getByTestId('VersionsList-Status')).toHaveTextContent('This copy has no saved versions yet.')
   })
 
-  it('says when the versions could not be loaded', () => {
+  it('asks a signed-out reader to sign in when no commits come', () => {
+    mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
+    jest.useFakeTimers()
+    renderList({commits: []})
+    act(() => {
+      jest.advanceTimersByTime(4000)
+    })
+    expect(screen.getByTestId('VersionsList-Status')).toHaveTextContent('Sign in to see this model\'s versions.')
+  })
+
+  it('says what failed and what to do, without the error itself', () => {
     renderList({commits: [], hasError: true})
-    expect(screen.getByTestId('VersionsList-Status')).toHaveTextContent('The versions could not be loaded.')
+    const status = screen.getByTestId('VersionsList-Status')
+    expect(status).toHaveTextContent('Could not load versions. Check your connection and reopen Versions to try again.')
+    expect(status).not.toHaveTextContent(/error/i)
   })
 })
