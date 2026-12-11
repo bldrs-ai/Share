@@ -14,23 +14,38 @@ import {SELECTION_WASH_ALPHA, SELECTION_WASH_ALPHA_ACTIVE} from './shellLayout'
 
 
 /**
- * What the chip says. One element: its name, the same string its card's
- * first line shows (`name`, the top bar's element crumb,
- * pathCrumbs.js#elementCrumb, whose fallback for an unnamed element is its
- * type and express id, "Wall: 123"). Several, or one whose properties
- * haven't arrived yet: the count, "Selected N" on a desktop and "N" on a
- * phone, as before.
+ * What the chip says (Follow-up G, #2498; the rule for several and for no
+ * name from #2487, D17):
+ *
+ * - One element with a name: the name.
+ * - Several: the first named element's name and how many more, "Wall A +3".
+ * - None of them named, once that is known: "Selection <serial>", the
+ *   serial from selectionPins.js#serialFor, so the same selection keeps its
+ *   number on the page.
+ * - While the name is on its way (the first element's properties haven't
+ *   arrived): the count, "Selected N" on a desktop and "N" on a phone, as
+ *   before.
  *
  * @param {object} args
  * @param {number} args.count elements selected
- * @param {string|null} args.name the element crumb's label, for one
+ * @param {string|null} args.name the selection's name (selectionPins.js
+ *   #selectionName), null for none or not yet
+ * @param {number|null} [args.serial] given when the selection is known to
+ *   have no name
  * @param {boolean} args.isMobile
  * @return {{text: string, isName: boolean, label: string}} `text` drawn,
- *   `label` the accessible name and tooltip
+ *   `label` the accessible name and tooltip; `isName` when `text` is a name
+ *   or "Selection N", the forms a pin keeps
  */
-export function selectionChipLabel({count, name, isMobile}) {
-  if (count === 1 && name) {
-    return {text: name, isName: true, label: `The selection: ${name}`}
+export function selectionChipLabel({count, name, serial = null, isMobile}) {
+  const many = count > 1 ? ` (${count} elements)` : ''
+  if (count >= 1 && name) {
+    const text = count === 1 ? name : `${name} +${count - 1}`
+    return {text, isName: true, label: `The selection: ${text}${many}`}
+  }
+  if (count >= 1 && Number.isInteger(serial)) {
+    const text = `Selection ${serial}`
+    return {text, isName: true, label: `The selection: ${text}${many}`}
   }
   const label = `The selection: ${count} ${count === 1 ? 'element' : 'elements'}`
   return {text: isMobile ? String(count) : `Selected ${count}`, isName: false, label}

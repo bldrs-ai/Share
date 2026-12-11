@@ -58,6 +58,21 @@ describe('Containers/Shell/selectionChipState', () => {
       expect(selectionChipLabel({count: 3, name: null, isMobile: true}).text).toBe('3')
     })
 
+    // D17 (#2487): several are the first named element's name and +N.
+    it('is the first name and +N for several, on both form factors', () => {
+      expect(selectionChipLabel({count: 3, name: 'Wall A', isMobile: false}))
+        .toEqual({text: 'Wall A +2', isName: true, label: 'The selection: Wall A +2 (3 elements)'})
+      expect(selectionChipLabel({count: 3, name: 'Wall A', isMobile: true}).text).toBe('Wall A +2')
+    })
+
+    // #2487: a selection known to have no name is "Selection <serial>".
+    it('is "Selection N" for an unnamed selection given its serial', () => {
+      expect(selectionChipLabel({count: 1, name: null, serial: 4, isMobile: false}))
+        .toEqual({text: 'Selection 4', isName: true, label: 'The selection: Selection 4'})
+      expect(selectionChipLabel({count: 2, name: null, serial: 5, isMobile: true}))
+        .toEqual({text: 'Selection 5', isName: true, label: 'The selection: Selection 5 (2 elements)'})
+    })
+
     it('is the count for one whose name has not arrived yet', () => {
       expect(selectionChipLabel({count: 1, name: null, isMobile: false}))
         .toEqual({text: 'Selected 1', isName: false, label: 'The selection: 1 element'})
