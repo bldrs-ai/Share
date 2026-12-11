@@ -6,6 +6,7 @@ import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import BottomBar2 from './BottomBar2'
 import {resetSelectionPins} from './selectionPins'
+import {resetNoteMentionRequests, takeNoteMentionRequests} from '../../Components/Notes/noteMentions'
 import {ViewHostsProvider} from './viewHosts'
 
 
@@ -238,7 +239,7 @@ describe('BottomBar2', () => {
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       expect(within(screen.getByTestId('SelectionMenu')).getByText('Together')).toBeInTheDocument()
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Mention in chat', 'Pin', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual(['Isolate', 'Hide', 'Mention in chat', 'Mention in a new issue', 'Pin', 'Clear'])
     })
 
     it('isolates the selection through the isolator and notes the change', () => {
@@ -284,7 +285,9 @@ describe('BottomBar2', () => {
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       const rows = within(screen.getByRole('menu', {name: 'The selection'})).getAllByRole(/menuitem/)
-      expect(rows.map((row) => row.textContent)).toEqual(['Properties', 'Isolate', 'Hide', 'Mention in chat', 'Pin', 'Clear'])
+      expect(rows.map((row) => row.textContent)).toEqual([
+        'Properties', 'Isolate', 'Hide', 'Mention in chat', 'Mention in a new issue', 'Pin', 'Clear',
+      ])
       fireEvent.click(screen.getByTestId('SelectionMenu-Properties'))
       expect(useStore.getState().isPropertiesVisible).toBe(true)
       expect(screen.queryByTestId('SelectionMenu')).toBeNull()
@@ -297,6 +300,52 @@ describe('BottomBar2', () => {
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
       expect(screen.queryByTestId('SelectionMenu-Properties')).toBeNull()
+    })
+  })
+
+
+  // #2488 (interface-shell.md "Follow-up AB"): a chip into a note.
+  describe('a selection chip into Notes', () => {
+    beforeEach(() => {
+      resetNoteMentionRequests()
+      useStore.setState({isNotesEnabled: true, isNotesVisible: false, isCreateNoteVisible: false})
+    })
+
+    it.each([[false], [true]])('opens a new issue holding the element\'s mention (phone: %s)', (isPhone) => {
+      mockIsMobile.mockReturnValue(isPhone)
+      renderBar()
+      selectOne()
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      fireEvent.click(screen.getByTestId('SelectionMenu-NewIssue'))
+      expect(screen.queryByTestId('SelectionMenu')).toBeNull()
+      expect(useStore.getState().isNotesVisible).toBe(true)
+      expect(useStore.getState().isCreateNoteVisible).toBe(true)
+      expect(takeNoteMentionRequests()).toEqual([{label: 'Together', ref: 'e396'}])
+    })
+
+    it('offers no new issue where Notes are off, or for several', () => {
+      useStore.setState({isNotesEnabled: false})
+      renderBar()
+      selectOne()
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+      fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+      act(() => useStore.setState({isNotesEnabled: true}))
+      selectIds([7, 8])
+      fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+      expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+    })
+
+    it('drags a pinned chip of one element as its mention, on a desktop', () => {
+      renderBar()
+      selectOne()
+      pinIt()
+      selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+      const pinned = screen.getByTestId('SelectionChip-Pinned')
+      expect(pinned).toHaveAttribute('draggable', 'true')
+      const setData = jest.fn()
+      fireEvent.dragStart(pinned, {dataTransfer: {setData, effectAllowed: 'none'}})
+      expect(setData).toHaveBeenCalledWith('application/x-bldrs-element', JSON.stringify({label: 'Together', ref: 'e396'}))
     })
   })
 

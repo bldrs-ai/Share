@@ -6,6 +6,9 @@ import {modifyPlaceMarkHash, parsePlacemarkFromURL} from '../Markers/hashState'
 import {getHashParamsFromHashStr, getObjectParams} from '../../utils/location'
 import {HASH_PREFIX_CAMERA} from '../Camera/hashState'
 import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
+import RefChip from '../Bot/RefChip'
+import {refOfLinkUri} from '../../tools/refLinks'
+import {noteLinkUri} from './noteMentions'
 
 
 /**
@@ -13,7 +16,10 @@ import {HASH_PREFIX_NOTES, HASH_PREFIX_COMMENT} from './hashState'
  * @property {boolean} [isHosted] Drawn in the new shell's Notes panel
  *   (NoteRow): no card padding, paragraphs at body2 with no margins, so
  *   the text sits in the row as the mocks draw it. Links and placemarks
- *   behave the same.
+ *   behave the same. An element mention, `[label](ref:<ref>)` (#2488,
+ *   noteMentions.js), is drawn as the assistant's element chip (RefChip),
+ *   which selects and frames the element, or shows why it can't. The old
+ *   shell's Notes draw it as before (react-markdown drops the `ref:` link).
  * @return {ReactElement}
  */
 export default function NoteContent({markdownContent, issueID, commentID, isHosted = false}) {
@@ -96,8 +102,10 @@ export default function NoteContent({markdownContent, issueID, commentID, isHost
   return (
     <Wrapper {...wrapperProps}>
       <Markdown
+        {...(isHosted ? {transformLinkUri: noteLinkUri} : {})}
         components={{
-          a: ({href, children, ...props}) => (
+          a: ({href, children, ...props}) => (isHosted && refOfLinkUri(href) !== null ?
+            <RefChip refText={refOfLinkUri(href)}>{children}</RefChip> :
             <a
               href={href}
               onClick={handleLinkClick}

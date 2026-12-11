@@ -8,10 +8,12 @@ import {
   FormatListBulleted as PropertiesIcon,
   HideSourceOutlined as HideIcon,
   HighlightAlt as SelectionIcon,
+  NoteAddOutlined as NewIssueIcon,
   PushPinOutlined as PinIcon,
 } from '@mui/icons-material'
-import {MENTION_MIME, requestMention} from '../../Components/Bot/chatMentions'
+import {MENTION_MIME, asMention, requestMention} from '../../Components/Bot/chatMentions'
 import {hostedSettingsView} from '../../Components/Bot/assistChatView'
+import {requestNoteMention} from '../../Components/Notes/noteMentions'
 import {clearSelection, elementToolsState, hideSelected, toggleIsolation} from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
 import modelIdentity from '../../routes/modelIdentity'
@@ -64,7 +66,8 @@ export const HINT_NAME_PENDING = 'Once its name has loaded'
  * - Named after its element (selectionChipState.js#selectionChipLabel):
  *   one element's name; several, the first named one's and `+N`; none
  *   named, "Selection <serial>".
- * - Its menu: Isolate, Hide, Mention in chat, Pin, Clear on a desktop;
+ * - Its menu: Isolate, Hide, Mention in chat, Mention in a new issue
+ *   (#2488, while Notes are enabled), Pin, Clear on a desktop;
  *   Properties (opens the Properties sheet, slice 3) first on a phone. Pin is
  *   a toggle: ticked while the selection is pinned, a second press unpins.
  * - A pinned chip that isn't the selection selects its element(s) again on
@@ -81,7 +84,11 @@ export const HINT_NAME_PENDING = 'Once its name has loaded'
  *   composer inserts an element mention where it is dropped
  *   (Bot/MentionInput.jsx). "Mention in chat" does the same without a drag,
  *   for the keyboard and a phone: it opens the chat and inserts the mention
- *   at the composer's caret (chatMentions.js#requestMention).
+ *   at the composer's caret (chatMentions.js#requestMention). The same
+ *   drag onto a hosted note's or comment's editor inserts the mention there
+ *   (Notes/noteMentions.js, #2488), and so does a pinned chip's of one
+ *   element; "Mention in a new issue" opens Notes on a new issue whose
+ *   description starts with it.
  *
  * Isolate and Hide are ElementsControl's (elementsActions.js), under its
  * conditions: Isolate while the model is ready or to leave isolation,
@@ -217,11 +224,24 @@ function PinnedChip({height, pin}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
   const label = `Select ${pin.label}${pin.count > 1 ? ` (${pin.count} elements)` : ''}, pinned`
+  // A pin of one element drags into the chat or a note as its mention
+  // (#2488), as the selection's chip does, with the label it shows.
+  const mention = pin.refs.length === 1 ? asMention({label: pin.label, ref: pin.refs[0]}) : null
+  const onDragStart = (event) => {
+    if (!mention) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData(MENTION_MIME, JSON.stringify(mention))
+    event.dataTransfer.effectAllowed = 'copy'
+  }
   return (
     <ButtonBase
       aria-label={label}
       title={label}
       onClick={() => selectPin(pin)}
+      draggable={!isMobile && Boolean(mention)}
+      onDragStart={onDragStart}
       className={CAPSULE_CONTROL_CLASS}
       sx={{
         ...chipSx(theme, height),
@@ -324,6 +344,9 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
+  const isNotesEnabled = useStore((state) => state.isNotesEnabled)
+  const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
+  const setIsCreateNoteVisible = useStore((state) => state.setIsCreateNoteVisible)
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -368,6 +391,19 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
     // phone's sheet to be on screen, which a focus at mount can't), with the
     // caret after the mention, where MentionInput left it.
     openChat({focus: true})
+  }
+  // D19's note row (#2488): Notes opened on a new issue whose description
+  // starts with the mention (noteMentions.js#requestNoteMention, taken by
+  // the hosted issue form). The keyboard's and a phone's way into a note.
+  const mentionInNewIssue = () => {
+    const mention = mentionNow()
+    close()
+    if (!mention) {
+      return
+    }
+    requestNoteMention(mention)
+    setIsNotesVisible(true)
+    setIsCreateNoteVisible(true)
   }
   const togglePin = () => {
     if (pin) {
@@ -488,6 +524,14 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
               icon={<MentionIcon sx={iconSx}/>}
               onClick={mentionInChat}
               data-testid='SelectionMenu-Mention'
+            />
+          )}
+          {(canMention && isNotesEnabled) && (
+            <ToolMenuItem
+              label='Mention in a new issue'
+              icon={<NewIssueIcon sx={iconSx}/>}
+              onClick={mentionInNewIssue}
+              data-testid='SelectionMenu-NewIssue'
             />
           )}
           <ToolMenuItem
