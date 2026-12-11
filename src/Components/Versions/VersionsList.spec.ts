@@ -100,7 +100,8 @@ describeMobileAndDesktop('Versions list (?feature=shell2)', () => {
     await expect(panel.getByTestId('VersionsList-Latest')).toHaveCount(0)
 
     // Laid out as the mocks: the dot, then the message over who and when,
-    // then the short sha, left to right, in a row at least two lines tall.
+    // the short sha at the end of the who-and-when line (under the message,
+    // so it never crowds it), in a row at least two lines tall.
     const row = await boxOf(newest)
     const dot = await boxOf(newest.getByTestId('VersionsList-Dot'))
     const title = await boxOf(newest.getByText(NEWER_VERSION.message, {exact: true}))
@@ -110,13 +111,28 @@ describeMobileAndDesktop('Versions list (?feature=shell2)', () => {
     expect(dot.x + dot.width).toBeLessThanOrEqual(title.x + BOX_TOLERANCE)
     expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height - BOX_TOLERANCE)
     expect(meta.x).toBeCloseTo(title.x, 0)
-    expect(sha.x).toBeGreaterThanOrEqual(Math.max(title.x + title.width, meta.x + meta.width) - BOX_TOLERANCE)
+    expect(sha.x).toBeGreaterThanOrEqual(meta.x + meta.width - BOX_TOLERANCE)
+    expect(sha.y).toBeGreaterThanOrEqual(title.y + title.height - BOX_TOLERANCE)
     expect(sha.x + sha.width).toBeLessThanOrEqual(row.x + row.width + BOX_TOLERANCE)
-    // The ref sits at the header's right end.
-    const header = panel.getByTestId('VersionsList-Header')
-    const ref = await boxOf(header.getByText('main', {exact: true}))
-    const headerBox = await boxOf(header)
-    expect(ref.x + ref.width).toBeGreaterThan(headerBox.x + (headerBox.width / 2))
+    // The title is the host's alone, and the body says which ref is on screen.
+    await expect(panel.getByText('Versions', {exact: true})).toHaveCount(1)
+    await expect(panel.getByTestId('VersionsList-Header')).toHaveText('On main')
+    // Who and when show in full at the default width: the line is neither
+    // cut off nor wider than the row.
+    const metaEl = newest.getByText(/^Latest\. Fixture author/)
+    expect(await metaEl.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(meta.x + meta.width).toBeLessThanOrEqual(row.x + row.width + BOX_TOLERANCE)
+    await expect(metaEl).toContainText(/^Latest\. Fixture author, \S+/)
+    // The sha is monospace, and the message is clamped to two lines.
+    expect(await newest.getByTestId('VersionsList-Sha').evaluate((el) => getComputedStyle(el).fontFamily))
+      .toMatch(/mono/i)
+    expect(await newest.getByTestId('VersionsList-Message').evaluate((el) => getComputedStyle(el).webkitLineClamp))
+      .toBe('2')
+    // The current row is filled; the other is not.
+    const fill = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const newestFill = await fill(newest)
+    expect(newestFill).not.toBe('rgba(0, 0, 0, 0)')
+    expect(await fill(older)).not.toBe(newestFill)
 
     // Open the older version: the route pins its sha, and the list says so.
     await older.click()
