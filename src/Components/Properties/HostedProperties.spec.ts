@@ -83,6 +83,34 @@ function setButton(body: Locator, name: string): Locator {
 
 
 /**
+ * Fail unless `cell` and its text let a long token break onto another line
+ * and nothing in it is cut: no `nowrap`, no ellipsis, a wrap rule that breaks
+ * inside a word, and no text wider than the cell (a cell that clips has a
+ * scrollWidth past its clientWidth). None of these depend on the font.
+ */
+async function expectWrapsNotCut(cell: Locator) {
+  const text = cell.locator('.MuiTypography-root').first()
+  for (const el of [cell, text]) {
+    const style = await el.evaluate((node) => {
+      const s = getComputedStyle(node)
+      return {
+        whiteSpace: s.whiteSpace,
+        textOverflow: s.textOverflow,
+        overflowWrap: s.overflowWrap,
+        wordBreak: s.wordBreak,
+      }
+    })
+    expect(style.whiteSpace).not.toMatch(/^(nowrap|pre)$/)
+    expect(style.textOverflow).not.toBe('ellipsis')
+    const breaksWords = ['anywhere', 'break-word'].includes(style.overflowWrap) ||
+      ['break-all', 'break-word'].includes(style.wordBreak)
+    expect(breaksWords).toBe(true)
+  }
+  expect(await cell.evaluate((td) => td.scrollWidth - td.clientWidth)).toBeLessThanOrEqual(BOX_TOLERANCE)
+}
+
+
+/**
  * What every surface's body must be: flat, no sets heading, the column's
  * name, the six sets with "Expand all", mono labels and values at the
  * shell's sizes, and a long set whose long label and GUID wrap inside the
@@ -129,15 +157,16 @@ async function expectHostedBody(container: Locator, isMobile: boolean) {
   const labelBox = await longLabel.boundingBox()
   expect((guidBox?.x ?? 0) + (guidBox?.width ?? Infinity))
     .toBeLessThanOrEqual((bodyBox?.x ?? 0) + (bodyBox?.width ?? 0) + BOX_TOLERANCE)
-  // Wrapped, not cut: the GUID's own cell and the long label's each take
-  // more than one line, and neither holds text wider than itself (a cell
-  // that ellipsizes has a scrollWidth past its clientWidth).
+  // Wrapped, not cut. Whether the GUID needs a second line depends on the
+  // monospace font the browser has (CI's fits 36 characters in a phone's
+  // value column; DejaVu Sans Mono doesn't), so its cell is checked for the
+  // rules that let it wrap rather than for its height. The long label, about
+  // 55 characters in a column of about 90px, wraps in any font, so it is
+  // checked for its height too.
   const guidCell = guidRow.locator(`td[aria-label="Value: ${LONG_VALUE}"]`)
-  const guidCellBox = await guidCell.boundingBox()
-  expect(guidCellBox?.height ?? 0).toBeGreaterThan(WRAPPED_MIN_HEIGHT)
+  await expectWrapsNotCut(guidCell)
+  await expectWrapsNotCut(longLabel)
   expect(labelBox?.height ?? 0).toBeGreaterThan(WRAPPED_MIN_HEIGHT)
-  expect(await guidCell.evaluate((td) => td.scrollWidth - td.clientWidth)).toBeLessThanOrEqual(BOX_TOLERANCE)
-  expect(await longLabel.evaluate((td) => td.scrollWidth - td.clientWidth)).toBeLessThanOrEqual(BOX_TOLERANCE)
   // Nothing scrolls sideways.
   expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(BOX_TOLERANCE)
 
