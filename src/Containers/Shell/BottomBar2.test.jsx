@@ -70,15 +70,15 @@ function selectOne() {
 
 
 /**
- * Select elements as the funnel does: the first one's properties are
- * `selectedElement`.
+ * Select elements as the funnel does: the last one's properties are
+ * `selectedElement` (CadView's properties effect reads the last anchor's).
  *
  * @param {Array<number>} ids
- * @param {object} [first] the first one's properties; by default unnamed
+ * @param {object} [last] the last one's properties; by default unnamed
  */
-function selectIds(ids, first = {expressID: ids[0], type: 'IFCWALL'}) {
+function selectIds(ids, last = {expressID: ids[ids.length - 1], type: 'IFCWALL'}) {
   act(() => useStore.setState({
-    selectedElements: ids.map(String), selectedAnchorIds: ids.map(String), selectedElement: first,
+    selectedElements: ids.map(String), selectedAnchorIds: ids.map(String), selectedElement: last,
   }))
 }
 
@@ -225,7 +225,7 @@ describe('BottomBar2', () => {
     it.each([[false], [true]])('names several after the first named one and +N (phone: %s)', (isPhone) => {
       mockIsMobile.mockReturnValue(isPhone)
       renderBar()
-      selectIds([TOGETHER_ID, 7, 10], TOGETHER)
+      selectIds([7, 10, TOGETHER_ID], TOGETHER)
       expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Together \+2$/)
       expect(screen.getByRole('button', {name: 'The selection: Together +2 (3 elements)'})).toBeInTheDocument()
       // The first unnamed: the next named one, from the tree.
@@ -408,6 +408,30 @@ describe('BottomBar2', () => {
       expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Together$/)
     })
 
+    // Review of #2592: CadView keeps the selection before's properties until
+    // the read for the new one lands.
+    it.each([[false], [true]])('names and pins nothing while the properties are the selection before\'s (phone: %s)',
+      (isPhone) => {
+        mockIsMobile.mockReturnValue(isPhone)
+        renderBar()
+        selectOne()
+        selectIds([8], TOGETHER)
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(isPhone ? /^1$/ : /^Selected 1$/)
+        fireEvent.click(screen.getByTestId('SelectionChip-Button'))
+        const pinRow = screen.getByTestId('SelectionMenu-Pin')
+        expect(pinRow).toHaveAttribute('aria-disabled', 'true')
+        expect(pinRow).toHaveTextContent('Once its name has loaded')
+        expect(screen.queryByTestId('SelectionMenu-NewIssue')).toBeNull()
+        expect(within(screen.getByTestId('SelectionMenu')).queryByText('Together')).toBeNull()
+        fireEvent.keyDown(screen.getByRole('menu', {name: 'The selection'}), {key: 'Escape'})
+        selectIds([8], {expressID: 8, Name: {value: 'Wall B'}})
+        expect(screen.getByTestId('SelectionChip-Label')).toHaveTextContent(/^Wall B$/)
+        pinIt()
+        selectOne()
+        expect(screen.getByTestId(isPhone ? 'SelectionChip-Overflow' : 'SelectionChip-Pinned'))
+          .toHaveTextContent(isPhone ? /^\+1$/ : /^Wall B$/)
+      })
+
     it('pins an unnamed selection under its serial, and keeps that label', () => {
       renderBar()
       selectIds([7])
@@ -450,11 +474,11 @@ describe('BottomBar2', () => {
 
     it('takes the same elements selected in another order as the same pin', () => {
       renderBar()
-      selectIds([8, TOGETHER_ID], {expressID: 8, Name: {value: 'Wall B'}})
+      selectIds([TOGETHER_ID, 8], {expressID: 8, Name: {value: 'Wall B'}})
       pinIt()
       selectOne()
       expect(screen.getByTestId('SelectionChip-Pinned')).toHaveTextContent(/^Wall B \+1$/)
-      selectIds([TOGETHER_ID, 8], TOGETHER)
+      selectIds([8, TOGETHER_ID], TOGETHER)
       // One chip, the pinned one, now active; its Pin row ticked.
       expect(screen.queryByTestId('SelectionChip-Pinned')).toBeNull()
       const chip = screen.getByTestId('SelectionChip-Button')

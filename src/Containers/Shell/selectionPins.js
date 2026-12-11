@@ -2,6 +2,7 @@ import {decodeIFCString} from '@bldrs-ai/ifclib'
 import {nodeName, nodesById, resolveRefs} from '../../tools/refs'
 import {selectionRefs} from '../../tools/viewTools'
 import {parseRef} from '../../model/visibilityRefs'
+import {currentSelectedElement} from './selectionChipState'
 
 
 /**
@@ -154,7 +155,8 @@ const CANONICAL_GLOBAL_ID = /^[0-3][0-9A-Za-z_$]{21}$/
  *   nothing selected or no viewer
  */
 export function selectionPinRefs(state) {
-  const {viewer, rootElement, searchIndex, selectedElement, editContext} = state
+  const {viewer, rootElement, searchIndex, editContext} = state
+  const selectedElement = currentSelectedElement(state)
   if (!viewer) {
     return {key: '', refs: []}
   }
@@ -179,17 +181,21 @@ export function selectionPinRefs(state) {
 
 /**
  * The selection's name, for its chip (D17): one element's own name; for
- * several, the first named element's. The first element's properties
- * (`selectedElement`, what Properties shows) carry its name; the others'
- * come from the tree. `isKnown` is false until the first element's
- * properties have arrived, so a chip doesn't take a "Selection N" serial
- * for a name that is on its way.
+ * several, the first named element's, in anchor order. CadView reads
+ * properties for the last anchor only (`selectedElement`, what Properties
+ * shows), so that one's name comes from them and the others' from the
+ * tree. `isKnown` is false until the properties for this selection have
+ * arrived, so a chip doesn't take a "Selection N" serial for a name that is
+ * on its way. Properties left from the selection before count as not
+ * arrived (selectionChipState.js#currentSelectedElement), or the chip and a
+ * pin would take that element's name.
  *
  * @param {object} state the store's
  * @return {object} `{name, isKnown}`, `name` null for none
  */
 export function selectionName(state) {
-  const {selectedElement, rootElement} = state
+  const {rootElement} = state
+  const selectedElement = currentSelectedElement(state)
   if (!selectedElement) {
     return {name: null, isKnown: false}
   }
@@ -199,20 +205,18 @@ export function selectionName(state) {
   } catch {
     own = String(selectedElement.Name?.value ?? '').trim()
   }
-  if (own !== '') {
-    return {name: own, isKnown: true}
-  }
   const anchors = (state.selectedAnchorIds ?? []).map(Number)
   if (anchors.length > 1 && rootElement) {
     const nodes = nodesById(rootElement)
+    const ownId = Number(selectedElement.expressID)
     for (const id of anchors) {
-      const name = nodeName(nodes.get(id))
+      const name = (id === ownId && own !== '') ? own : nodeName(nodes.get(id))
       if (name !== '') {
         return {name, isKnown: true}
       }
     }
   }
-  return {name: null, isKnown: true}
+  return {name: own !== '' ? own : null, isKnown: true}
 }
 
 

@@ -14,6 +14,56 @@ import {SELECTION_WASH_ALPHA, SELECTION_WASH_ALPHA_ACTIVE} from './shellLayout'
 
 
 /**
+ * The store's `selectedElement` when it describes the selection on screen,
+ * else null.
+ *
+ * CadView's properties effect (CadView.jsx, the one that awaits
+ * `getItemProperties` and then calls `setSelectedElement`) does not clear
+ * `selectedElement` when the selection changes. It keeps the previous
+ * element's properties until the read for the new one lands, so for a moment
+ * after selecting B the store still holds A's. Anything that names the
+ * selection from it (the chip's label, a pin's label, a mention) must not
+ * take A's name for B (review of #2592).
+ *
+ * The properties are current when their `expressID` is one of the two ids
+ * that effect reads them for:
+ *
+ * - the last anchor (`selectedAnchorIds`, else `selectedElements`), its
+ *   `lastId`. A created element's properties
+ *   (editedTree.js#createdElementProperties) carry that id too.
+ * - the leaf of `selectedOccurrencePath`, which the effect reads when
+ *   `lastId` misses: a STEP scene pick on a cached GLB, where `lastId` is
+ *   the shared shape and the leaf is the part's tree node.
+ *
+ * Properties without a numeric `expressID` (a molecule's,
+ * loader/pdb.js) can't be checked, and are taken as current, as before.
+ * They carry no Name, so a stale one names nothing.
+ *
+ * @param {object} state the store's
+ * @return {object|null}
+ */
+export function currentSelectedElement(state) {
+  const props = state.selectedElement ?? null
+  if (!props) {
+    return null
+  }
+  const id = Number(props.expressID)
+  if (props.expressID === undefined || props.expressID === null || !Number.isFinite(id)) {
+    return props
+  }
+  const anchors = (state.selectedAnchorIds?.length > 0) ? state.selectedAnchorIds : (state.selectedElements ?? [])
+  if (anchors.length > 0 && Number(anchors[anchors.length - 1]) === id) {
+    return props
+  }
+  const path = state.selectedOccurrencePath
+  if (Array.isArray(path) && path.length > 0 && Number(path[path.length - 1]) === id) {
+    return props
+  }
+  return null
+}
+
+
+/**
  * What the chip says (Follow-up G, #2498; the rule for several and for no
  * name from #2487, D17):
  *
@@ -92,7 +142,8 @@ const CANONICAL_GLOBAL_ID = /^[0-3][0-9A-Za-z_$]{21}$/
  *   element is selected and it has a ref
  */
 export function selectionMention(state, name) {
-  const {viewer, rootElement, searchIndex, selectedElement} = state
+  const {viewer, rootElement, searchIndex} = state
+  const selectedElement = currentSelectedElement(state)
   const label = mentionLabel(name)
   if ((state.selectedElements ?? []).length !== 1 || label === '' || !viewer) {
     return null

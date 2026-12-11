@@ -240,13 +240,41 @@ describe('Containers/Shell/selectionPins', () => {
     it('names one element by its own name, several by the first named, and waits for properties', () => {
       select([WALL_A], {expressID: WALL_A, Name: {value: 'Wall A'}})
       expect(selectionName(useStore.getState())).toEqual({name: 'Wall A', isKnown: true})
-      // The first's properties unnamed: the tree's next named one.
-      select([WALL_A, WALL_B], {expressID: WALL_A})
+      // The last's properties (the ones CadView reads) unnamed: the tree's
+      // first named one.
+      select([WALL_A, WALL_B], {expressID: WALL_B})
       expect(selectionName(useStore.getState())).toEqual({name: 'Wall A', isKnown: true})
       expect(selectionCount(useStore.getState())).toBe(2)
       select([WALL_A], {expressID: WALL_A})
       expect(selectionName(useStore.getState())).toEqual({name: null, isKnown: true})
       select([WALL_A], null)
+      expect(selectionName(useStore.getState())).toEqual({name: null, isKnown: false})
+    })
+
+    // Review of #2592: CadView keeps the selection before's properties until
+    // the read for this one lands.
+    it('does not take the selection before\'s name while this one\'s properties load', () => {
+      select([WALL_B], {expressID: WALL_A, Name: {value: 'Wall A'}})
+      expect(selectionName(useStore.getState())).toEqual({name: null, isKnown: false})
+      select([WALL_B], {expressID: WALL_B, Name: {value: 'Wall B'}})
+      expect(selectionName(useStore.getState())).toEqual({name: 'Wall B', isKnown: true})
+      // Several: the properties are the last anchor's, so the first's are stale.
+      select([WALL_A, WALL_B], {expressID: WALL_A, Name: {value: 'Wall A'}})
+      expect(selectionName(useStore.getState())).toEqual({name: null, isKnown: false})
+    })
+
+    it('takes a STEP occurrence leaf\'s properties as this selection\'s', () => {
+      // A scene pick on a cached GLB: the anchor is the shared shape, the
+      // properties are the occurrence path's leaf (CadView reads it when the
+      // shape misses).
+      const shape = 900
+      const leaf = 901
+      useStore.setState({
+        selectedElements: [String(shape)], selectedAnchorIds: [String(shape)],
+        selectedOccurrencePath: [1, leaf], selectedElement: {expressID: leaf, Name: {value: 'Nut'}},
+      })
+      expect(selectionName(useStore.getState())).toEqual({name: 'Nut', isKnown: true})
+      useStore.setState({selectedOccurrencePath: [1, leaf + 1]})
       expect(selectionName(useStore.getState())).toEqual({name: null, isKnown: false})
     })
   })

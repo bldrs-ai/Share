@@ -2,7 +2,7 @@ import {createTheme, decomposeColor, getContrastRatio, hexToRgb} from '@mui/mate
 import useStore from '../../store/useStore'
 import {day, night} from '../../theme/Palette'
 import {loadFixture} from '../../tools/tools.fixture'
-import {selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
+import {currentSelectedElement, selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
 import {SELECTION_WASH_ALPHA} from './shellLayout'
 
 
@@ -100,6 +100,47 @@ describe('Containers/Shell/selectionChipState', () => {
       const under = paint(theme.palette.secondary.workspacePaper, selectionWash(theme, true))
       const ink = paint(under, theme.palette.text.primary)
       expect(getContrastRatio(ink, under)).toBeGreaterThanOrEqual(AA_CONTRAST)
+    })
+  })
+
+  // Review of #2592: CadView keeps the selection before's properties until
+  // the read for this one lands (its properties effect).
+  describe('currentSelectedElement', () => {
+    const props = (id) => ({expressID: id, Name: {value: `E${id}`}})
+
+    it('is the properties when they are the last anchor\'s', () => {
+      const state = {selectedElements: ['5', '6', '7'], selectedAnchorIds: ['5', '7'], selectedElement: props(7)}
+      expect(currentSelectedElement(state)).toBe(state.selectedElement)
+    })
+
+    it('is null while they are another element\'s', () => {
+      expect(currentSelectedElement({selectedAnchorIds: ['5', '7'], selectedElement: props(5)})).toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: props(3)})).toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElement: props(3)})).toBeNull()
+    })
+
+    it('reads the last selected id without anchors', () => {
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElements: ['4', '9'], selectedElement: props(9)}))
+        .not.toBeNull()
+      expect(currentSelectedElement({selectedAnchorIds: [], selectedElements: ['4', '9'], selectedElement: props(4)}))
+        .toBeNull()
+    })
+
+    it('takes a STEP occurrence path\'s leaf as this selection\'s', () => {
+      // The anchor is the shared shape; the properties are the part's.
+      const leaf = 901
+      const state = {selectedAnchorIds: ['900'], selectedOccurrencePath: [1, leaf], selectedElement: props(leaf)}
+      expect(currentSelectedElement(state)).not.toBeNull()
+      expect(currentSelectedElement({...state, selectedOccurrencePath: [1, leaf + 1]})).toBeNull()
+    })
+
+    it('takes properties it cannot check, a molecule\'s with no expressID, as before', () => {
+      const atom = {id: 3, element: 'Carbon'}
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: atom})).toBe(atom)
+    })
+
+    it('is null with no properties', () => {
+      expect(currentSelectedElement({selectedAnchorIds: ['7'], selectedElement: null})).toBeNull()
     })
   })
 

@@ -216,6 +216,64 @@ describeMobileAndDesktop('Pinned selection chips (?feature=shell2)', (ff) => {
   })
 
 
+  // Review of #2592: CadView keeps the selection before's properties in the
+  // store until the read for the new one lands. Holding that read makes the
+  // window last until the test lets it go, so no wait decides it.
+  test('while the new selection\'s name loads, the chip and Pin do not take the one before\'s', async ({page}) => {
+    await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
+    await waitForModelReady(page, READY_TIMEOUT_MS)
+    await expectShell2(page)
+    const chip = page.getByTestId('SelectionChip-Button')
+    await expect(chip).toHaveText(TOGETHER)
+    const isHeld = await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const win = window as any
+      const model = win.store.getState().model
+      if (typeof model?.getItemProperties !== 'function') {
+        return false
+      }
+      const read = model.getItemProperties.bind(model)
+      const gate = new Promise<void>((resolve) => {
+        win.__releaseProperties = resolve
+      })
+      model.getItemProperties = async (...args: unknown[]) => {
+        await gate
+        return read(...args)
+      }
+      return true
+    })
+    expect(isHeld, 'CadView reads properties from the model').toBe(true)
+
+    const dropdown = await openTree(page)
+    await dropdown.getByTestId('PathDropdown-Up').click()
+    await dropdown.locator(`[data-testid="NavTreeNode"][data-express-id="${STOREY_ID}"]`)
+      .getByTestId('NavTreeNodeLabel').click()
+    await expect(dropdown).toHaveCount(0)
+    await expect.poll(async () => (await selection(page)).anchors).toEqual([STOREY_ID])
+    // The store still holds Together's properties: the chip counts, and Pin
+    // waits for the storey's name.
+    await expect(chip).toHaveText(ff.isMobile ? '1' : 'Selected 1')
+    await chip.click()
+    const pin = page.getByTestId('SelectionMenu-Pin')
+    await expect(pin).toHaveAttribute('aria-disabled', 'true')
+    await expect(pin).toContainText('Once its name has loaded')
+    await expect(page.getByTestId('SelectionMenu-Mention')).toHaveCount(0)
+    await expect(page.getByTestId('SelectionMenu')).not.toContainText(TOGETHER)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('SelectionMenu')).toHaveCount(0)
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.evaluate(() => (window as any).__releaseProperties())
+    await expect(chip).not.toHaveText(ff.isMobile ? '1' : 'Selected 1')
+    await expect(chip).not.toHaveText(TOGETHER)
+    // Pin takes the storey's name now that it is here.
+    const storeyName = (await chip.innerText()).trim()
+    expect(storeyName).not.toBe('')
+    await pinSelection(page)
+    await expect(chip).toHaveText(storeyName)
+  })
+
+
   test('a STEP pin comes back as its own occurrence', async ({page}) => {
     await setupVirtualPathIntercept(page, STEP_MODEL, '')
     await openLinkCold(page, `${STEP_MODEL}/${STEP_ROOT}/${J1}${SHELL2}`)

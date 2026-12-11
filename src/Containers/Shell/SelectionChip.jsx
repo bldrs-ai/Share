@@ -24,7 +24,7 @@ import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
 import ToolMenuItem from './ToolMenuItem'
 import {openChat} from './ChatPanel'
 import {elementCrumb} from './pathCrumbs'
-import {selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
+import {currentSelectedElement, selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
 import {
   SELECTION_CHIPS_MAX_DESKTOP,
   SELECTION_CHIPS_MAX_PHONE,
@@ -339,7 +339,11 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
   const viewer = useStore((state) => state.viewer)
   const model = useStore((state) => state.model)
   const selectedElements = useStore((state) => state.selectedElements)
-  const selectedElement = useStore((state) => state.selectedElement)
+  // Read through currentSelectedElement below; subscribed so the chip
+  // follows the properties' arrival and the selection they belong to.
+  useStore((state) => state.selectedElement)
+  useStore((state) => state.selectedAnchorIds)
+  useStore((state) => state.selectedOccurrencePath)
   const isModelReady = useStore((state) => state.isModelReady)
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
@@ -356,7 +360,11 @@ function ActiveChip({height, pin, active, modelId, deselectItems}) {
   const close = () => setIsOpen(false)
   // The card's first line and a mention's label: the top bar's element
   // crumb (its fallback for an unnamed element is its type and id).
-  const crumb = selectedElements.length === 1 ? (elementCrumb(model, selectedElement)?.label ?? null) : null
+  // Null while the properties are still the selection before's
+  // (selectionChipState.js#currentSelectedElement), so no row or label
+  // carries that element's name.
+  const crumb = selectedElements.length === 1 ?
+    (elementCrumb(model, currentSelectedElement(state))?.label ?? null) : null
   const {name, isKnown} = selectionName(state)
   const serial = (!name && isKnown) ? serialFor(modelId, active.key) : null
   const live = selectionChipLabel({count, name, serial, isMobile})
