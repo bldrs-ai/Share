@@ -6,7 +6,7 @@ import {auth0Login, homepageSetup, openLinkCold, setIsReturningUser} from '../..
 
 /**
  * interface-200 #2488 (design/new/interface-shell.md §2.3, §2.4,
- * "Follow-up AB"): under `?feature=shell2` a selection chip goes into Notes
+ * "Follow-up AD"): under `?feature=shell2` a selection chip goes into Notes
  * as its element's mention, the chat's `[label](ref:…)` text. On a desktop
  * it is dragged onto a comment's editor, landing at the caret; the chip's
  * "Mention in a new issue" opens a new issue whose description starts with

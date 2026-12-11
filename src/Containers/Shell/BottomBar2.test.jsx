@@ -304,7 +304,7 @@ describe('BottomBar2', () => {
   })
 
 
-  // #2488 (interface-shell.md "Follow-up AB"): a chip into a note.
+  // #2488 (interface-shell.md "Follow-up AD"): a chip into a note.
   describe('a selection chip into Notes', () => {
     beforeEach(() => {
       resetNoteMentionRequests()
@@ -350,7 +350,7 @@ describe('BottomBar2', () => {
   })
 
 
-  // #2487 (interface-shell.md "Follow-up AA"): pinned selection chips.
+  // #2487 (interface-shell.md "Follow-up AC"): pinned selection chips.
   describe('pinned selection chips', () => {
     it('keeps a pinned chip after the selection moves on, its name alone, and selects it again', () => {
       renderBar()

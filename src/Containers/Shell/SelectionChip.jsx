@@ -54,7 +54,7 @@ export const HINT_NAME_PENDING = 'Once its name has loaded'
 
 /**
  * The selection chips (design/new/interface-shell.md §2.3, Slice 4,
- * Follow-up G and "Follow-up AA", #2487): in one capsule left of the tools,
+ * Follow-up G and "Follow-up AC", #2487): in one capsule left of the tools,
  * the chips of pinned selections in the order they were pinned, then the
  * selection's own chip while it isn't pinned. Drawn only while there is a
  * chip to draw.

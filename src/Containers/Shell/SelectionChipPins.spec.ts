@@ -5,7 +5,7 @@ import {homepageSetup, openLinkCold, setIsReturningUser} from '../../tests/e2e/u
 
 
 /**
- * interface-200 #2487 (design/new/interface-shell.md §2.3, "Follow-up AA"):
+ * interface-200 #2487 (design/new/interface-shell.md §2.3, "Follow-up AC"):
  * under `?feature=shell2` a selection chip can be pinned from its menu. A
  * pinned chip stays in the bottom bar when the selection moves on, shows
  * its name alone, and selects its element again when pressed; the

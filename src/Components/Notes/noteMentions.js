@@ -5,7 +5,7 @@ import {REF_SCHEME, refOfLinkUri} from '../../tools/refLinks'
 
 /**
  * Element mentions in the new shell's Notes (design/new/interface-shell.md
- * §2.3, §2.4 and "Follow-up AB", #2488). A selection chip dropped on a
+ * §2.3, §2.4 and "Follow-up AD", #2488). A selection chip dropped on a
  * note's or a comment's editor, or a new issue started from a chip's menu,
  * writes the chat's mention text, `[Wand-036](ref:g2O2Fr$t4X7Zf8NOew3FLOH)`
  * (Bot/chatMentions.js), into the field at its caret. The editors are plain

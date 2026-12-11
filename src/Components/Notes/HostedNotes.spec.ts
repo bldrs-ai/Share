@@ -1,5 +1,6 @@
 import {Locator, Page, Request, expect, test} from '@playwright/test'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
+import {WIDE_NOTE, WIDE_NOTE_COOKIE} from '../../tests/fixtures/wideNote'
 import {
   auth0Login,
   homepageSetup,
@@ -24,6 +25,8 @@ const CREATE_ISSUE_URL = /\/repos\/pablo-mayrgundter\/Share\/issues$/
 const BOX_TOLERANCE = 1
 const PANEL_BUTTON_DESKTOP = 26
 const TOUCH_TARGET = 44
+// The visible fill of a chip, whatever its hit area (NOTE_CHIP_HEIGHT).
+const CHIP_FILL_HEIGHT = 22
 const NOTE_HASH = /[#;]i:(\d+)/
 // An issue's comments, read when it opens and posted to by its composer.
 const COMMENTS_URL = /\/repos\/pablo-mayrgundter\/Share\/issues\/\d+\/comments$/
@@ -216,6 +219,60 @@ describeMobileAndDesktop('Notes as issues with comment threads (?feature=shell2)
     await expect(row).toHaveAttribute('data-selected', 'true')
     await expect(row.getByTestId('note-thread')).toContainText('testComment_1')
     // Signed out: the thread asks to sign in instead of a composer.
-    await expect(row.getByTestId('note-thread')).toContainText('Please login to leave comments.')
+    await expect(row.getByTestId('note-thread')).toContainText('Sign in to comment.')
+  })
+
+
+  test('signed out, adding a note and commenting ask to sign in', async ({page}) => {
+    const panel = await openNotes(page, ff.isMobile)
+    await panel.getByRole('button', {name: 'New issue'}).click()
+    await expect(panel.getByTestId('notes-new-issue-signin')).toHaveText('Sign in to add notes.')
+  })
+
+
+  test('an author shows in full, and a chip is a 44px target on a phone with a small fill', async ({page}) => {
+    const panel = await openNotes(page, ff.isMobile)
+    const rows = panel.getByTestId('note-row')
+    await expect(rows.first()).toBeVisible()
+    const author = rows.first().getByTitle('cypresstester').first()
+    expect(await author.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+    const camera = panel.getByTestId('Show the camera view').first()
+    await camera.scrollIntoViewIfNeeded()
+    const hit = await boxOf(camera)
+    const fill = await boxOf(camera.getByTestId('note-camera-chip-fill'))
+    expect(Math.abs(hit.height - (ff.isMobile ? TOUCH_TARGET : CHIP_FILL_HEIGHT))).toBeLessThanOrEqual(BOX_TOLERANCE)
+    expect(Math.abs(fill.height - CHIP_FILL_HEIGHT)).toBeLessThanOrEqual(BOX_TOLERANCE)
+  })
+
+
+  test('wide code, links and a table in an issue and a comment stay inside the panel', async ({page}) => {
+    await page.context().addCookies([{name: WIDE_NOTE_COOKIE, value: '1', domain: new URL(page.url()).hostname, path: '/'}])
+    await openLinkCold(page, page.url())
+    const panel = await openNotes(page, ff.isMobile)
+    const row = panel.getByTestId('note-row').filter({hasText: WIDE_NOTE.title})
+    await row.getByTestId('note-row-button').click()
+    await expect(row).toHaveAttribute('data-selected', 'true')
+    const thread = row.getByTestId('note-thread')
+    await expect(thread).toContainText('A comment with a block.')
+    await expect(row.locator('pre')).toHaveCount(2)
+
+    // Nothing in the issue or its thread runs past the panel's right edge,
+    // and the panel itself does not scroll sideways.
+    const panelBox = await boxOf(panel)
+    const rights: number[] = await row.locator('*').evaluateAll(
+      (els) => els.map((el) => el.getBoundingClientRect().right))
+    expect(rights.length).toBeGreaterThan(10)
+    expect(Math.max(...rights)).toBeLessThanOrEqual(panelBox.x + panelBox.width + BOX_TOLERANCE)
+    const scrollsSideways: boolean[] = await panel.locator('xpath=descendant-or-self::*').evaluateAll(
+      (els) => els
+        .filter((el) => ['auto', 'scroll'].includes(getComputedStyle(el).overflowX))
+        .map((el) => el.scrollWidth > el.clientWidth + 1))
+    expect(scrollsSideways.length).toBeGreaterThan(0)
+    expect(scrollsSideways).not.toContain(true)
+    // The code wraps in its block, in mono, rather than scrolling.
+    const pre = row.locator('pre').first()
+    expect(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(await pre.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/mono/i)
   })
 })
