@@ -121,10 +121,12 @@ export default function NoteFooter({
     // no Share (review of #2491). Open in GitHub uses this row's own number
     // and stays.
     const isShareable = (isNote && selected) || !isNote
-    // The mocks' placemark chip: a small pill on the pressed fill. A
-    // phone's is the touch target's height, as its one button needs it.
+    // The mocks' placemark chip: a small pill on the pressed fill. A phone's
+    // fill is the same small pill; where the chip is a button (the camera
+    // view), the touch target is the ButtonBase around it and the fill is
+    // drawn inside (chipSx), so the hit area is 44px and the look is not.
     const chipSx = {
-      height: isMobile ? TOUCH_TARGET : NOTE_CHIP_HEIGHT,
+      height: NOTE_CHIP_HEIGHT,
       padding: '0 8px 0 4px',
       display: 'flex',
       alignItems: 'center',
@@ -133,6 +135,14 @@ export default function NoteFooter({
       backgroundColor: theme.palette.action.selected,
       boxShadow: `inset 0 0 0 1px ${theme.palette.secondary.workspaceEdge}`,
       font: 'inherit',
+    }
+    const chipButtonSx = {
+      'height': isMobile ? TOUCH_TARGET : NOTE_CHIP_HEIGHT,
+      'display': 'flex',
+      'alignItems': 'center',
+      'borderRadius': `${theme.shape.borderRadius}px`,
+      'font': 'inherit',
+      '&.Mui-focusVisible': {outline: `2px solid ${theme.palette.accent.main}`},
     }
     const hasCount = isNote && !selected && numberOfComments > 0
     if (!marker && !hasCameras && !hasCount && !isOpen) {
@@ -153,11 +163,13 @@ export default function NoteFooter({
            onClick={onClickCamera}
            aria-label='Show the camera view'
            title='Show the camera view'
-           sx={chipSx}
+           sx={chipButtonSx}
            data-testid='Show the camera view'
          >
-           <PhotoCameraIcon aria-hidden='true' sx={{...iconSx, color: 'action.active'}}/>
-           View
+           <Box component='span' sx={chipSx} data-testid='note-camera-chip-fill'>
+             <PhotoCameraIcon aria-hidden='true' sx={{...iconSx, color: 'action.active'}}/>
+             View
+           </Box>
          </ButtonBase>}
         {hasCount &&
          <Box component='span' sx={{color: 'text.secondary'}} data-testid='note-comment-count'>

@@ -682,6 +682,35 @@ export async function doesUploadExistInOPFS(storageId) {
 }
 
 /**
+ * The first `maxBytes` of a local upload in OPFS, as text: for a reader that
+ * needs only a file's start (cad.buildPart's part tree, in a STEP header;
+ * model/cad/partStepHeader.js). Same layout and same main-thread reasoning
+ * as {@link doesUploadExistInOPFS}; reads a slice of the File, so a big
+ * model is never read whole.
+ *
+ * @param {string} storageId `<blob-uuid>.<ext>`
+ * @param {number} maxBytes
+ * @return {Promise<?string>} null when the upload isn't there; rejects when
+ *   OPFS couldn't be asked
+ */
+export async function readUploadStartFromOPFS(storageId, maxBytes) {
+  if (!isLegalUploadEntryName(storageId)) {
+    return null
+  }
+  const root = await navigator.storage.getDirectory()
+  try {
+    const folder = await root.getDirectoryHandle(storageId)
+    const file = await (await folder.getFileHandle(storageId)).getFile()
+    return await file.slice(0, maxBytes).text()
+  } catch (err) {
+    if (err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError') {
+      return null
+    }
+    throw err
+  }
+}
+
+/**
  * Delete a local upload from OPFS: the root-level `<storageId>` folder that
  * `OPFS.worker.js` `writeModelToOPFS` writes, and the file of the same name in
  * it (the layout {@link doesUploadExistInOPFS} probes). For an upload that

@@ -69,13 +69,24 @@ export default function NoteRow({
   const byline = (
     <Stack direction='row' alignItems='center' sx={{gap: '6px', minWidth: 0}}>
       <Avatar alt={username} src={avatarUrl} sx={{width: avatarSize, height: avatarSize, flex: '0 0 auto'}}/>
+      {/* The author takes what the row has and is cut only when it does not
+          fit; the time keeps its width, so the author shrinks first. Its full
+          name is the tooltip. */}
       <Box
         component='span'
-        sx={{fontWeight: 'fontWeightMedium', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0}}
+        title={username}
+        sx={{
+          fontWeight: 'fontWeightMedium',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+          flex: '0 1 auto',
+        }}
       >
         {username}
       </Box>
-      <Box component='span' sx={{flex: '1 1 auto', whiteSpace: 'nowrap', color: 'text.secondary'}}>
+      <Box component='span' sx={{flex: '0 0 auto', whiteSpace: 'nowrap', color: 'text.secondary'}}>
         {noteWhen(date)}
       </Box>
     </Stack>
@@ -106,6 +117,7 @@ export default function NoteRow({
       data-selected={selected ? 'true' : 'false'}
       sx={{
         flex: '0 0 auto',
+        minWidth: 0,
         display: 'flex',
         flexDirection: 'column',
         gap: NOTE_ROW_INNER_GAP,

@@ -14,23 +14,88 @@ import {SELECTION_WASH_ALPHA, SELECTION_WASH_ALPHA_ACTIVE} from './shellLayout'
 
 
 /**
- * What the chip says. One element: its name, the same string its card's
- * first line shows (`name`, the top bar's element crumb,
- * pathCrumbs.js#elementCrumb, whose fallback for an unnamed element is its
- * type and express id, "Wall: 123"). Several, or one whose properties
- * haven't arrived yet: the count, "Selected N" on a desktop and "N" on a
- * phone, as before.
+ * The store's `selectedElement` when it describes the selection on screen,
+ * else null.
+ *
+ * CadView's properties effect (CadView.jsx, the one that awaits
+ * `getItemProperties` and then calls `setSelectedElement`) does not clear
+ * `selectedElement` when the selection changes. It keeps the previous
+ * element's properties until the read for the new one lands, so for a moment
+ * after selecting B the store still holds A's. Anything that names the
+ * selection from it (the chip's label, a pin's label, a mention) must not
+ * take A's name for B (review of #2592).
+ *
+ * The properties are current when their `expressID` is one of the two ids
+ * that effect reads them for:
+ *
+ * - the last anchor (`selectedAnchorIds`, else `selectedElements`), its
+ *   `lastId`. A created element's properties
+ *   (editedTree.js#createdElementProperties) carry that id too.
+ * - the leaf of `selectedOccurrencePath`, which the effect reads when
+ *   `lastId` misses: a STEP scene pick on a cached GLB, where `lastId` is
+ *   the shared shape and the leaf is the part's tree node.
+ *
+ * Properties without a numeric `expressID` (a molecule's,
+ * loader/pdb.js) can't be checked, and are taken as current, as before.
+ * They carry no Name, so a stale one names nothing.
+ *
+ * @param {object} state the store's
+ * @return {object|null}
+ */
+export function currentSelectedElement(state) {
+  const props = state.selectedElement ?? null
+  if (!props) {
+    return null
+  }
+  const id = Number(props.expressID)
+  if (props.expressID === undefined || props.expressID === null || !Number.isFinite(id)) {
+    return props
+  }
+  const anchors = (state.selectedAnchorIds?.length > 0) ? state.selectedAnchorIds : (state.selectedElements ?? [])
+  if (anchors.length > 0 && Number(anchors[anchors.length - 1]) === id) {
+    return props
+  }
+  const path = state.selectedOccurrencePath
+  if (Array.isArray(path) && path.length > 0 && Number(path[path.length - 1]) === id) {
+    return props
+  }
+  return null
+}
+
+
+/**
+ * What the chip says (Follow-up G, #2498; the rule for several and for no
+ * name from #2487, D17):
+ *
+ * - One element with a name: the name.
+ * - Several: the first named element's name and how many more, "Wall A +3".
+ * - None of them named, once that is known: "Selection <serial>", the
+ *   serial from selectionPins.js#serialFor, so the same selection keeps its
+ *   number on the page.
+ * - While the name is on its way (the first element's properties haven't
+ *   arrived): the count, "Selected N" on a desktop and "N" on a phone, as
+ *   before.
  *
  * @param {object} args
  * @param {number} args.count elements selected
- * @param {string|null} args.name the element crumb's label, for one
+ * @param {string|null} args.name the selection's name (selectionPins.js
+ *   #selectionName), null for none or not yet
+ * @param {number|null} [args.serial] given when the selection is known to
+ *   have no name
  * @param {boolean} args.isMobile
  * @return {{text: string, isName: boolean, label: string}} `text` drawn,
- *   `label` the accessible name and tooltip
+ *   `label` the accessible name and tooltip; `isName` when `text` is a name
+ *   or "Selection N", the forms a pin keeps
  */
-export function selectionChipLabel({count, name, isMobile}) {
-  if (count === 1 && name) {
-    return {text: name, isName: true, label: `The selection: ${name}`}
+export function selectionChipLabel({count, name, serial = null, isMobile}) {
+  const many = count > 1 ? ` (${count} elements)` : ''
+  if (count >= 1 && name) {
+    const text = count === 1 ? name : `${name} +${count - 1}`
+    return {text, isName: true, label: `The selection: ${text}${many}`}
+  }
+  if (count >= 1 && Number.isInteger(serial)) {
+    const text = `Selection ${serial}`
+    return {text, isName: true, label: `The selection: ${text}${many}`}
   }
   const label = `The selection: ${count} ${count === 1 ? 'element' : 'elements'}`
   return {text: isMobile ? String(count) : `Selected ${count}`, isName: false, label}
@@ -77,7 +142,8 @@ const CANONICAL_GLOBAL_ID = /^[0-3][0-9A-Za-z_$]{21}$/
  *   element is selected and it has a ref
  */
 export function selectionMention(state, name) {
-  const {viewer, rootElement, searchIndex, selectedElement} = state
+  const {viewer, rootElement, searchIndex} = state
+  const selectedElement = currentSelectedElement(state)
   const label = mentionLabel(name)
   if ((state.selectedElements ?? []).length !== 1 || label === '' || !viewer) {
     return null

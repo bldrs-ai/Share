@@ -29,8 +29,6 @@ const BOX_TOLERANCE = 1
 // page's controls outside the bars.
 const TAB_PRESSES = 12
 const APP = 'ExampleApp'
-// The registry entry's card text; the card itself has no accessible name.
-const APP_CARD_TEXT = 'Events Logger'
 const TYPED = 'still here'
 // Longer than a bar's slide back (presentModeState.js, 280ms).
 const SAMPLE_MS = 400
@@ -407,7 +405,9 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
       await returningUserVisitsHomepageWaitForModel(page, SHELL2)
       await expectShell2(page)
       await page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true}).click()
-      await page.getByRole('region', {name: 'Apps'}).getByText(APP_CARD_TEXT).click()
+      // The available row's button is named by the app's name alone; its
+      // description is a tooltip (Follow-up AA, #2584).
+      await page.getByRole('region', {name: 'Apps'}).getByRole('button', {name: APP, exact: true}).click()
       const frame = page.getByTestId(`AppFrame-${APP}`)
       const slot = page.getByTestId('AppsDrawer-AppSlot')
       await expect(frame.locator('iframe')).toBeVisible()

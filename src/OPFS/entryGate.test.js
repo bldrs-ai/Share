@@ -48,6 +48,7 @@ describe('OPFS/entryGate', () => {
       readModelByPathFromOPFS: 'read',
       snapshotOPFS: 'read',
       doesUploadExistInOPFS: 'read',
+      readUploadStartFromOPFS: 'read',
       checkOPFSAvailability: 'read',
       setUpGlobalDebugFunctions: 'installs console helpers',
       // Writes a GLB artifact's own entry, which no engine opens.

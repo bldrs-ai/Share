@@ -1392,19 +1392,18 @@ badge that expands) and in settings, per transport:
 **Same-origin scripts.** A remembered key in localStorage is readable by any
 script on `bldrs.ai`. AdSense, which the planning notes named, is **not**
 loaded on any route today: Phase 1b removed the tag from `index.html`
-([ads.md](ads.md) status). But two exposures remain:
+([ads.md](ads.md) status). Of the two exposures once listed here, one
+remains:
 
 - The gtag loader is injected on production hosts (`src/index/ga.js`).
-- ads.md Phase 2 plans to re-add AdSense on the text routes (`/about`,
-  `/blog/*`). The marketing build shares the origin, and so shares
-  localStorage.
+- ads.md Phase 2 once planned to re-add AdSense on the text routes
+  (`/about`, `/blog/*`). Ads were deprecated on 2026-12-08 and no longer
+  need to be accounted for here ([ads.md](ads.md), a tombstone), so this
+  exposure is gone.
 
 So: the owner chose remembered-by-default on 2026-12-08 (it was opt-in), and
 the settings line says where the key is kept ("Kept in this browser until you
-forget it").
-When Phase 2 lands, its PR must decide between scoping key storage away
-from ad routes and accepting the risk explicitly. This doc flags it, and
-the CSP story is the real fix.
+forget it"). The CSP story is the real fix.
 
 **CSP.** The repo has no `Content-Security-Policy` anywhere; `netlify.toml`
 sets only COOP (ads.md §"Privacy / CSP"). A `connect-src` allowlist (the

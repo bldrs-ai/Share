@@ -15,6 +15,7 @@ import {MOCK_FILES} from '../net/github/Files.fixture'
 import {createMockIssues, sampleIssues, testModelsIssues} from '../net/github/Issues.fixture'
 import {MOCK_ORGANIZATIONS} from '../net/github/Organizations.fixture'
 import {MOCK_REPOSITORY, MOCK_USER_REPOSITORIES} from '../net/github/Repositories.fixture'
+import {WIDE_COMMENT_BODY, WIDE_NOTE, WIDE_NOTE_COOKIE} from '../tests/fixtures/wideNote'
 import {ADVANCED_HEAD_COOKIE, VERSION_HISTORY_PATH, versionCommits, versionContents} from '../tests/fixtures/versionHistory'
 import {fixtureBlobSha} from './fixtureBlobSha'
 
@@ -25,6 +26,13 @@ interface Defines {
 }
 
 let commentDeleted = false
+
+const WIDE_COMMENT_ID = 1144935999
+
+/** @return Whether the page set the cookie that adds tests/fixtures/wideNote.ts's issue */
+function isWideNoteOn(): boolean {
+  return typeof document !== 'undefined' && document.cookie.split('; ').includes(`${WIDE_NOTE_COOKIE}=1`)
+}
 
 // Comments posted since the page loaded, by issue number. The comments GET
 // answers with them after the fixture's, and the issues GET counts them, the
@@ -79,8 +87,10 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
 
     http.get<{org: string, repo: string}>(`${authed ? GH_BASE_AUTHED : GH_BASE_UNAUTHED}/repos/:org/:repo/issues`, ({params}) => {
       const {org, repo} = params
+      const baseIssues = org === 'bldrs-ai' && repo === 'test-models' ? testModelsIssues : sampleIssues
+      // The wide-markdown issue is last, so every other issue keeps its number.
       const createdIssues = createMockIssues(org, repo,
-        org === 'bldrs-ai' && repo === 'test-models' ? testModelsIssues : sampleIssues)
+        isWideNoteOn() && baseIssues === sampleIssues ? [...baseIssues, WIDE_NOTE] : baseIssues)
       // An issue counts the comments posted to it, as GitHub's would: the
       // list is read again when a thread closes (useNotesSync), and a stale
       // count would take the post back off the row.
@@ -116,6 +126,7 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
         }
 
         const posted = postedComments[issueNumber] || []
+        const wide = isWideNoteOn() ? [{...MOCK_COMMENTS.data[0], id: WIDE_COMMENT_ID, body: WIDE_COMMENT_BODY}] : []
         if (commentDeleted) {
           commentDeleted = false
           return new Response(
@@ -127,7 +138,7 @@ export default function githubApiHandlers(defines: Defines, authed: boolean): Ht
           )
         }
         return new Response(
-          JSON.stringify([...MOCK_COMMENTS.data, ...posted]),
+          JSON.stringify([...MOCK_COMMENTS.data, ...wide, ...posted]),
           {
             status: HTTP_OK,
             headers: {'Content-Type': 'application/json'},

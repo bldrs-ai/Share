@@ -106,7 +106,7 @@ describe('Notes/HostedNotes', () => {
     mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
     render(<ShareMock><NotesPanel isHosted/></ShareMock>)
     fireEvent.click(await screen.findByRole('button', {name: 'New issue'}))
-    expect(screen.getByTestId('notes-new-issue-signin')).toHaveTextContent('Please login to create notes.')
+    expect(screen.getByTestId('notes-new-issue-signin')).toHaveTextContent('Sign in to add notes.')
     expect(screen.queryByRole('textbox', {name: 'Issue title'})).toBeNull()
     fireEvent.click(screen.getByRole('button', {name: 'Cancel'}))
     expect(store.current.isCreateNoteVisible).toBe(false)
@@ -185,7 +185,7 @@ describe('Notes/HostedNotes', () => {
       store.current.setSelectedNoteId(10)
     })
     const thread = await screen.findByTestId('note-thread')
-    expect(thread).toHaveTextContent('Please login to leave comments.')
+    expect(thread).toHaveTextContent('Sign in to comment.')
     expect(within(thread).queryByRole('textbox', {name: 'Add a comment'})).toBeNull()
   })
 

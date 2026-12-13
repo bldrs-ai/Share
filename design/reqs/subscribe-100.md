@@ -21,7 +21,7 @@ The three baseline epics are done and have no formal story. The closed issues th
 
 ## Not owned here
 
-- **Ads (`subscribe-130`)** are parked (owner, 2026-11-10) under [#1524](https://github.com/bldrs-ai/Share/issues/1524), track `subscribe-t101`.
+- **Ads (`subscribe-130`)** are decided against (owner, 2026-12-08; parked since 2026-11-10). The epic [#1524](https://github.com/bldrs-ai/Share/issues/1524), also track `subscribe-t101`'s issue, is closed as not planned; `design/new/ads.md` is a tombstone.
 - **The billing track** is `subscribe-t100` ([#2302](https://github.com/bldrs-ai/Share/issues/2302)); the rules are in [quotas.md](../new/quotas.md).
 - **Funnel events and GA4 verification** are `grow-120` in bizdev. **Free exports** use the same slots (`share-140`, [#1831](https://github.com/bldrs-ai/Share/issues/1831)). **Folder boundaries** are `share-400` ([#2208](https://github.com/bldrs-ai/Share/issues/2208)).
 

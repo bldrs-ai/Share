@@ -1291,6 +1291,15 @@ describe('ai-chat', () => {
     })
 
     describe('GET ?catalogue', () => {
+      // The recorded catalogue (replay/fixtures/openrouter/models.json) holds
+      // models with an expiration_date, which the filter checks against the
+      // clock. Read it at a fixed time, as aiCatalogue.test.js does, or the
+      // test breaks on the day one expires (openai/gpt-5, 2026-12-11). The
+      // outer afterEach's restoreAllMocks puts Date.now back.
+      beforeEach(() => {
+        jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-23T12:00:00.000Z'))
+      })
+
       /**
        * @param {object} [options]
        * @param {?string} [options.origin] null sends a same-origin fetch's Sec-Fetch-Site instead

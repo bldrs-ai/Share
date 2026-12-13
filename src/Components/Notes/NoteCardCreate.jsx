@@ -15,6 +15,12 @@ import {NOTE_COMPOSER_PAD, PANEL_BUTTON_DESKTOP, TOUCH_TARGET} from '../../Conta
 import NoteAccentButton from './NoteAccentButton'
 import {issuesToNotes} from './useNotesSync'
 import {
+  insertMentionText,
+  mentionDropHandlers,
+  subscribeNoteMentionRequests,
+  takeNoteMentionRequests,
+} from './noteMentions'
+import {
   Add as AddIcon,
   AddLocationOutlined as AddLocationIcon,
   Check as CheckIcon,
@@ -74,6 +80,24 @@ export default function NoteCardCreate({
     if (isHosted && isNote) {
       titleRef.current?.focus()
     }
+  }, [isHosted, isNote])
+
+  // A selection chip's "Mention in a new issue" (#2488, noteMentions.js):
+  // the hosted issue form takes the mentions waiting when it mounts, and
+  // any asked for while it is open, into its description. The title keeps
+  // the focus it was given above, so the user names the issue next.
+  useEffect(() => {
+    if (!isHosted || !isNote) {
+      return undefined
+    }
+    const take = () => {
+      const mentions = takeNoteMentionRequests()
+      if (mentions.length > 0) {
+        setDescription((now) => mentions.reduce((text, mention) => insertMentionText(text, null, null, mention).text, now))
+      }
+    }
+    take()
+    return subscribeNoteMentionRequests(take)
   }, [isHosted, isNote])
 
 
@@ -246,7 +270,11 @@ export default function NoteCardCreate({
             fullWidth
             multiline
             placeholder='Description (optional)'
-            inputProps={{'aria-label': 'Issue description'}}
+            inputProps={{
+              'aria-label': 'Issue description',
+              // A selection chip dropped here is its element's mention (#2488).
+              ...mentionDropHandlers(() => description, setDescription),
+            }}
             sx={fieldSx}
             data-testid='CreateNote'
           />
@@ -274,7 +302,11 @@ export default function NoteCardCreate({
           fullWidth
           multiline
           placeholder='Add a comment'
-          inputProps={{'aria-label': 'Add a comment'}}
+          inputProps={{
+            'aria-label': 'Add a comment',
+            // A selection chip dropped here is its element's mention (#2488).
+            ...mentionDropHandlers(() => useStore.getState().body || '', setBody),
+          }}
           sx={{...fieldSx, flex: '1 1 auto', alignSelf: 'center'}}
           data-testid='CreateComment'
         />

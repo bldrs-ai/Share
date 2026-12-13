@@ -1,6 +1,15 @@
 # Ads on bldrs.ai — design
 
-**Status:** Phase 1 (activation) shipped in #1526, then caused an incident — see §"Incident: unintended Auto ads". **Phase 1b (containment) done 2026-09: the `adsbygoogle.js` tag is removed from `public/index.html`, so no route loads it**, and `src/AdSense.spec.ts` now asserts it is *not* requested. Analytics (gtag/GA4) is untouched. Parent epic: #1524.
+> **Deprecated 2026-12-08. Kept as a tombstone.**
+>
+> The owner deprecated this doc on 2026-12-08. Ads on bldrs.ai are not being pursued.
+> The doc stays as a record of what was tried, the Auto ads incident, and what was removed. Nothing below is a plan.
+>
+> New designs do not need to account for it: no AdSense hosts in a Content-Security-Policy, no ad route policy, no ad slots. The CSP story #1935 is the example that prompted this note.
+>
+> Two things stay in force so that ads cannot come back by accident. `public/index.html` carries no `adsbygoogle.js` tag (only a comment saying so). The spec `src/AdSense.spec.ts` asserts that the AdSense script is not requested on page load.
+
+**Status:** Deprecated 2026-12-08 (tombstone; the rest of this line is history). Phase 1 (activation) shipped in #1526, then caused an incident — see §"Incident: unintended Auto ads". **Phase 1b (containment) done 2026-09: the `adsbygoogle.js` tag is removed from `public/index.html`, so no route loads it**, and `src/AdSense.spec.ts` now asserts it is *not* requested. Analytics (gtag/GA4) is untouched. Parent epic: #1524.
 
 This doc holds the durable design context for ad-supported revenue on bldrs.ai — constraints, route policy, test rules, phase arc. Tactical impl notes for each phase live in the linked issues, not here.
 
@@ -138,6 +147,8 @@ If the billboard ships, viewability is the thing to think about early — a bill
 
 
 ## Phase arc
+
+Phases 2 to 5 are not planned any more (deprecated 2026-12-08); the table is kept as history.
 
 | Phase | Goal | Tracking |
 |---|---|---|

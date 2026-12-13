@@ -1424,7 +1424,10 @@ short:
 - **STEP shared-part edits.** A STEP part is placed many times (NAUO
   occurrences). Does "transform this bolt" edit one occurrence (`o` ref) or the
   part definition (every occurrence)? The UI needs to make the difference
-  visible.
+  visible. *Proposed* in [create-engine.md](create-engine.md) §B2, for IFC
+  and STEP alike: an edit acts on the selected use and copies whatever it
+  shares (copy-on-write), and "every use" is a separate, explicit action
+  that shows its count. Owner to confirm.
 - **Permissioning.** Who may edit a shared model's log, and which agent tools
   may write (roadmap §10, sandbox security model). `create-310` makes this
   mandatory before write tools ship.

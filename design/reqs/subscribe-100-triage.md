@@ -15,7 +15,7 @@ Searched on 2026-11-23, `repo:bldrs-ai/Share is:issue`: `subscribe-100`, `subscr
 | Issue | Decision |
 |---|---|
 | #1970, #1321, #1966 (closed) | **Linked baselines.** They are implementation and follow-up issues, not user stories, so they stay unparented; each is named in its epic. |
-| #1524 (ads epic) | Unchanged; it is also the tracking issue for `subscribe-t101`. |
+| #1524 (ads epic) | Unchanged by the reconciliation; it is also the tracking issue for `subscribe-t101`. Closed as not planned on 2026-12-08, when the owner decided against ads. |
 
 No title, label or parent changed.
 
