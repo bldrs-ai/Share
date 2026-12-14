@@ -3,8 +3,13 @@ import React, {ReactElement} from 'react'
 import {reifyName} from '@bldrs-ai/ifclib'
 import {Box} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
+import {CHAT_TITLE} from '../../Containers/Shell/chatState'
+import {canEditInChat, editInChat} from '../../Containers/Shell/editInChat'
+import useExistInFeature from '../../hooks/useExistInFeature'
+import useStore from '../../store/useStore'
 import HideToggleButton from '../HideToggleButton'
 import {
+  EditOutlined as EditIcon,
   KeyboardArrowDown as NodeOpenIcon,
   KeyboardArrowRight as NodeClosedIcon,
 } from '@mui/icons-material'
@@ -199,6 +204,12 @@ const KIND_MAX_WIDTH = '45%'
  * eye stays where the element can be hidden; the mocks draw a cube there
  * for "in the scene", and the eye is shown on exactly those rows.
  *
+ * The selected row also has the Edit pencil, as the selection's chip does,
+ * while the assistant could edit it (Shell/editInChat.js): a click opens
+ * the chat with `Edit <mention>: ` ready to finish. It acts on the
+ * selection, which this row is, so its ref is the selection's, worked out
+ * the one way the chip's is.
+ *
  * @return {ReactElement}
  */
 function HostedNavTreeNode({
@@ -217,6 +228,8 @@ function HostedNavTreeNode({
   layout,
 }) {
   const theme = useTheme()
+  const isAssistOn = useExistInFeature('assist')
+  const canEdit = useStore((state) => isSelected && canEditInChat(state))
   const {indent, caretWidth, iconSize} = layout
   const rowHeight = minHeight
   const kind = node.kind ?? ''
@@ -321,6 +334,36 @@ function HostedNavTreeNode({
           </Box>
         )}
       </Box>
+      {(canEdit && isAssistOn) && (
+        <Box
+          onClick={(event) => {
+            event.stopPropagation()
+            editInChat(useStore.getState(), label)
+          }}
+          onKeyDown={onEnterOrSpace((event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            editInChat(useStore.getState(), label)
+          })}
+          role='button'
+          tabIndex={0}
+          aria-label={`Edit ${label} with ${CHAT_TITLE}`}
+          title={`Edit with ${CHAT_TITLE}`}
+          sx={{
+            'flex': '0 0 auto',
+            'height': rowHeight,
+            'display': 'flex',
+            'alignItems': 'center',
+            'px': 0.5,
+            'borderRadius': `${theme.shape.borderRadius}px`,
+            'color': theme.palette.action.active,
+            '&:hover': {backgroundColor: theme.palette.action.hover},
+          }}
+          data-testid='NavTreeNodeEdit'
+        >
+          <EditIcon sx={{fontSize: iconSize}}/>
+        </Box>
+      )}
       {hasHideIcon && (
         <Box
           onClick={handleHideClick}

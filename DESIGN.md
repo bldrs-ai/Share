@@ -96,6 +96,64 @@ GitHub API integration for model versioning and collaboration:
 - Real-time collaboration state synchronization
 - Component-level state for UI interactions
 
+## Controllers are not components
+
+A feature's behaviour lives outside the components that draw it. A button,
+menu item, chip or tree row is a **view**: it reads state and calls an
+action. Everything else is the **controller** or the **model**, and goes in
+its own module that no component owns. The rule exists because of a real
+failure: the edit lifecycle (installing the model's edit context, replaying
+saved edits, saving the log) lived inside the old shell's Edit button
+(`EditControl.jsx`). The new shell didn't draw that button, so it had no
+context, and the assistant's edit tools refused every edit there, telling
+users their STEP model was read-only. Moving the lifecycle into
+`Components/Edit/useModelEditSession.js`, mounted once by CadView, fixed
+both shells at once.
+
+The layers, and where each goes:
+
+| Layer | What it holds | Where | Examples |
+|---|---|---|---|
+| Model | Document and scene state, and the code that changes it | `src/model/`, `src/session/`, store slices (`src/store/`) | `batchedEditBackend.js`, `session/edit/`, `EditSlice.js` |
+| Controller: actions | Functions that read the store, decide, and act. They are callable from a click, a key, the assistant's tools and tests, with no React | `*Actions.js` / `*State.js` modules beside the feature | `Edit/editActions.js`, `elementsActions.js`, `Shell/editInChat.js` |
+| Controller: lifecycle | Effects that must run while a model or session is open, whatever is on screen: subscriptions, installs, replays, saves | A `use…` hook in its own module, mounted once by a container that exists in every shell (CadView), through a headless component that renders `null` | `useModelEditSession.js` + `EditSession.jsx` |
+| View | Drawing, layout, local UI state (open/closed, hover, a menu's anchor), and calls into the above | `*.jsx` components | `EditControl.jsx`, `SelectionChip.jsx`, `NavTreeNode.jsx` |
+
+The rules:
+
+1. **No lifecycle in a control.** If a `useEffect` in a button, menu, chip
+   or panel subscribes to something, installs or replaces store state, loads
+   or saves, it belongs in a lifecycle hook. Ask: *if this control were
+   hidden, moved to another shell or drawn twice, would the feature break or
+   run twice?* If yes, it isn't a view concern.
+2. **One owner per lifecycle.** Mount the hook once, at the level whose
+   lifetime matches the thing it manages (a model: CadView; the page:
+   `Share.jsx`). Never mount it per control or per shell.
+3. **Actions are plain functions.** A component's handler is one call:
+   `onClick={() => deleteSelected()}`. The decision (what's selected, is it
+   allowed, what to tell the user) is in the action, so the keyboard
+   (`app/shortcutKeys.js`), the assistant (`src/tools/`) and a test reach
+   the same behaviour without rendering anything.
+4. **Conditions are functions too.** "When is this control offered?" is a
+   pure function of state (`editToolsState`, `elementToolsState`,
+   `canEditInChat`). The component selects it with `useStore(fn)` and
+   decides only how to draw it.
+5. **Every way into a feature is a peer.** The old shell, the new shell,
+   keys, the assistant and links each call the same actions over the same
+   state. None of them may be where that state comes from. A new surface
+   (a shell, a panel, a tool) should need nothing but views.
+6. **Test the layers apart.** Actions and conditions get unit tests with
+   the store and no DOM. A lifecycle hook gets a render test of its headless
+   component. The view gets a thin test that it calls the action, plus the
+   desktop and mobile E2E for the user's own action in each shell that draws
+   it.
+
+Smells to catch in review: `useEffect` in a file named `*Control.jsx`,
+`*Button.jsx` or `*Menu.jsx` that writes to the store; a feature that works
+in one shell and not the other; a store field set only while some control
+is mounted; an assistant tool that refuses because a component isn't on
+screen.
+
 ## Model Processing Pipeline
 1. URL parsing and model path resolution (`Share.jsx`, `src/utils/urlHelpers.js`)
 2. File loading through format-specific loaders (`src/loader/`)

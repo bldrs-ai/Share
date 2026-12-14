@@ -1064,7 +1064,8 @@ pointer, a finger and the keyboard.
 
 | Module | Does |
 |---|---|
-| `src/Components/Edit/EditControl.jsx` | The Edit button in the bottom bar (ElementsControl) and its menu: Add box, Duplicate, Delete, Undo, Redo. Installs the model's edit context while it is mounted |
+| `src/Components/Edit/useModelEditSession.js` (+ `EditSession.jsx`) | The model's edit session, with no UI: installs the model's edit context, replays its saved edits, saves the log, follows element changes. CadView mounts it once under the flag, for both shells (#2606: it used to live in the Edit button, which the new shell never draws, so the new shell had no context) |
+| `src/Components/Edit/EditControl.jsx` | The old shell's Edit button in the bottom bar (ElementsControl) and its menu: Add box, Duplicate, Delete, Undo, Redo. A view only: drawn while there is a context |
 | `src/Components/Edit/editActions.js` | The actions, shared by the menu and the keys. Each builds an op from the selection and hands it to `EditSlice` |
 | `src/app/shortcutKeys.js` | The keys, tried before the view keys when the flag is on |
 
@@ -1215,7 +1216,7 @@ its source and nothing here runs.
   mentions waits for a second log to tell apart.
 - **The key travels with the model** (`session/edit/editLogKey.js`): the
   load records its session's key against the model it built, and
-  EditControl reads it from there. It is never derived from the store's
+  the edit session reads it from there. It is never derived from the store's
   `modelPath` at render. During a switch that is already the next model's
   while the store still shows this one, and a key taken then saved this
   model's edits under the other model, to be replayed over it later. A
@@ -1234,7 +1235,7 @@ its source and nothing here runs.
 ### Replay
 
 `editPersistence.js#restoreSavedEdits` runs once per built scene, right
-after EditControl installs the model's context:
+after the edit session (`useModelEditSession.js`) installs the model's context:
 
 1. `parseEditLog` reads the text as untrusted, the device's own included.
    The length and the line count are checked before parsing, and every op
@@ -1259,16 +1260,17 @@ after EditControl installs the model's context:
    the model back. The edits are lost; the Sentry event the alert sends
    carries the backend's error.
 
-The replay does not depend on the Edit button being offered. During an
-isolation ElementsControl hides the control (§6d), and a link can open a
-model already isolated; EditControl is still mounted then (`isHidden`),
+The replay does not depend on any Edit control being drawn: the edit
+session runs whichever shell is on screen. During an isolation editing is
+off (§6d), and a link can open a model already isolated; the session then
 installs the context for the replay alone and takes it out again, so the
 model shows as the user left it and editing stays off until the isolation
 ends.
 
 "Once per built scene" is by backend object, like the log itself (§6b,
-EditSlice): EditControl unmounting and mounting over the same model, and a
-return to a kept model, replay nothing.
+EditSlice): the session's effect running again over the same model (an
+isolation turning editing off and on), and a return to a kept model,
+replay nothing.
 
 ### The cache rule: option (a)
 
@@ -1419,9 +1421,25 @@ schema are in [create-engine.md](create-engine.md) §"As built".
   walked in order, by the Edit menu, and an undo out of order would take
   back someone else's edit.
 - **Failures.** A refusal (unresolved ref, no edit context, the model
-  says no) is a `ToolError` the model reads, with nothing changed. A
+  says no) is a `ToolError` the model reads, with nothing changed. With no
+  edit context the error names the one cause (#2606): an isolation
+  (`rejected`), a load still running (`not_ready`), a format the backend
+  can't edit (`rejected`, `NOT_EDITABLE_MESSAGE`, which says IFC and STEP
+  can be edited), or saved edits still being restored (`not_ready`). A
+  message that offered "not editable" as one guess among several was read
+  back to a user as "STEP is read-only". A
   backend throw is the fail-stop of §6b: the one alert, and the tool
   answers that editing is off.
+
+**Edit in chat** (#2606). The new shell has no Edit menu. Its way in is
+a pencil on the selection's chip and on the selected row of the path
+dropdown's tree, offered while the assistant could edit that element: an
+edit context is installed and one element is selected, with `assist` on
+(`Containers/Shell/editInChat.js#canEditInChat`). A click opens the chat
+with `Edit <mention>: ` at the composer's caret and the caret after it
+(`chatMentions.js#requestMention`'s `around`), so the user types what to
+do and sends it. The pencil edits nothing itself: the edit is the
+assistant's tool call, through the approval card above.
 
 Not built: a preview of the pending change (ghosted overlay), accepting
 several calls as one undo step, and remembering an answer ("always allow
@@ -1433,6 +1451,10 @@ undo, every refusal, the backend throw) and `tools/editTools.spec.ts`
 (desktop and mobile: the four tools through the dev hook, the scene read
 back in world space, five Edit-menu undos back to the source; no `edit.*`
 tool without the flag).
+The new shell: `Containers/Shell/ShellEdit.spec.ts` (desktop and mobile:
+the chip's pencil puts the template in the chat, `edit.move` moves one
+occurrence of the STEP logo, and the tree row's pencil), `editInChat.test.js`
+and the template cases in `BotChat.mention.test.jsx`.
 The card: `Components/Bot/BotApproval.spec.ts` (desktop and mobile, the
 real chat with a scripted model: Decline, Approve then the chat's Undo,
 and Stop, each read off the scene), `assistApprovals.test.js`,

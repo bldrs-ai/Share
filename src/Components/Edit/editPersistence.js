@@ -14,7 +14,7 @@ import {editFailure} from './editActions'
 /**
  * Saving a model's edits on this device and putting them back when the
  * model is opened again (create-300 L3, #1918; design/new/model-edit.md
- * §6f). Behind `?feature=edit`, like everything EditControl mounts.
+ * §6f). Behind `?feature=edit`, like the edit session that calls it (useModelEditSession.js).
  *
  * - **Saved on every change.** Each change to the log (an edit, an undo, a
  *   redo) writes its applied ops, and the log is then clean (`isEditDirty`).
@@ -31,9 +31,9 @@ import {editFailure} from './editActions'
 
 
 // Backends whose saved log has been dealt with: replayed, refused or found
-// absent. One replay per built scene: EditControl unmounts and mounts again
-// over the same model (a temporary isolation hides it), and the slice has
-// kept that backend's log.
+// absent. One replay per built scene: the edit session runs its effect
+// again over the same model (an isolation turns editing off and on), and
+// the slice has kept that backend's log.
 const restored = new WeakSet()
 
 // backend → the key its log is saved under (session/edit/editLogKey.js),

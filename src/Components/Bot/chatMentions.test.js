@@ -99,6 +99,11 @@ describe('Components/Bot/chatMentions', () => {
       expect(listener).toHaveBeenCalledTimes(1)
     })
 
+    it('carry the text a template puts around the mention', () => {
+      requestMention({label: 'Door', ref: 'e8'}, {before: 'Edit ', after: ': '})
+      expect(takeMentionRequests()).toEqual([{label: 'Door', ref: 'e8', before: 'Edit ', after: ': '}])
+    })
+
     it('refuse what is not a mention', () => {
       expect(requestMention({label: 'Wall', ref: '123'})).toBe(false)
       expect(pendingMentionCount()).toBe(0)
