@@ -2,7 +2,13 @@
 import {Matrix4} from 'three'
 import {editContextFor} from '../Components/Edit/editActions'
 import {forEachActiveInstance} from '../model/batchedInstanceTables'
-import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../model/batchedModel.fixture'
+import {
+  IFC_TREE_GLOBAL_IDS,
+  decoratedIfcModel,
+  decoratedIfcTree,
+  decoratedStepBatch,
+  decoratedStepTree,
+} from '../model/batchedModel.fixture'
 import {appliedOps} from '../session/edit/editLog'
 import useStore from '../store/useStore'
 import {createRegistry} from '../assist'
@@ -267,6 +273,38 @@ describe('tools/editTools', () => {
     useStore.getState().setEditContext(null)
     expect(await codeOf(call('edit.delete', {refs: [`e${WALL}`]}))).toBe('rejected')
     expect(scene(model)).toEqual(before)
+  })
+
+  it('deletes a STEP occurrence by its o ref: the one nut named, not every use of its part', async () => {
+    const step = decoratedStepBatch()
+    const rows = () => {
+      const out = []
+      forEachActiveInstance(step, (batchId) => out.push((step.instanceOccurrencePaths[batchId] ?? []).join('/')))
+      return out.sort()
+    }
+    // What `resolveOccurrence` asks of the viewer: the rows at a path.
+    const viewer = {
+      getInstanceIdsForOccurrencePath(modelId, path, {includeDescendants}) {
+        const ids = []
+        forEachActiveInstance(step, (batchId) => {
+          const at = step.instanceOccurrencePaths[batchId] ?? []
+          const under = includeDescendants ? at.length >= path.length : at.length === path.length
+          if (under && path.every((id, i) => at[i] === id)) {
+            ids.push(batchId)
+          }
+        })
+        return ids
+      },
+    }
+    const state = useStore.getState()
+    state.setEditContext(null)
+    const rootElement = decoratedStepTree()
+    useStore.setState({model: step, rootElement, viewer})
+    expect(state.setEditContext(editContextFor(step, rootElement))).toEqual({ok: true})
+    const result = await call('edit.delete', {refs: ['o10.11']})
+    expect(result.content).toEqual({deleted: 1})
+    expect(rows()).toEqual(['10/12', '20', '30'])
+    expect(appliedOps(useStore.getState().editLog)[0].targets).toEqual(['o10.11'])
   })
 
   it('reports a backend throw once, through the alert, and turns editing off', async () => {

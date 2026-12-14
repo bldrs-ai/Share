@@ -534,8 +534,8 @@ verb ships that works on one format and not the other.
 | 0 | Writer, encoder, overlay | yes | yes | done (conway#861) |
 | 1 | Rename and property values: `setStepAttributes`; pset copy-on-write | yes | rename only (`setStepAttributes`) | done (conway#861, conway#862) |
 | 2 | Move: `IfcPlacementEditor` | yes | no | done (conway#864) |
-| 2a | The shared layer: records and axis placements | yes | yes | conway#865 |
-| 3 | **Move for STEP**: an occurrence editor that rewrites the occurrence's transform (copy-on-write) and copies a shared sub-assembly the path runs through. In Share, the `o` lookup and occurrence-keyed elements, so STEP models get the Edit menu | | yes | next |
+| 2a | The shared layer: records and axis placements | yes | yes | done (conway#865) |
+| 3 | **Move for STEP**: an occurrence editor that rewrites the occurrence's transform (copy-on-write) and copies a shared sub-assembly the path runs through. In Share, the `o` lookup and occurrence-keyed elements, so STEP models get the Edit menu | | yes | conway#869, Share (below) |
 | 4 | **Delete and duplicate**, both formats. IFC: a tombstone plus a rewrite of the containing rel lists; a new product sharing the representation. STEP: remove the occurrence and its transform records; a new occurrence of the same definition | yes | yes | |
 | 5 | **Create**, both formats, from one payload. IFC: the product closure (class and GlobalId, `IfcLocalPlacement`, `IfcProductDefinitionShape` → `IfcShapeRepresentation` in the model's `Body` subcontext, `IfcExtrudedAreaSolid` → a profile, `IfcRelContainedInSpatialStructure`; `OwnerHistory` reused in IFC2x3, optional in IFC4+). STEP: SMLib's DATA records renumbered into the overlay, plus the part's product closure and an occurrence in the chosen assembly | yes | yes | |
 | 6 | **Save the edited model**: the edit-log export in Share, replaying the log through the format's editor. Settles the frame decision | yes | yes | |
@@ -618,6 +618,28 @@ new tests run every operation over an IFC file and an AP214 file holding
 the same placements. Each reads the result back through that schema's
 own parser and typed entities. One test applies the same move in both
 formats and gets the same transform.
+
+**Slice 3 (2026-12).** In conway (conway#869), `AP214OccurrenceEditor`
+moves an occurrence, named by its NAUO path, by a rigid delta in the
+top-level product's frame. It copies, top down, every sub-assembly on the
+path that is used more than once, so the other uses keep their parts where
+they were. It removes a relationship nothing holds any more, which the
+reader would otherwise draw as a plain binding. It refuses a placement it
+cannot rewrite exactly, including one between representations in different
+length units, which the reader scales. conway's `streaming-federated-loader.md`
+"As built (AP214 move)" has the record-level rules.
+
+In Share, a STEP element is an occurrence (model-edit.md §6c, "STEP: an
+element is an occurrence"). The batched backend keys rows by occurrence
+path and mints an element id per occurrence named. The resolver answers
+`o` refs. The Edit menu and the assistant's write tools name a STEP
+selection by its occurrences. So delete, duplicate and move act on the one
+use selected, never every use of its part: the copy-on-write rule of
+"What a user can count on", applied to the scene now and to the file at
+slice 6. A saved log that names an occurrence is bound to the hash of the
+source's bytes and is not replayed over other bytes (model-edit.md §5.2,
+"As built"). Share does not call the STEP editor yet: saving the edited
+file is slice 6, as for IFC.
 
 ### B3. GlobalId minting [I; the format is IFC-spec]
 

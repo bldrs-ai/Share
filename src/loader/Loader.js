@@ -78,6 +78,7 @@ import {
 } from '../model/appliedCoordination'
 import {EARTH_FRAME_KEY, validEarthFrame} from '../model/earthFrame'
 import {hydrateBatchedModelFromInstancedGlb} from '../model/instancedGlbToBatchedModel'
+import {SOURCE_HASH_KEY, validSourceHash} from '../model/sourceHash'
 import {EvictedOpfsSourceError, isUnusableOpfsSource} from './opfsSourceHealth'
 import {PART21_LOADER_TYPES, engineFormatOf} from '../engine/part21Formats'
 import {reportEngineSourceBuffered, reportEngineSourceFallback, reportPreviewUnitsSkipped} from './reportLoadDiagnostics'
@@ -477,6 +478,9 @@ export async function load(source, ctx = makeLoadContext()) {
   // Set when we swap the IFC source with a cached GLB. Drives post-parse
   // diagnostics so the user can see what the GLTF parser produced.
   let cameFromGlbCache = false
+  // On a hit, the hash the artifact was found under: the SOURCE's, so a
+  // hit's model is stamped with the same one a miss's is (model/sourceHash.js).
+  let cachedSourceHash = null
   // On a hit, the SOURCE's size as the writer stamped it into the artifact
   // (BLDRS_SOURCE_BYTES_EXTRAS_KEY), or null for an artifact that predates
   // the stamp. The bytes this load parses are the artifact's, so this is the
@@ -580,6 +584,7 @@ export async function load(source, ctx = makeLoadContext()) {
               ;[loader, isLoaderAsync, isFormatText, isIfc, fixupCb] = swapToGlbLoader(viewer)
               file = glbFile
               cameFromGlbCache = true
+              cachedSourceHash = cacheKeyArgs.sourceHash
               cachedSourceBytes = hit.sourceBytes
               cachedArtifactSavedAt = glbFile.lastModified
             } else {
@@ -742,6 +747,7 @@ export async function load(source, ctx = makeLoadContext()) {
               ;[loader, isLoaderAsync, isFormatText, isIfc, fixupCb] = swapToGlbLoader(viewer)
               file = glbFile
               cameFromGlbCache = true
+              cachedSourceHash = cacheKeyArgs.sourceHash
               cachedSourceBytes = hit.sourceBytes
               cachedArtifactSavedAt = glbFile.lastModified
               // Its own stage, so reading the artifact out of OPFS isn't
@@ -819,6 +825,7 @@ export async function load(source, ctx = makeLoadContext()) {
         modelData = undefined
         glbExportContext = null
         cameFromGlbCache = false
+        cachedSourceHash = null
       } else if (isFormatText) {
         onProgress('Decoding model data...')
         const decoder = new TextDecoder('utf-8')
@@ -892,6 +899,7 @@ export async function load(source, ctx = makeLoadContext()) {
       // try to associate the freshly-fetched bytes with the failed cache key.
       glbExportContext = null
       cameFromGlbCache = false
+      cachedSourceHash = null
       bufferedReason = 'opfs-failed'
       // modelData stays undefined — falls through to the direct-fetch block
       // below, same as when `isOpfsAvailable` was false to begin with.
@@ -1197,6 +1205,15 @@ export async function load(source, ctx = makeLoadContext()) {
     // §7 "2b"). ShareIfcLoader#parse does the same for IFC and STEP. Paint
     // asks silenced while no viewer shows the root (onRoot; open-t200 3b).
     onRoot(ctx.root, () => addModelToRoot(ctx.root, model))
+  }
+
+  // Which source bytes this is, for a saved edit log that names STEP
+  // occurrences (model/sourceHash.js). Only when the hash is of the bytes
+  // parsed: the export context is dropped on every path that swaps them
+  // (an archive unwrapped, an LFS pointer, the OPFS fallback).
+  const sourceHash = validSourceHash(cameFromGlbCache ? cachedSourceHash : glbExportContext?.cacheKeyArgs?.sourceHash)
+  if (sourceHash !== null && model.userData) {
+    model.userData[SOURCE_HASH_KEY] = sourceHash
   }
 
   // Used for GA stats
