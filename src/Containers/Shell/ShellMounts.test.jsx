@@ -122,6 +122,29 @@ describe('ShellMounts', () => {
     expect(useStore.getState().isNavTreeVisible).toBe(false)
   })
 
+  // Follow-up AG (#2595): the phone's load report sheet is for the report
+  // on screen.
+  describe('load report sheet', () => {
+    beforeEach(() => {
+      useStore.setState({loadReportLines: ['Total: 1s'], currentLoadLine: null, openPanels: [], pinnedPanels: []})
+    })
+
+    it('stays open on a phone while there is a report, and closes as a load starts', () => {
+      mockIsMobile.mockReturnValue(true)
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      act(() => useStore.getState().openPanel('loadReport', true))
+      expect(useStore.getState().openPanels).toEqual(['loadReport'])
+      act(() => useStore.setState({currentLoadLine: 'Parsing...'}))
+      expect(useStore.getState().openPanels).toEqual([])
+    })
+
+    it('is closed by a desktop, whose report is the format chip\'s card', () => {
+      useStore.setState({openPanels: ['loadReport']})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(useStore.getState().openPanels).toEqual([])
+    })
+  })
+
   it('mounts CameraControl, and MarkerControl with OperationsGroup\'s props once the model is ready', () => {
     const {getByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
     expect(getByTestId('MockCameraControl')).toBeInTheDocument()

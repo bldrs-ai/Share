@@ -1,4 +1,6 @@
 import {ElementStatus, makeBatchedEditBackend} from '../../model/batchedEditBackend'
+import {occurrenceRef} from '../../model/visibilityRefs'
+import {findNodeByOccurrencePath, occurrenceElementPathIds} from '../../utils/occurrencePaths'
 import {RefStatus, ifcGlobalIdIndex, makeEditRefResolver} from './editApply'
 import {globalIdRef} from './editRefs'
 import {isGlobalId} from './globalId'
@@ -33,29 +35,59 @@ import {isGlobalId} from './globalId'
  *      and a create must not take its GlobalId; it has nothing an op here
  *      could act on, so it is not live.
  *
- * **`o` and `n` refs** have no lookup yet, so they answer unknown and every
- * op that names one is refused before the backend is called. STEP
- * occurrences are the follow-up named in §6c.
+ * **`o` refs** (STEP occurrences; model-edit.md §5.2). A STEP model is one
+ * whose tree carries occurrence paths. Its source has no GlobalIds, so a
+ * `g` ref there is only ever one the log created, and any other is proven
+ * absent. An `o` ref goes to the backend's occurrence lookup
+ * (batchedEditBackend#occurrenceElement):
+ *
+ * - rows live under its path: live, the occurrence's element id;
+ * - deleted by this log, itself or an assembly above it: absent;
+ * - a tree node with nothing in the scene: unknown, as for a storey;
+ * - neither: absent, nothing at that path.
+ *
+ * An `o` ref is source-pinned: it names the same occurrence only in the
+ * same source bytes. The saved log, not this resolver, answers for that
+ * (editLogFile.js, `source`).
+ *
+ * **`n` refs** have no lookup yet, so they answer unknown and every op that
+ * names one is refused before the backend is called.
  *
  * @param {object} model the loaded model root (decorated batches)
  * @param {object} [options]
  * @param {object|null} [options.spatialTree] the model's spatial tree
  *   root, with `GlobalId: {value}` on its nodes; without one no source
  *   element resolves
- * @return {object} `{backend, resolver, refOf, sourceTree}`: the pair
- *   editApply.js takes; `sourceTree`, the tree it was given, which stays
- *   the source's while the store's tree follows the log (editedTree.js);
- *   and `refOf(elementId)`, the other direction, for a caller that
- *   holds an element id (a pick, the selection) and needs the ref an op
- *   names it by; null when the element has none (no GlobalId, a
- *   malformed one, or one another element shares)
+ * @return {object} `{backend, resolver, refOf, occurrenceRefOf,
+ *   isOccurrenceModel, sourceTree}`: the pair editApply.js takes;
+ *   `sourceTree`, the tree it was given, which stays the source's while
+ *   the store's tree follows the log (editedTree.js); `refOf(elementId)`,
+ *   the other direction, for a caller that holds an element id (a pick,
+ *   the selection) and needs the ref an op names it by, null when the
+ *   element has none (no GlobalId, a malformed one, or one another element
+ *   shares; a STEP row, which only its occurrence names);
+ *   `occurrenceRefOf(path, solidExpressId)`, the same for a STEP
+ *   occurrence selection, null when nothing live is there; and
+ *   `isOccurrenceModel`, whether this is such a model
  */
 export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
-  const backend = makeBatchedEditBackend(model, {firstFreeElementId: firstFreeIdAfter(spatialTree)})
-  const sourceByGlobalId = spatialTree ?
-    ifcGlobalIdIndex(spatialTree) :
-    () => ({status: RefStatus.UNKNOWN, reason: 'this model has no spatial tree to look a GlobalId up in'})
+  const isOccurrenceModel = hasOccurrencePaths(spatialTree)
+  const describeElement = (elementId) => describeNode(sourceNodeOf(elementId))
+  const backend = makeBatchedEditBackend(model, {firstFreeElementId: firstFreeIdAfter(spatialTree), describeElement})
+  let sourceByGlobalId
+  if (isOccurrenceModel) {
+    // STEP carries no GlobalIds: every one names something the log made.
+    sourceByGlobalId = () => ({status: RefStatus.ABSENT, reason: 'no element with this GlobalId in the loaded model'})
+  } else if (spatialTree) {
+    sourceByGlobalId = ifcGlobalIdIndex(spatialTree)
+  } else {
+    sourceByGlobalId = () => ({status: RefStatus.UNKNOWN, reason: 'this model has no spatial tree to look a GlobalId up in'})
+  }
   const deletedAnswer = {status: RefStatus.ABSENT, reason: 'element is deleted'}
+  const noGeometryAnswer = {
+    status: RefStatus.UNKNOWN,
+    reason: 'this element has no geometry in the scene, so there is nothing to edit',
+  }
 
   const resolver = makeEditRefResolver({
     g: ({globalId}, ref) => {
@@ -75,13 +107,77 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
         case ElementStatus.DELETED:
           return deletedAnswer
         default:
-          return {
-            status: RefStatus.UNKNOWN,
-            reason: 'this element has no geometry in the scene, so there is nothing to edit',
-          }
+          return noGeometryAnswer
+      }
+    },
+    o: ({ids}) => {
+      if (!isOccurrenceModel) {
+        return {status: RefStatus.UNKNOWN, reason: 'o refs name STEP occurrences, and this model has none'}
+      }
+      const elementId = backend.occurrenceElement(ids)
+      const status = elementId === null ? occurrenceStatusOf(ids) : backend.elementStatus(elementId)
+      switch (status) {
+        case ElementStatus.LIVE:
+          return {status: RefStatus.LIVE, target: elementId}
+        case ElementStatus.DELETED:
+          return deletedAnswer
+        default:
+          return findNodeByOccurrencePath(spatialTree, ids) ? noGeometryAnswer :
+            {status: RefStatus.ABSENT, reason: 'no occurrence at this path in the loaded model'}
       }
     },
   })
+
+  /**
+   * The status of an occurrence nothing has named yet: deleted when an
+   * assembly above it was. The backend reads the ids every way its lookup
+   * does (`batchedEditBackend#occurrenceStatus`).
+   *
+   * @param {Array<number>} ids
+   * @return {string} an ElementStatus
+   */
+  function occurrenceStatusOf(ids) {
+    return backend.occurrenceStatus(ids)
+  }
+
+
+  // expressID → tree node, for what a copy of a source element is called.
+  // Built at the first ask, like the GlobalId map below. Occurrences are
+  // looked up by path: their rows share a product's expressID.
+  let nodeByExpressId = null
+  /**
+   * @param {number} elementId
+   * @return {?object} the source tree node of an element of the source
+   */
+  function sourceNodeOf(elementId) {
+    const occurrence = backend.occurrenceOf(elementId)
+    if (occurrence) {
+      const ids = occurrence.geometryId === null ? occurrence.path : [...occurrence.path, occurrence.geometryId]
+      return findNodeByOccurrencePath(spatialTree, ids) ?? findNodeByOccurrencePath(spatialTree, occurrence.path)
+    }
+    if (nodeByExpressId === null) {
+      nodeByExpressId = new Map()
+      forEachNode(spatialTree, (node) => {
+        if (Number.isInteger(node.expressID) && !nodeByExpressId.has(node.expressID)) {
+          nodeByExpressId.set(node.expressID, node)
+        }
+      })
+    }
+    return nodeByExpressId.get(elementId) ?? null
+  }
+
+  /**
+   * @param {Array<number>} path the occurrence path the selection holds
+   * @param {?number} [solidExpressId] the selected body, if any
+   * @return {?string} the `o` ref an op names it by, when it is live
+   */
+  const occurrenceRefOf = (path, solidExpressId = null) => {
+    if (!isOccurrenceModel || !Array.isArray(path) || path.length === 0) {
+      return null
+    }
+    const ref = occurrenceRef(occurrenceElementPathIds(0, path, solidExpressId ?? null).slice(1))
+    return resolver.resolve(ref).status === RefStatus.LIVE ? ref : null
+  }
 
   // expressID → GlobalId over the tree, built at the first ask: only a
   // session that edits pays for the walk. An element whose GlobalId another
@@ -92,6 +188,15 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
     const created = backend.createdElement(elementId)
     if (created) {
       return created.ref
+    }
+    const occurrence = backend.occurrenceOf(elementId)
+    if (occurrence) {
+      return occurrenceRef(occurrence.geometryId === null ? occurrence.path : [...occurrence.path, occurrence.geometryId])
+    }
+    if (isOccurrenceModel) {
+      // A STEP row's expressID is its product's, which every occurrence of
+      // the product shares: no ref names one of them by it.
+      return null
     }
     if (globalIdByExpressId === null) {
       globalIdByExpressId = new Map()
@@ -112,7 +217,42 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
     const globalId = globalIdByExpressId.get(elementId)
     return globalId === undefined ? null : globalIdRef(globalId)
   }
-  return {backend, resolver, refOf, sourceTree: spatialTree}
+  return {backend, resolver, refOf, occurrenceRefOf, isOccurrenceModel, sourceTree: spatialTree}
+}
+
+
+/**
+ * @param {object|null} root a spatial tree
+ * @return {boolean} whether it is a STEP tree: its rows carry an
+ *   `occurrencePath` array, empty at the top (tools/viewTools.js
+ *   #wholeProductOccurrence)
+ */
+function hasOccurrencePaths(root) {
+  let found = false
+  forEachNode(root, (node) => {
+    found = found || Array.isArray(node.occurrencePath)
+  })
+  return found
+}
+
+
+/**
+ * @param {?object} node a tree node
+ * @return {?object} `{Name, Type}` for a copy of it: what the tree calls it
+ */
+function describeNode(node) {
+  if (!node) {
+    return null
+  }
+  const name = node.Name?.value
+  const props = {}
+  if (typeof node.type === 'string' && node.type.length > 0) {
+    props.Type = node.type
+  }
+  if (typeof name === 'string' && name.length > 0) {
+    props.Name = name
+  }
+  return props
 }
 
 

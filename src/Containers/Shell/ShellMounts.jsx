@@ -30,6 +30,7 @@ import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
 import AppFrames from './AppFrames'
 import {ChatSession, openChat} from './ChatPanel'
+import {PANEL_LOAD_REPORT, hasLoadReport} from './PathChips'
 import {PANEL_APPS, PANEL_CHAT, PANEL_NOTES, PANEL_PROPERTIES, PANEL_VERSIONS, isVersionsPanelEnabled} from './panels'
 import {PANEL_TREE, PATH_MODE_TREE, setPathMode} from './pathDropdownState'
 import ViewTools from './ViewTools'
@@ -95,6 +96,7 @@ export default function ShellMounts() {
       {isSearchEnabled && <SearchHashSync/>}
       {isNavTreeEnabled && <NavTreeHashSync/>}
       <TreePinSync/>
+      <LoadReportSheetSync/>
       {/* The bottom bar's Cut and Display content and its effects:
           ElementsControl's CutPlaneMenu and ResidencyControl, hosted
           without their buttons (slice 4). */}
@@ -363,6 +365,29 @@ function DesktopPropertiesSync() {
       closePanel(PANEL_PROPERTIES)
     }
   }, [isOpen, isPinned, isPropertiesVisible, closePanel])
+  return null
+}
+
+
+/**
+ * The phone's load report sheet (Follow-up AG, #2595) is for the report on
+ * screen when it was opened. A load that starts takes it out, so the next
+ * model's report doesn't open by itself when that load ends, and so does a
+ * desktop, whose report is the format chip's card: the sheet is a phone's
+ * only (`isPhoneOnly`), and left in the lists it would come back on a
+ * resize to a phone.
+ *
+ * @return {null}
+ */
+function LoadReportSheetSync() {
+  const isMobile = useIsMobile()
+  const isOpen = useStore((state) => state.openPanels.includes(PANEL_LOAD_REPORT))
+  const hasReport = useStore(hasLoadReport)
+  useEffect(() => {
+    if (isOpen && (!isMobile || !hasReport)) {
+      useStore.getState().closePanel(PANEL_LOAD_REPORT)
+    }
+  }, [isMobile, isOpen, hasReport])
   return null
 }
 

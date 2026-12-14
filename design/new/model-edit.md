@@ -3,8 +3,10 @@
 **Status:** L0 landed (#1915). L1 landed (#1916). GlobalId in the cached
 tree landed (#2347). L2 in flight (#1917): the batched apply backend, §6c,
 the edit menu and keys behind `?feature=edit`, §6d, and the tree and
-Properties following the log, §6e. L3 in flight (#1918): the log saved on
-the device and replayed on load, §6f.
+Properties following the log, §6e; STEP models are edited by occurrence
+(§6c, "STEP: an element is an occurrence"). L3 in flight (#1918): the log
+saved on the device and replayed on load, §6f, bound to the source's bytes
+when it names STEP occurrences (§5.2).
 **Epics:** `create-300` (#1914), `create-310` (#1919), `create-320` (#1920).
 **Related:** #1913 (evict + rematerialize; the memory half builds on L0), #1710
 (S5 scoped application: the selection→ref wiring is shared),
@@ -217,6 +219,20 @@ portable STEP identity is safe yet, so none is adopted.** The rule instead:
   replay such ops over any other source, and report each one as unresolved
   because the source changed. A re-authored STEP base then drops its `o` ops
   loudly, rather than re-targeting them silently.
+
+**As built (2026-12).** The loader stamps the hash the GLB cache keys the
+source by on the model root (`model/sourceHash.js`, `userData.bldrsSourceHash`):
+the SHA the GitHub API gives for a GitHub model, a SHA-1 of the bytes for
+any other, and the same value on a cache hit as on the parse it came from.
+A saved log's header records it as `source`; a replay over other bytes, or
+over a model whose bytes are unknown, skips every op that names an `o` ref
+with `SOURCE_CHANGED_REASON` and tells the user how many were left out.
+`g` and `n` ops replay as before. A log with an `o` op is not saved at all
+when the model's bytes are unknown (no OPFS, a download unwrapped from an
+archive, a failed cache lookup): it could never be replayed, and the user
+is told the edits will not be kept (§6f). A GitHub model's hash follows its
+commit, so a commit that does not touch the file can still leave its `o`
+ops unapplied. That errs toward not re-targeting, as the GLB cache does.
 
 The candidates considered, and why each is unsafe:
 
@@ -991,11 +1007,52 @@ forecloses neither: the file records its frame, and a replay over another
 frame skips the matrix ops and says so (§6f, "The frame of a saved
 matrix").
 
+### STEP: an element is an occurrence
+
+A STEP model's rows share a parent across the uses of a part: every nut of
+an assembly is one product, and its rows' `instanceParents` all hold that
+product's id. So a STEP element is an **occurrence**: the rows whose
+`instanceOccurrencePaths` entry starts with one NAUO path, optionally
+narrowed to one body's geometry id.
+
+- **The backend** (`batchedEditBackend#occurrenceElement`) indexes every
+  row under each prefix of its path, kept in step by the batch edits, and
+  mints an element id the first time an occurrence is named, the way a
+  created element gets one. Every other method takes either kind, so L1
+  and the op log see no difference. An `o` ref's ids are read two ways, as
+  a permalink's are: first as a path (an assembly, a part, or a conway#628
+  body that ends its path with its own id), then, when that names nothing,
+  as a part's path with one body's geometry id after it.
+- **Deleted** covers the occurrence's own delete and a delete of any
+  assembly above it, so a nut inside a deleted sub-assembly reads deleted
+  though nobody named it, and its `o` ref resolves absent.
+- **The resolver** (`batchedEditContext`) treats a model whose tree carries
+  occurrence paths as STEP. Its source has no GlobalIds, so a `g` ref there
+  is only ever one the log created, and any other is proven absent (which
+  is also what lets `editContextFor` offer it). An `o` ref is live, absent
+  when deleted or when nothing is at its path, and unknown for a tree node
+  with no geometry. `refOf(id)` gives a STEP row no ref, since its id names
+  every use of its product; `occurrenceRefOf(path, solid)` gives the
+  selection's.
+- **What a copy is.** A duplicate of an occurrence is a created element: its
+  rows have no path and a parent of their own, as in IFC, and it is named
+  after its source's tree node (both formats now: `describeElement`).
+- **Targets that overlap are refused.** An assembly and a part inside it
+  name the same rows. Run one after the other, a delete would find the
+  part gone and throw mid-op (an unknown scene, §6b), and a move would move
+  it twice. So `unsupported` refuses an op whose targets share a row,
+  before anything changes. The Edit menu never sends one: a selection that
+  holds an assembly and a part inside it acts on the assembly
+  (`editActions#occurrenceCovers`). The assistant's tools and a saved log
+  get the refusal.
+- **Not built:** a part placed at the file's top level outside any assembly
+  (its path is empty) has no `o` ref, so it is not offered for editing.
+
 ### What is left of L2
 
 | Slice | Adds |
 |---|---|
-| STEP | The `o` lookup and an occurrence-keyed element: a STEP part's rows share a parent across occurrences, so its element is the occurrence path (§5.2, §9). Named here per the IFC-and-STEP rule; nothing reaches the backend for a STEP model until then |
+| STEP | **Built** (below, "STEP: an element is an occurrence"). |
 | Later | Scene-graph models (`n` refs); `setGeometry`; source-element properties; moving an instance between batches when an op crosses alpha 1; one notification for a bulk op; the reveal-hidden ghost overlay (§6.4) |
 
 
@@ -1030,7 +1087,14 @@ Two elements sharing one GlobalId, a defect of some exporters, is not that
 case. The model is editable; `refOf` gives those two elements no ref, so
 Duplicate and Delete are not offered for them.
 
-So STEP models get no button until the `o` lookup lands.
+A STEP model has no GlobalIds and gets the button: its resolver proves a
+fresh `g` ref absent (§6c, "STEP: an element is an occurrence"). Its
+selection is named by its occurrences, never its row ids
+(`editActions.js#selectedRefs`): the store's `selectedOccurrencePath` for
+one, `selectedOccurrenceRows` for a multi-selection (#2531), as
+`tools/viewTools.js#selectionRefs` reads them for the assistant. A
+selection whose occurrence an edit takes away is dropped, as an element's
+is.
 
 ### The actions
 
@@ -1146,9 +1210,8 @@ its source and nothing here runs.
   source's content key. A `g` ref is portable (§5), so the edits a user
   made to a model at a branch follow that model when the branch moves, and
   the ones whose target the new version dropped are reported (below). A
-  log that holds a non-portable ref must be bound to the content key too
-  (§5.2); none can be written until STEP editing exists, and that slice
-  adds the binding with it. One log per model: the "edit-log id" the story
+  log that holds a non-portable ref is bound to the source's bytes as well,
+  through the header's `source` (§5.2, "As built"). One log per model: the "edit-log id" the story
   mentions waits for a second log to tell apart.
 - **The key travels with the model** (`session/edit/editLogKey.js`): the
   load records its session's key against the model it built, and
@@ -1186,7 +1249,9 @@ after EditControl installs the model's context:
    because the source changed, or it built on an op that was skipped. The
    user is told how many of how many did not apply. The replay does not
    rewrite the file, so the skipped ops stay saved until the user's next
-   edit, which saves what is applied.
+   edit, which saves what is applied. An op that names a STEP occurrence
+   is skipped without being tried when the model's bytes are not the ones
+   it was saved over (§5.2, "As built").
 4. A backend throw is the fail-stop of §6b: the alert, and a reload. **The
    saved log is dropped**, and nothing more is saved for that scene. Kept,
    it would throw the same way at the reload and on every later open of
@@ -1278,6 +1343,18 @@ way a user makes one, by editing before the first load's cache write runs
 (the write is held by `modelSwitch.ts#holdCacheWrite`): the spec checks
 that the reload shows the source with no Edit button while its write is
 held, the edits once it is let go, and a hit on the load after.
+`EditStep.spec.ts` deletes one occurrence of a reused part of `index.step`
+from its NavTree row, on desktop and mobile, checks the part's other uses
+are still drawn, and reloads: the delete is replayed over the cache hit,
+which carries the same source hash as the parse. Without the loader's
+stamp it fails at the reload.
+
+**What the user is told** about the saved log is a snackbar that stays
+until it is closed: the log could not be read, some saved edits no longer
+apply (and how many), or the edits could not be saved on this device. Each
+is passed to the snackbar as a plain string. They were first passed as
+`{autoDismiss: false}`, which the snackbar asserts against in render, so
+any of them took the page down; the STEP spec found it.
 
 
 ## 6g. `create-310`: the assistant's write tools (#1919)
@@ -1326,10 +1403,11 @@ schema are in [create-engine.md](create-engine.md) §"As built".
   (`window.__bldrsAssistTools.call(name, input, {approve: true})`) is
   how the tool specs, and a person at the console, say yes without the
   chat.
-- **Refs.** A tool takes what the read tools return (`e<id>`, a GlobalId)
-  and names each element in the op by its `g` ref (`editContext.refOf`).
-  An element with no GlobalId of its own, and a STEP occurrence, is
-  `unsupported_ref`. `tools/refs.js#resolveRefs` asks the edit context
+- **Refs.** A tool takes what the read tools return (`e<id>`, a GlobalId,
+  an `o` occurrence) and names each element in the op by its `g` ref
+  (`editContext.refOf`) or, in a STEP model, its canonical `o` ref
+  (`editContext.occurrenceRefOf`). An IFC element with no GlobalId of its
+  own, and a STEP row named by its id, are `unsupported_ref`. `tools/refs.js#resolveRefs` asks the edit context
   first for a GlobalId, so a created element's ref resolves in every tool
   (`view.select` included) and a deleted element's does not.
 - **Coordinates are the scene's**, the ones `view.focus` and

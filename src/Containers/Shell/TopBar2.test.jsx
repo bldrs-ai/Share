@@ -315,7 +315,7 @@ describe('TopBar2', () => {
       expect(screen.getByTestId('LoadReportText')).toHaveTextContent('Total: 1s')
     })
 
-    it('puts no chips in the phone\'s path, only the crumbs and Properties', () => {
+    it('puts no chips in the phone\'s path, only the tree icon, the crumbs and Properties', () => {
       mockIsMobile.mockReturnValue(true)
       useStore.setState({model: {name: 'Bldrs'}, selectedElement: TOGETHER})
       renderBar(`${HOME_ROUTE}/89/112/139/154/396`)
@@ -324,6 +324,173 @@ describe('TopBar2', () => {
       expect(screen.queryByTestId('TopBar2-Format')).toBeNull()
       expect(within(path).getByTestId('TopBar2-Crumb-element')).toHaveTextContent('Together')
       expect(within(path).getByRole('button', {name: 'Properties'})).toBeInTheDocument()
+    })
+  })
+
+
+  // Follow-up AF (#2594): a tree icon at the start of the path, after the
+  // format chip, doing what the model crumb does.
+  describe('tree icon', () => {
+    beforeEach(() => {
+      useStore.setState({model: {name: 'Bldrs'}, isSearchEnabled: true, isNavTreeEnabled: true})
+    })
+
+
+    /** @return {Array<string>} the path's controls and chips, in order, by test id */
+    function pathOrder() {
+      return [...screen.getByTestId('TopBar2-Path').querySelectorAll('[data-testid^="TopBar2-"]')]
+        .map((el) => el.getAttribute('data-testid'))
+        .filter((id) => ['TopBar2-Source', 'TopBar2-Format', 'TopBar2-TreeButton', 'TopBar2-PathButton-model']
+          .includes(id))
+    }
+
+
+    it('sits after the format chip and before the model crumb on a desktop', () => {
+      renderBar()
+      expect(pathOrder()).toEqual(['TopBar2-Source', 'TopBar2-Format', 'TopBar2-TreeButton', 'TopBar2-PathButton-model'])
+    })
+
+    it('is the first thing in a phone\'s path, a full touch target', () => {
+      mockIsMobile.mockReturnValue(true)
+      renderBar()
+      const path = screen.getByTestId('TopBar2-Path')
+      const button = screen.getByTestId('TopBar2-TreeButton')
+      expect(path.querySelector('button')).toBe(button)
+      expect(button).toHaveStyle({width: `${TOUCH_TARGET}px`, height: `${TOUCH_TARGET}px`})
+    })
+
+    it.each([false, true])('opens the model\'s tree as the model crumb does, and closes it again (phone %s)', (isMobile) => {
+      mockIsMobile.mockReturnValue(isMobile)
+      renderBar()
+      const button = screen.getByRole('button', {name: 'Browse the model tree'})
+      expect(button).toHaveAttribute('title', 'Browse the model tree')
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(button)
+      const state = useStore.getState()
+      expect(state.isNavTreeVisible).toBe(true)
+      expect(state.isSearchBarVisible).toBe(false)
+      expect(state.pathScope).toMatchObject({kind: 'model', key: null})
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByTestId('TopBar2-PathButton-model')).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.click(button)
+      expect(useStore.getState().isNavTreeVisible).toBe(false)
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('gets focus back on Escape when it opened the dropdown, and the crumb does when the crumb did', () => {
+      renderBar()
+      const button = screen.getByTestId('TopBar2-TreeButton')
+      const crumb = screen.getByTestId('TopBar2-PathButton-model')
+      fireEvent.click(button)
+      fireEvent.keyDown(screen.getByTestId('PathDropdown'), {key: 'Escape'})
+      expect(useStore.getState().isNavTreeVisible).toBe(false)
+      expect(button).toHaveFocus()
+      fireEvent.click(crumb)
+      fireEvent.keyDown(screen.getByTestId('PathDropdown'), {key: 'Escape'})
+      expect(crumb).toHaveFocus()
+    })
+
+    it('is not drawn where neither the tree nor search is enabled', () => {
+      useStore.setState({isSearchEnabled: false, isNavTreeEnabled: false})
+      renderBar()
+      expect(screen.queryByTestId('TopBar2-TreeButton')).toBeNull()
+    })
+  })
+
+
+  // Follow-up AG (#2595): a phone's path dropdown starts with the desktop
+  // path's chips, each opening its sheet.
+  describe('phone path chips', () => {
+    beforeEach(() => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({
+        model: {name: 'Bldrs'},
+        isSearchEnabled: true,
+        isNavTreeEnabled: true,
+        loadReportLines: ['Model: index.ifc', 'Total: 1s'],
+      })
+    })
+
+
+    it('opens the load report sheet from the format chip, closing the dropdown', () => {
+      renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      const chip = within(screen.getByTestId('PathDropdown')).getByTestId('PathDropdown-Format')
+      expect(chip).toHaveAccessibleName('IFC. Load report')
+      expect(chip).toHaveStyle({height: `${TOUCH_TARGET}px`})
+      fireEvent.click(chip)
+      expect(useStore.getState().isNavTreeVisible).toBe(false)
+      expect(useStore.getState().openPanels).toEqual(['loadReport'])
+    })
+
+    it('disables the format chip while a load runs', () => {
+      useStore.setState({currentLoadLine: 'Parsing...'})
+      renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      expect(screen.getByTestId('PathDropdown-Format')).toBeDisabled()
+    })
+
+    it('opens Versions from a GitHub model\'s source chip, closing the dropdown', () => {
+      useStore.setState({
+        isVersionsEnabled: true,
+        modelPath: {kind: 'provider', provider: 'github', org: 'bldrs-ai', repo: 'test-models', branch: 'main'},
+      })
+      renderBar(GITHUB_ROUTE)
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      const chip = screen.getByTestId('PathDropdown-Source')
+      expect(chip.tagName).toBe('BUTTON')
+      expect(chip).toHaveAccessibleName(expect.stringMatching(/^Versions\. /))
+      expect(chip).toHaveStyle({height: `${TOUCH_TARGET}px`})
+      fireEvent.click(chip)
+      expect(useStore.getState().isNavTreeVisible).toBe(false)
+      expect(useStore.getState().isVersionsVisible).toBe(true)
+    })
+
+    it('names a source without Versions, and opens nothing from it', () => {
+      renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      expect(screen.getByTestId('PathDropdown-Source').tagName).not.toBe('BUTTON')
+    })
+
+    // Follow-up AJ (#2598): a local file's chip is the phone's second way to
+    // Save to GitHub, beside Share's gate.
+    it('opens Save to GitHub from a local file\'s source chip, closing the dropdown', () => {
+      useStore.setState({
+        modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'},
+        isOpenEnabled: true,
+        isSaveModelVisible: false,
+        saveModelTab: null,
+      })
+      renderBar('/share/v/local-only/x.ifc')
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      const chip = screen.getByTestId('PathDropdown-Source')
+      expect(chip.tagName).toBe('BUTTON')
+      expect(chip).toHaveStyle({height: `${TOUCH_TARGET}px`})
+      fireEvent.click(chip)
+      expect(useStore.getState().isNavTreeVisible).toBe(false)
+      expect(useStore.getState().isSaveModelVisible).toBe(true)
+      expect(useStore.getState().saveModelTab).toBe('github')
+      act(() => {
+        useStore.setState({isSaveModelVisible: false, saveModelTab: null})
+      })
+    })
+
+    it('names a local file\'s source without a control while Open is disabled', () => {
+      useStore.setState({modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'}, isOpenEnabled: false})
+      renderBar('/share/v/local-only/x.ifc')
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      expect(screen.getByTestId('PathDropdown-Source').tagName).not.toBe('BUTTON')
+      act(() => {
+        useStore.setState({isOpenEnabled: true})
+      })
+    })
+
+    it('are a phone\'s only: a desktop\'s dropdown has none', () => {
+      mockIsMobile.mockReturnValue(false)
+      renderBar()
+      fireEvent.click(screen.getByTestId('TopBar2-TreeButton'))
+      expect(screen.getByTestId('PathDropdown')).toBeInTheDocument()
+      expect(screen.queryByTestId('PathDropdown-ModelChips')).toBeNull()
     })
   })
 

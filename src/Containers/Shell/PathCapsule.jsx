@@ -1,28 +1,28 @@
-import React, {ReactElement, useEffect, useMemo, useRef, useState} from 'react'
+import React, {ReactElement, useEffect, useMemo, useRef} from 'react'
 import {useLocation} from 'react-router-dom'
 import {Box, ButtonBase, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
-import {ChevronRight as ChevronRightIcon, Search as SearchIcon} from '@mui/icons-material'
+import {
+  AccountTree as TreeIcon,
+  ChevronRight as ChevronRightIcon,
+  Search as SearchIcon,
+} from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
-import LoadReportCard from '../../Components/LoadReport/LoadReportCard'
-import {SAVE_TAB_GITHUB} from '../../Components/Open/saveModelTabs'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
-import BarDropdown from './BarDropdown'
 import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
+import {FormatChip, SourceChip} from './PathChips'
 import PropertiesButton from './PropertiesButton'
-import ShellChip from './ShellChip'
+import ShellIconButton from './ShellIconButton'
 import {
   CAPSULE_WASH_INSET,
-  LOAD_REPORT_VIEWPORT_MARGIN,
-  LOAD_REPORT_WIDTH,
   PATH_CAPSULE_PAD,
   PATH_CRUMB_MAX_WIDTH,
   PATH_CRUMB_MAX_WIDTH_DESKTOP,
   PATH_DIVIDER_HEIGHT,
   PATH_DIVIDER_WIDTH,
 } from './shellLayout'
-import {SOURCE_GITHUB, formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
+import {formatOf, pathCrumbs, sourceOf} from './pathCrumbs'
 import {
   PATH_CRUMB_ATTR,
   PATH_DROPDOWN_ID,
@@ -45,14 +45,23 @@ const WEIGHT_MEDIUM = 500
  * The top bar's path (design/new/interface-shell.md §2.1, Slice 3): where
  * the model lives, its format, the model and the selected element.
  *
- * - Desktop: the source chip, the format chip, then the crumbs, in one
- *   capsule. Properties has a capsule of its own after it (TopBar2), as in
- *   the mocks.
- * - Phone: the crumbs, then Properties, in one capsule that takes the bar's
- *   free width. The chips are a desktop affordance (the Mobile board has
- *   none); the load report stays reachable on a phone through the
- *   snackbar's report, and Versions through a `#v:` link, until the path
- *   dropdown (slice 5) gives a phone more room.
+ * - Desktop: the source chip, the format chip, the tree icon, then the
+ *   crumbs, in one capsule. Properties has a capsule of its own after it
+ *   (TopBar2), as in the mocks.
+ * - Phone: the tree icon, the crumbs, then Properties, in one capsule that
+ *   takes the bar's free width. The bar draws no chips (the Mobile board
+ *   has none); a phone reaches Versions and the load report through the
+ *   same chips in the path dropdown's first row (PathChips.jsx
+ *   #PhonePathChips; Follow-up AG, #2595).
+ *
+ * The tree icon (Follow-up AF, #2594) says there is a tree behind the path:
+ * the owner asked for "a visual emphasis that there's a tree there for
+ * clicking". It is a second control for the model crumb's scope, so it
+ * does what that crumb does (togglePathScope with PATH_SCOPE_MODEL), shows
+ * the same open state, and carries the crumbs' PATH_CRUMB_ATTR so a
+ * pointer down on it is not the dropdown's click-away. The dropdown hangs
+ * from whichever of the two opened it, and Escape gives focus back there.
+ * It is drawn only where the crumbs are controls (isOpenable).
  *
  * Each crumb is a control of its own (Follow-up M, #2515) that opens the
  * path dropdown (§2.2, slice 5, #2465) on its own scope: the model crumb on
@@ -100,6 +109,7 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
   // A string, not pathScopeOf's object: a new object per read would
   // re-render on every store write.
   const scopeKind = useStore((state) => pathScopeOf(state).kind)
+  const isModelOpen = isOpen && scopeKind === PATH_SCOPE_MODEL
   // The crumbs' buttons by scope, for the dropdown to hang from the open
   // one. Refs, not state: TopBar2 holds the anchor as state already.
   const crumbEls = useRef({})
@@ -110,14 +120,21 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
     [PATH_SCOPE_ELEMENT]: (el) => {
       crumbEls.current[PATH_SCOPE_ELEMENT] = el
     },
+    [TREE_BUTTON]: (el) => {
+      crumbEls.current[TREE_BUTTON] = el
+    },
   }), [])
+  // Which control last opened the model's scope, the tree icon or the
+  // model crumb, so the dropdown hangs from it and Escape returns there. A
+  // link's dropdown, opened by neither, hangs from the crumb.
+  const isTreeButtonOpener = useRef(false)
   // After every render, as the element crumb comes and goes with the
-  // selection: the open scope's crumb, else the model's (a search's Enter
-  // can drop the element crumb while its scope stays open). Setting the
-  // same element again is a no-op for TopBar2's state.
+  // selection: the open scope's control, else the model crumb (a search's
+  // Enter can drop the element crumb while its scope stays open). Setting
+  // the same element again is a no-op for TopBar2's state.
   useEffect(() => {
     if (crumbsRef) {
-      crumbsRef(isOpenable ? (crumbEls.current[scopeKind] ?? crumbEls.current[PATH_SCOPE_MODEL] ?? null) : null)
+      crumbsRef(isOpenable ? anchorOf(crumbEls.current, scopeKind, isTreeButtonOpener.current) : null)
     }
   })
   const crumbNodes = crumbs.map((crumb, i) => {
@@ -173,7 +190,12 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
             aria-expanded={isCrumbOpen}
             aria-controls={isCrumbOpen ? PATH_DROPDOWN_ID : undefined}
             aria-current={isLast ? 'location' : undefined}
-            onClick={() => togglePathScope(useStore.getState(), kind, isMobile)}
+            onClick={() => {
+              if (kind === PATH_SCOPE_MODEL) {
+                isTreeButtonOpener.current = false
+              }
+              togglePathScope(useStore.getState(), kind, isMobile)
+            }}
             className={CAPSULE_CONTROL_CLASS}
             sx={{
               ...fit,
@@ -222,7 +244,8 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
     )
   })
   // What the capsule draws first: a desktop's chips (SourceChip and
-  // FormatChip draw nothing without a source or a format), else the crumbs.
+  // FormatChip draw nothing without a source or a format), else the tree
+  // icon, a capsule control as the crumbs are.
   const hasChip = !isMobile && (sourceOf(routeResult) !== null || formatOf(routeResult, model) !== null)
   const isButtonFirst = isOpenable && !hasChip
   const isButtonLast = isOpenable && !isPropertiesShown
@@ -243,6 +266,26 @@ export default function PathCapsule({height, isPropertiesShown = false, crumbsRe
     >
       {!isMobile && <SourceChip/>}
       {!isMobile && <FormatChip/>}
+      {isOpenable && (
+        <ShellIconButton
+          ref={crumbRefs[TREE_BUTTON]}
+          label={TREE_BUTTON_LABEL}
+          aria-haspopup='dialog'
+          aria-expanded={isModelOpen}
+          aria-controls={isModelOpen ? PATH_DROPDOWN_ID : undefined}
+          isActive={isModelOpen}
+          onClick={() => {
+            isTreeButtonOpener.current = true
+            togglePathScope(useStore.getState(), PATH_SCOPE_MODEL, isMobile)
+          }}
+          // The capsule's height: the 44px touch target on a phone.
+          size={height}
+          {...{[PATH_CRUMB_ATTR]: PATH_SCOPE_MODEL}}
+          data-testid='TopBar2-TreeButton'
+        >
+          <TreeIcon/>
+        </ShellIconButton>
+      )}
       <Box
         sx={{
           display: 'flex',
@@ -283,133 +326,27 @@ const CRUMB_SEARCH_CLASS = 'TopBar2-CrumbSearch'
 const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)'
 
 
-/**
- * Where the model lives (§2.1). For a GitHub model it opens Versions (a
- * panel host tenant; ShellMounts#VersionsSync keeps the `v` hash), as
- * VersionsControl does, and only where that control would show
- * (`isVersionsEnabled`). A local file's chip says to save to GitHub to keep
- * versions, and opens the Save dialog on its GitHub tab (Follow-up AJ,
- * #2598; the dialog is ShellMounts#SaveModelDialogHost's, mounted while
- * Open is enabled, so the chip is a control only then). Drive, URL and
- * hosted models are named, not a control: they say where they come from.
- *
- * @return {ReactElement|null}
- */
-function SourceChip() {
-  const routeResult = useStore((state) => state.modelPath)
-  const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
-  const isVersionsVisible = useStore((state) => state.isVersionsVisible)
-  const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
-  const saveToGitHub = useSaveToGitHub()
-  const source = sourceOf(routeResult)
-  if (!source) {
-    return null
-  }
-  if (source.kind === SOURCE_GITHUB && isVersionsEnabled) {
-    return (
-      <ShellChip
-        text={source.label}
-        label={`Versions. ${source.tip}`}
-        isActive={isVersionsVisible}
-        aria-pressed={isVersionsVisible}
-        onClick={() => setIsVersionsVisible(!isVersionsVisible)}
-        data-testid='TopBar2-Source'
-        data-source={source.kind}
-      />
-    )
-  }
-  // A local file is an upload (`routeResult.isUploadedFile`, what sourceOf
-  // calls 'local' and ShareControl gates on).
-  if (routeResult.isUploadedFile === true && saveToGitHub.onClick) {
-    return (
-      <ShellChip
-        text={source.label}
-        label={source.tip}
-        isActive={saveToGitHub.isOpen}
-        aria-haspopup='dialog'
-        onClick={saveToGitHub.onClick}
-        data-testid='TopBar2-Source'
-        data-source={source.kind}
-      />
-    )
-  }
-  return <ShellChip text={source.label} label={source.tip} data-testid='TopBar2-Source' data-source={source.kind}/>
-}
+// The tree icon's key among the path's controls (crumbEls).
+const TREE_BUTTON = 'tree'
+
+
+/** The tree icon's accessible name and tooltip (Follow-up AF, #2594) */
+export const TREE_BUTTON_LABEL = 'Browse the model tree'
 
 
 /**
- * The local file's source chip's action (Follow-up AJ, #2598): open the Save
- * dialog on its GitHub tab (UISlice#openSaveModel). Null while Open is
- * disabled, as the dialog (ShellMounts#SaveModelDialogHost) is mounted only
- * then. `isOpen` is whether the dialog is open, for the chip's Active look.
+ * The control the path dropdown hangs from: the open scope's, where the
+ * model's scope has two (the tree icon and the model crumb) the one that
+ * opened it, else the model crumb.
  *
- * @return {object} `{onClick, isOpen}`
+ * @param {object} els The path's controls by scope, and the tree icon's
+ * @param {string} scopeKind The open scope (pathScopeOf)
+ * @param {boolean} isTreeButtonOpener The tree icon opened the model's scope
+ * @return {HTMLElement|null}
  */
-export function useSaveToGitHub() {
-  const isOpenEnabled = useStore((state) => state.isOpenEnabled)
-  const isOpen = useStore((state) => state.isSaveModelVisible)
-  const openSaveModel = useStore((state) => state.openSaveModel)
-  return {onClick: isOpenEnabled ? () => openSaveModel(SAVE_TAB_GITHUB) : null, isOpen}
-}
-
-
-/**
- * The format chip (§2.1): the format the user opened, and the load report on
- * a click. Disabled while a load runs or before any load has a report, when
- * LoadReportControl hides its "i".
- *
- * The report is the mocks' card hanging from the chip (Follow-up C, #2486:
- * LoadReportCard in BarDropdown, so Escape, a pointer down outside and the
- * focus return are every bar menu's), not the old shell's modal dialog. A
- * second click on the chip closes it.
- *
- * @return {ReactElement|null}
- */
-function FormatChip() {
-  const routeResult = useStore((state) => state.modelPath)
-  const model = useStore(selectReadModel)
-  const loadReportLines = useStore((state) => state.loadReportLines)
-  const loadReportHeap = useStore((state) => state.loadReportHeap)
-  const currentLoadLine = useStore((state) => state.currentLoadLine)
-  const [isReportOpen, setIsReportOpen] = useState(false)
-  // State, not a ref: BarDropdown is drawn once the chip exists.
-  const [chipEl, setChipEl] = useState(null)
-  const format = formatOf(routeResult, model)
-  if (!format) {
-    return null
+export function anchorOf(els, scopeKind, isTreeButtonOpener) {
+  if (scopeKind === PATH_SCOPE_MODEL && isTreeButtonOpener && els[TREE_BUTTON]) {
+    return els[TREE_BUTTON]
   }
-  const hasReport = currentLoadLine === null && loadReportLines.length > 0
-  return (
-    <>
-      <ShellChip
-        ref={setChipEl}
-        text={format}
-        label={hasReport ? `${format}. Load report` : `${format}. The load report is ready once the model loads`}
-        isActive={isReportOpen && hasReport}
-        disabled={!hasReport}
-        aria-haspopup='dialog'
-        aria-expanded={hasReport ? isReportOpen : undefined}
-        aria-controls={(isReportOpen && hasReport) ? LOAD_REPORT_ID : undefined}
-        onClick={() => setIsReportOpen(!isReportOpen)}
-        data-testid='TopBar2-Format'
-      />
-      <BarDropdown
-        anchorEl={chipEl}
-        open={isReportOpen && hasReport}
-        onClose={() => setIsReportOpen(false)}
-        id={LOAD_REPORT_ID}
-        label='Load report'
-        // Bounded by the viewport, so the card (which scrolls inside)
-        // keeps Full report and Copy report on screen on a short window.
-        sx={{width: LOAD_REPORT_WIDTH, maxHeight: `calc(100dvh - ${LOAD_REPORT_VIEWPORT_MARGIN}px)`}}
-        data-testid='TopBar2-LoadReport'
-      >
-        <LoadReportCard lines={loadReportLines} heap={loadReportHeap}/>
-      </BarDropdown>
-    </>
-  )
+  return els[scopeKind] ?? els[PATH_SCOPE_MODEL] ?? null
 }
-
-
-// The load report card's id, for the format chip's `aria-controls`.
-const LOAD_REPORT_ID = 'shell-load-report'

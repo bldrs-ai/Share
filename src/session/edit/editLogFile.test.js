@@ -6,6 +6,8 @@ import {
   FRAME_CHANGED_REASON,
   MAX_EDIT_LOG_CHARS,
   MAX_EDIT_LOG_OPS,
+  SOURCE_CHANGED_REASON,
+  SOURCE_UNKNOWN_REASON,
   editFrameOf,
   isSameEditFrame,
   parseEditLog,
@@ -22,6 +24,9 @@ const FRAME = {applied: translation([-2600000, 0, -1200000]), offset: null}
 const document = (fields) => makeEditOp({layer: EditLayer.DOCUMENT, ...fields})
 const del = (...targets) => document({kind: EditOpKind.DELETE, targets})
 const move = (target) => document({kind: EditOpKind.TRANSFORM, targets: [target], payload: {matrix: translation([1, 0, 0])}})
+const NUT = 'o10.11'
+const SOURCE = 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3'
+const OTHER_SOURCE = 'b94a8fe5ccb19ba61c4c0873d391e987982fbbd3'
 const header = (fields = {}) =>
   JSON.stringify({format: EDIT_LOG_FORMAT, version: EDIT_LOG_VERSION, frame: FRAME, ...fields})
 
@@ -70,7 +75,7 @@ describe('session/edit/editLogFile', () => {
 
     it('an empty log is a header alone', () => {
       const {text} = serializeEditLog([], {applied: null, offset: null})
-      expect(parseEditLog(text)).toEqual({ok: true, frame: {applied: null, offset: null}, ops: []})
+      expect(parseEditLog(text)).toEqual({ok: true, frame: {applied: null, offset: null}, source: null, ops: []})
     })
 
     it('refuse to write a log past either cap', () => {
@@ -158,6 +163,48 @@ describe('session/edit/editLogFile', () => {
       })
       expect(() => replayEditLog({frame: FRAME, ops: [del(WALL), del(DOOR)]}, {apply, frame: FRAME})).toThrow('backend')
       expect(apply).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a log that names STEP occurrences, bound to the source bytes (model-edit.md §5.2)', () => {
+    it('records the source in the header and reads it back', () => {
+      const ops = [del(NUT), move(WALL)]
+      const {ok, text} = serializeEditLog(ops, FRAME, SOURCE)
+      expect(ok).toBe(true)
+      expect(JSON.parse(text.split('\n')[0]).source).toBe(SOURCE)
+      expect(parseEditLog(text)).toMatchObject({ok: true, source: SOURCE, ops})
+    })
+
+    it('reads a log with no source, as one saved before the field, with source null', () => {
+      expect(parseEditLog([header(), JSON.stringify(del(WALL))].join('\n'))).toMatchObject({ok: true, source: null})
+    })
+
+    it('refuses a header whose source is not a hash', () => {
+      expect(parseEditLog(header({source: 'models/private/plan.step'})))
+        .toEqual({ok: false, reason: 'the header\'s source is not a hash'})
+    })
+
+    it('saves nothing for a model whose bytes are not known when an op names an occurrence', () => {
+      expect(serializeEditLog([move(WALL), del(NUT)], FRAME, null)).toEqual({ok: false, reason: SOURCE_UNKNOWN_REASON})
+      // Without one, the log saves as before.
+      expect(serializeEditLog([move(WALL)], FRAME, null).ok).toBe(true)
+    })
+
+    it('replays the occurrence ops only over the same bytes, and the others over any', () => {
+      const ops = [del(NUT), move(WALL)]
+      const apply = jest.fn(() => ({ok: true}))
+      expect(replayEditLog({frame: FRAME, source: SOURCE, ops}, {apply, frame: FRAME, source: SOURCE}))
+        .toEqual({applied: 2, skipped: []})
+
+      for (const source of [OTHER_SOURCE, null]) {
+        apply.mockClear()
+        expect(replayEditLog({frame: FRAME, source: SOURCE, ops}, {apply, frame: FRAME, source}))
+          .toEqual({applied: 1, skipped: [{op: ops[0], reason: SOURCE_CHANGED_REASON}]})
+        expect(apply.mock.calls.map(([op]) => op)).toEqual([ops[1]])
+      }
+      // A saved log with no source cannot vouch for its occurrence ops.
+      expect(replayEditLog({frame: FRAME, source: null, ops}, {apply, frame: FRAME, source: SOURCE}).skipped)
+        .toEqual([{op: ops[0], reason: SOURCE_CHANGED_REASON}])
     })
   })
 })
