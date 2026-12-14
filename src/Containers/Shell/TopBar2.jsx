@@ -181,7 +181,9 @@ export default function TopBar2({pathPrefix, selectWithShiftClickEvents}) {
           >
             {(isLoginEnabled && !isMobile) && <ProfileControl/>}
             {isMobile && <EarthControl/>}
-            {isShareEnabled && <ShareControl/>}
+            {/* With Save to GitHub and Export GLB (Follow-up AJ, #2598): the
+                new shell has no Save button of its own. */}
+            {isShareEnabled && <ShareControl isSaveOffered/>}
             {isAppsButtonShown && <AppsButton size={capsuleHeight}/>}
             {(isLoginEnabled && isMobile) && <ProfileControl/>}
             {isMobile && <MoreMenu/>}
