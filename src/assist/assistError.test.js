@@ -29,5 +29,12 @@ describe('assist/assistError', () => {
     expect(assistErrorMessage('rate_limited', 'OpenRouter')).toMatch(/Wait a minute/)
     expect(assistErrorMessage('network', 'OpenRouter')).toMatch(/Check your connection/)
     expect(assistErrorMessage('provider', 'OpenRouter', 500)).toMatch(/HTTP 500/)
+    // A 400 is not always the length: only the relay's body cap says so.
+    expect(assistErrorMessage('bad_request', 'OpenRouter', 400)).toBe('OpenRouter refused this request (HTTP 400). ' +
+      'Try again; if it keeps happening, start a new chat.')
+    expect(assistErrorMessage('bad_request', 'OpenRouter')).not.toMatch(/too long/)
+    expect(assistErrorMessage('body_too_large', 'OpenRouter')).toMatch(/the conversation is too long/)
+    expect(assistErrorMessage('timed_out', 'OpenRouter')).toMatch(/took too long, so it was stopped/)
+    expect(assistErrorMessage('stream_stalled', 'OpenRouter')).toMatch(/^OpenRouter stopped responding/)
   })
 })

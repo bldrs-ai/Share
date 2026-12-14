@@ -3,6 +3,8 @@ import {createOpenRouter} from '@openrouter/ai-sdk-provider'
 import {AssistError} from './assistError'
 import {HOSTED_TRANSPORT_ID, HOSTED_TRANSPORT_LABEL, HostedMeta, hostedMetaOf, relayError} from './hosted'
 import {OPENROUTER_KEY_ID} from './keyStore'
+import {createStreamActivity} from './streamActivity'
+import type {ActivityListener} from './streamActivity'
 
 
 /**
@@ -31,6 +33,13 @@ export interface Transport {
    * hosted transport checks which credential the request will carry.
    */
   maxRequestBytes?(): number | undefined | Promise<number | undefined>
+  /**
+   * Listen for the bytes of this transport's responses as they arrive, keep-
+   * alive comments included (`streamActivity.ts`); returns the unsubscribe.
+   * The loop's stall check reads it (`turnClock.ts`). Optional: without it
+   * the loop counts the stream's parsed parts only.
+   */
+  watchActivity?(listener: ActivityListener): () => void
 }
 
 
@@ -64,6 +73,9 @@ export interface OpenRouterTransportOptions {
  * @return the transport
  */
 export function openRouterTransport(opts: OpenRouterTransportOptions): Transport {
+  const activity = createStreamActivity()
+  // Read at each request, so a `fetch` stubbed after the transport was built is the one used.
+  const countedFetch = activity.wrap((input, init) => (opts.fetch ?? globalThis.fetch)(input, init))
   return {
     id: OPENROUTER_KEY_ID,
     label: 'OpenRouter',
@@ -87,10 +99,11 @@ export function openRouterTransport(opts: OpenRouterTransportOptions): Transport
         // carries the turn's token usage; OpenRouter is the API we're talking
         // to, so compatibility mode buys nothing.
         compatibility: 'strict',
-        ...(opts.fetch ? {fetch: opts.fetch} : {}),
+        fetch: countedFetch,
       })
       return provider.chat(opts.model, {provider: {data_collection: 'deny'}, usage: {include: true}})
     },
+    watchActivity: activity.watch,
   }
 }
 
@@ -153,7 +166,9 @@ export interface HostedTransportOptions {
  * @return the transport
  */
 export function hostedTransport(opts: HostedTransportOptions): Transport {
-  const baseFetch = opts.fetch ?? globalThis.fetch
+  const activity = createStreamActivity()
+  // Counted below relayFetch, so the relay's refusals are read as before.
+  const baseFetch = activity.wrap((input, init) => (opts.fetch ?? globalThis.fetch)(input, init))
   // What the relay last said, for the body cap: its tier and cap, and whether
   // that request went signed in. Null until it has said.
   let lastTier: string | null = null
@@ -222,6 +237,7 @@ export function hostedTransport(opts: HostedTransportOptions): Transport {
       }
       return lastCap ?? opts.maxRequestBytesFor?.(lastTier)
     },
+    watchActivity: activity.watch,
   }
 }
 
@@ -249,5 +265,7 @@ export function selectTransport(choose: () => Transport): Transport {
       return current.model()
     },
     maxRequestBytes: () => current.maxRequestBytes?.(),
+    // The transport the latest `model()` chose: the loop watches after it asks for the model.
+    watchActivity: (listener) => current.watchActivity?.(listener) ?? (() => undefined),
   }
 }

@@ -58,4 +58,18 @@ describe('assistApprovals', () => {
     answerApproval('g', true)
     expect(await next).toBe(true)
   })
+
+  it('takes a question down when it expires, without touching the turn\'s collided ids', async () => {
+    const turn = new AbortController()
+    const expired = new AbortController()
+    const asked = confirmInChat({callId: 'x1', signal: turn.signal, expired: expired.signal})
+    expect(isApprovalPending('x1')).toBe(true)
+    expired.abort()
+    expect(await asked).toBe(false)
+    expect(isApprovalPending('x1')).toBe(false)
+    expect(answerApproval('x1', true)).toBe(false)
+    // An already-expired question is never asked.
+    expect(await confirmInChat({callId: 'x2', expired: expired.signal})).toBe(false)
+    expect(isApprovalPending('x2')).toBe(false)
+  })
 })

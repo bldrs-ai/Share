@@ -105,6 +105,14 @@ export interface Tool<I = unknown, O = unknown> {
   description: string
   inputSchema: JSONSchema
   annotations?: ToolAnnotations
+  /**
+   * How long a call may run before the loop gives up on it and tells the
+   * model it timed out (`turnClock.ts` DEFAULT_TOOL_LIMIT_MS otherwise). Set
+   * it for a tool whose honest run is longer: one that waits on a kernel
+   * load, a build and a model open, say. A call past it gets `shouldCommit`
+   * false from then on, as a stopped one does.
+   */
+  timeoutMs?: number
   run(input: I, ctx: ToolContext): Promise<ToolResult<O>>
 }
 
@@ -147,4 +155,6 @@ export interface ToolDescriptor {
   inputSchema: JSONSchema
   annotations: ToolAnnotations
   policy: Policy
+  /** The tool's own call limit, when it names one (`Tool.timeoutMs`). */
+  timeoutMs?: number
 }

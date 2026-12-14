@@ -86,6 +86,14 @@ export default function apiHandlersOpenrouter(defines: Defines): HttpHandler[] {
         headers: {'Content-Type': 'application/json', ...meter},
       })
     }
+    if (knob.stall) {
+      // Headers, then nothing: the connection that died quietly, which only
+      // the turn clock's stall check ends (assist/turnClock.ts).
+      return new Response(new ReadableStream({pull: () => new Promise(() => undefined)}), {
+        status: HTTP_OK,
+        headers: {...SSE_HEADERS, ...meter},
+      })
+    }
     const {chunks, delayMs} = scriptedReply(body)
     return new Response(sseStream(chunks, delayMs), {
       status: HTTP_OK,
@@ -174,6 +182,8 @@ export interface MockAiRelay {
    * older relay) and lasts.
    */
   resumeAt?: string
+  /** Answer 200 with SSE headers and then never send a byte: a stream gone silent. */
+  stall?: boolean
 }
 
 const DEFAULT_ANONYMOUS_LIMIT = 20000

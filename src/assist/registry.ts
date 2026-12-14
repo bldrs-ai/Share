@@ -115,6 +115,7 @@ export function createRegistry(providers: ToolProvider[], opts: RegistryOptions 
       inputSchema: tool.inputSchema,
       annotations: {...(tool.annotations ?? {})},
       policy: policyFor(tool.annotations),
+      ...(tool.timeoutMs === undefined ? {} : {timeoutMs: tool.timeoutMs}),
     })),
     has: (name) => tools.has(name),
     policyOf: (name) => policyFor(lookup(name).annotations),
@@ -196,6 +197,9 @@ function indexTools(providers: ToolProvider[]): Map<string, Tool> {
       // MCP's tool input is always an arguments object.
       if (tool.inputSchema.type !== 'object') {
         throw new Error(`Tool '${name}': inputSchema.type must be 'object'`)
+      }
+      if (tool.timeoutMs !== undefined && !(Number.isFinite(tool.timeoutMs) && tool.timeoutMs > 0)) {
+        throw new Error(`Tool '${name}': timeoutMs must be a positive number`)
       }
       byName.set(name, tool)
     }

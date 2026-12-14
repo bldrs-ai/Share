@@ -1,5 +1,5 @@
 import {captureMessage} from '@sentry/react'
-import {reportAssistCondition, resetAssistConditionReports} from './reportAssistCondition'
+import {reportAssistCondition, reportAssistTimeout, resetAssistConditionReports} from './reportAssistCondition'
 
 
 jest.mock('@sentry/react', () => ({captureMessage: jest.fn()}))
@@ -41,5 +41,24 @@ describe('Bot/reportAssistCondition', () => {
       throw new Error('sentry down')
     })
     expect(() => reportAssistCondition('runtime_load_failed')).not.toThrow()
+  })
+
+  it('reports each timed-out turn as a warning grouped by reason and what it waited on, by our names only', () => {
+    reportAssistTimeout('timed_out', {on: {kind: 'tool', name: 'cad.buildPart'}, transport: 'hosted'})
+    reportAssistTimeout('timed_out', {on: {kind: 'tool', name: 'cad.buildPart'}, transport: 'hosted'})
+    reportAssistTimeout('stream_stalled', {on: {kind: 'model'}, transport: 'openrouter'})
+    expect(captureMessage).toHaveBeenCalledTimes(3)
+    expect(captureMessage.mock.calls[0]).toEqual(['Assist turn timed out', {
+      level: 'warning',
+      fingerprint: ['assist', 'timed_out', 'cad.buildPart'],
+      tags: {component: 'assist', assist_condition: 'timed_out', assist_waiting_on: 'cad.buildPart',
+        assist_transport: 'hosted'},
+    }])
+    expect(captureMessage.mock.calls[2][0]).toBe('Assist stream stalled')
+    expect(captureMessage.mock.calls[2][1].fingerprint).toEqual(['assist', 'stream_stalled', 'model'])
+    captureMessage.mockImplementationOnce(() => {
+      throw new Error('sentry down')
+    })
+    expect(() => reportAssistTimeout('timed_out')).not.toThrow()
   })
 })

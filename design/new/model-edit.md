@@ -1318,8 +1318,10 @@ schema are in [create-engine.md](create-engine.md) §"As built".
   input defensively. Stop, New chat and a model switch all abort the
   session, and the abort declines: the loop stops waiting, the request's
   `signal` takes the question down, and an answer that lands with the
-  stop does not run the tool. Nothing else times a question out, and one
-  asked while the panel is closed waits for it to open. A waiting task
+  stop does not run the tool. A question left unanswered for ten minutes
+  declines itself through the request's `expired` signal, and the model is
+  told `expired` (ai-workspace.md §9 "Timeouts"). One asked while the
+  panel is closed waits for it to open, up to that expiry. A waiting task
   always shows in the compact chip, behind no newer step. The dev hook
   (`window.__bldrsAssistTools.call(name, input, {approve: true})`) is
   how the tool specs, and a person at the console, say yes without the

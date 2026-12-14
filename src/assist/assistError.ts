@@ -25,8 +25,10 @@ export type AssistErrorCode =
   /** The provider is rate limiting: HTTP 429. */
   | 'rate_limited'
   /**
-   * The provider refused the request itself: HTTP 400 or 413. In practice a
-   * conversation past the model's context window, which no retry fixes.
+   * The provider refused the request itself: HTTP 400 or 413. Often a
+   * conversation past the model's context window, but not only: any request
+   * the provider calls malformed answers 400 too, so the user is not told
+   * it was the length ({@link assistErrorMessage}).
    */
   | 'bad_request'
   /**
@@ -71,6 +73,17 @@ export type AssistErrorCode =
   | 'model_unavailable'
   /** The Auth0 sign-in the request carried has lapsed. */
   | 'session_expired'
+  /**
+   * The turn waited on the machine past `turnClock.ts` TURN_LIMIT_MS and was
+   * stopped. Kept like a stop: the user's message, not its steps.
+   */
+  | 'timed_out'
+  /**
+   * The model's stream sent nothing, not even a keep-alive, for
+   * `turnClock.ts` STREAM_STALL_MS while nothing else ran: the connection is
+   * taken for dead and the turn stopped.
+   */
+  | 'stream_stalled'
 
 
 /** A typed failure thrown by Assist's own code (a transport with no key, a busy session). */
@@ -222,9 +235,16 @@ export function assistErrorMessage(code: AssistErrorCode, provider: string, stat
     case 'bad_key': return `${provider} didn't accept your key. Check it in the assistant's settings and try again.`
     case 'no_credits': return `Your ${provider} account is out of credits. Add credits with ${provider}, then try again.`
     case 'rate_limited': return `${provider} is limiting requests right now. Wait a minute and try again.`
-    case 'bad_request':
-    case 'body_too_large': return `${provider} couldn't take this request; the conversation may be too long. ` +
+    // Two messages: a 400 is not always the length (a malformed request
+    // answers it too), and telling a user to start over for one sends them
+    // away from a chat a retry may carry on.
+    case 'bad_request': return `${provider} refused this request${status ? ` (HTTP ${status})` : ''}. Try again; ` +
+      'if it keeps happening, start a new chat.'
+    case 'body_too_large': return `${provider} couldn't take this request; the conversation is too long. ` +
       'Start a new chat to carry on.'
+    case 'timed_out': return 'This reply took too long, so it was stopped. Ask again, perhaps for a smaller step.'
+    case 'stream_stalled': return `${provider} stopped responding, so the reply was stopped. Check your ` +
+      'connection and ask again.'
     case 'unavailable': return `This AI model isn't available from ${provider} right now. It may be our ` +
       `configuration, or your ${provider} provider settings leave it no endpoint.`
     case 'network': return `Couldn't reach ${provider}. Check your connection and try again.`

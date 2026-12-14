@@ -13,7 +13,9 @@ import BotChat, {
   RUNTIME_LOAD_FAILED_MESSAGE,
   START_FAILED_MESSAGE,
   TURN_FAILED_MESSAGE,
+  applyEvent,
   stepLimitMessage,
+  waitingText,
 } from './BotChat'
 import {ASSIST_FREE_MODELS} from '../../tools/assistModels'
 import {
@@ -30,7 +32,7 @@ import {assistSessionKey} from './assistSessionKey'
 import {noteAssistSession} from './assistSessions'
 import {assistUsage, chatTokens, resetAssistUsage} from './assistUsage'
 import {BOT_TITLE} from './component'
-import {reportAssistCondition} from './reportAssistCondition'
+import {reportAssistCondition, reportAssistTimeout} from './reportAssistCondition'
 
 
 // The test DOM's AbortController must be Node's. The loop's AbortSignal
@@ -46,7 +48,7 @@ globalThis.AbortController = NodeAbortController
 globalThis.AbortSignal = new NodeAbortController().signal.constructor as typeof AbortSignal
 
 
-jest.mock('./reportAssistCondition', () => ({reportAssistCondition: jest.fn()}))
+jest.mock('./reportAssistCondition', () => ({reportAssistCondition: jest.fn(), reportAssistTimeout: jest.fn()}))
 // The panel reads the sign-in for the hosted transport (assistState.js
 // assistAuth); signed out unless a test says otherwise.
 const mockAuth = {isAuthenticated: false, isLoading: false, getAccessTokenSilently: () => Promise.resolve('auth0-access-token')}
@@ -54,7 +56,9 @@ jest.mock('../../Auth0/Auth0Proxy', () => ({
   ...jest.requireActual('../../Auth0/Auth0Proxy'),
   useAuth0: () => mockAuth,
 }))
-const mockControl = {runtimeFails: false, runtimeDelayMs: 0, startThrows: false, labelThrows: false}
+const mockControl: {runtimeFails: boolean, runtimeDelayMs: number, startThrows: boolean, labelThrows: boolean,
+  clockLimits: object | undefined} =
+  {runtimeFails: false, runtimeDelayMs: 0, startThrows: false, labelThrows: false, clockLimits: undefined}
 
 
 // The lazy runtime is a URL import in the app (assistRuntime.js); Jest loads
@@ -106,7 +110,8 @@ jest.mock('../../tools/assistHost', () => {
         throw new Error('label broke')
       }}) : transport
       const assist = runtime.createAssist({transport, registry, store: deps.conversationStore,
-        instructions: 'Use the tools.', maxRetries: 0})
+        instructions: 'Use the tools.', maxRetries: 0,
+        ...(mockControl.clockLimits ? {clockLimits: mockControl.clockLimits} : {})})
       return {assist, transport: shown, dispose: () => registry.dispose()}
     },
   }
@@ -171,8 +176,10 @@ describe('BotChat', () => {
     mockView.undos = 0
     mockView.holdUndo = null
     mockView.holdQuery = null
-    Object.assign(mockControl, {runtimeFails: false, runtimeDelayMs: 0, startThrows: false, labelThrows: false})
+    Object.assign(mockControl, {runtimeFails: false, runtimeDelayMs: 0, startThrows: false, labelThrows: false,
+      clockLimits: undefined})
     jest.mocked(reportAssistCondition).mockClear()
+    jest.mocked(reportAssistTimeout).mockClear()
     mockAuth.isAuthenticated = false
     mockAuth.isLoading = false
     act(() => {
@@ -482,6 +489,95 @@ describe('BotChat', () => {
     // Nothing more arrives after the stop.
     await new Promise((resolve) => setTimeout(resolve, SCRIPT.longDelayMs * 3))
     expect(reply.textContent).toBe(stopped)
+  })
+
+  describe('a slow or stuck turn (assist/turnClock.ts)', () => {
+    const FAST = {tickMs: 10, noticeAfterMs: 50, slowAfterMs: 5000, turnLimitMs: 10_000, streamStallMs: 10_000}
+
+    it('typing while a reply runs: stop-and-send joins Stop, and the new message goes', async () => {
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.longPrompt)
+      await screen.findByTestId('BotChat-Reply')
+      fireEvent.change(screen.getByPlaceholderText('Type a message…'), {target: {value: 'please try again'}})
+      // Stop stays beside it, to end the reply and keep the draft.
+      expect(screen.getByRole('button', {name: 'Stop the reply'})).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', {name: 'Stop the reply and send'}))
+      expect(await screen.findByText(assistErrorMessage('aborted', 'OpenRouter'))).toBeInTheDocument()
+      expect(await screen.findByText('please try again')).toBeInTheDocument()
+      expect(await screen.findByText(SCRIPT.fallback)).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId('BotChat-SendButton')).toBeInTheDocument())
+      // Saved once, with its own turn: assistForward.test.js (stop-and-send).
+    })
+
+    it('a stop-and-send whose chat changes before the reply has stopped is not sent there; the text stays', async () => {
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.longPrompt)
+      await screen.findByTestId('BotChat-Reply')
+      const input = screen.getByPlaceholderText('Type a message…')
+      fireEvent.change(input, {target: {value: 'please try again'}})
+      fireEvent.click(screen.getByRole('button', {name: 'Stop the reply and send'}))
+      // Another chat on screen before the stopped turn has unwound.
+      act(() => resetAssistChat())
+      await new Promise((resolve) => setTimeout(resolve, SCRIPT.longDelayMs * 3))
+      expect(screen.queryByText('please try again', {selector: '[data-testid="BotChat-User"], span'})).toBeNull()
+      expect(assistChat.get().messages).toEqual([])
+      expect(input).toHaveValue('please try again')
+    })
+
+    it('says it is still working, and on what, while a tool runs; the line goes when the turn ends', async () => {
+      let release = () => undefined
+      mockView.holdQuery = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      mockControl.clockLimits = FAST
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.selectPrompt)
+      const line = await screen.findByTestId('BotChat-Waiting')
+      expect(line).toHaveTextContent(waitingText({level: 'notice', on: {kind: 'tool', name: 'model.query'}}))
+      act(() => release())
+      await waitFor(() => expect(screen.getByTestId('BotChat-SendButton')).toBeInTheDocument())
+      expect(screen.queryByTestId('BotChat-Waiting')).not.toBeInTheDocument()
+    })
+
+    it('a turn past its limit is stopped and reported, and its chip keeps the call it hung on', async () => {
+      mockView.holdQuery = new Promise<void>(() => undefined)
+      mockControl.clockLimits = {...FAST, turnLimitMs: 300}
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.selectPrompt)
+      expect(await screen.findByText(assistErrorMessage('timed_out', 'OpenRouter'))).toBeInTheDocument()
+      expect(reportAssistTimeout).toHaveBeenCalledWith('timed_out',
+        {on: {kind: 'tool', name: 'model.query'}, transport: OPENROUTER_KEY_ID})
+      // Marked when the turn ends, just after its error bubble.
+      expect(await screen.findByText(/\(timed out\)$/)).toBeInTheDocument()
+      expect(reportAssistCondition).not.toHaveBeenCalled()
+    })
+
+    it('Stop keeps a running call on the chip, marked stopped', async () => {
+      mockView.holdQuery = new Promise<void>(() => undefined)
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.selectPrompt)
+      await screen.findByTestId('BotChat-TaskRunning')
+      fireEvent.click(screen.getByRole('button', {name: 'Stop the reply'}))
+      expect(await screen.findByText(/\(stopped\)$/)).toBeInTheDocument()
+      expect(reportAssistTimeout).not.toHaveBeenCalled()
+    })
+
+    it('words each outcome a call can end in', () => {
+      const result = (error: object) => ({type: 'tool-result', stepId: '1.0', callId: 'c', name: 'edit.delete',
+        ok: false, undoable: false, error})
+      const lineOf = (event: object, ask?: string) => {
+        const asking = ask ? [{type: 'approval-request', stepId: '1.0', callId: 'c', name: 'edit.delete', input: {}}] : []
+        let messages: Array<{kind: string, tasks?: Array<{line: string}>}> = []
+        for (const e of [...asking, event]) {
+          messages = applyEvent(messages, e, 't', 'OpenRouter')
+        }
+        return messages[0].tasks?.[0].line
+      }
+      expect(lineOf(result({code: 'timed_out', message: 'x'}))).toBe('edit.delete timed out and was stopped')
+      expect(lineOf(result({code: 'expired', message: 'x'}), 'yes')).toMatch(/^Not run: .* \(no answer in 10 min\)$/)
+      expect(waitingText({level: 'slow', on: {kind: 'model'}})).toBe('Taking longer than usual: waiting on the ' +
+        'model… Stop it, or keep waiting; it stops by itself after 4 min.')
+    })
   })
 
   describe('without a key of the user\'s own (the hosted relay)', () => {

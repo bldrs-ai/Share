@@ -19,7 +19,14 @@ import {
   Settings as SettingsIcon,
   Stop as StopIcon,
 } from '@mui/icons-material'
-import {HOSTED_TRANSPORT_ID, HOSTED_TRANSPORT_LABEL, OPENROUTER_KEY_ID, assistErrorMessage} from '../../assist'
+import {
+  HOSTED_TRANSPORT_ID,
+  HOSTED_TRANSPORT_LABEL,
+  OPENROUTER_KEY_ID,
+  APPROVAL_EXPIRY_MS,
+  TURN_LIMIT_MS,
+  assistErrorMessage,
+} from '../../assist'
 import {AI_CREDITS_FEATURE} from '../../quota/aiCredits'
 import {aiCreditsCopy} from '../../quota/aiCreditsCopy'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
@@ -47,6 +54,7 @@ import {
   forgetAssistConversation,
   resumePausedTurnNow,
   setTurnSender,
+  stopAndSubmitTurn,
   submitTurn,
 } from './assistForward'
 import {
@@ -72,7 +80,7 @@ import {
   noteAssistAuth,
 } from './assistState'
 import {pausedNoticeText} from './pausedNotice'
-import {reportAssistCondition} from './reportAssistCondition'
+import {reportAssistCondition, reportAssistTimeout} from './reportAssistCondition'
 import {reportAssistRecovery} from './reportAssistRecovery'
 import {answerApproval, confirmInChat} from './assistApprovals'
 import {approvalQuestion, runningLabel} from './taskLabels'
@@ -99,6 +107,8 @@ export const TURN_FAILED_MESSAGE = 'Something went wrong showing this reply. Try
 
 /** Bubbles by kind; a 'notice' is the panel's own (the free-models overflow, assistState.js). */
 const BUBBLE_TEST_IDS = {error: 'BotChat-Error', assistant: 'BotChat-Reply', notice: 'BotChat-Notice'}
+const MS_PER_MINUTE = 60000
+const APPROVAL_EXPIRY_MINUTES = Math.round(APPROVAL_EXPIRY_MS / MS_PER_MINUTE)
 
 /**
  * The old shell's: a rated reply's thumbs (ReplyFeedback.jsx) are hidden
@@ -168,7 +178,7 @@ export function stepLimitMessage(steps) {
  *   the Send (return) button inside it. On a desktop Send is drawn only
  *   while there is text (Enter sends either way); on a phone it is always
  *   drawn, disabled while the input is empty. Stop takes its place while a
- *   reply streams.
+ *   reply streams, with "stop and send" beside it once text is typed.
  * - No meter here on a desktop, since the bld chip shows it.
  * The session, the chat, the draft and everything else are the same either way.
  *
@@ -192,9 +202,14 @@ export default function BotChat({isHosted = false}) {
 
   // The chat lives outside the panel (assistState.js): the panel unmounts
   // when closed, and on a phone whenever another drawer tab is shown.
-  const {messages, streamingTurn, undoTop, undoPending, paused} =
+  const {messages, streamingTurn, undoTop, undoPending, paused, waiting} =
     useSyncExternalStore(assistChat.subscribe, assistChat.get)
   const isStreaming = streamingTurn !== null
+  // The turn clock's notice (assist/turnClock.ts), only while that turn
+  // runs and no card is asking: a question is the user's time, not slowness.
+  const isAsking = messages.some((message) => message.kind === 'tasks' && message.turn === streamingTurn &&
+    message.tasks.some((task) => task.awaiting))
+  const waitingLine = isStreaming && waiting?.turn === streamingTurn && !isAsking ? waitingText(waiting) : null
   const isPaused = paused !== null && Number.isFinite(paused.notBefore)
   const quotaActions = useQuotaActions()
   // The draft outlives the panel (assistDraft.js), per model and sign-in.
@@ -295,6 +310,8 @@ export default function BotChat({isHosted = false}) {
 
   const theme = useTheme()
   const messagesContainerRef = useRef(null)
+  // A stop-and-send waiting for the stopped turn to unwind: a second Enter is not a second send.
+  const stopAndSendPending = useRef(false)
   const messagesEndRef = useRef(null)
 
   const userBg = theme.palette.primary.main
@@ -335,7 +352,19 @@ export default function BotChat({isHosted = false}) {
     const content = input.trim()
     // While a turn waits for its credits, it goes first: Cancel gives its
     // text back to edit, or it is sent at its time.
-    if (!content || isStreaming || undoPending || paused !== null) {
+    if (!content || undoPending || paused !== null || stopAndSendPending.current) {
+      return
+    }
+    if (isStreaming) {
+      // Stop and send: a message typed while a reply runs replaces it, as a
+      // person interrupting would, rather than being refused as busy. The
+      // text stays in the input until it goes (assistForward.js
+      // stopAndSubmitTurn): a switch meanwhile leaves it with its own chat.
+      stopAndSendPending.current = true
+      void stopAndSubmitTurn(content, () => assistInstance.current?.session?.abort(), () => setInput(''))
+        .finally(() => {
+          stopAndSendPending.current = false
+        })
       return
     }
     setInput('')
@@ -498,15 +527,35 @@ export default function BotChat({isHosted = false}) {
     }
   }
 
+  // While a reply runs, the action is Stop. With text typed, a Send beside
+  // it stops the reply and sends (handleSend, as Enter does), so the
+  // owner's "try again" mid-turn goes through instead of waiting on a
+  // button that looked like Send and wasn't. Stop stays, to end the reply
+  // and keep the draft.
+  const isStopAndSend = isStreaming && input.trim() !== '' && !undoPending && paused === null
   const stopButton = (
-    <IconButton
-      onClick={handleStop}
-      color='primary'
-      aria-label='Stop the reply'
-      data-testid='BotChat-StopButton'
-    >
-      <StopIcon/>
-    </IconButton>
+    <>
+      {isStopAndSend && (
+        <IconButton
+          onClick={handleSend}
+          color='primary'
+          aria-label='Stop the reply and send'
+          title='Stop the reply and send (Enter)'
+          data-testid='BotChat-StopAndSendButton'
+        >
+          <SendIcon data-testid='SendIcon'/>
+        </IconButton>
+      )}
+      <IconButton
+        onClick={handleStop}
+        color='primary'
+        aria-label='Stop the reply'
+        title='Stop the reply'
+        data-testid='BotChat-StopButton'
+      >
+        <StopIcon/>
+      </IconButton>
+    </>
   )
 
   // The mocks' composer (hosted): one rounded field on the page's paper,
@@ -613,6 +662,16 @@ export default function BotChat({isHosted = false}) {
             onAnswer={handleApproval}
           /> :
           bubble(message, index)))}
+        {waitingLine && (
+          <Typography
+            variant='caption'
+            role='status'
+            sx={{color: theme.palette.text.secondary, px: 1}}
+            data-testid='BotChat-Waiting'
+          >
+            {waitingLine}
+          </Typography>
+        )}
         {isPaused && (
           <PausedNotice
             paused={paused}
@@ -777,6 +836,9 @@ let building = null
 async function runTurn({text, turn, conversationId}) {
   const turnStartedAt = Date.now()
   let refusal = null
+  // The turn's clock ended it (assist/turnClock.ts), not the user's Stop:
+  // its unfinished calls say so.
+  let timedOut = false
   // For the reply's rating (assistFeedback.js): the model calls the turn
   // made, counted by the distinct step ids its events carry (loop.ts
   // `streamStepId`: every step streams text or a tool call), and which
@@ -858,6 +920,15 @@ async function runTurn({text, turn, conversationId}) {
             continue
           }
         }
+        if (event.type === 'waiting') {
+          // Shown under the chat while the turn runs (waitingText), never as a bubble.
+          update((chat) => ({...chat, waiting: {turn, level: event.level, on: event.on}}))
+          continue
+        }
+        if (event.type === 'error' && (event.code === 'timed_out' || event.code === 'stream_stalled')) {
+          timedOut = true
+          reportAssistTimeout(event.code, {on: event.on, transport: transport.id})
+        }
         if (event.type === 'usage') {
           // The send's tokens, for the new shell's chat (assistUsage.js);
           // applyEvent leaves the bubbles alone for it.
@@ -881,6 +952,7 @@ async function runTurn({text, turn, conversationId}) {
     update((chat) => ({
       ...chat,
       streamingTurn: chat.streamingTurn === turn ? null : chat.streamingTurn,
+      waiting: chat.waiting?.turn === turn ? null : chat.waiting,
       messages: chat.messages.map((message) => {
         if (message.kind === 'assistant' && message.turn === turn) {
           return {...message, live: false, stats: {steps: stepIds.size, modelChoice}}
@@ -889,10 +961,21 @@ async function runTurn({text, turn, conversationId}) {
           return {...message, live: false}
         }
         // The turn is over however it ended, so its chip gets its end time.
-        // A call still running never came back (a stop): it has nothing
-        // to report, so it goes.
-        return message.kind === 'tasks' && message.turn === turn && message.endedAt === undefined ?
-          {...message, endedAt: Date.now(), tasks: message.tasks.filter((task) => !task.running)} : message
+        // A call still running never came back (a stop or a timeout): it
+        // stays, marked as such and with its own end time, so a turn that
+        // hung shows which call it hung on.
+        if (message.kind !== 'tasks' || message.turn !== turn || message.endedAt !== undefined) {
+          return message
+        }
+        const endedAt = Date.now()
+        return {
+          ...message,
+          endedAt,
+          tasks: message.tasks.map((task) => (task.running ? {
+            ...task, running: false, awaiting: false, ok: false, undoable: false, endedAt,
+            line: `${unfinishedLabel(task)} ${timedOut ? '(timed out)' : '(stopped)'}`,
+          } : task)),
+        }
       }),
     }))
   }
@@ -1091,12 +1174,45 @@ function actionText(event, asked) {
   if (event.error?.code === 'rolled_back') {
     return `${event.name} didn't take effect: it was stopped or undone`
   }
+  if (event.error?.code === 'timed_out') {
+    return `${event.name} timed out and was stopped`
+  }
+  if (event.error?.code === 'expired') {
+    return asked ? `Not run: ${asked} (no answer in ${APPROVAL_EXPIRY_MINUTES} min)` :
+      `Didn't run ${event.name}: no answer in ${APPROVAL_EXPIRY_MINUTES} min`
+  }
   if (event.error?.code === 'denied') {
     // With a card, the user said no. Without one nothing asked them (a
     // host with no approval policy), so the line says what it needed.
     return asked ? `Declined: ${asked}` : `Didn't run ${event.name}: it needs your approval`
   }
   return `${event.name} failed`
+}
+
+
+/**
+ * @param {object} task a chip's task, still running when its turn ended
+ * @return {string} what it was doing: the question it asked, or its running label
+ */
+function unfinishedLabel(task) {
+  return task.ask ?? task.line ?? runningLabel(task.name)
+}
+
+
+/**
+ * The line under the chat while a turn is slow (assist/turnClock.ts): what
+ * it is waiting on and, past the slow mark, what the user can do.
+ *
+ * @param {object} waiting `{level, on}` from the turn's `waiting` event
+ * @return {string}
+ */
+export function waitingText({level, on}) {
+  const what = on?.kind === 'tool' ? runningLabel(on.name) : 'waiting on the model…'
+  if (level === 'slow') {
+    return `Taking longer than usual: ${what} Stop it, or keep waiting; it stops by itself after ` +
+      `${Math.round(TURN_LIMIT_MS / MS_PER_MINUTE)} min.`
+  }
+  return `Still working: ${what}`
 }
 
 
