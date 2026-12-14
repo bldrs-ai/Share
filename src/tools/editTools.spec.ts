@@ -19,6 +19,7 @@ const IFC_MODEL = '/share/v/gh/bldrs-ai/test-models/main/ifc/misc/edit-pick.ifc'
 const WALL = 1000
 const BOX = 2000
 const TEST_TIMEOUT_MS = 90_000
+const SETTLE_MS = 300
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type CallResult = {ok: boolean, content?: any, echo?: string | null, refs?: string[], error?: {code: string}}
@@ -50,6 +51,16 @@ function callTool(page: Page, name: string, input: unknown, approve = true): Pro
   return page.evaluate(([toolName, toolInput, isApproved]) =>
     (window as any).__bldrsAssistTools.call(toolName, toolInput, {approve: isApproved}),
   [name, input, approve])
+}
+
+
+/**
+ * @param page
+ * @return the store's `selectedElements`, as numbers
+ */
+function selectedIds(page: Page): Promise<number[]> {
+  return page.evaluate(() =>
+    ((window as any).store.getState().selectedElements ?? []).map(Number))
 }
 
 
@@ -100,6 +111,24 @@ describeMobileAndDesktop('Assistant edit tools', () => {
       await page.getByTestId('edit-undo').click()
     }
     expect(await sceneElements(page)).toEqual(source)
+  })
+
+  // #2479's neighbour: a delete clears the selection without a navigation
+  // (editActions.js#dropDeadSelection), so the path still names the element,
+  // and the edited tree's swap re-runs CadView's location watcher. That must
+  // not select the deleted element again from the path.
+  test('deleting the selected element leaves nothing selected', async ({page}) => {
+    await openModel(page, 'assist,edit')
+    expect((await callTool(page, 'view.select', {refs: [`e${WALL}`]})).ok).toBe(true)
+    await expect.poll(() => selectedIds(page)).toEqual([WALL])
+
+    expect((await callTool(page, 'edit.delete', {refs: [`e${WALL}`]})).ok).toBe(true)
+    await expect.poll(async () => Object.keys(await sceneElements(page)).map(Number)).toEqual([BOX])
+    // The re-select, when it happened, came a render or two after the delete.
+    await page.evaluate((settleMs) => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, settleMs))),
+    ), SETTLE_MS)
+    expect(await selectedIds(page)).toEqual([])
   })
 
   test('are not offered without the edit flag', async ({page}) => {

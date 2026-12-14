@@ -551,9 +551,12 @@ export function removeHashParams(location, name, paramKeys = []) {
   }
 
   location.hash = newParamsEncoded
+  // An empty hash leaves a bare `#` in the URL; drop it from the entry the
+  // assignment just made. In place: a push here made a second entry for the
+  // one removal, so Back from it landed on the same page with a `#` (#2479).
   if (location.hash === '') {
-    history.pushState(
-      '', document.title, window.location.pathname + window.location.search)
+    history.replaceState(
+      history.state, document.title, window.location.pathname + window.location.search)
   }
 }
 

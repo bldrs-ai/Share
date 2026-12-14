@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react'
-import {useLocation} from 'react-router-dom'
+import {useLocation, useNavigationType} from 'react-router-dom'
 import {fileSuffixBoundaryRegex} from '../Filetype'
 import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
 import useStore from '../store/useStore'
@@ -15,6 +15,17 @@ import {selectionCount, writeSelectionHash} from './selectionHash'
  * restored the incoming link's selection: writing before then would strip it
  * unread. A search (`?q=`) restores its own results, so its selection isn't
  * written.
+ *
+ * Gated as well, on a location the page reached by a history step (a Back,
+ * a Forward, a hash set in place, react-router's POP), on CadView having
+ * applied it to the selection (store `selectionLocation`), for the same
+ * reason as on a load: that is the URL speaking, and until it is applied the
+ * store holds the entry left's selection (#2479;
+ * design/new/model-display-controls.md §6.5). Not on the app's own PUSH or
+ * REPLACE: the selection funnel navigates after it has set the store, so
+ * there the store is the selection, and this keeps `#sel:` in step before
+ * CadView's location effect reads it (a pick after a multi-selection
+ * navigates with the old `#sel:` still in the hash).
  *
  * Writes only into a URL of the model this viewer shows (open-205, #2021).
  * The effect re-runs on a path change, and an in-app open or a Back to
@@ -47,9 +58,11 @@ export default function SelectionHashWriter() {
   const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
   const selectedOccurrenceRows = useStore((state) => state.selectedOccurrenceRows)
-  // Re-checked when the path changes: a single selection's navigation can
-  // land after the selection itself.
-  const {pathname} = useLocation()
+  const selectionLocation = useStore((state) => state.selectionLocation)
+  // Re-checked when the location changes: a single selection's navigation
+  // can land after the selection itself.
+  const location = useLocation()
+  const navigationType = useNavigationType()
   // The model (weakly), and the model file in the URL when it was first ready
   // here.
   const shownRef = useRef(null)
@@ -58,6 +71,17 @@ export default function SelectionHashWriter() {
     // `!model` too: a WeakRef can't hold null (review of #2438; no path
     // raises `isModelReady` before `model` today).
     if (!isModelReady || !model || !viewer?.isolator?.ifcModel) {
+      return
+    }
+    // After a history step, not until CadView has applied this location's
+    // terms to the selection (store `selectionLocation`). This component is
+    // CadView's child, so its effects run first in every commit: on a Back
+    // or Forward the store still holds the selection of the entry left,
+    // which is no change of the user's. Written then, it became the reached
+    // entry's `#sel:`, and CadView's location effect restored it from there
+    // instead of the path (#2479). CadView sets the location once applied,
+    // and this re-runs.
+    if (navigationType === NAVIGATION_POP && selectionLocation !== location) {
       return
     }
     const modelFile = modelFileInPath(window.location.pathname)
@@ -82,10 +106,16 @@ export default function SelectionHashWriter() {
       (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) ||
       (!hasRows && pathElementId() === Number(anchors[0]))
     writeSelectionHash(window.location, viewer, anchors, pathNamesSelection, rows)
-  }, [viewer, model, isModelReady, selectedAnchorIds, selectedOccurrencePath, selectedOccurrenceRows, pathname])
+  }, [viewer, model, isModelReady, selectedAnchorIds, selectedOccurrencePath, selectedOccurrenceRows,
+    selectionLocation, location, navigationType])
 
   return null
 }
+
+
+// react-router's NavigationType.Pop (history's Action.Pop), which
+// react-router-dom 6.3 does not re-export.
+const NAVIGATION_POP = 'POP'
 
 
 // A Drive route's model: the id after `/v/g/`, or after a Drive link's `/d/`.
