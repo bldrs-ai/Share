@@ -1190,7 +1190,8 @@ export function submitTurn(text) {
  * @param {string} text
  * @param {Function} abort stops the session's turn
  * @param {Function} [beforeSend] called just before it is sent (the panel clears its input)
- * @return {Promise<boolean>} whether it was sent; false leaves the text with the caller
+ * @return {Promise<boolean>} whether it was sent, as soon as the new turn has started (not when it
+ *   ends); false leaves the text with the caller
  */
 export async function stopAndSubmitTurn(text, abort, beforeSend = () => undefined) {
   const {conversationId, streamingTurn} = assistChat.get()
@@ -1207,7 +1208,11 @@ export async function stopAndSubmitTurn(text, abort, beforeSend = () => undefine
     return false
   }
   beforeSend()
-  await submitTurn(text)
+  // Not awaited: submitTurn's promise runs until the new reply has ended,
+  // and the panel's guard against a second Enter is for the stop's unwind
+  // only. The new turn is on screen (`streamingTurn`) once it returns
+  // (Codex round 2 on #2593).
+  void submitTurn(text)
   return true
 }
 

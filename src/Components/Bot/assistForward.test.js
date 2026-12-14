@@ -381,8 +381,11 @@ describe('Bot/assistForward', () => {
         cleared = true
       })
       await flush()
-      await release('second')
+      // Settled once the new turn has started, not when it ends: the panel's
+      // guard against a second Enter is released then (Codex round 2).
       expect(await sent).toBe(true)
+      expect(tab.state.assistChat.get().streamingTurn).not.toBeNull()
+      await release('second')
       expect(cleared).toBe(true)
       expect(tab.sends).toEqual(['first', 'second'])
       const shown = openAssistLog(KEY).load().entries.filter((e) => e.kind === 'shown')
