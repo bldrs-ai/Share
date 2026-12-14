@@ -558,6 +558,15 @@ Consequences, as built:
   hide made later on a container between them, which would then hide
   nothing (review of #2604). `isolatedIds` and the link's `iso=` keep the
   whole list.
+- **A whole STEP product outside an isolation** is not drawn because of the
+  isolation's root, not a hide of its own, so H on it shows all of it, its
+  child rows too, as its eye does (`unHideProduct`). Only a product hidden by
+  its own rule brings back just the rows hidden with it (review of #2604).
+- **An element created during an isolation** (a replayed duplicate or
+  extrusion, model-edit.md §6f) sits under the root (§6e), so the isolation's
+  `root: hide` is its nearest rule: it is not drawn, and its eye reads
+  hidden, until the user shows it (`IfcIsolator#_isElementUndrawn`, for ids
+  the tree walk never saw; review of #2604).
 - **The store keeps its meaning.** `hiddenElements` holds what the user's
   rules hide, the isolation left out, so Show all's offer and the tool chip
   read as before; the eyes ask the isolator.

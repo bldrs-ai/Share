@@ -266,6 +266,9 @@ export default class IfcIsolator {
   // Derived with `hiddenIds`: element ids not drawn once the isolation by id
   // counts too (the same set as `hiddenIds` when not isolating by id).
   _undrawnIds = new Set()
+  // The element ids the walk behind `_undrawnIds` decided. An element made
+  // after it (an edit's new parent, model-edit.md §6e) is not among them.
+  _walkedIds = new Set()
   // The store's `selectedElements` when isolating dropped the selection's
   // paint (batched path), so it stays dropped until the selection changes
   // (`isSelectionPaintSuppressed`).
@@ -388,6 +391,7 @@ export default class IfcIsolator {
       this._elementRules = emptyRules()
       this._seededHideIds = new Set()
       this._undrawnIds = new Set()
+      this._walkedIds = new Set()
       this._rowInstances = new Map()
       this._isolatedSelection = null
       this.tempIsolationModeOn = false
@@ -874,14 +878,17 @@ export default class IfcIsolator {
     // the hides inside the isolation and take in a row shown outside it. A
     // direct caller's explicit isolation is the old filter: its targets,
     // less the hides.
-    const hiddenParents = explicitIsolation ? new Set(this.hiddenIds) : this._undrawnIds
+    // An element created after the walk counts too (`_isElementUndrawn`).
+    const explicitHidden = explicitIsolation ? new Set(this.hiddenIds) : null
+    const isParentHidden = explicitHidden ? (parent) => explicitHidden.has(parent) :
+      this._isElementUndrawn.bind(this)
     const drawnIsolated = explicitIsolation ? null : this._drawnIsolatedInstanceSet()
     const hiddenInstances = drawnIsolated ? new Set() : this._hiddenInstanceIdSet()
     const isolating = explicitIsolation || this.tempIsolationModeOn
     // Isolating STEP occurrences keeps instances, not whole parents.
     const isolatedInstances = explicitIsolation ? (opts.isolatedInstances ?? null) : drawnIsolated
     const isolatedParents = explicitIsolation && !isolatedInstances ? new Set(opts.isolatedIds) : null
-    const masking = isolating || hiddenParents.size > 0 || hiddenInstances.size > 0
+    const masking = isolating || (explicitHidden ?? this._undrawnIds).size > 0 || hiddenInstances.size > 0
     eachBatch(this.ifcModel, (mesh) => {
       if (!mesh.instanceParents || typeof mesh.setVisibleAt !== 'function') {
         return
@@ -904,7 +911,7 @@ export default class IfcIsolator {
           isolated = isolatedParents.has(parent)
         }
         return isolated &&
-          !hiddenParents.has(parent) &&
+          !isParentHidden(parent) &&
           !(occurrenceIds && hiddenInstances.has(occurrenceIds[batchId]))
       }
       // Live instances only: three's `setVisibleAt` throws on a deleted one
@@ -1052,13 +1059,35 @@ export default class IfcIsolator {
     if (!hasRules(rules)) {
       this.hiddenIds = []
       this._undrawnIds = new Set()
+      this._walkedIds = new Set()
       return
     }
     const order = ancestorFirst(this.spatialStructure,
       [...this.visualElementsIds, ...rules.rules.keys(), ...(rules.isolation ?? [])])
+    this._walkedIds = new Set(order.map(({id}) => id))
     const hidden = undrawnInTree({rules: rules.rules, isolation: null}, order)
     this.hiddenIds = [...hidden]
     this._undrawnIds = rules.isolation ? undrawnInTree(rules, order) : hidden
+  }
+
+
+  /**
+   * Whether no rule draws this element: `_undrawnIds`, or, for an element the
+   * walk behind it never saw, the rule on it or the root's. That is an
+   * element created after the walk (a replayed duplicate or extrusion,
+   * model-edit.md §6f), whose new parent id sits under the root (§6e), so
+   * with no rule of its own the isolation's `root: hide` decides it. Main
+   * kept it out through the isolation's parent whitelist (review of #2604).
+   *
+   * @param {number} id an element id
+   * @return {boolean}
+   * @private
+   */
+  _isElementUndrawn(id) {
+    if (this._walkedIds.has(id)) {
+      return this._undrawnIds.has(id)
+    }
+    return nearestRule(this._elementRules, [id]) === HIDE
   }
 
 
@@ -1197,7 +1226,7 @@ export default class IfcIsolator {
     if (!Number.isInteger(id)) {
       return this.statePort.get().hiddenElements?.[elementId] === true
     }
-    if (this._undrawnIds.has(id) || this.hiddenOccurrencePaths.get(occurrenceKey([], null, id))) {
+    if (this._isElementUndrawn(id) || this.hiddenOccurrencePaths.get(occurrenceKey([], null, id))) {
       return true
     }
     // A top-level STEP product's own geometry, under an occurrence isolation.
@@ -2231,10 +2260,14 @@ export default class IfcIsolator {
           !this._isOccurrenceDrawn(key, occurrence, this._occurrenceInstanceIds(occurrence))
       }
       if (occurrences.every(isHidden)) {
-        // A row split off a product is shown with it only if it was hidden
-        // with it (`_withProductParts`); one the user hid first stays hidden.
+        // A row split off a product hidden by its own rule is shown with it
+        // only if it was hidden with it (`_withProductParts`); one the user
+        // hid first stays hidden. A product hidden only by a rule above it
+        // (the isolation's root, #2546) has no such record: all of it shows,
+        // its rows too, as under its eye (`unHideProduct`; review of #2604).
+        const isOwnHidden = (nodeId) => this.hiddenOccurrencePaths.has(occurrenceKey([], null, nodeId))
         this.unHideOccurrences(this._withProductParts(
-          occurrences.filter(({fromProduct}) => fromProduct === undefined)))
+          occurrences.filter(({fromProduct}) => fromProduct === undefined || !isOwnHidden(fromProduct))))
       } else {
         this.hideOccurrences(occurrences
           .filter((occurrence) => !isHidden(occurrence))
@@ -2258,7 +2291,7 @@ export default class IfcIsolator {
     // (`unHideElementsById` / `unHideAllElements`) rebuilds it from
     // the preserved store state via `_rebuildSelectionVisualFromStore`.
     // Not drawn, by a hide or by the isolation: H shows them.
-    const allSelectedHidden = selection.every((id) => this._undrawnIds.has(Number(id)))
+    const allSelectedHidden = selection.every((id) => this._isElementUndrawn(Number(id)))
     if (allSelectedHidden) {
       this.unHideElementsById([...selection])
       return
@@ -2433,7 +2466,7 @@ export default class IfcIsolator {
     const numeric = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
     // Only what is hidden now, by a rule of its own or above it.
     const targets = numeric
-      .filter((id) => this._elementRules.rules.get(id) === HIDE || this._undrawnIds.has(id))
+      .filter((id) => this._elementRules.rules.get(id) === HIDE || this._isElementUndrawn(id))
     if (targets.length === 0) {
       return
     }

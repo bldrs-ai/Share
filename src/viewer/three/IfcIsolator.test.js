@@ -1509,6 +1509,44 @@ describe('viewer/three/IfcIsolator', () => {
             {nodeId: 3007, occurrencePath: [], solidExpressId: null, instanceIds: [0, 1, 3]},
           ])
         })
+
+        // Review of #2604: a whole product outside an isolation is not drawn
+        // because of the isolation's root, not a hide of its own, so H shows
+        // all of it, its children with it, as its eye does (`unHideProduct`).
+        // Before, H kept only the rows hidden with a product hide
+        // (`_productParts`), which there were none of: just the product's
+        // root-level geometry came back.
+        it('H on a whole product outside an isolation shows all of it, its children too', () => {
+          const {iso, mesh} = setupBatchedIsolator()
+          mesh.occurrencePathToBatchIds = new Map([['10', [0, 1]]])
+          iso.viewer.getInstanceIdsForOccurrencePath = jest.fn((modelId, path) => (path[0] === 10 ? [0, 1] : []))
+          iso.viewer.getRootLevelInstances = jest.fn(() => ({
+            instanceIds: [2, 3], parentExpressIds: [100, 200], instanceOwners: [100, 200],
+          }))
+          const part = (expressID, owner, children = []) => ({
+            expressID, occurrencePath: [], productDefinitionShapeExpressIDs: [owner], children,
+          })
+          const rootElement = {expressID: 0, occurrencePath: [], children: [
+            part(7, 100),
+            part(3007, 200, [{expressID: 10, occurrencePath: [10], children: []}]),
+          ]}
+          const select = (anchor, owner, selectedInstanceIds) => useStoreMock.getState.mockReturnValue({
+            elementTypesMap: [], selectedElements: [String(anchor), String(owner)], selectedAnchorIds: [String(anchor)],
+            selectedInstanceIds, selectedOccurrencePath: null, selectedSolidExpressId: null, rootElement,
+          })
+          select(7, 100, [2])
+          iso.viewer.getSelectedIds = jest.fn(() => [7, 100])
+          iso.isolateSelectedElements()
+          expect(visibility(mesh)).toEqual([false, false, true, false])
+
+          select(3007, 200, [0, 1, 3])
+          iso.viewer.getSelectedIds = jest.fn(() => [3007, 200])
+          iso.hideSelectedElements()
+          expect(visibility(mesh)).toEqual([true, true, true, true])
+          // And H again hides the whole of it.
+          iso.hideSelectedElements()
+          expect(visibility(mesh)).toEqual([false, false, true, false])
+        })
       })
 
       describe('a nested assembly partly in a whole-product selection (codex on #2001)', () => {
@@ -1905,6 +1943,34 @@ describe('viewer/three/IfcIsolator', () => {
 
         // Un-isolating hands the paste back visible, like everything else.
         expect(visibleAt(mesh, [0, 1, 2, 3, 4])).toEqual([true, true, true, true, true])
+      })
+
+      // Review of #2604: an element created while an isolation is on (a
+      // replayed duplicate or extrusion, model-edit.md §6f) gets a parent id
+      // the tree walk behind `_undrawnIds` never saw. It sits under the root
+      // (model-edit.md §6e), so the isolation's `root: hide` is its nearest
+      // rule: not drawn, unless the user shows it. Main kept it out through
+      // the isolation's parent whitelist.
+      it('keeps an element created during an isolation out of it, until the user shows it', () => {
+        const {iso, mesh} = setupBatchedIsolator()
+        iso.viewer.getSelectedIds = jest.fn(() => [100])
+        iso.isolateSelectedElements()
+
+        const created = paste(mesh, 900, 40)
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, false])
+        // Its row's eye reads hidden, so a click on it shows it.
+        expect(iso.isRowHidden({elementId: 900})).toBe(true)
+        // A later pass over the rules (a hide inside the isolation) agrees.
+        iso.hideElementsById([200])
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, false])
+
+        // Shown on its own, it is drawn alongside the isolated element.
+        iso.unHideElementsById([900])
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, true])
+        expect(iso.isRowHidden({elementId: 900})).toBe(false)
+
+        iso.resetTempIsolation()
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, true, true])
       })
 
       it('keeps a paste of the isolated product shown when it takes an id isolation was hiding', () => {
