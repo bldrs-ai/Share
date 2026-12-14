@@ -40,6 +40,16 @@ describe('store/UISlice', () => {
       expect(state.isSaveModelVisible).toBe(false)
     })
 
+    it('openSaveModel opens the Save dialog with the tab asked for', () => {
+      const store = makeStore()
+      expect(store.getState().saveModelTab).toBeNull()
+      store.getState().openSaveModel('export')
+      expect(store.getState().isSaveModelVisible).toBe(true)
+      expect(store.getState().saveModelTab).toBe('export')
+      store.getState().setSaveModelTab(null)
+      expect(store.getState().saveModelTab).toBeNull()
+    })
+
     it('starts with null viewer and levelInstance', () => {
       const state = makeStore().getState()
       expect(state.viewer).toBeNull()

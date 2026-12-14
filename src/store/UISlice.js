@@ -63,6 +63,16 @@ export default function createUISlice(set, get) {
 
     isSaveModelVisible: false,
     setIsSaveModelVisible: (is) => set(() => ({isSaveModelVisible: is})),
+    // The tab an entry point asked the Save dialog to open on
+    // (Open/saveModelTabs.js: 'github' or 'export'), or null to leave the
+    // dialog's own choice. The new shell's entries (the local file's source
+    // chip, Share's "Save to GitHub…" and "Export GLB…", the Sessions drawer's row menu) ask
+    // for one; the dialog takes it as it opens and clears it
+    // (SaveModelControl.jsx#SaveModelDialogHost). The old shell's Save
+    // button never sets it.
+    saveModelTab: null,
+    setSaveModelTab: (tab) => set(() => ({saveModelTab: tab})),
+    openSaveModel: (tab) => set(() => ({isSaveModelVisible: true, saveModelTab: tab})),
 
     isShareVisible: shareIsVisibleInitially(),
     setIsShareVisible: (is) => set(() => ({isShareVisible: is})),

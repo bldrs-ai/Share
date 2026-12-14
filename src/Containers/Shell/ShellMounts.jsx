@@ -14,6 +14,7 @@ import MarkerControl from '../../Components/Markers/MarkerControl'
 import {HASH_PREFIX_NAV_TREE} from '../../Components/NavTree/hashState'
 import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
 import OpenModelDialog from '../../Components/Open/OpenModelDialog'
+import {SaveModelDialogHost} from '../../Components/Open/SaveModelControl'
 import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
 import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
 import {HASH_PREFIX_SEARCH} from '../../Components/Search/hashState'
@@ -79,6 +80,15 @@ export default function ShellMounts() {
       {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
       {isVersionsEnabled && <VersionsSync/>}
       {isOpenEnabled && <OpenDialogMount/>}
+      {/* The Save dialog (Save to GitHub and Export GLB; Follow-up AJ,
+          #2598), the old shell's own, hosted without its button. Under the
+          old shell's condition: ControlsGroup mounts SaveModelControl beside
+          OpenModelControl while Open is enabled. Here rather than in any of
+          its entry points (the local file's source chip, Share's "Save or
+          export…", the Sessions drawer's row menu), since each of those is
+          drawn only some of the time, and a sign-in started from the Export
+          tab's gate must find it mounted to reopen it on return. */}
+      {isOpenEnabled && <SaveModelDialogHost/>}
       {/* The path dropdown's two hashes (slice 5, #2465). The dropdown is
           drawn only while open, so they live here, under the old shell's
           mount conditions: ControlsGroup mounts SearchControl while search

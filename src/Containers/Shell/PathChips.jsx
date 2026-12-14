@@ -2,6 +2,7 @@ import React, {ReactElement, useState} from 'react'
 import {Box} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import LoadReportCard from '../../Components/LoadReport/LoadReportCard'
+import {SAVE_TAB_GITHUB} from '../../Components/Open/saveModelTabs'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
@@ -65,10 +66,11 @@ export function isVersionsSource(source, isVersionsEnabled) {
  * Where the model lives (§2.1). For a GitHub model it opens Versions (a
  * panel host tenant; ShellMounts#VersionsSync keeps the `v` hash), as
  * VersionsControl does, and only where that control would show
- * (isVersionsSource). Any other source is named, not a control: a local
- * file's chip says to save to GitHub to keep versions (the Save dialog
- * isn't hosted in the new shell yet, so it offers no Save of its own), and
- * Drive, URL and hosted models say where they come from.
+ * (isVersionsSource). A local file's chip says to save to GitHub to keep
+ * versions, and opens the Save dialog on its GitHub tab (Follow-up AJ,
+ * #2598; the dialog is ShellMounts#SaveModelDialogHost's, mounted while
+ * Open is enabled, so the chip is a control only then). Drive, URL and
+ * hosted models are named, not a control: they say where they come from.
  *
  * @return {ReactElement|null}
  */
@@ -77,6 +79,7 @@ export function SourceChip() {
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
   const isVersionsVisible = useStore((state) => state.isVersionsVisible)
   const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
+  const saveToGitHub = useSaveToGitHub()
   const source = sourceOf(routeResult)
   if (!source) {
     return null
@@ -94,7 +97,51 @@ export function SourceChip() {
       />
     )
   }
+  if (isSaveSource(routeResult, saveToGitHub)) {
+    return (
+      <ShellChip
+        text={source.label}
+        label={source.tip}
+        isActive={saveToGitHub.isOpen}
+        aria-haspopup='dialog'
+        onClick={saveToGitHub.onClick}
+        data-testid='TopBar2-Source'
+        data-source={source.kind}
+      />
+    )
+  }
   return <ShellChip text={source.label} label={source.tip} data-testid='TopBar2-Source' data-source={source.kind}/>
+}
+
+
+/**
+ * The local file's source chip's action (Follow-up AJ, #2598): open the Save
+ * dialog on its GitHub tab (UISlice#openSaveModel). Null while Open is
+ * disabled, as the dialog (ShellMounts#SaveModelDialogHost) is mounted only
+ * then. `isOpen` is whether the dialog is open, for the chip's Active look.
+ *
+ * @return {object} `{onClick, isOpen}`
+ */
+export function useSaveToGitHub() {
+  const isOpenEnabled = useStore((state) => state.isOpenEnabled)
+  const isOpen = useStore((state) => state.isSaveModelVisible)
+  const openSaveModel = useStore((state) => state.openSaveModel)
+  return {onClick: isOpenEnabled ? () => openSaveModel(SAVE_TAB_GITHUB) : null, isOpen}
+}
+
+
+/**
+ * Whether the source chip opens Save to GitHub: a local file (an upload,
+ * `routeResult.isUploadedFile`, what sourceOf calls 'local' and
+ * ShareControl gates on) while the Save dialog is mounted. One rule for the
+ * desktop's chip and the phone's.
+ *
+ * @param {object|null} routeResult Store `modelPath`
+ * @param {object} saveToGitHub useSaveToGitHub's result
+ * @return {boolean}
+ */
+function isSaveSource(routeResult, saveToGitHub) {
+  return routeResult?.isUploadedFile === true && saveToGitHub.onClick !== null
 }
 
 
@@ -178,7 +225,9 @@ const LOAD_REPORT_ID = 'shell-load-report'
  * the dropdown and opens its sheet: Versions through `isVersionsVisible`,
  * as the desktop's chip and a `#v:` link do (ShellMounts#VersionsSync), and
  * the load report as the phone-only PANEL_LOAD_REPORT tenant, the desktop
- * card's body. A source that opens nothing is named only, as on a desktop.
+ * card's body. A local file's source chip closes the dropdown and opens
+ * Save to GitHub, as the desktop's does (Follow-up AJ, #2598). A source
+ * that opens nothing is named only, as on a desktop.
  *
  * @property {Function} onLeave Closes the dropdown, before a sheet opens
  * @return {ReactElement|null}
@@ -189,6 +238,7 @@ export function PhonePathChips({onLeave}) {
   const model = useStore(selectReadModel)
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
   const hasReport = useStore(hasLoadReport)
+  const saveToGitHub = useSaveToGitHub()
   const source = sourceOf(routeResult)
   const format = formatOf(routeResult, model)
   if (!source && !format) {
@@ -204,6 +254,17 @@ export function PhonePathChips({onLeave}) {
     onLeave()
     useStore.getState().openPanel(PANEL_LOAD_REPORT, true)
   }
+  const openSave = () => {
+    onLeave()
+    saveToGitHub.onClick()
+  }
+  // What a tap on the source chip does, or nothing where it only names.
+  let onSourceClick
+  if (isVersionsSource(source, isVersionsEnabled)) {
+    onSourceClick = openVersions
+  } else if (isSaveSource(routeResult, saveToGitHub)) {
+    onSourceClick = openSave
+  }
   return (
     <Box
       role='group'
@@ -211,24 +272,16 @@ export function PhonePathChips({onLeave}) {
       sx={{display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, pb: 0.5}}
       data-testid='PathDropdown-ModelChips'
     >
-      {source && (isVersionsSource(source, isVersionsEnabled) ? (
+      {source && (
         <ShellChip
           text={source.label}
-          label={`Versions. ${source.tip}`}
-          onClick={openVersions}
+          label={isVersionsSource(source, isVersionsEnabled) ? `Versions. ${source.tip}` : source.tip}
+          onClick={onSourceClick}
           sx={touchSx}
           data-testid='PathDropdown-Source'
           data-source={source.kind}
         />
-      ) : (
-        <ShellChip
-          text={source.label}
-          label={source.tip}
-          sx={touchSx}
-          data-testid='PathDropdown-Source'
-          data-source={source.kind}
-        />
-      ))}
+      )}
       {format && (
         <ShellChip
           text={format}
