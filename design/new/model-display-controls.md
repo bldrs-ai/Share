@@ -552,6 +552,12 @@ Consequences, as built:
   hidden by a rule of its own (an element hidden only by an ancestor is
   drawn, since its own `show` is nearer). A link or a kept view state puts
   back such an isolation as the sender had it.
+- **A rule goes on the top-most element named**, for an isolation as for a
+  hide. A container selected in the tree arrives with every part under it
+  (`Containers/selection.js`); a show on each part would be nearer than a
+  hide made later on a container between them, which would then hide
+  nothing (review of #2604). `isolatedIds` and the link's `iso=` keep the
+  whole list.
 - **The store keeps its meaning.** `hiddenElements` holds what the user's
   rules hide, the isolation left out, so Show all's offer and the tool chip
   read as before; the eyes ask the isolator.

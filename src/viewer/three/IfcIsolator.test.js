@@ -173,6 +173,28 @@ describe('viewer/three/IfcIsolator', () => {
       expect(iso.canBePickedInScene(43)).toBe(true)
       expect(iso.canBePickedInScene(44)).toBe(false)
     })
+
+    // A container selected in the tree reaches the isolator as itself plus
+    // every part under it (`Containers/selection.js`). The isolation's show
+    // rules go on the top-most of them only, or each part would carry its
+    // own show, nearer than a hide made later on a container between them
+    // (review of #2604).
+    it('isolating an element with its parts listed leaves a later hide of a container inside it in charge', () => {
+      const iso = makeIsolator()
+      iso.ifcModel = {}
+      iso.initTemporaryIsolationSubset = jest.fn()
+      iso.spatialStructure = {1: [10], 10: [11, 12]}
+      iso.visualElementsIds = [11, 12]
+
+      iso.isolateElementsById([1, 10, 11, 12])
+      expect(iso.canBePickedInScene(11)).toBe(true)
+      // The glasses and the store still name everything isolated.
+      expect(iso.isolatedIds).toEqual([1, 10, 11, 12])
+
+      iso._addElementHideRules([10])
+      expect(iso.canBePickedInScene(11)).toBe(false)
+      expect(iso.canBePickedInScene(12)).toBe(false)
+    })
   })
 
 

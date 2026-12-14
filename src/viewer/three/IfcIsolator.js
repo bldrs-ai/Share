@@ -2806,7 +2806,13 @@ export default class IfcIsolator {
     this._isolatedOccurrenceInstances = new Map()
     this.isolatedInstanceIds = null
     this.isolatedOccurrences = null
-    this._elementRules = isolateRule(this._elementRules, keys)
+    // The show rules go on the top-most of them only, as hide rules do
+    // (`_addElementHideRules`). A container selected in the tree arrives
+    // with every part under it (`Containers/selection.js`); a show on each
+    // part would be nearer than a hide made later on a container between
+    // them, which would then hide nothing. `isolatedIds` below keeps the
+    // whole list: the subset, the store and the tree's glasses read it.
+    this._elementRules = isolateRule(this._elementRules, this._topMostIds(keys, this._elementParents()))
     this._refreshVisibility()
     this.tempIsolationModeOn = true
     this.statePort.set({isTempIsolationModeOn: true})
