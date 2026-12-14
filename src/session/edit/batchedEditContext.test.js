@@ -355,6 +355,18 @@ describe('session/edit/batchedEditContext', () => {
         .toEqual({status: 'absent', reason: 'no occurrence at this path in the loaded model'})
     })
 
+    it('refuses targets that overlap, an assembly and a part inside it, and changes nothing', () => {
+      const mesh = decoratedStepBatch()
+      const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})
+      const before = stepPlacements(mesh)
+      const refused = {ok: false, reason: expect.stringMatching(/^two targets overlap.*nothing was changed$/)}
+      expect(applyEditOp(docOp(EditOpKind.DELETE, ['o10', 'o10.11']), context)).toEqual(refused)
+      expect(applyEditOp(docOp(EditOpKind.TRANSFORM, ['o10.11', 'o10'], {matrix: MOVE_UP}), context)).toEqual(refused)
+      expect(stepPlacements(mesh)).toEqual(before)
+      // Siblings do not overlap.
+      expect(applyEditOp(docOp(EditOpKind.DELETE, ['o10.11', 'o10.12']), context).ok).toBe(true)
+    })
+
     it('deletes one nut and leaves the other, in the scene and the tree, and undo brings it back', () => {
       const mesh = decoratedStepBatch()
       const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})

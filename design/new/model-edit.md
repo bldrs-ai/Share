@@ -1037,6 +1037,14 @@ narrowed to one body's geometry id.
 - **What a copy is.** A duplicate of an occurrence is a created element: its
   rows have no path and a parent of their own, as in IFC, and it is named
   after its source's tree node (both formats now: `describeElement`).
+- **Targets that overlap are refused.** An assembly and a part inside it
+  name the same rows. Run one after the other, a delete would find the
+  part gone and throw mid-op (an unknown scene, §6b), and a move would move
+  it twice. So `unsupported` refuses an op whose targets share a row,
+  before anything changes. The Edit menu never sends one: a selection that
+  holds an assembly and a part inside it acts on the assembly
+  (`editActions#occurrenceCovers`). The assistant's tools and a saved log
+  get the refusal.
 - **Not built:** a part placed at the file's top level outside any assembly
   (its path is empty) has no `o` ref, so it is not offered for editing.
 

@@ -240,6 +240,19 @@ describe('Components/Edit/editActions', () => {
       expect(stepRows()).toEqual(['10/11', '20'])
     })
 
+    it('takes an assembly and a part inside it, both selected, as the assembly', () => {
+      useStore.setState({
+        selectedElements: ['50', '100'],
+        selectedOccurrenceRows: [
+          {nodeId: 100, occurrencePath: [10, 11], solidExpressId: null},
+          {nodeId: 50, occurrencePath: [10], solidExpressId: null},
+        ],
+      })
+      expect(deleteSelected()).toEqual({ok: true})
+      expect(stepRows()).toEqual(['20', '30'])
+      expect(appliedOps(useStore.getState().editLog).at(-1).targets).toEqual(['o10'])
+    })
+
     it('drops a selection whose occurrence a redo takes away', () => {
       useStore.setState({selectedElements: ['100'], selectedOccurrencePath: [10, 11]})
       deleteSelected()

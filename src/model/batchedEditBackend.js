@@ -425,6 +425,25 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeE
   }
 
   /**
+   * @param {Array<number>} targets element ids
+   * @return {boolean} whether any instance belongs to two of them
+   */
+  function overlapping(targets) {
+    const seen = new Map()
+    for (const elementId of new Set(targets)) {
+      for (const {mesh, batchId} of instancesOf(elementId)) {
+        const ids = seen.get(mesh) ?? new Set()
+        if (ids.has(batchId)) {
+          return true
+        }
+        seen.set(mesh, ids.add(batchId))
+      }
+    }
+    return false
+  }
+
+
+  /**
    * @param {number} elementId
    * @return {Array<object>} its live instances
    * @throws {Error} when it has none: L1 resolved it live a moment ago, so
@@ -731,7 +750,12 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeE
         case 'setGeometry':
           return 'replacing an element\'s shape is not supported yet'
         default:
-          return null
+          // A STEP assembly and one of its parts name the same rows. Run one
+          // after the other, a delete would find the part already gone and
+          // throw mid-op, and a move would move it twice: refuse before
+          // anything changes (the Edit menu keeps only the assembly).
+          return overlapping(targets) ?
+            'two targets overlap: name an assembly or a part inside it, not both' : null
       }
     },
 

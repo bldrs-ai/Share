@@ -191,6 +191,26 @@ function selectedRefs(state) {
 
 
 /**
+ * @param {object} outer a selected row, `{occurrencePath, solidExpressId}`
+ * @param {object} inner another
+ * @return {boolean} whether every row `inner` names is also under `outer`:
+ *   `outer` names a whole occurrence (no body) at or above `inner`'s path,
+ *   and is not `inner` itself
+ */
+function occurrenceCovers(outer, inner) {
+  const outerSolid = outer.solidExpressId ?? null
+  const innerSolid = inner.solidExpressId ?? null
+  if (outerSolid !== null || outer.occurrencePath.length > inner.occurrencePath.length) {
+    return false
+  }
+  if (!outer.occurrencePath.every((id, i) => inner.occurrencePath[i] === id)) {
+    return false
+  }
+  return outer.occurrencePath.length < inner.occurrencePath.length || innerSolid !== null
+}
+
+
+/**
  * @param {object} state the store's
  * @param {Function} occurrenceRefOf the context's
  * @param {object} backend the context's
@@ -204,10 +224,13 @@ function occurrenceSelectionRefs(state, occurrenceRefOf, backend, refOf) {
   if (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) {
     refs.push(occurrenceRefOf(selectedOccurrencePath, selectedSolidExpressId ?? null))
   } else {
-    for (const row of Array.isArray(selectedOccurrenceRows) ? selectedOccurrenceRows : []) {
-      if (Array.isArray(row.occurrencePath) && row.occurrencePath.length > 0) {
-        refs.push(occurrenceRefOf(row.occurrencePath, row.solidExpressId ?? null))
-      }
+    const rows = (Array.isArray(selectedOccurrenceRows) ? selectedOccurrenceRows : [])
+      .filter((row) => Array.isArray(row.occurrencePath) && row.occurrencePath.length > 0)
+    // An assembly and one of its parts both selected (a shift-click in the
+    // NavTree) is the assembly: the backend refuses targets that overlap,
+    // since an op would reach the part twice (batchedEditBackend#unsupported).
+    for (const row of rows.filter((one) => !rows.some((other) => other !== one && occurrenceCovers(other, one)))) {
+      refs.push(occurrenceRefOf(row.occurrencePath, row.solidExpressId ?? null))
     }
   }
   for (const id of (selectedElements ?? []).map(Number)) {
