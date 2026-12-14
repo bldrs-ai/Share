@@ -2,7 +2,9 @@ import type {Metadata} from 'next'
 import {Box, Typography} from '@mui/material'
 import NewsShell, {MonoLabel} from '@/components/news/NewsShell'
 import {PostCard} from '@/components/news/NewsCards'
+import NewsVisit from '@/components/news/NewsVisit'
 import {listBlogPosts, toSummary} from '@/lib/blog'
+import {newestNews, newsList} from '@/lib/newsList.mjs'
 import {SITE_NAME, SITE_URL} from '@/lib/site'
 
 
@@ -37,7 +39,8 @@ export const metadata: Metadata = {
  * as a wide card, then the rest grouped by year in a two-column grid.
  */
 export default async function BlogIndexPage() {
-  const posts = (await listBlogPosts()).map(toSummary)
+  const all = await listBlogPosts()
+  const posts = all.map(toSummary)
   // Major updates are pinned above everything else: the newest as a wide
   // card, the rest of them beside each other under it. Minor updates
   // follow, grouped by year. (marketing/SOCIAL.md: the same split drives
@@ -48,6 +51,9 @@ export default async function BlogIndexPage() {
   const years = [...new Set(rest.map((p) => p.date.slice(0, 4)))]
   return (
     <NewsShell wide>
+      {/* Resets the viewer's News badge on this device (D21); only the
+          newest day's posts are passed, all the visit's marker keeps. */}
+      <NewsVisit newest={newestNews(newsList(all))}/>
       <Box sx={{textAlign: 'center', mb: {xs: 4, md: 6}}}>
         <MonoLabel sx={{mb: 1.5}}>Fastest browser-based CAD</MonoLabel>
         <Typography

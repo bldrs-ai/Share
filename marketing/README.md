@@ -20,11 +20,20 @@ homepage IFC model at `/share/v/p/index.ifc` and must not be claimed here.
 | `/tos` | `src/app/tos/page.tsx` |
 | `/help/native-cad-files` | `src/app/help/native-cad-files/page.tsx` — linked from the viewer's native-CAD alert |
 | `/help/assistant-models` | `src/app/help/assistant-models/page.tsx` — linked from the assistant's settings (Share#2509) |
-| `/blog` | `src/app/blog/page.tsx` — News: auto-listed from `content/blog/*.mdx`, major updates pinned |
+| `/blog` | `src/app/blog/page.tsx` — News: auto-listed from `content/blog/*.mdx`, major updates pinned; a visit resets the viewer's News badge (below) |
 | `/blog/<slug>` | `src/app/blog/[slug]/page.tsx` |
 | `/sitemap.xml` | `src/app/sitemap.ts` |
 | `/robots.txt` | `src/app/robots.ts` |
 | `/feed.xml` | `src/app/feed.xml/route.ts` — RSS |
+| `/news.json` | `src/app/news.json/route.ts`: published posts' slug and date, newest first, for the viewer's News badge |
+
+**The News badge.** The viewer's landing page badges its News link with the
+posts published since this device last opened `/blog` (a dot before the
+first visit). It reads `/news.json`; the `/blog` index records the visit in
+`localStorage` (`src/components/news/NewsVisit.tsx`, through
+`src/lib/newsList.mjs`, which uses the viewer's own `src/utils/unseen.js`).
+A post's own page doesn't reset it. The rule and its reasons:
+`design/new/interface-shell.md` Follow-up AL and D21.
 
 Routes that **don't** live here:
 
@@ -67,7 +76,7 @@ needed to serve the result.
 3. Write the body in MDX. Headings, lists, code blocks, links all map to the
    site's MUI typography automatically (see `src/components/MdxContent.tsx`).
 4. `bun run build` picks it up — no code changes needed. The route, sitemap, and
-   RSS feed all update.
+   RSS feed and `/news.json` all update.
 
 Back-dated posts are fine: date a post by when its work shipped. The index
 sorts by `date`. Major updates are pinned above the rest, and

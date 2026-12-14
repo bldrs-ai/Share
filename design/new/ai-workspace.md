@@ -1826,6 +1826,8 @@ because it rides the quota and billing rails.
 1. **Budget numbers.** The anonymous, free and Pro budgets and windows in
    §6 are placeholders. They are also the anonymous IP-hash cap and the
    global breaker.
+   Decided 2026-12-14: the values are production environment variables,
+   set by the owner and kept out of the repo (interface-shell.md D22).
 2. **Pro beyond the budget.** Top-ups (buy credit packs), pay-as-you-go
    metered to Stripe, or a hard stop until the window rolls?
 3. **Anonymous exposure appetite.** §6 sizes the anonymous breaker *B* at
@@ -1833,6 +1835,9 @@ because it rides the quota and billing rails.
    mechanism for the free tier. Which multiple, and what hard ceiling as
    traffic grows? The values go in the private bizdev doc. Captcha on
    token mint from day one, or only when the breaker trips?
+   Decided 2026-12-14: the hosted assistant is offered to every visitor,
+   signed out included, within the anonymous limits those variables set
+   (interface-shell.md D22).
 4. **Naming.** The user-facing name for the assistant (roadmap §10 still
    says "unpicked"), and whether budgets show as dollars, credits or a
    percentage.
