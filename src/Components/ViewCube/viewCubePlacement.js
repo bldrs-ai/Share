@@ -7,6 +7,11 @@
  *   drawer (the new shell's real width, appsState.js#appsViewCubeInset) and
  *   the Apps rail, summed by ViewCube.jsx as before. A right-anchored cube
  *   sits that far in from its usual margin.
+ * - **The new shell's chat** (`leftInset`, Follow-up AI, #2597): pinned or
+ *   floating on the left, it is cleared by a left-anchored cube, which sits
+ *   its usual margin from the chat's right edge
+ *   (Containers/Shell/chatState.js#chatViewCubeInset). It is never in
+ *   `drawerInset`: a right-anchored cube doesn't move for it.
  * - **The open view menu** (`menuEdge`, the new shell only): the Cut or
  *   Display card on a desktop, the Cut or Display sheet on a phone, measured
  *   where it is drawn (Containers/Shell/viewMenuEdge.js), so a card moved
@@ -56,11 +61,14 @@ const BOTTOM_ANCHORED = new Set(['bottom-left', 'bottom-right'])
  *   open view menu's left and top edges, in px from the window's right and
  *   bottom; null with none open
  * @param {number} args.viewportHeight The window's height in px
- * @return {{right: number, top: number, bottom: number, isHidden: boolean}}
+ * @param {number} [args.leftInset] px the chat takes at the left edge (the
+ *   new shell only; 0 in the old shell)
+ * @return {{left: number, right: number, top: number, bottom: number, isHidden: boolean}}
  *   px offsets for the anchored sides, and whether to hide the widget
  */
-export function viewCubePlacement({position, isMobile, drawerInset, menuEdge, viewportHeight}) {
+export function viewCubePlacement({position, isMobile, drawerInset, menuEdge, viewportHeight, leftInset = 0}) {
   const placement = {
+    left: MARGIN_PX + (isMobile ? 0 : leftInset),
     right: MARGIN_PX + (isMobile ? 0 : drawerInset),
     top: VERTICAL_INSET_PX,
     bottom: VERTICAL_INSET_PX,

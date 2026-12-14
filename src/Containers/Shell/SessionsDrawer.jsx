@@ -685,12 +685,15 @@ function OpenSessionsDrawer() {
   // then, below a divider, Remove from <its project> (to Recents) while it
   // is in one, and New project, which moves it into the project it makes.
   // A row's Export GLB… and, for a local file, Save to GitHub… (Follow-up
-  // AJ, #2598), after New session: on the row marked as on screen only (isRowCurrent), since
-  // the Save dialog acts on the model on screen; another row's model would
-  // have to be opened first. The dialog is ShellMounts' and is mounted
-  // while Open is enabled.
+  // AJ, #2598), after New session: on the row marked as on screen only
+  // (isRowCurrent), since the Save dialog acts on the model on screen;
+  // another row's model would have to be opened first. Never while a
+  // session with no model is shown: its row is current, but the model
+  // still loaded behind it (EmptySession keeps it as the backdrop) is the
+  // session left, and the dialog would save or export that one. The dialog
+  // is ShellMounts' and is mounted while Open is enabled.
   const saveMenuItems = (row, onClose) => {
-    if (!isOpenEnabled || !isRowCurrent(row)) {
+    if (!isOpenEnabled || saved.isEmptyCurrent || !isRowCurrent(row)) {
       return []
     }
     const item = (key, tab, label, testId) => (

@@ -394,6 +394,9 @@ describe('SessionsDrawer: saved chats', () => {
     expect(await screen.findByRole('menuitem', {name: 'Move to project'})).toBeInTheDocument()
     expect(screen.getByRole('menuitem', {name: 'Delete'})).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', {name: 'Archive'})).toBeNull()
+    // No Export GLB… either (Follow-up AJ, #2598): the row is current, but
+    // the model still loaded behind it is the session left, not this one's.
+    expect(screen.queryByRole('menuitem', {name: 'Export GLB…'})).toBeNull()
     fireEvent.click(screen.getByRole('menuitem', {name: 'Move to project'}))
     fireEvent.click(within(await screen.findByRole('menu', {name: 'Move to project'}))
       .getByRole('menuitem', {name: 'Remove from Maple Street'}))

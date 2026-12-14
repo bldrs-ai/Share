@@ -278,6 +278,15 @@ export const SHELL_MOTION_MS = 280
 export const SHEET_DRAG_THRESHOLD = 24
 
 
+/**
+ * How far a phone sheet at half height has to be dragged down before it
+ * closes (Follow-up AH, #2596; Shell/panelClose.js#panelSheetDragOutcome).
+ * Longer than a change of height: a sheet closed by mistake loses its
+ * place (a scrolled list, an open issue).
+ */
+export const SHEET_DISMISS_THRESHOLD = 64
+
+
 /** The path dropdown's width on a desktop (§2.2; the mocks' 320px, as Properties) */
 export const PATH_DROPDOWN_WIDTH = 320
 

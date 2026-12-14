@@ -10,6 +10,7 @@ import {
 // Synthetic layout values, px.
 const VIEWPORT_HEIGHT = 900
 const APPS_INSET = 300
+const CHAT_INSET = 444
 const CARD_FROM_RIGHT = 280
 const WIDE_CARD_FROM_RIGHT = 700
 const HALF_SHEET = 390
@@ -36,7 +37,7 @@ function place(overrides) {
 describe('ViewCube/viewCubePlacement', () => {
   describe('desktop', () => {
     it('sits at the right edge with nothing there', () => {
-      expect(place({})).toEqual({right: MARGIN_PX, top: VERTICAL_INSET_PX, bottom: VERTICAL_INSET_PX, isHidden: false})
+      expect(place({})).toEqual({left: MARGIN_PX, right: MARGIN_PX, top: VERTICAL_INSET_PX, bottom: VERTICAL_INSET_PX, isHidden: false})
     })
 
     it('clears the Apps drawer by its inset', () => {
@@ -64,13 +65,22 @@ describe('ViewCube/viewCubePlacement', () => {
       expect(place({position: 'upper-right', menuEdge}).right).toBe(CARD_FROM_RIGHT + VIEW_CUBE_MENU_GAP)
       expect(place({position: 'bottom-left', menuEdge}).right).toBe(MARGIN_PX)
     })
+
+    // Follow-up AI (#2597): the new shell's chat, on the left.
+    it('moves its left side clear of the chat by the chat\'s inset, and its right side not at all', () => {
+      const placement = place({position: 'bottom-left', leftInset: CHAT_INSET})
+      expect(placement.left).toBe(MARGIN_PX + CHAT_INSET)
+      expect(placement.right).toBe(MARGIN_PX)
+      expect(place({leftInset: CHAT_INSET}).right).toBe(MARGIN_PX)
+    })
   })
 
   describe('phone', () => {
     const phone = {isMobile: true, viewportHeight: PHONE_HEIGHT}
 
-    it('ignores the drawers, which are sheets there', () => {
+    it('ignores the drawers and the chat, which are sheets there', () => {
       expect(place({...phone, drawerInset: APPS_INSET}).right).toBe(MARGIN_PX)
+      expect(place({...phone, position: 'bottom-left', leftInset: CHAT_INSET}).left).toBe(MARGIN_PX)
     })
 
     it('moves up above a half sheet, a gap clear of it', () => {
@@ -86,7 +96,7 @@ describe('ViewCube/viewCubePlacement', () => {
 
     it('keeps an upper cube where it is above a half sheet, and hides it under a full one', () => {
       expect(place({...phone, position: 'upper-right', menuEdge: {fromRight: 390, fromBottom: HALF_SHEET}}))
-        .toEqual({right: MARGIN_PX, top: VERTICAL_INSET_PX, bottom: VERTICAL_INSET_PX, isHidden: false})
+        .toEqual({left: MARGIN_PX, right: MARGIN_PX, top: VERTICAL_INSET_PX, bottom: VERTICAL_INSET_PX, isHidden: false})
       const tallSheet = PHONE_HEIGHT - VERTICAL_INSET_PX - WIDGET_SIZE_PX
       expect(place({...phone, position: 'upper-right', menuEdge: {fromRight: 390, fromBottom: tallSheet}}).isHidden)
         .toBe(true)
