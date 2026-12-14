@@ -34,9 +34,12 @@ import {PANEL_BUTTON_DESKTOP, PANEL_HEADER_HEIGHT_DESKTOP, TOUCH_TARGET} from '.
  * @property {string} title The header's title, and the Close/Pin labels' noun
  * @property {boolean} isPinned In the pinned column (ignored on a phone)
  * @property {boolean} isMinimized Collapsed to this header (pinned only)
+ * @property {Function} [onClose] The host's close (panelClose.js
+ *   #usePanelClose), shared with a sheet's swipe and Escape so all three
+ *   do the same; ShellSlice's `closePanel` alone when not given
  * @return {ReactElement}
  */
-export default function PanelHeader({id, title, isPinned, isMinimized}) {
+export default function PanelHeader({id, title, isPinned, isMinimized, onClose}) {
   const isMobile = useIsMobile()
   const theme = useTheme()
   const sheetHeight = useStore((state) => state.sheetHeight)
@@ -49,7 +52,7 @@ export default function PanelHeader({id, title, isPinned, isMinimized}) {
   const size = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   const iconSx = {fontSize: isMobile ? theme.typography.h5.fontSize : theme.typography.body1.fontSize}
   const close = (
-    <ShellIconButton label={`Close ${title}`} onClick={() => closePanel(id)} size={size}>
+    <ShellIconButton label={`Close ${title}`} onClick={onClose ?? (() => closePanel(id))} size={size}>
       <CloseIcon sx={iconSx}/>
     </ShellIconButton>
   )
