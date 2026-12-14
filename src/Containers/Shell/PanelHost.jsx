@@ -1,4 +1,4 @@
-import React, {ReactElement, useRef} from 'react'
+import React, {ReactElement, useRef, useState} from 'react'
 import {Box, Paper} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
@@ -12,6 +12,7 @@ import {
 } from '../../store/ShellSlice'
 import PanelHeader from './PanelHeader'
 import SplitHandle from './SplitHandle'
+import {usePanelClose, usePanelEscape} from './panelClose'
 import {PANELS, isLeftColumnPanel} from './panels'
 import {PANEL_FLOAT_MARGIN, columnHeightOf, floatReserve, lowerMinOf, rightSplitOf, splitTopOf} from './panelSplit'
 import {
@@ -168,6 +169,13 @@ export function HostedPanel({
   const theme = useTheme()
   const {title, render, isEnabled} = PANELS[id]
   const isOn = useStore(isEnabled)
+  const [paper, setPaper] = useState(null)
+  // The header's Close and, floating, Escape inside the panel are one close
+  // (panelClose.js; Follow-up AH, #2596). A pinned panel is a column beside
+  // the model and takes no Escape, as the pinned Apps column takes none;
+  // Minimize and Unpin are its ways out.
+  const close = usePanelClose(id, paper)
+  usePanelEscape(paper, isPinned ? null : close)
   if (!isOn) {
     return null
   }
@@ -182,9 +190,11 @@ export function HostedPanel({
   }
   return (
     <Paper
+      ref={setPaper}
       component='section'
       role='region'
       aria-label={title}
+      tabIndex={-1}
       elevation={isPinned ? 0 : 3}
       sx={{
         position: 'relative',
@@ -201,6 +211,9 @@ export function HostedPanel({
         flexDirection: 'column',
         overflow: 'hidden',
         backgroundColor: theme.palette.secondary.workspacePaper,
+        // Focusable only so Escape in a text field can leave it for the
+        // panel (panelClose.js#usePanelEscape); not a control, no ring.
+        outline: 'none',
         ...(isPinned ? {
           [isLeft ? 'borderRight' : 'borderLeft']: edge,
           borderBottom: edge,
@@ -214,7 +227,7 @@ export function HostedPanel({
       data-pinned={isPinned}
       data-minimized={isMinimized}
     >
-      <PanelHeader id={id} title={title} isPinned={isPinned} isMinimized={isMinimized}/>
+      <PanelHeader id={id} title={title} isPinned={isPinned} isMinimized={isMinimized} onClose={close}/>
       {/* Hidden, not unmounted, while minimized: the tenant keeps its state. */}
       <Box hidden={isMinimized} sx={{flex: '1 1 auto', minHeight: 0, overflow: 'auto', display: isMinimized ? 'none' : 'block'}}>
         {render(bodyProps)}
