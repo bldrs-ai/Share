@@ -304,6 +304,47 @@ describe('PanelHost (desktop)', () => {
     expect(queryByRole('region', {name: 'Notes'})).toBeNull()
   })
 
+  // Follow-up AH (#2596): the floating panel's step on the Escape ladder.
+  it('closes a floating panel on an Escape inside it, gives focus back to its opener, and stops the key', () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    act(() => opener.focus())
+    const {getByRole, queryByRole} = renderWithNotesOpen()
+    const panel = getByRole('region', {name: 'Notes'})
+    act(() => within(panel).getByRole('button', {name: 'Pin Notes'}).focus())
+    const onDocument = jest.fn()
+    document.addEventListener('keydown', onDocument)
+    fireEvent.keyDown(within(panel).getByRole('button', {name: 'Pin Notes'}), {key: 'Escape'})
+    document.removeEventListener('keydown', onDocument)
+    expect(useStore.getState().openPanels).toEqual([])
+    expect(queryByRole('region', {name: 'Notes'})).toBeNull()
+    expect(opener).toHaveFocus()
+    // Present mode's step is on `document`: it never hears this Escape.
+    expect(onDocument).not.toHaveBeenCalled()
+    opener.remove()
+  })
+
+  it('leaves a pinned panel open on Escape', () => {
+    const {getByRole} = renderWithNotesOpen()
+    act(() => useStore.getState().pinPanel(PANEL_NOTES))
+    const panel = getByRole('region', {name: 'Notes'})
+    fireEvent.keyDown(within(panel).getByRole('button', {name: 'Unpin Notes'}), {key: 'Escape'})
+    expect(useStore.getState().openPanels).toEqual([PANEL_NOTES])
+  })
+
+  it('gives focus back to the opener on the header\'s Close too', () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    act(() => opener.focus())
+    const {getByRole} = renderWithNotesOpen()
+    const close = within(getByRole('region', {name: 'Notes'})).getByRole('button', {name: 'Close Notes'})
+    act(() => close.focus())
+    fireEvent.click(close)
+    expect(useStore.getState().openPanels).toEqual([])
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
+
   it('takes the pointer on its panels only', () => {
     const {getByTestId, getByRole} = renderWithNotesOpen()
     expect(getComputedStyle(getByTestId('PanelHost')).pointerEvents).toBe('none')
@@ -360,6 +401,47 @@ describe('PanelSheet (phone)', () => {
   // The handle's drag reads clientY off pointer events, which jsdom's
   // events don't carry; PanelHost.spec.ts drags it in a real browser
   // (the phone test's handle step).
+
+  // Follow-up AH (#2596).
+  it('takes focus as it opens, and Escape inside closes it and gives focus back to its opener', () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    act(() => opener.focus())
+    const {getByTestId, queryByTestId} = render(<ShareMock><PanelSheet/></ShareMock>)
+    act(() => useStore.getState().openPanel(PANEL_NOTES, true))
+    const sheet = getByTestId('PanelSheet')
+    expect(sheet).toHaveFocus()
+    const onDocument = jest.fn()
+    document.addEventListener('keydown', onDocument)
+    fireEvent.keyDown(sheet, {key: 'Escape'})
+    document.removeEventListener('keydown', onDocument)
+    expect(useStore.getState().openPanels).toEqual([])
+    expect(queryByTestId('PanelSheet')).toBeNull()
+    expect(opener).toHaveFocus()
+    expect(onDocument).not.toHaveBeenCalled()
+    opener.remove()
+  })
+
+  it('leaves a text field on the first Escape and closes on the next', () => {
+    const {getByTestId, getByRole} = render(<ShareMock><PanelSheet/></ShareMock>)
+    act(() => useStore.getState().openPanel('draft', true))
+    const field = getByRole('textbox', {name: 'Draft text'})
+    act(() => field.focus())
+    fireEvent.keyDown(field, {key: 'Escape'})
+    expect(useStore.getState().openPanels).toEqual(['draft'])
+    expect(getByTestId('PanelSheet')).toHaveFocus()
+    fireEvent.keyDown(getByTestId('PanelSheet'), {key: 'Escape'})
+    expect(useStore.getState().openPanels).toEqual([])
+  })
+
+  it('leaves an Escape something inside already took', () => {
+    const {getByTestId} = render(<ShareMock><PanelSheet/></ShareMock>)
+    act(() => useStore.getState().openPanel(PANEL_NOTES, true))
+    const inner = getByTestId('MockNotesPanel')
+    inner.addEventListener('keydown', (event) => event.preventDefault())
+    fireEvent.keyDown(inner, {key: 'Escape'})
+    expect(useStore.getState().openPanels).toEqual([PANEL_NOTES])
+  })
 
   it('shows the newest enabled panel, skipping a newer disabled one', () => {
     const {getByTestId} = render(<ShareMock><PanelSheet/></ShareMock>)

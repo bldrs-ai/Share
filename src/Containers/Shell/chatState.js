@@ -1,6 +1,6 @@
 import {parseMentions} from '../../Components/Bot/chatMentions'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
-import {BLD_SUMMARY_MAX_CHARS} from './shellLayout'
+import {BAR_INSET, BLD_SUMMARY_MAX_CHARS} from './shellLayout'
 
 
 /**
@@ -282,4 +282,37 @@ export function chatFullSceneRight({shown, pinned, panelWidth, panelMargin, apps
     stack = panelWidth
   }
   return Math.max(appsWidth + stack, cardReserve)
+}
+
+
+/**
+ * How far in from the window's left edge a left-anchored ViewCube moves to
+ * clear the desktop chat (Components/ViewCube/ViewCube.jsx; Follow-up AI,
+ * #2597): the chat's right edge, so the cube's own margin is then measured
+ * from the chat as it is from the window's edge. The chat is in main, which
+ * starts right of an open Sessions drawer, so the drawer's width is part of
+ * that edge. Pinned, the chat is a column at main's left; floating, it is
+ * inset by BAR_INSET, and covers the full height between the bars, or its
+ * header there while minimized, either way over a bottom-left cube, so it
+ * is cleared as the floating Apps drawer is cleared on the right
+ * (appsState.js#appsViewCubeInset). In full scene the chat is the whole
+ * scene: there is no side to move to, and the cube stays where it is. A
+ * phone's chat is a sheet the cube already keeps clear of, or not, by the
+ * view menu's rule; nothing here.
+ *
+ * @param {object} args
+ * @param {boolean} args.isOpen The chat is shown (`isBotVisible`, under `assist`)
+ * @param {boolean} args.isMobile
+ * @param {boolean} args.isPinned
+ * @param {boolean} args.isFullScene
+ * @param {number} args.chatWidth ShellSlice#chatWidthOf
+ * @param {number} args.sessionsWidth The open Sessions drawer's width, 0 when closed
+ * @return {number} px from the window's left edge to the chat's right edge;
+ *   0 with no chat to clear
+ */
+export function chatViewCubeInset({isOpen, isMobile, isPinned, isFullScene, chatWidth, sessionsWidth}) {
+  if (!isOpen || isMobile || isFullScene) {
+    return 0
+  }
+  return sessionsWidth + (isPinned ? 0 : BAR_INSET) + chatWidth
 }

@@ -34,13 +34,15 @@ import {
 import useExistInFeature from '../../hooks/useExistInFeature'
 import {noteUserCameraMove} from '../Camera/liveCameraLink'
 import {useIsMobile} from '../Hooks'
+import {chatWidthOf} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import useAppsRail from '../Apps/useAppsRail'
 import {ROW_PITCH} from '../../Containers/layoutConstants'
 import {appsMode, appsViewCubeInset} from '../../Containers/Shell/appsState'
-import {SHELL_MOTION_MS, appsDrawerWidthOf} from '../../Containers/Shell/shellLayout'
+import {chatViewCubeInset} from '../../Containers/Shell/chatState'
+import {SHELL_MOTION_MS, appsDrawerWidthOf, sessionsDrawerWidthOf} from '../../Containers/Shell/shellLayout'
 import useShell2 from '../../Containers/Shell/useShell2'
-import {MARGIN_PX, WIDGET_SIZE_PX, viewCubePlacement} from './viewCubePlacement'
+import {WIDGET_SIZE_PX, viewCubePlacement} from './viewCubePlacement'
 import debug from '../../utils/debug'
 import {noteUserCamera} from '../../viewer/three/renderDemand'
 
@@ -91,6 +93,16 @@ export default function ViewCube() {
   const theme = useTheme()
   // On mobile the drawers are bottom sheets, so they don't push the widget aside.
   const isMobile = useIsMobile()
+  // The new shell's chat, on the left (Follow-up AI, #2597): how far in a
+  // left-anchored cube moves to clear it; always 0 in the old shell.
+  const chatLeftInset = useStore((state) => (isShell2 ? chatViewCubeInset({
+    isOpen: isBotEnabled && state.isBotVisible,
+    isMobile,
+    isPinned: state.isChatPinned,
+    isFullScene: state.isChatFullScene,
+    chatWidth: chatWidthOf(state),
+    sessionsWidth: state.isSessionsDrawerOpen ? sessionsDrawerWidthOf(state) : 0,
+  }) : 0))
 
   // Which corner the widget sits in, chosen via right-click; persisted locally.
   const [position, setPosition] = useState(readStoredPosition)
@@ -411,7 +423,10 @@ export default function ViewCube() {
   // drawers are bottom sheets, so only the base margin applies.
   // The right drawer is shared by Notes, Properties and Bot; this is the same
   // visibility predicate as NotesAndPropertiesDrawer's isDrawerVisible.
-  const isRightDrawerVisible = isNotesVisible || isPropertiesVisible || (isBotEnabled && isBotVisible)
+  // Under the new shell the chat is on the left (interface-shell.md §2.6),
+  // so it is not a right-hand drawer there: a left-anchored cube clears it
+  // instead (`chatLeftInset`; Follow-up AI, #2597).
+  const isRightDrawerVisible = isNotesVisible || isPropertiesVisible || (isBotEnabled && isBotVisible && !isShell2)
   const drawerInset =
     (isRightDrawerVisible ? rightDrawerWidth : 0) +
     (isShell2 ? shell2AppsInset : (isAppsVisible ? appsDrawerWidth : 0)) +
@@ -426,12 +441,13 @@ export default function ViewCube() {
     drawerInset,
     menuEdge: viewMenuEdge,
     viewportHeight: window.innerHeight,
+    leftInset: chatLeftInset,
   })
   // The new shell moves it as its card and drawers move (interface-shell.md
   // §3.2: SHELL_MOTION_MS on the theme's easeInOut, none under reduced
   // motion); the old shell keeps its own slide.
   const motionSx = isShell2 ? {
-    'transition': theme.transitions.create(['right', 'bottom'], {
+    'transition': theme.transitions.create(['left', 'right', 'bottom'], {
       duration: SHELL_MOTION_MS,
       easing: theme.transitions.easing.easeInOut,
     }),
@@ -806,14 +822,14 @@ const POSITION_OPTIONS = [
  * view-menu sheet; the centered position is centered horizontally.
  *
  * @param {string} position One of the POSITION_OPTIONS keys
- * @param {{right: number, top: number, bottom: number}} placement Offsets in
+ * @param {{left: number, right: number, top: number, bottom: number}} placement Offsets in
  *   px (viewCubePlacement.js)
  * @return {object} sx position fragment
  */
 function anchorSx(position, placement) {
   const top = `${placement.top}px`
   const bottom = `${placement.bottom}px`
-  const left = `${MARGIN_PX}px`
+  const left = `${placement.left}px`
   const right = `${placement.right}px`
   switch (position) {
     case 'upper-left': return {top, left}

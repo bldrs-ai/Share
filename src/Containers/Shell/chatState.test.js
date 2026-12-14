@@ -8,12 +8,14 @@ import {
   chatEscapeStep,
   chatFrameView,
   chatFullSceneRight,
+  chatViewCubeInset,
   linksAsText,
   modelChoiceLabel,
   replySummary,
   sessionSummary,
   storedSessionLabel,
 } from './chatState'
+import {BAR_INSET} from './shellLayout'
 
 
 describe('chatState', () => {
@@ -230,6 +232,28 @@ describe('chatState', () => {
       expect(chatFullSceneRight({...base, shown: ['notes'], appsWidth: apps})).toBe(apps + floatingStack)
       expect(chatFullSceneRight({...base, shown: ['notes'], cardReserve: floatingStack + 1})).toBe(floatingStack + 1)
       expect(chatFullSceneRight({...base, shown: ['notes'], cardReserve: floatingStack - 1})).toBe(floatingStack)
+    })
+  })
+
+  // Follow-up AI (#2597).
+  describe('chatViewCubeInset', () => {
+    const CHAT = 440
+    const SESSIONS = 264
+    const base = {isOpen: true, isMobile: false, isPinned: true, isFullScene: false, chatWidth: CHAT, sessionsWidth: 0}
+
+    it('is the pinned chat\'s right edge, past an open Sessions drawer', () => {
+      expect(chatViewCubeInset(base)).toBe(CHAT)
+      expect(chatViewCubeInset({...base, sessionsWidth: SESSIONS})).toBe(SESSIONS + CHAT)
+    })
+
+    it('adds the floating chat\'s inset from main\'s edge', () => {
+      expect(chatViewCubeInset({...base, isPinned: false})).toBe(BAR_INSET + CHAT)
+    })
+
+    it('is 0 with the chat closed, in full scene, or on a phone', () => {
+      expect(chatViewCubeInset({...base, isOpen: false})).toBe(0)
+      expect(chatViewCubeInset({...base, isFullScene: true})).toBe(0)
+      expect(chatViewCubeInset({...base, isMobile: true})).toBe(0)
     })
   })
 })
