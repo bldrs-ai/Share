@@ -119,23 +119,39 @@ describe('viewer/three/IfcIsolator', () => {
   })
 
   describe('canBePickedInScene', () => {
+    /**
+     * Put element rules on an isolator with no model (#2546): the rule set
+     * is the truth, and `hiddenIds` its derived answer.
+     *
+     * @param {object} iso
+     * @param {object} rules
+     * @param {Array<number>} [rules.hide]
+     * @param {Array<number>|null} [rules.isolate]
+     */
+    function withRules(iso, {hide = [], isolate = null}) {
+      iso._elementRules = {rules: new Map(hide.map((id) => [id, 'hide'])), isolation: isolate ? new Set(isolate) : null}
+      if (isolate) {
+        iso.tempIsolationModeOn = true
+        iso.isolatedIds = isolate
+      }
+      iso._refreshVisibility()
+    }
+
     it('returns true for an element that is not hidden', () => {
       const iso = makeIsolator()
-      iso.hiddenIds = [10, 20]
+      withRules(iso, {hide: [10, 20]})
       expect(iso.canBePickedInScene(30)).toBe(true)
     })
 
     it('returns false for a hidden element', () => {
       const iso = makeIsolator()
-      iso.hiddenIds = [10, 20]
+      withRules(iso, {hide: [10, 20]})
       expect(iso.canBePickedInScene(10)).toBe(false)
     })
 
     it('in temp isolation mode, requires the element to be both non-hidden AND isolated', () => {
       const iso = makeIsolator()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = []
-      iso.isolatedIds = [42]
+      withRules(iso, {isolate: [42]})
 
       expect(iso.canBePickedInScene(42)).toBe(true) // isolated, not hidden
       expect(iso.canBePickedInScene(99)).toBe(false) // not isolated
@@ -143,11 +159,19 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('in temp isolation mode, hidden elements are still rejected even if isolated', () => {
       const iso = makeIsolator()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = [42]
-      iso.isolatedIds = [42]
+      withRules(iso, {hide: [42], isolate: [42]})
 
       expect(iso.canBePickedInScene(42)).toBe(false)
+    })
+
+    // #2546: the isolated element's subtree follows its show rule, and a
+    // part hidden inside it is not.
+    it('in temp isolation mode, a part of the isolated element is pickable unless hidden', () => {
+      const iso = makeIsolator()
+      iso.spatialStructure = {42: [43, 44]}
+      withRules(iso, {hide: [44], isolate: [42]})
+      expect(iso.canBePickedInScene(43)).toBe(true)
+      expect(iso.canBePickedInScene(44)).toBe(false)
     })
   })
 
@@ -868,9 +892,8 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('reset-isolation with hidden ids routes back to the hide-subset state', () => {
       const {scene, pickable, iso, model} = setupIsolatorWithModel()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = [100]
-      iso.initTemporaryIsolationSubset([200])
+      iso.hideElementsById([100])
+      iso.isolateElementsById([200])
       // Now reset — should rebuild the hide subset (show 200 + 300,
       // hide 100), not just put the model back.
       iso.resetTempIsolation()
@@ -926,7 +949,7 @@ describe('viewer/three/IfcIsolator', () => {
       // full unhide cascade (which would need a more elaborate store
       // setup to walk through cleanly).
       const unHideSpy = jest.spyOn(iso, 'unHideElementsById').mockImplementation(() => {})
-      iso.hiddenIds = [100] // already hidden
+      iso.hideElementsById([100]) // already hidden
       iso.hideSelectedElements()
       expect(unHideSpy).toHaveBeenCalledWith([100])
       unHideSpy.mockRestore()
@@ -942,13 +965,15 @@ describe('viewer/three/IfcIsolator', () => {
       // still preserved so the next H press can rebuild it.
       const {iso} = setupIsolatorWithModel()
       iso.viewer.getSelectedIds = () => [100]
-      iso.hiddenIds = []
+      // Earlier tests' store writes (a hide by id prunes the selection) are
+      // not this one's.
+      const useStore = require('../../store/useStore').default
+      useStore.setState.mockClear()
       iso.hideSelectedElements()
       expect(iso.viewer.highlighter.setHighlighted).toHaveBeenCalledWith(null)
       expect(iso.viewer._clearConwaySelectionSubsets).toHaveBeenCalled()
       // And no store-side selection clear happened (toggle relies on
       // the selection persisting).
-      const useStore = require('../../store/useStore').default
       const setStateCalls = useStore.setState.mock.calls.map((c) => c[0])
       const selectionWrite = setStateCalls.find(
         (call) => call && 'selectedElements' in call)
@@ -1645,10 +1670,12 @@ describe('viewer/three/IfcIsolator', () => {
         // A hidden child occurrence (instance 6) and a hidden product (200)
         // stay hidden while isolating, as on the batched path.
         iso.hideOccurrence(12, [6], {occurrencePath: [10, 11, 12]})
-        iso.hiddenIds = [200]
+        iso.hideElementsById([200])
         iso.isolateOccurrences([{nodeId: 11, occurrencePath: [10, 11], solidExpressId: null}])
+        // The rules' answer (#2546): the isolated occurrence's instances less
+        // the hidden child's, so nothing is left to exclude.
         expect(root.createSubset).toHaveBeenLastCalledWith(expect.objectContaining({
-          ids: [100], includeInstances: new Set([5, 6]), excludeInstances: new Set([6]),
+          ids: [100], includeInstances: new Set([5]), excludeInstances: new Set(),
         }))
         expect(iso.tempIsolationModeOn).toBe(true)
       })
@@ -1748,8 +1775,7 @@ describe('viewer/three/IfcIsolator', () => {
     it('composes isolation with a product-type hide (both filters must pass)', () => {
       const {iso, mesh} = setupBatchedIsolator()
       // Hide 300 first, the way hideElementsById would.
-      iso.hiddenIds = [300]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 300))
+      iso.hideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       // Isolate 100 + 300: 300 is isolated but still hidden, so it stays masked.
@@ -1775,8 +1801,7 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('unHideAllElements clears a product hide in place', () => {
       const {scene, pickable, iso, mesh} = setupBatchedIsolator()
-      iso.hiddenIds = [200]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 200))
+      iso.hideElementsById([200])
       expect(visibility(mesh)).toEqual([true, true, false, true])
 
       iso.unHideAllElements()
@@ -2068,8 +2093,7 @@ describe('viewer/three/IfcIsolator', () => {
       // and the restore at rest shows only what motion took away.
       const {iso, mesh} = setupBatchedIsolator()
       const residency = new ResidencyController(mesh)
-      iso.hiddenIds = [300]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 300))
+      iso.hideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       residency.beginMotion()
@@ -2081,8 +2105,7 @@ describe('viewer/three/IfcIsolator', () => {
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       // And the hide still lifts to the full set, residency's intent intact.
-      iso.hiddenIds = []
-      iso.initHideOperationsSubset(iso.visualElementsIds)
+      iso.unHideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, true])
     })
 

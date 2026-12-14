@@ -6,7 +6,8 @@
 jest.mock('three', () => jest.requireActual('three'))
 jest.mock('./IfcIsolator', () => jest.requireActual('./IfcIsolator'))
 import '../../../__mocks__/shareViewerTestHarness'
-import {loadFixture, makeReusedStepModel, makeStepModel} from '../../tools/tools.fixture'
+import {applyVisibilityHash, writeVisibilityHash} from '../../Components/Residency/visibilityHash'
+import {loadFixture, makeModel, makeReusedStepModel, makeStepModel, visibleProducts} from '../../tools/tools.fixture'
 import {ShareViewer} from '../ShareViewer'
 import {captureVisibility, restoreVisibility} from './visibilityState'
 
@@ -131,5 +132,97 @@ describe('viewer/three/visibilityState on a model loaded again', () => {
     const byNode = Object.fromEntries(captureVisibility(isolator).hiddenOccurrences.map((entry) => [entry.nodeId, entry]))
     expect(byNode[11].instanceIds).toBeUndefined()
     expect(byNode[20].instanceIds).toEqual([plate])
+  })
+})
+
+
+/**
+ * Hides inside an isolation (#2546) reach the screen the same way by every
+ * path (model-display-controls.md §6.5): a cold link (`#d:` written by the
+ * sender, read on a fresh load) and a return (the kept view state put back on
+ * a fresh load) show the same set as the sender, and ending the isolation on
+ * each keeps the hide.
+ */
+describe('viewer/three/visibilityState: a hide inside an isolation, by link and by return', () => {
+  /**
+   * @param {object} sender fixture with its state built
+   * @param {Function} build the fixture builder
+   * @param {Function} shown what a fixture draws
+   * @return {Promise<object>} `{linked, returned}` fixtures
+   */
+  async function bothWays(sender, build, shown) {
+    const location = {hash: '', pathname: '/', search: ''}
+    writeVisibilityHash(location, sender.viewer)
+    const linked = await load(build)
+    expect(applyVisibilityHash(location, linked.viewer, linked.tree)).toEqual([])
+    const returned = await load(build)
+    restoreVisibility(returned.viewer.isolator, captureVisibility(sender.viewer.isolator))
+    expect(shown(linked)).toEqual(shown(sender))
+    expect(shown(returned)).toEqual(shown(sender))
+    return {linked, returned, location}
+  }
+
+
+  it('IFC: isolate a storey, hide a wall in it; both ways show it, and end isolation keeps the hide', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([10])
+    isolator.hideElementsById([100])
+    expect(visibleProducts(sender.batch)).toEqual([101, 102, 103])
+    const {linked, returned, location} = await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+    expect(location.hash).toBe('#d:hide=e100,iso=e10')
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.resetTempIsolation()
+      expect(visibleProducts(fixture.batch)).toEqual([101, 102, 103, 200, 201, 202])
+    }
+    // Show all takes every rule, the isolation's too.
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.isolateElementsById([10])
+      fixture.viewer.isolator.unHideAllElements()
+      expect(fixture.viewer.isolator.tempIsolationModeOn).toBe(false)
+      expect(visibleProducts(fixture.batch)).toEqual([100, 101, 102, 103, 200, 201, 202])
+    }
+  })
+
+
+  it('IFC: an element shown under a hidden storey, inside an isolation, three deep', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([3])
+    isolator.hideElementsById([10])
+    isolator.unHideElementsById([101])
+    expect(visibleProducts(sender.batch)).toEqual([101, 200, 201, 202])
+    await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+  })
+
+
+  it('STEP: isolate an assembly, hide one bolt in it; both ways show it, and end isolation keeps the hide', async () => {
+    const sender = await load(() => makeStepModel())
+    const {isolator} = sender.viewer
+    isolator.isolateOccurrences([{nodeId: 10, occurrencePath: [10], solidExpressId: null}])
+    expect(drawn(sender)).toEqual(['100@10/11', '100@10/12'])
+    isolator.hideOccurrences([{nodeId: 11, occurrencePath: [10, 11], solidExpressId: null,
+      instanceIds: sender.viewer.getInstanceIdsForOccurrencePath(0, [10, 11])}])
+    expect(drawn(sender)).toEqual(['100@10/12'])
+    const {linked, returned, location} = await bothWays(sender, () => makeStepModel({order: [3, 2, 1, 0]}), drawn)
+    expect(location.hash).toBe('#d:hide=o10.11,iso=o10')
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.resetTempIsolation()
+      expect(drawn(fixture)).toEqual(['100@10/12', '200@20', '500@'])
+    }
+  })
+
+
+  it('STEP: everything inside the isolation hidden still comes back as the sender\'s isolation', async () => {
+    const sender = await load(() => makeStepModel())
+    const {isolator} = sender.viewer
+    isolator.isolateOccurrences([{nodeId: 20, occurrencePath: [20], solidExpressId: null}])
+    isolator.hideOccurrences([{nodeId: 20, occurrencePath: [20], solidExpressId: null,
+      instanceIds: sender.viewer.getInstanceIdsForOccurrencePath(0, [20])}])
+    expect(drawn(sender)).toEqual([])
+    const {linked, returned} = await bothWays(sender, () => makeStepModel(), drawn)
+    for (const fixture of [linked, returned]) {
+      expect(fixture.viewer.isolator.tempIsolationModeOn).toBe(true)
+    }
   })
 })

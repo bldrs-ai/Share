@@ -358,17 +358,19 @@ first time STEP occurrence paths needed encoding. Implemented in
   the NavTree labels below the model root, each `encodeURIComponent`-escaped
   (and `~`), with `~k` numbering same-named siblings (`Mesh`, `Mesh~2`) and
   unnamed ones (`~1`). Lists join with `+`.
-- **Hidden is a diff against the loader's defaults, cascading down the tree.**
-  A node is predicted to follow its parent when the parent was moved off its
-  default, and its own default otherwise; `hide` / `show` refs are emitted only
-  where the actual state departs from that. The eye hiding a tooth is one ref
-  (its crown follows), "Show all" on an ADF is one `show` per overlay the
-  loader hid, the default state writes nothing, and decode runs the same walk,
-  so the round trip is exact for any hidden set (a child re-shown under a
-  hidden parent included). The defaults are `IfcIsolator.defaultHiddenIds`,
-  captured in `setModel`; empty for IFC and STEP.
-- **STEP occurrence hides and isolation are listed as they are**, not
-  diffed: they are instance masks keyed by NavTree node, not a tree state. `IfcIsolator` keeps
+- **`hide` and `show` are the user's rules, cascading down the tree.** Since
+  #2546 (§6.3d) the isolator keeps hide and show rules on tree nodes, and the
+  link writes them as they are: `hide=` the hide rules, `show=` the show
+  rules, beside `iso=`. A node follows its nearest ruled ancestor, so the eye
+  hiding a tooth is one ref (its crown follows), "Show all" on an ADF is one
+  `show` per overlay the loader hid, and the default state writes nothing.
+  This reads the same as the hidden-set diff it replaced (`diffHidden`, which
+  wrote a ref only where a node departed from what its parent predicted), so
+  every older link opens as before. The loader's defaults
+  (`IfcIsolator#loadHiddenRoots`, ADF's overlays) are hide rules the model
+  starts with; empty for IFC and STEP.
+- **STEP occurrence hides, shows and isolation are listed as they are**:
+  they are rules on NavTree nodes keyed by occurrence path, not by id. `IfcIsolator` keeps
   the path each was resolved from (`hiddenOccurrencePaths`), since instance
   ids are per load.
 - **Writing and reading.** The terms are written by the display term of the
@@ -508,6 +510,67 @@ they changed it, whether signed in, signed out or in a workspace. Because
 it applies to every model, the menu is now offered for every model a viewer
 shows. How each method draws: DESIGN.md §"Render loop & perf monitor",
 "Antialiasing".
+
+### 6.3d Hide inside an isolation — the nearest rule wins (#2546)
+
+Before #2546 hide and isolate didn't compose: the tree's eyes were off while
+an element was isolated (#2545), Hide and Show all were not offered, and the
+isolator ignored both. The owner's rule (2026-12-14) makes them one model:
+**rules sit on tree nodes, `hide` or `show`, and an element is drawn as the
+nearest ruled node at or above it says; with none, it is drawn.** An
+isolation is two rules like any other, `root: hide` and `X: show`.
+`src/model/visibilityRules.js` is the rule as pure functions, used by every
+backend (batched mask, subsets, scene graph, STEP occurrences).
+
+| Action | Rules after it |
+|---|---|
+| Hide Y (eye, H, the Hide button, the selection chip) | adds `Y: hide` (replacing a `Y: show`) |
+| Show Y (eye, H on a hidden selection) | removes `Y: hide`; adds `Y: show` if Y is still hidden by a rule above it (a hidden ancestor, or the isolation's root) |
+| Isolate X | adds `root: hide` and `X: show` |
+| End isolation | removes only those two |
+| Show all | removes every rule, the isolation's with them |
+
+On one node the user's own rule beats the isolation's, so hiding the isolated
+element itself hides it.
+
+Consequences, as built:
+
+- **A hide inside an isolation survives its end**, and one made before it
+  still counts inside it: a hidden window under an isolated storey stays
+  hidden.
+- **The eyes stay live during an isolation** (`HideToggleButton`), in the old
+  NavTree and the `shell2` path dropdown tree. A row's eye shows whether the
+  row is drawn now (`IfcIsolator#isRowHidden`), the isolation included; the
+  isolated row keeps its glasses. A row outside the isolation reads hidden,
+  and its eye shows it: Show adds a show rule under the isolation's root, so
+  it is drawn alongside the isolated element.
+- **Hide and Show all are offered during an isolation** in both shells: the
+  old shell's Hide and Show all buttons (`ElementsControl`), the H key, the
+  Vision menu and the selection chip (`shell2`), and the Hide tool chip.
+  Show all ends the isolation too.
+- **Isolating is refused only when it would draw nothing new**: every target
+  hidden by a rule of its own (an element hidden only by an ancestor is
+  drawn, since its own `show` is nearer). A link or a kept view state puts
+  back such an isolation as the sender had it.
+- **The store keeps its meaning.** `hiddenElements` holds what the user's
+  rules hide, the isolation left out, so Show all's offer and the tool chip
+  read as before; the eyes ask the isolator.
+- **The link carries the rules** (`hide=`, `show=`, `iso=` in one `#d:`
+  term, §6.3), for IFC ids, STEP occurrence paths and scene-graph name
+  paths, and a cold link, a load and a return put them back through one
+  entry point (`IfcIsolator#applyVisibilityRules`, §6.5). A `show` on a STEP
+  occurrence (`show=o10.11`) is new with #2546; links written before it
+  never had one, and read as before. Seam test:
+  `viewer/three/visibilityState.test.js` ("a hide inside an isolation, by
+  link and by return").
+- **A walk's door** (street-view-walk.md) opened before an isolation and
+  closed during it loses only the walk's own hide (`removeHideRules`), never
+  gains a show rule.
+
+Not changed: the assistant's `view.hide` tool still refuses during an
+isolation (`tools/viewTools.js`), and a re-init of the model
+(`modelPlacement.js#reapplyHiddenElements`) puts back the hidden set as
+hide rules on the top-most hidden elements, not the rules themselves.
 
 ### 6.4 The live view link — one rule for camera, cut planes and display
 

@@ -64,12 +64,14 @@ export function visibilityRefs(viewer) {
   }
   const names = isolator._isSceneGraphModel() ? sceneGraphNamePaths(model) : null
   const refOf = (id) => names?.refOf(id) ?? elementRef(id)
-  const {hide, show} = diffHidden({
-    childrenOf: isolator.spatialStructure,
-    hiddenIds: isolator.hiddenIds,
-    defaultHiddenIds: isolator.defaultHiddenIds,
-    elementIds: isolator.visualElementsIds,
-  })
+  const {hide, show} = typeof isolator.elementRuleEntries === 'function' ?
+    ruleRefs(isolator) :
+    diffHidden({
+      childrenOf: isolator.spatialStructure,
+      hiddenIds: isolator.hiddenIds,
+      defaultHiddenIds: isolator.defaultHiddenIds,
+      elementIds: isolator.visualElementsIds,
+    })
   refs.hide = hide.map(refOf)
   refs.show = show.map(refOf)
   // The root is the selection permalink's first id; this token has no root.
@@ -86,6 +88,12 @@ export function visibilityRefs(viewer) {
       refs.hide.push(occurrenceRefOf(occurrence))
     }
   }
+  // An occurrence shown under a hidden one, or outside the isolation (#2546).
+  for (const occurrence of isolator.shownOccurrencePaths?.values() ?? []) {
+    if (occurrence.occurrencePath) {
+      refs.show.push(occurrenceRefOf(occurrence))
+    }
+  }
   if (isolator.tempIsolationModeOn) {
     // STEP occurrences isolate by path, like their hides.
     refs.iso = isolator.isolatedOccurrences ?
@@ -93,6 +101,40 @@ export function visibilityRefs(viewer) {
       isolator.isolatedIds.map(refOf)
   }
   return refs
+}
+
+
+/**
+ * The element rules as `hide` / `show` ids (#2546): each rule as it is, so
+ * the recipient's rules are the sender's, and a hide made inside an
+ * isolation still holds there once it ends. Against the loader's defaults,
+ * which the reader starts from: a default hide is written only once it is
+ * gone, as a `show`.
+ *
+ * Old readers read these right too: their cascade (visibilityRefs.js) is
+ * the nearest rule, so a rule set read as a hidden-set diff draws the same.
+ *
+ * @param {object} isolator IfcIsolator
+ * @return {{hide: Array<number>, show: Array<number>}}
+ */
+function ruleRefs(isolator) {
+  const seeded = new Set(isolator.loadHiddenRoots?.() ?? [])
+  const rules = new Map(isolator.elementRuleEntries())
+  const hide = []
+  const show = []
+  for (const [id, rule] of rules) {
+    if (rule === 'show') {
+      show.push(id)
+    } else if (!seeded.has(id)) {
+      hide.push(id)
+    }
+  }
+  for (const id of seeded) {
+    if (!rules.has(id)) {
+      show.push(id)
+    }
+  }
+  return {hide, show}
 }
 
 
@@ -163,7 +205,8 @@ export function visibilityRefsAreExact(viewer) {
   if (!isolator) {
     return true
   }
-  const hiddenExact = [...(isolator.hiddenOccurrencePaths?.values() ?? [])].every(({inexact}) => inexact !== true)
+  const hiddenExact = [...(isolator.hiddenOccurrencePaths?.values() ?? []),
+    ...(isolator.shownOccurrencePaths?.values() ?? [])].every(({inexact}) => inexact !== true)
   const isolatedExact = !isolator.tempIsolationModeOn ||
     (isolator.isolatedOccurrences ?? []).every(({inexact}) => inexact !== true)
   return hiddenExact && isolatedExact
@@ -261,7 +304,28 @@ export function applyVisibilityHash(location, viewer, rootElement) {
       hideIds.push(id)
     }
   }
-  const showIds = refs.show.map(resolveId).filter((id) => id !== null)
+  const showIds = []
+  const shownOccurrences = []
+  for (const text of refs.show) {
+    const product = productOf(text)
+    if (product) {
+      shownOccurrences.push(product)
+      continue
+    }
+    if (text.startsWith('o')) {
+      const occurrence = resolveOccurrence(viewer, rootElement, parseRef(text))
+      if (occurrence) {
+        shownOccurrences.push(occurrence)
+      } else {
+        unresolved.push(text)
+      }
+      continue
+    }
+    const id = resolveId(text)
+    if (id !== null) {
+      showIds.push(id)
+    }
+  }
   const isoOccurrences = []
   const isoIds = []
   for (const text of refs.iso) {
@@ -284,28 +348,47 @@ export function applyVisibilityHash(location, viewer, rootElement) {
       isoIds.push(id)
     }
   }
-  const hidden = applyHiddenDiff({
-    childrenOf: isolator.spatialStructure,
-    hide: hideIds,
-    show: showIds,
-    defaultHiddenIds: isolator.defaultHiddenIds,
-    elementIds: isolator.visualElementsIds,
-  })
-
-  // Start from nothing hidden or isolated, then build the link's state.
-  isolator.resetTempIsolation()
-  isolator.unHideAllElements()
-  if (hidden.length > 0) {
-    isolator.hideElementsById(hidden)
-  }
-  // Together, so the view is rebuilt once rather than per ref.
-  if (occurrences.length > 0) {
-    isolator.hideOccurrences(occurrences)
-  }
+  let isolation = null
   if (isoOccurrences.length > 0) {
-    isolator.isolateOccurrences(isoOccurrences)
+    isolation = {occurrences: isoOccurrences}
   } else if (isoIds.length > 0) {
-    isolator.isolateElementsById(isoIds)
+    isolation = {ids: isoIds}
+  }
+
+  if (typeof isolator.applyVisibilityRules === 'function') {
+    // The link's terms are the rules themselves (#2546), over the loader's
+    // defaults (scene-graph overlays), set at once: the one way a link and a
+    // kept view state are put back.
+    isolator.applyVisibilityRules({
+      hide: [...(isolator.loadHiddenRoots?.() ?? []), ...hideIds],
+      show: showIds,
+      hiddenOccurrences: occurrences,
+      shownOccurrences,
+      isolation,
+    })
+  } else {
+    const hidden = applyHiddenDiff({
+      childrenOf: isolator.spatialStructure,
+      hide: hideIds,
+      show: showIds,
+      defaultHiddenIds: isolator.defaultHiddenIds,
+      elementIds: isolator.visualElementsIds,
+    })
+    // Start from nothing hidden or isolated, then build the link's state.
+    isolator.resetTempIsolation()
+    isolator.unHideAllElements()
+    if (hidden.length > 0) {
+      isolator.hideElementsById(hidden)
+    }
+    // Together, so the view is rebuilt once rather than per ref.
+    if (occurrences.length > 0) {
+      isolator.hideOccurrences(occurrences)
+    }
+    if (isolation?.occurrences) {
+      isolator.isolateOccurrences(isolation.occurrences)
+    } else if (isolation?.ids) {
+      isolator.isolateElementsById(isolation.ids)
+    }
   }
   if (unresolved.length > 0) {
     console.warn('visibilityHash: refs not found in this model:', unresolved.join(' '))
