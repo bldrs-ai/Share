@@ -14,6 +14,7 @@ import {
 } from './batchedEdit'
 import {forEachActiveInstance} from './batchedInstanceTables'
 import {modelBatchesOf} from './batchedModel'
+import {occurrencePathKey} from '../utils/occurrencePaths'
 import {extrusionError, extrusionGeometry} from './extrusionGeometry'
 import {DEFAULT_COLOR} from './flatMeshToBatchedModel'
 
@@ -47,10 +48,15 @@ import {DEFAULT_COLOR} from './flatMeshToBatchedModel'
  *
  * **Which formats.** The element is keyed by parent id, which names one
  * element in an IFC model. A STEP model's rows share a parent across the
- * occurrences of a part, so its element is the occurrence path instead
- * (`o` refs, model-edit.md §5.2): the follow-up to this story, named in
- * §6c. Until then the session's resolver answers unknown for `o` refs and
- * no op reaches this backend for a STEP model.
+ * occurrences of a part (every nut of an assembly is one product), so a
+ * STEP element is an **occurrence** instead: the rows whose
+ * `instanceOccurrencePaths` entry starts with one NAUO path, optionally
+ * narrowed to one body's geometry id (`occurrenceElement` below;
+ * model-edit.md §5.2). Each occurrence the session names gets an element
+ * id minted for this load, as a created element does, so every method
+ * below takes either kind and the op log never sees the difference.
+ * Rows a duplicate makes are not occurrences: they carry no path and a
+ * parent of their own, as in IFC.
  *
  * **Frame.** Every matrix is in the batch's own frame, the one its instance
  * matrices are in. model-edit.md §6c records that as an open decision for
@@ -211,13 +217,17 @@ function conformToBatch(geometry, mesh) {
  *   ids minted for created elements start above it and above every row's
  *   parent, so one can never be mistaken for a source element in the tree,
  *   the selection or a permalink made this load.
+ * @param {function(number): ?object} [options.describeElement] the
+ *   `{Name, Type}` a copy of a source element starts with, from what the
+ *   session knows of it (its tree node); without one a copy is named as a
+ *   created element is
  * @return {object} an `EditBackend` (session/edit/editApply.js), plus what
  *   the session's resolver and the UI read: `elementStatus`,
  *   `createdElementId`, `createdElement(s)`, `instanceCount`,
  *   `onElementChange` and `dispose`
  * @throws {TypeError} when `model` holds no decorated batch
  */
-export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
+export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeElement = null} = {}) {
   const {meshes} = modelBatchesOf(model)
   if (meshes.length === 0 || meshes.some((mesh) => !mesh.instanceParents)) {
     throw new TypeError('makeBatchedEditBackend: not a decorated batched model')
@@ -255,25 +265,139 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
   const createdShapes = new Map()
   const listeners = new Set()
 
+  // STEP occurrences (see "Which formats" above). Path key → the live rows
+  // at or below that path, built at the first occurrence lookup and kept in
+  // step by the batch edits, like `instancesByElement`.
+  let rowsByPrefix = null
+  // mesh → batchId → the path keys the row was indexed under. A delete's
+  // event does not carry the row's path (the row is cleared before it is
+  // reported), so the keys to take it out of are kept here.
+  const prefixesOfRow = new Map(meshes.map((mesh) => [mesh, new Map()]))
+  // occurrence key ({@link occurrenceKey}) → element id, for every
+  // occurrence named this load, live or deleted: an undo must find a
+  // deleted one under the id it had.
+  const occurrenceIds = new Map()
+  // element id → `{path, geometryId}`, the other direction.
+  const occurrenceOf = new Map()
+
   const unsubscribes = meshes.map((mesh) => onBatchEdit(mesh, ({events}) => {
-    if (instancesByElement === null) {
-      return
-    }
     for (const event of events) {
       if (event.kind === BatchEditKind.ADD_INSTANCE) {
-        indexInstance(mesh, event.batchId)
+        if (instancesByElement !== null) {
+          indexInstance(mesh, event.batchId)
+        }
+        if (rowsByPrefix !== null) {
+          indexRowPaths(mesh, event.batchId)
+        }
       } else if (event.kind === BatchEditKind.DELETE_INSTANCE) {
-        const list = instancesByElement.get(event.parent)
-        const at = list?.findIndex((instance) => instance.mesh === mesh && instance.batchId === event.batchId) ?? -1
-        if (at >= 0) {
-          list.splice(at, 1)
-          if (list.length === 0) {
-            instancesByElement.delete(event.parent)
+        if (instancesByElement !== null) {
+          removeFrom(instancesByElement, event.parent, mesh, event.batchId)
+        }
+        if (rowsByPrefix !== null) {
+          for (const key of prefixesOfRow.get(mesh).get(event.batchId) ?? []) {
+            removeFrom(rowsByPrefix, key, mesh, event.batchId)
           }
+          prefixesOfRow.get(mesh).delete(event.batchId)
         }
       }
     }
   }))
+
+  /**
+   * @param {Map} map key → `{mesh, batchId}` list
+   * @param {*} key
+   * @param {object} mesh
+   * @param {number} batchId
+   */
+  function removeFrom(map, key, mesh, batchId) {
+    const list = map.get(key)
+    const at = list?.findIndex((instance) => instance.mesh === mesh && instance.batchId === batchId) ?? -1
+    if (at >= 0) {
+      list.splice(at, 1)
+      if (list.length === 0) {
+        map.delete(key)
+      }
+    }
+  }
+
+  /**
+   * Index one row under its occurrence path and every prefix of it, so an
+   * assembly's rows are found by its own path.
+   *
+   * @param {object} mesh
+   * @param {number} batchId a live instance
+   */
+  function indexRowPaths(mesh, batchId) {
+    const path = mesh.instanceOccurrencePaths?.[batchId]
+    if (!Array.isArray(path) || path.length === 0) {
+      return
+    }
+    const keys = []
+    for (let length = 1; length <= path.length; length++) {
+      const key = occurrencePathKey(path.slice(0, length))
+      keys.push(key)
+      const list = rowsByPrefix.get(key)
+      if (list) {
+        list.push({mesh, batchId})
+      } else {
+        rowsByPrefix.set(key, [{mesh, batchId}])
+      }
+    }
+    prefixesOfRow.get(mesh).set(batchId, keys)
+  }
+
+  /**
+   * @param {Array<number>} path
+   * @param {?number} geometryId a body's geometry (solid) id, or null for
+   *   every row under the path
+   * @return {Array<object>} the live rows at or below `path`, a new array
+   */
+  function rowsAt(path, geometryId) {
+    if (rowsByPrefix === null) {
+      rowsByPrefix = new Map()
+      for (const mesh of meshes) {
+        forEachActiveInstance(mesh, (batchId) => indexRowPaths(mesh, batchId))
+      }
+    }
+    const list = rowsByPrefix.get(occurrencePathKey(path)) ?? []
+    return geometryId === null ? [...list] :
+      list.filter(({mesh, batchId}) => mesh.instanceGeometryIds?.[batchId] === geometryId)
+  }
+
+  /**
+   * @param {Array<number>} path
+   * @param {?number} geometryId
+   * @return {string} the key one occurrence element is known by. `#` cannot
+   *   occur in a path key, so a path with a body and the same path without
+   *   one never collide.
+   */
+  function occurrenceKey(path, geometryId) {
+    return `${occurrencePathKey(path)}#${geometryId ?? ''}`
+  }
+
+  /**
+   * Whether the rows at `path` (narrowed to one body) are live, deleted by
+   * this backend, or were never there. Deleted counts the occurrence's own
+   * delete and a delete of any assembly above it: a nut inside a deleted
+   * sub-assembly is gone too, though nobody named it.
+   *
+   * @param {Array<number>} path
+   * @param {?number} geometryId
+   * @return {string} an {@link ElementStatus}
+   */
+  function statusAt(path, geometryId) {
+    if (rowsAt(path, geometryId).length > 0) {
+      return ElementStatus.LIVE
+    }
+    const isDeleted = (key) => deleted.has(occurrenceIds.get(key))
+    for (let length = 1; length <= path.length; length++) {
+      if (isDeleted(occurrenceKey(path.slice(0, length), null))) {
+        return ElementStatus.DELETED
+      }
+    }
+    return geometryId !== null && isDeleted(occurrenceKey(path, geometryId)) ?
+      ElementStatus.DELETED : ElementStatus.NONE
+  }
 
   /**
    * @param {object} mesh
@@ -301,13 +425,54 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
   }
 
   /**
+   * The ways one occurrence path can be read, in order, the way a permalink's
+   * are (`visibilityHash.js#resolveOccurrence`): as written, then, when it
+   * names nothing, as a part's path with one body's geometry id after it.
+   * A body narrowed already whose path ends with its own id (a tree body
+   * node, conway#628) may likewise be its part's path and that id.
+   *
+   * @param {Array<number>} path
+   * @param {?number} geometryId
+   * @return {Array<Array>} `[path, geometryId]` pairs
+   */
+  function readingsOf(path, geometryId) {
+    const readings = [[path, geometryId]]
+    const last = path[path.length - 1]
+    if (path.length > 1 && (geometryId === null || geometryId === last)) {
+      readings.push([path.slice(0, -1), last])
+    }
+    return readings
+  }
+
+
+  /**
+   * @param {Array<number>} targets element ids
+   * @return {boolean} whether any instance belongs to two of them
+   */
+  function overlapping(targets) {
+    const seen = new Map()
+    for (const elementId of new Set(targets)) {
+      for (const {mesh, batchId} of instancesOf(elementId)) {
+        const ids = seen.get(mesh) ?? new Set()
+        if (ids.has(batchId)) {
+          return true
+        }
+        seen.set(mesh, ids.add(batchId))
+      }
+    }
+    return false
+  }
+
+
+  /**
    * @param {number} elementId
    * @return {Array<object>} its live instances
    * @throws {Error} when it has none: L1 resolved it live a moment ago, so
    *   the scene is not what the log believes
    */
   function instancesOf(elementId) {
-    const list = index().get(elementId)
+    const occurrence = occurrenceOf.get(elementId)
+    const list = occurrence ? rowsAt(occurrence.path, occurrence.geometryId) : index().get(elementId)
     if (!list || list.length === 0) {
       throw new Error(`batchedEditBackend: element ${elementId} has no live instances`)
     }
@@ -508,7 +673,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
       }
       createdIds.set(copyRef, copyId)
       const source = created.get(elementId)
-      created.set(copyId, {ref: copyRef, props: copyProps(source?.props)})
+      created.set(copyId, {ref: copyRef, props: copyProps(source ? source.props : describeElement?.(elementId))})
       deleted.delete(copyId)
       notify(ElementChange.ADDED, copyId)
     },
@@ -606,7 +771,12 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
         case 'setGeometry':
           return 'replacing an element\'s shape is not supported yet'
         default:
-          return null
+          // A STEP assembly and one of its parts name the same rows. Run one
+          // after the other, a delete would find the part already gone and
+          // throw mid-op, and a move would move it twice: refuse before
+          // anything changes (the Edit menu keeps only the assembly).
+          return overlapping(targets) ?
+            'two targets overlap: name an assembly or a part inside it, not both' : null
       }
     },
 
@@ -617,6 +787,10 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
      * @return {string} an {@link ElementStatus}
      */
     elementStatus(elementId) {
+      const occurrence = occurrenceOf.get(elementId)
+      if (occurrence) {
+        return statusAt(occurrence.path, occurrence.geometryId)
+      }
       if ((index().get(elementId)?.length ?? 0) > 0) {
         return ElementStatus.LIVE
       }
@@ -658,7 +832,81 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0} = {}) {
      * @return {number} how many live instances it has
      */
     instanceCount(elementId) {
-      return index().get(elementId)?.length ?? 0
+      const occurrence = occurrenceOf.get(elementId)
+      return occurrence ? rowsAt(occurrence.path, occurrence.geometryId).length : (index().get(elementId)?.length ?? 0)
+    },
+
+    /**
+     * The element a STEP occurrence ref's ids name (`o` refs,
+     * model-edit.md §5.2), minting its id the first time it is named.
+     *
+     * The ids are a NAUO path, read two ways, as the permalink's
+     * (utils/occurrencePaths.js#occurrenceElementPathIds) are: first as a
+     * path whose rows are the element (an assembly, a part, or a body that
+     * ends its path with its own id, conway#628); then, when that names
+     * nothing, as a part's path with one body's geometry id after it.
+     *
+     * Only an occurrence with live rows gets an id. One named before keeps
+     * its id while it is deleted, so an undo puts it back under the same
+     * one.
+     *
+     * @param {Array<number>} ids the ref's ids, root→leaf below the file
+     * @return {?number} its element id, or null when no rows are or were
+     *   there for this backend to act on
+     */
+    occurrenceElement(ids) {
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return null
+      }
+      for (const [path, geometryId] of readingsOf(ids, null)) {
+        const key = occurrenceKey(path, geometryId)
+        let elementId = occurrenceIds.get(key)
+        if (elementId === undefined && rowsAt(path, geometryId).length > 0) {
+          elementId = nextElementId()
+          occurrenceIds.set(key, elementId)
+          occurrenceOf.set(elementId, {path: [...path], geometryId})
+        }
+        if (elementId !== undefined) {
+          return elementId
+        }
+      }
+      return null
+    },
+
+    /**
+     * @param {number} elementId
+     * @return {?object} `{path, geometryId}` (copies) when the id is an
+     *   occurrence's, else null
+     */
+    occurrenceOf(elementId) {
+      const occurrence = occurrenceOf.get(elementId)
+      return occurrence ? {path: [...occurrence.path], geometryId: occurrence.geometryId} : null
+    },
+
+    /**
+     * {@link ElementStatus} of the rows at an occurrence path, whether or
+     * not anything has named it: what the tree asks of each STEP node
+     * (session/edit/editedTree.js).
+     *
+     * @param {Array<number>} path
+     * @param {?number} [geometryId] narrow to one body
+     * @return {string}
+     */
+    occurrenceStatus(path, geometryId = null) {
+      if (!Array.isArray(path) || path.length === 0) {
+        return ElementStatus.NONE
+      }
+      // The first reading that names something, as `occurrenceElement`
+      // takes the first that names rows: a body's tree path ([20, 327]) can
+      // differ from its rows' ([20, 660, 327], Share#2544), and then its ref
+      // and its delete are keyed by its part and geometry id ([20] # 327).
+      for (const [readPath, readGeometryId] of readingsOf(path, geometryId)) {
+        const status = statusAt(readPath, readGeometryId)
+        if (status !== ElementStatus.NONE) {
+          return status
+        }
+      }
+      return ElementStatus.NONE
     },
 
     /**

@@ -9,6 +9,7 @@ import {AppsDrawerBody} from './AppsDrawer'
 import ChatPanelBody from './ChatPanelBody'
 import ChatHeaderActions from './chatHeaderActions'
 import {CHAT_TITLE} from './chatState'
+import {LOAD_REPORT_TITLE, LoadReportSheetBody, PANEL_LOAD_REPORT, hasLoadReport} from './PathChips'
 import {PinnedTreeBody, TREE_PANEL_TITLE} from './PathDropdown'
 import {PANEL_TREE} from './pathDropdownState'
 import ViewCardBody from './ViewCardBody'
@@ -28,6 +29,13 @@ export {PANEL_TREE}
 
 /** The Versions panel's id (the GitHub source chip opens it, §2.1). */
 export const PANEL_VERSIONS = 'versions'
+
+
+/**
+ * The phone's load report sheet (Follow-up AG, #2595; PathChips.jsx). A
+ * desktop's report is the format chip's card, never a panel.
+ */
+export {PANEL_LOAD_REPORT}
 
 
 /** The phone's Cut planes sheet (§2.3: the desktop's Cut card). */
@@ -170,6 +178,18 @@ export const PANELS = {
     title: TITLE_APPS,
     render: () => <AppsDrawerBody/>,
     isEnabled: (state) => Boolean(state.isAppsEnabled),
+    isPhoneOnly: true,
+  },
+  // A phone's load report (Follow-up AG, #2595): the desktop card's body
+  // as a sheet, opened from the path dropdown's format chip
+  // (PathChips.jsx#PhonePathChips). Drawn only while there is a report, as
+  // the chip is enabled only then; ShellMounts#LoadReportSheetSync takes it
+  // out when a load starts or a desktop takes over, where the chip's card
+  // is the report.
+  [PANEL_LOAD_REPORT]: {
+    title: LOAD_REPORT_TITLE,
+    render: () => <LoadReportSheetBody/>,
+    isEnabled: hasLoadReport,
     isPhoneOnly: true,
   },
 }
