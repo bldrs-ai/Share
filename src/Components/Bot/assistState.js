@@ -344,11 +344,13 @@ export function initialAssistChat() {
  *   (assistForward.js), or null. `seq` is its entry in the session log,
  *   `messageId` its bubble; `awaitingResume` means its time has come in a
  *   browser without Web Locks, so it waits for the user's Resume.
+ * - `waiting`: the streaming turn's latest `waiting` event (assist/turnClock.ts),
+ *   `{turn, level, on}`, shown under the chat while that turn runs; or null.
  *
  * @return {object} an empty chat with its own conversation id
  */
 function initialChat() {
   return {conversationId: uuid(), messages: [], streamingTurn: null, stoppedTurn: null, undoTop: null,
-    undoPending: false, overflowNoticed: false, paused: null}
+    undoPending: false, overflowNoticed: false, paused: null, waiting: null}
 }
 

@@ -1370,6 +1370,51 @@ later providers (§14), each behind its approval annotation.
   preview-before-apply. They append ops to the document session's op log
   and never call `batchedEdit` directly (§2.1, "Write path").
 
+**Timeouts** (2026-12-14). Before this nothing in a turn had a clock.
+Stop was the only way out of a stream whose connection died quietly. An
+owner test came back after a night to a turn that had run for 25 hours,
+and the Stop button looked enough like Send that a second message seemed
+impossible. `assist/turnClock.ts` holds the marks; `loop.ts` runs each
+turn on it.
+
+| Mark | Value | What happens |
+|---|---|---|
+| Notice | 30 s of machine time | A `waiting` event. The chat shows "Still working: …" under the reply, with what the turn waits on: the model, or the running tool's label. |
+| Slow | 60 s | Another `waiting` event: "Taking longer than usual: …", saying the turn stops itself at the limit. |
+| Turn limit | 4 min | The turn ends with `timed_out`, naming what it waited on. It is kept like a stop: the user's message only. |
+| Stream stall | 45 s of silence | The model's stream sent nothing, while no tool ran and no card asked. The turn ends with `stream_stalled`. |
+| Tool limit | 60 s, or the tool's `timeoutMs` | The loop gives up on the call and answers the model `timed_out`. The turn goes on. A call landing later gets `shouldCommit` false, as a stopped one does. |
+| Approval expiry | 10 min | The card declines itself through the request's `expired` signal. The model is answered `expired`. |
+
+- **Machine time, not the user's.** The clock pauses while an approval
+  card asks, so reading the question never times a turn out; the card's
+  own expiry bounds it instead. Otherwise the clock is wall time, so a
+  page that slept past the limit finds its turn over at the next tick.
+- **Bytes, not parts.** The stall counts the bytes of the response, read
+  at `fetch` by both transports (`assist/streamActivity.ts`). That
+  includes the `: OPENROUTER PROCESSING` comments OpenRouter sends while a
+  model thinks before its first token. The SSE parser drops those, so
+  counting parts instead would take a model thinking quietly for a dead
+  connection.
+- **Why 4 min.** The owner asked for a hard limit in the 3–5 min range.
+  The parts users build today are small, and the loop cannot yet tell a
+  turn making progress from a stuck one. `cad.buildPart` names its own
+  limit: the kernel's load and build limits, plus a minute to open the
+  part (`tools/cadTools.js` CAD_BUILD_CALL_LIMIT_MS).
+- **The chat.**
+  - Text typed while a reply runs adds "Stop the reply and send" beside
+    Stop, and Enter does the same: the reply stops and the message goes.
+    Stop alone still ends the reply and keeps the draft.
+  - A call still running when its turn ends stays on the chip, marked
+    "(stopped)" or "(timed out)". Before, it was dropped, so a hung turn
+    did not show what it hung on.
+  - A 400 that is not the relay's body cap no longer says the
+    conversation is too long; it says the provider refused the request.
+- **Reported.** `timed_out` and `stream_stalled` are Sentry warnings
+  (`reportAssistTimeout`). They are grouped by the reason and what was
+  waited on (the tool's registry name, or `model`), and carry no text.
+  The notices are shown only.
+
 
 ## 10. D9 + D10 — Sovereignty boundary and conversation store
 

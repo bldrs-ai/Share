@@ -17,6 +17,8 @@ import {captureMessage} from '@sentry/react'
  *   browser says it is online: a broken deploy or a bad path.
  * - `start_failed`: building the assistant threw, which is a bug.
  * - `turn_failed`: the panel threw while showing a turn's events, also a bug.
+ * - `timed_out` / `stream_stalled` ({@link reportAssistTimeout}): the turn's
+ *   clock ended it; a tool or the relay hung.
  *
  * What the user's own key or account causes (401/402/429), a stop and a
  * conversation grown too long (400) are shown to the user only.
@@ -60,6 +62,39 @@ export function reportAssistCondition(condition, {status, transport} = {}) {
         component: 'assist',
         assist_condition: condition,
         ...(status === undefined ? {} : {assist_status: String(status)}),
+        ...(transport === undefined ? {} : {assist_transport: transport}),
+      },
+    })
+  } catch {
+    // Reporting is best-effort; the user has already been told.
+  }
+}
+
+
+/**
+ * A turn the clock ended (assist/turnClock.ts): `timed_out` past the turn's
+ * limit, `stream_stalled` when the model's stream went silent. Actionable,
+ * so Sentry at `warning`: a turn the clock ends is a stuck tool or relay,
+ * not the user's doing. Grouped by the reason and what it waited on, so a
+ * tool that hangs is one issue of its own. Not once per page: each one is
+ * a turn the user lost. The tool's registry name is ours, never the user's;
+ * no text, model name or input.
+ *
+ * @param {string} reason 'timed_out' or 'stream_stalled'
+ * @param {object} [fields]
+ * @param {object} [fields.on] what the turn waited on, `{kind, name?}`
+ * @param {string} [fields.transport] transport id
+ */
+export function reportAssistTimeout(reason, {on, transport} = {}) {
+  const waitingOn = on?.kind === 'tool' ? on.name : 'model'
+  try {
+    captureMessage(reason === 'stream_stalled' ? 'Assist stream stalled' : 'Assist turn timed out', {
+      level: 'warning',
+      fingerprint: ['assist', reason, waitingOn],
+      tags: {
+        component: 'assist',
+        assist_condition: reason,
+        assist_waiting_on: waitingOn,
         ...(transport === undefined ? {} : {assist_transport: transport}),
       },
     })

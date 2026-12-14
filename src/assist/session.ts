@@ -1,4 +1,5 @@
 import type {AssistErrorCode} from './assistError'
+import type {WaitingLevel, WaitingOn} from './turnClock'
 import type {ContextBlock, Ref, ToolAnnotations} from './types'
 
 
@@ -57,7 +58,18 @@ export type AssistEvent =
    * conversation (loop.ts): the host holds the message and sends it again
    * as the turn, or gives it back to the user.
    */
-  | {type: 'error', code: AssistErrorCode, status?: number, tier?: string, resumeAt?: number}
+  /**
+   * The turn has been waiting on the machine past `turnClock.ts`'s notice
+   * (`notice`, 30 s) or slow (`slow`, 60 s) mark. Sent again when what it
+   * waits on changes at that level; never while an approval card asks, whose
+   * time is the user's and does not count.
+   */
+  | {type: 'waiting', level: WaitingLevel, on: WaitingOn, elapsedMs: number}
+  /**
+   * `on`, for `timed_out` and `stream_stalled`: what the turn was waiting on
+   * when its clock ended it.
+   */
+  | {type: 'error', code: AssistErrorCode, status?: number, tier?: string, resumeAt?: number, on?: WaitingOn}
   | {type: 'done', finishReason: string}
 
 
@@ -111,6 +123,13 @@ export interface ApprovalRequest {
   stepId: string
   /** The turn's abort. When it fires the loop stops waiting and the call does not run; a host drops its question. */
   signal?: AbortSignal
+  /**
+   * Fires when the question has waited `turnClock.ts` APPROVAL_EXPIRY_MS unanswered:
+   * the loop stops waiting and the call does not run (`expired`), so a host
+   * drops its question as it does on `signal`. Separate from `signal`, which
+   * names the turn (a host may key per-turn state by it).
+   */
+  expired?: AbortSignal
 }
 
 

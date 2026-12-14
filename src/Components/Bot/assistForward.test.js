@@ -368,6 +368,47 @@ describe('Bot/assistForward', () => {
       // Sent once, before the switch; never again.
       expect(tab.sends).toEqual(['about A'])
     })
+
+    // Stop-and-send (ai-workspace.md §9 "Timeouts"; Codex on #2593).
+    it('stop-and-send waits for the stopped turn\'s save, so each turn saves its own bubbles once', async () => {
+      const tab = page()
+      const release = heldSender(tab)
+      await goTo(tab, ROUTE)
+      void tab.forward.submitTurn('first')
+      await flush()
+      let cleared = false
+      const sent = tab.forward.stopAndSubmitTurn('second', () => void release('first', {stopped: true}), () => {
+        cleared = true
+      })
+      await flush()
+      // Settled once the new turn has started, not when it ends: the panel's
+      // guard against a second Enter is released then (Codex round 2).
+      expect(await sent).toBe(true)
+      expect(tab.state.assistChat.get().streamingTurn).not.toBeNull()
+      await release('second')
+      expect(cleared).toBe(true)
+      expect(tab.sends).toEqual(['first', 'second'])
+      const shown = openAssistLog(KEY).load().entries.filter((e) => e.kind === 'shown')
+      const users = shown.flatMap((e) => e.bubbles.filter((b) => b.kind === 'user').map((b) => b.text))
+      expect(users).toEqual(['first', 'second'])
+    })
+
+    it('stop-and-send whose model changes before the stop lands is not sent on the other model', async () => {
+      const tab = page()
+      const release = heldSender(tab)
+      await goTo(tab, ROUTE)
+      void tab.forward.submitTurn('first')
+      await flush()
+      let cleared = false
+      const sent = tab.forward.stopAndSubmitTurn('second', () => undefined, () => {
+        cleared = true
+      })
+      await goTo(tab, B)
+      await release('first', {stopped: true})
+      expect(await sent).toBe(false)
+      expect(cleared).toBe(false)
+      expect(tab.sends).toEqual(['first'])
+    })
   })
 
   describe('the panel away (Codex round 3 on #2253)', () => {

@@ -8,11 +8,13 @@
  *
  * Kept outside React, as the turn is (assistForward.js): a turn runs whether
  * or not the panel is mounted, so a question asked while it is closed waits
- * for the panel to open.
+ * for the panel to open, up to its expiry.
  *
  * Whatever ends the turn ends its questions: Stop, New chat and a switch of
- * model all abort the session, and the request's `signal` declines here.
- * Nothing else times a question out.
+ * model all abort the session, and the request's `signal` declines here. A
+ * question unanswered for the loop's expiry (assist/turnClock.ts
+ * APPROVAL_EXPIRY_MS, ten minutes) declines through its `expired` signal,
+ * and the loop tells the model it was not run.
  */
 
 
@@ -53,9 +55,9 @@ function collidedIn(signal) {
  * @param {object} request the loop's ApprovalRequest (assist/session.ts)
  * @return {Promise<boolean>} true only when the user pressed Approve
  */
-export function confirmInChat({callId, signal}) {
+export function confirmInChat({callId, signal, expired}) {
   return new Promise((resolve) => {
-    if (typeof callId !== 'string' || signal?.aborted || collidedIn(signal).has(callId)) {
+    if (typeof callId !== 'string' || signal?.aborted || expired?.aborted || collidedIn(signal).has(callId)) {
       resolve(false)
       return
     }
@@ -74,11 +76,13 @@ export function confirmInChat({callId, signal}) {
       if (pending.get(callId) === settle) {
         pending.delete(callId)
         signal?.removeEventListener('abort', onAbort)
+        expired?.removeEventListener('abort', onAbort)
         resolve(approved === true)
       }
     }
     pending.set(callId, settle)
     signal?.addEventListener('abort', onAbort, {once: true})
+    expired?.addEventListener('abort', onAbort, {once: true})
   })
 }
 
