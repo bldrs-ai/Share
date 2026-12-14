@@ -169,6 +169,22 @@ describe('Landing', () => {
       expect(getByTestId('Landing-News')).not.toHaveAttribute('data-unseen')
     })
 
+    it('shows the dot, not a crash, when reaching localStorage throws', async () => {
+      answerList({ok: true, json: () => Promise.resolve(POSTS)})
+      const getter = jest.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      })
+      try {
+        act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+        const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+        await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, new'))
+        expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-dot')).not.toBeNull()
+        expect(getter).toHaveBeenCalled()
+      } finally {
+        getter.mockRestore()
+      }
+    })
+
     it('reads the marker again when the page is shown again', async () => {
       answerList({ok: true, json: () => Promise.resolve(POSTS)})
       act(() => useStore.setState({landingStage: LANDING_SHOWN}))

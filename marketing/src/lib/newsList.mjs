@@ -45,12 +45,14 @@ export function newestNews(list) {
 
 /**
  * Record a visit to the News index on this device, for the landing
- * page's badge. Never throws.
+ * page's badge. Never throws, also where site data is blocked: `storage`
+ * has no default, so the page's localStorage is reached only inside
+ * writeUnseenMarker's guard.
  *
  * @param {Array<{slug: string, date: string}>} newest newestNews of the list shown
- * @param {Storage} [storage]
+ * @param {Storage} [storage] For tests; the page's localStorage when omitted
  * @param {Date} [now]
  */
-export function recordNewsVisit(newest, storage = globalThis.localStorage, now = new Date()) {
+export function recordNewsVisit(newest, storage, now = new Date()) {
   writeUnseenMarker(NEWS_CHANNEL, newest.map((post) => ({id: post.slug, date: post.date})), storage, now)
 }

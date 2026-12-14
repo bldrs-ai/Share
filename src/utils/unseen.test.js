@@ -102,6 +102,21 @@ describe('utils/unseen', () => {
     expect(unseenState(LIST, readUnseenMarker('news', storage))).toEqual({kind: UNSEEN_NEVER})
   })
 
+  it('falls back when reaching localStorage itself throws', () => {
+    // A browser that blocks site data throws SecurityError from the
+    // `localStorage` getter, before any call on it (#2608 review).
+    const getter = jest.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    try {
+      expect(readUnseenMarker('news')).toBeNull()
+      expect(() => writeUnseenMarker('news', LIST)).not.toThrow()
+      expect(getter).toHaveBeenCalled()
+    } finally {
+      getter.mockRestore()
+    }
+  })
+
   it('takes the day in UTC', () => {
     expect(unseenDay(new Date('2026-12-14T00:30:00Z'))).toBe('2026-12-14')
   })

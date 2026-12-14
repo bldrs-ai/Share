@@ -121,13 +121,18 @@ export function unseenState(items, marker) {
  * window, blocked site data) reads as never seen, and is not reported:
  * the badge is a convenience and the dot is a fair answer.
  *
+ * `storage` has no default value on purpose: where site data is blocked,
+ * reading `globalThis.localStorage` itself throws a SecurityError, and a
+ * default parameter is evaluated before the `try` (found in review of
+ * #2608). siteStorage reads it inside the guard.
+ *
  * @param {string} channel
- * @param {Storage} [storage]
+ * @param {Storage} [storage] For tests; the page's localStorage when omitted
  * @return {object|null}
  */
-export function readUnseenMarker(channel, storage = globalThis.localStorage) {
+export function readUnseenMarker(channel, storage) {
   try {
-    const raw = storage?.getItem(unseenStorageKey(channel))
+    const raw = siteStorage(storage)?.getItem(unseenStorageKey(channel))
     return raw ? validMarker(JSON.parse(raw)) : null
   } catch {
     return null
@@ -140,13 +145,25 @@ export function readUnseenMarker(channel, storage = globalThis.localStorage) {
  *
  * @param {string} channel
  * @param {Array<{id: string, date: string}>} items The list as it was seen
- * @param {Storage} [storage]
+ * @param {Storage} [storage] For tests; the page's localStorage when omitted
  * @param {Date} [now]
  */
-export function writeUnseenMarker(channel, items, storage = globalThis.localStorage, now = new Date()) {
+export function writeUnseenMarker(channel, items, storage, now = new Date()) {
   try {
-    storage?.setItem(unseenStorageKey(channel), JSON.stringify(unseenMarker(items, unseenDay(now))))
+    siteStorage(storage)?.setItem(unseenStorageKey(channel), JSON.stringify(unseenMarker(items, unseenDay(now))))
   } catch {
     // Full or unavailable: the next read is "never seen".
   }
+}
+
+
+/**
+ * Call only inside a `try`: the `localStorage` getter throws where site
+ * data is blocked.
+ *
+ * @param {Storage|undefined} storage One given by a test, or none
+ * @return {Storage|undefined} it, or the page's localStorage
+ */
+function siteStorage(storage) {
+  return storage === undefined ? globalThis.localStorage : storage
 }

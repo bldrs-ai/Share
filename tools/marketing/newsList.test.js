@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs'
 import {NEWS_CHANNEL, newestNews, newsList, recordNewsVisit} from '../../marketing/src/lib/newsList.mjs'
 import {UNSEEN_NEW, UNSEEN_NONE, readUnseenMarker, unseenState} from '../../src/utils/unseen.js'
 
@@ -50,9 +51,42 @@ describe('marketing/newsList', () => {
     expect(unseenState(asItems(later), marker)).toEqual({kind: UNSEEN_NEW, count: 1})
   })
 
+  it('records nothing, and does not throw, when reaching localStorage throws', () => {
+    // Under Node there is no localStorage; stand one in whose getter throws,
+    // as a browser that blocks site data does (#2608 review).
+    let reads = 0
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        reads++
+        throw new Error('SecurityError')
+      },
+    })
+    try {
+      expect(() => recordNewsVisit([{slug: 'a', date: '2026-01-01'}])).not.toThrow()
+      expect(reads).toBeGreaterThan(0)
+    } finally {
+      delete globalThis.localStorage
+    }
+  })
+
   it('passes only the newest day to the visit', () => {
     const list = newsList([post('a', '2026-01-01'), post('c', '2026-02-01'), post('b', '2026-02-01')])
     expect(newestNews(list).map((p) => p.slug)).toEqual(['c', 'b'])
     expect(newestNews(newsList([]))).toEqual([])
+  })
+
+  // A static guard: the Playwright build has no marketing site, so nothing
+  // else in the mocked suite fails when the index stops recording the visit
+  // (src/Containers/Shell/newsVisit.test.js mounts the component itself;
+  // LandingNews.live.spec.ts checks a deployed site).
+  it('the /blog index mounts NewsVisit with the newest posts, and a post page does not', () => {
+    const index = readFileSync('marketing/src/app/blog/page.tsx', 'utf8')
+    expect(index).toMatch(/^import NewsVisit from '@\/components\/news\/NewsVisit'$/m)
+    expect(index).toMatch(/<NewsVisit newest=\{newestNews\(newsList\(all\)\)\}\/>/)
+    // `all` is the whole published list, not a filtered view of it.
+    expect(index).toMatch(/const all = await listBlogPosts\(\)/)
+    const postPage = readFileSync('marketing/src/app/blog/[slug]/page.tsx', 'utf8')
+    expect(postPage).not.toMatch(/NewsVisit|recordNewsVisit/)
   })
 })

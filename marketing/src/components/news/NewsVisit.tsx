@@ -1,6 +1,8 @@
 'use client'
 import {useEffect} from 'react'
-import {recordNewsVisit} from '@/lib/newsList.mjs'
+// Relative, not `@/lib/...`: the viewer's Jest mounts this component
+// (src/Containers/Shell/newsVisit.test.js) and has no `@/` alias.
+import {recordNewsVisit} from '../../lib/newsList.mjs'
 
 
 /**

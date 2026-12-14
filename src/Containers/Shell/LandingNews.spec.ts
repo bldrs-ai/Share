@@ -110,8 +110,13 @@ describeMobileAndDesktop('Landing News badge (?feature=shell2)', () => {
     await setupNews(page, MARKER_AT_B)
     await openLanding(page)
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, 2 new')
-    // A stand-in for the /blog index that records the visit as the real one
-    // does (marketing/src/components/news/NewsVisit.tsx), opened beside it.
+    // A stand-in, not the real /blog index: a page whose script writes the
+    // marker itself, so this test proves only the landing page's side (the
+    // `storage` event from another tab). The Playwright build has no
+    // marketing site. The real NewsVisit is covered by newsVisit.test.js
+    // (mounted, read back by the viewer's reader),
+    // tools/marketing/newsList.test.js (the index mounts it) and
+    // LandingNews.live.spec.ts (a deployed site).
     const other = await page.context().newPage()
     await other.route('**/blog', (route) => route.fulfill({
       status: HTTP_OK,
