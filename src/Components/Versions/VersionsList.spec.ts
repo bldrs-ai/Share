@@ -18,8 +18,9 @@ import {
  * over who and when, the short sha, a check on the version on screen.
  * Picking an older row opens it, and "Back to the latest version" returns.
  *
- * The phone reaches Versions through a `#v:` link (its path has no source
- * chip), so both form factors open it that way.
+ * Both form factors open it from a `#v:` link, and from the source chip:
+ * a desktop's in the path, a phone's in the path dropdown's first row,
+ * where it opens Versions as a sheet (Follow-up AG, #2595).
  */
 
 const SHELL2 = '?feature=shell2'
@@ -27,6 +28,8 @@ const sourcePath = (ref: string) => `/share/v/gh/bldrs-ai/test-models/${ref}/${V
 const SHORT_SHA = 7
 // The mocks' two-line row.
 const VERSION_ROW_MIN_HEIGHT = 40
+// A phone's touch target.
+const TOUCH_TARGET = 44
 // One device pixel of rounding in a box measurement.
 const BOX_TOLERANCE = 1
 
@@ -73,7 +76,7 @@ async function boxOf(locator: Locator) {
 }
 
 
-describeMobileAndDesktop('Versions list (?feature=shell2)', () => {
+describeMobileAndDesktop('Versions list (?feature=shell2)', (ff) => {
   test.beforeEach(async ({page}) => {
     await homepageSetup(page)
     await routeVersionFixture(page)
@@ -147,5 +150,33 @@ describeMobileAndDesktop('Versions list (?feature=shell2)', () => {
     await expect(latest).toHaveText('Back to the latest version')
     await latest.click()
     await expect(page).toHaveURL(new RegExp(`/main/${VERSION_HISTORY_PATH}`))
+  })
+
+
+  test('opens from the source chip: the path\'s on a desktop, the path dropdown\'s on a phone', async ({page}) => {
+    await returningUserVisitsHomepageWaitForModel(page, SHELL2)
+    await openLinkCold(page, `${sourcePath('main')}${SHELL2}`)
+    await waitForModelReady(page)
+    await expectShell2(page)
+    const panel = page.getByRole('region', {name: 'Versions'})
+    await expect(panel).toHaveCount(0)
+    if (ff.isMobile) {
+      // The top bar stays as the Mobile board: no chip in it.
+      await expect(page.getByTestId('TopBar2-Source')).toHaveCount(0)
+      await page.getByTestId('TopBar2-TreeButton').click()
+      const dropdown = page.getByTestId('PathDropdown')
+      const chip = dropdown.getByTestId('PathDropdown-Source')
+      await expect(chip).toHaveText('github')
+      await expect(chip).toHaveAccessibleName(/^Versions\. /)
+      expect((await boxOf(chip)).height).toBeGreaterThanOrEqual(TOUCH_TARGET - BOX_TOLERANCE)
+      await chip.click()
+      await expect(dropdown).toHaveCount(0)
+      await expect(page.getByTestId('PanelSheet')).toHaveAttribute('data-panel', 'versions')
+    } else {
+      await page.getByTestId('TopBar2-Path').getByTestId('TopBar2-Source').click()
+    }
+    await expect(panel).toBeVisible()
+    await expect(panel.getByRole('menuitemradio')).toHaveCount(2)
+    await expect(page).toHaveURL(/#v:/)
   })
 })

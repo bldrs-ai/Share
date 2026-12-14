@@ -17,6 +17,7 @@ import {readSearchTerms} from '../../routes/pageQuery'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
+import {PhonePathChips} from './PathChips'
 import ShellIconButton from './ShellIconButton'
 import useTreeRowHover from './useTreeRowHover'
 import {
@@ -260,6 +261,9 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   return (
     <>
       <Box sx={{flex: '0 0 auto', px: 0.5, pt: 0.5, pb: 0.25}} data-testid='PathDropdown-Header'>
+        {/* A phone's way to Versions and the load report (Follow-up AG,
+            #2595): the desktop path's chips, which its top bar doesn't draw. */}
+        {isMobile && <PhonePathChips onLeave={onClose}/>}
         {/* The search row: one field with an inset hairline, holding the
             switch and the input, then the Pin and the X beside it. The mocks
             drew the X inside the field; the owner moved both out (2026-12-08,
