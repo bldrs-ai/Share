@@ -1002,3 +1002,210 @@ describe('assist/loop', () => {
     expect(sent).toHaveLength(60)
   })
 })
+
+
+/**
+ * The turn's clock (turnClock.ts, ai-workspace.md §9 "Timeouts"), through the
+ * real SDK and provider, with its marks shrunk to milliseconds.
+ */
+describe('assist/loop timeouts', () => {
+  const FAST = {tickMs: 10, noticeAfterMs: 60, slowAfterMs: 120, turnLimitMs: 5000, streamStallMs: 200}
+
+  /**
+   * A response whose body sends `preface` (keep-alive comments, say), each
+   * after `everyMs`, and then either the chunks' SSE or nothing ever again.
+   *
+   * @param {object} opts
+   * @return {Response}
+   */
+  function slowResponse({preface = [], everyMs = 0, chunks = null, signal}) {
+    const encoder = new TextEncoder()
+    const queue = [...preface]
+    let tail = null
+    let source = null
+    const stream = new ReadableStream({
+      start(controller) {
+        source = controller
+      },
+      async pull(controller) {
+        if (queue.length > 0) {
+          await new Promise((resolve) => setTimeout(resolve, everyMs))
+          controller.enqueue(encoder.encode(queue.shift()))
+          return
+        }
+        if (chunks === null) {
+          // Silent for good: the dead connection the stall check is for.
+          await new Promise((resolve) => {
+            tail = resolve
+          })
+          return
+        }
+        if (!tail) {
+          tail = true
+          const reader = sseStream(chunks).getReader()
+          for (let next = await reader.read(); !next.done; next = await reader.read()) {
+            controller.enqueue(next.value)
+          }
+          controller.close()
+        }
+      },
+      cancel() {
+        if (typeof tail === 'function') {
+          tail()
+        }
+      },
+    })
+    // As a real fetch does: an abort errors the body, whoever is reading it
+    // (the transport's byte counter has it locked, so it can't be cancelled).
+    signal?.addEventListener('abort', () => {
+      try {
+        source.error(new DOMException('The operation was aborted.', 'AbortError'))
+      } catch {
+        // Already closed.
+      }
+      if (typeof tail === 'function') {
+        tail()
+      }
+    })
+    return new Response(stream, {status: 200, headers: SSE_HEADERS})
+  }
+
+  it('ends a turn whose stream goes silent, keeps only the prompt, and takes the next send', async () => {
+    let calls = 0
+    const {fetchFn} = fakeFetch()
+    const store = createMemoryConversationStore()
+    // Answer the first request with silence, every later one as scripted.
+    const silentFirst = (url, init) => (calls++ === 0 ? Promise.resolve(slowResponse({signal: init.signal})) :
+      fetchFn(url, init))
+    const transport = openRouterTransport({getKey: () => KEY, model: 'mock/model', baseURL: BASE_URL, fetch: silentFirst})
+    const assist = createAssist({transport, registry: fakeRegistry().registry, store, instructions: 'x', maxRetries: 0,
+      clockLimits: FAST})
+    const stalled = assist.open('c1')
+    const events = await collect(stalled.send('hello'))
+    expect(ofType(events, 'error')).toEqual([{type: 'error', code: 'stream_stalled', on: {kind: 'model'}}])
+    expect(events.at(-1)).toEqual({type: 'done', finishReason: 'error'})
+    expect((await store.load('c1')).map((m) => m.role)).toEqual(['user'])
+    const next = await collect(stalled.send('again'))
+    expect(ofType(next, 'error')).toEqual([])
+    expect(textOf(next)).toBe(SCRIPT.fallback)
+  })
+
+  it('counts keep-alive bytes, so a model thinking past the stall mark quietly is not cut off', async () => {
+    const keepAlive = Array(8).fill(': OPENROUTER PROCESSING\n\n')
+    const fetchFn = (url, init) => Promise.resolve(slowResponse({preface: keepAlive, everyMs: 60,
+      chunks: textReply('thought'), signal: init.signal}))
+    const transport = openRouterTransport({getKey: () => KEY, model: 'mock/model', baseURL: BASE_URL, fetch: fetchFn})
+    const assist = createAssist({transport, registry: fakeRegistry().registry, store: createMemoryConversationStore(),
+      instructions: 'x', maxRetries: 0, clockLimits: FAST})
+    const events = await collect(assist.open('c2').send('hello'))
+    // ~480 ms of comments only, with the stall mark at 200 ms.
+    expect(ofType(events, 'error')).toEqual([])
+    expect(textOf(events)).toBe('thought')
+    expect(ofType(events, 'waiting').map((e) => e.level)).toEqual(['notice', 'slow'])
+  })
+
+  /**
+   * @param {string} wire the tool's wire name
+   * @return {Function} a scripted model: call the tool once, then answer with what it got back
+   */
+  const callOnce = (wire) => (body) => {
+    const result = body.messages.find((m) => m.role === 'tool')
+    return result ?
+      {chunks: textReply(`got ${JSON.parse(result.content).error?.code ?? 'ok'}`), delayMs: 0} :
+      {chunks: toolCalls([{id: 't1', name: wire, args: {}}]), delayMs: 0}
+  }
+
+  it('gives up on a tool past its limit, tells the model, and rolls back what it does when it lands', async () => {
+    let land
+    const undone = []
+    const slow = {
+      id: 'slow',
+      tools: () => [{
+        name: 'slow.hang', description: 'Hangs.', annotations: {viewState: true},
+        inputSchema: {type: 'object', additionalProperties: false},
+        run: (input, ctx) => new Promise((resolve) => {
+          land = () => resolve({content: {done: true}, echo: 'Done', undo: () => undone.push(ctx.shouldCommit())})
+        }),
+      }],
+    }
+    const {session} = setup({extraProviders: [slow], toolLimitMs: 150, clockLimits: FAST}, callOnce('slow_hang'))
+    const events = await collect(session.send('hang'))
+    const [result] = ofType(events, 'tool-result')
+    expect(result).toEqual(expect.objectContaining({name: 'slow.hang', ok: false}))
+    expect(result.error.code).toBe('timed_out')
+    // The turn went on: the model was told, and answered.
+    expect(textOf(events)).toBe('got timed_out')
+    expect(events.at(-1).finishReason).toBe('stop')
+    // Landing late, its change is reversed: shouldCommit is false from the timeout on.
+    land()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(undone).toEqual([false])
+  })
+
+  it('lets a tool name a longer limit of its own', async () => {
+    const patient = {
+      id: 'slow',
+      tools: () => [{
+        name: 'slow.build', description: 'Takes a while.', annotations: {readOnly: true}, timeoutMs: 2000,
+        inputSchema: {type: 'object', additionalProperties: false},
+        run: () => new Promise((resolve) => setTimeout(() => resolve({content: {built: true}}), 300)),
+      }],
+    }
+    const {session} = setup({extraProviders: [patient], toolLimitMs: 100, clockLimits: FAST}, callOnce('slow_build'))
+    const events = await collect(session.send('build'))
+    expect(ofType(events, 'tool-result')[0].ok).toBe(true)
+    // Notices name the tool while it runs.
+    expect(ofType(events, 'waiting')[0]).toEqual(expect.objectContaining({level: 'notice',
+      on: {kind: 'tool', name: 'slow.build'}}))
+  })
+
+  it('ends the whole turn at its limit, naming the tool it waited on', async () => {
+    const hang = {
+      id: 'slow',
+      tools: () => [{
+        name: 'slow.hang', description: 'Hangs.', annotations: {readOnly: true},
+        inputSchema: {type: 'object', additionalProperties: false},
+        run: () => new Promise(() => undefined),
+      }],
+    }
+    const {session, store} = setup({extraProviders: [hang], toolLimitMs: 60_000,
+      clockLimits: {...FAST, turnLimitMs: 250}}, callOnce('slow_hang'))
+    const events = await collect(session.send('hang'))
+    expect(ofType(events, 'error')).toEqual([{type: 'error', code: 'timed_out', on: {kind: 'tool', name: 'slow.hang'}}])
+    expect(events.at(-1)).toEqual({type: 'done', finishReason: 'error'})
+    expect((await store.load('c1')).map((m) => m.role)).toEqual(['user'])
+  })
+
+  it('expires an unanswered approval without running the tool, and does not count its wait', async () => {
+    const posted = []
+    const notes = {
+      id: 'notes',
+      tools: () => [{
+        name: 'notes.add', description: 'Post a note.', annotations: {mutatesDocument: true},
+        inputSchema: {type: 'object', additionalProperties: false},
+        run: () => {
+          posted.push(1)
+          return {content: {posted: true}}
+        },
+      }],
+    }
+    let expiredHeard = false
+    const confirm = ({expired}) => new Promise(() => {
+      expired.addEventListener('abort', () => {
+        expiredHeard = true
+      })
+    })
+    // The question waits 400 ms; the turn's limit is 250 ms of machine time.
+    const {session} = setup({extraProviders: [notes], policy: {confirm}, approvalExpiryMs: 400,
+      clockLimits: {...FAST, turnLimitMs: 250}}, callOnce('notes_add'))
+    const events = await collect(session.send('post'))
+    expect(expiredHeard).toBe(true)
+    expect(posted).toEqual([])
+    const [result] = ofType(events, 'tool-result')
+    expect(result.error.code).toBe('expired')
+    expect(textOf(events)).toBe('got expired')
+    expect(ofType(events, 'error')).toEqual([])
+    // Nothing said "still working" while the card asked.
+    expect(ofType(events, 'waiting')).toEqual([])
+  })
+})

@@ -4,10 +4,21 @@ import {carryAssistTurnToNextModel} from '../Components/Bot/assistForward'
 import {readUploadStartFromOPFS} from '../OPFS/utils'
 import {canOpenGeneratedModel, openGeneratedModel} from '../app/openGeneratedModel'
 import {getInMemoryUpload} from '../loader/inMemoryUploads'
-import {CadBuildError, cadService} from '../model/cad/cadService'
+import {BUILD_TIMEOUT_MS, CadBuildError, LOAD_TIMEOUT_MS, cadService} from '../model/cad/cadService'
 import {PART_HEADER_READ_BYTES, embedPartInStep, readPartFromStep} from '../model/cad/partStepHeader'
 import {FACE_SELECTORS, MAX_PART_NODES, PartSelector, partTreeError} from '../model/cad/partTree'
 import useStore from '../store/useStore'
+
+
+/** What a built part's STEP gets to open as a model, within cad.buildPart's limit. */
+const PART_OPEN_ALLOWANCE_MS = 60000
+
+
+/**
+ * cad.buildPart's call limit (assist `Tool.timeoutMs`): the kernel's load and
+ * build limits, and a minute for the built part to open as a model.
+ */
+export const CAD_BUILD_CALL_LIMIT_MS = LOAD_TIMEOUT_MS + BUILD_TIMEOUT_MS + PART_OPEN_ALLOWANCE_MS
 
 
 /**
@@ -99,6 +110,10 @@ export function createCadToolProvider() {
         additionalProperties: false,
       },
       annotations: {mutatesDocument: true},
+      // The kernel's own limits are a load and a build (cadService.js
+      // LOAD_TIMEOUT_MS, BUILD_TIMEOUT_MS); the built STEP then opens as a
+      // model. Past all three, the call is the turn's to give up on.
+      timeoutMs: CAD_BUILD_CALL_LIMIT_MS,
       run: (input, ctx) => buildPart(input, ctx),
     },
     {

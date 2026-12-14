@@ -27,6 +27,16 @@ export {DEFAULT_MAX_RESULT_CHARS, createRegistry} from './registry'
 export type {Registry, RegistryOptions} from './registry'
 export {assertSupportedSchema, validate} from './schema'
 export {wireToolName} from './session'
+export {
+  APPROVAL_EXPIRY_MS,
+  DEFAULT_TOOL_LIMIT_MS,
+  NOTICE_AFTER_MS,
+  SLOW_AFTER_MS,
+  STREAM_STALL_MS,
+  TURN_LIMIT_MS,
+  createTurnClock,
+} from './turnClock'
+export type {TimeoutReason, TurnClock, WaitingLevel, WaitingOn} from './turnClock'
 export type {
   ApprovalPolicy,
   ApprovalRequest,

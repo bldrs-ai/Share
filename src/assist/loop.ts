@@ -12,6 +12,8 @@ import type {
   UndoReport,
 } from './session'
 import type {Transport} from './transport'
+import {APPROVAL_EXPIRY_MS, DEFAULT_TOOL_LIMIT_MS, createTurnClock} from './turnClock'
+import type {TurnClock, TurnClockLimits} from './turnClock'
 import type {ContextBlock, Ref, ToolDescriptor} from './types'
 
 
@@ -55,6 +57,12 @@ export interface AssistOptions {
   maxRetries?: number
   /** How long `undo` waits for running calls; {@link UNDO_SETTLE_MS} by default. */
   undoSettleMs?: number
+  /** The turn clock's marks (`turnClock.ts`); its defaults otherwise. For tests. */
+  clockLimits?: Partial<TurnClockLimits>
+  /** How long an approval waits; `turnClock.ts` APPROVAL_EXPIRY_MS by default. For tests. */
+  approvalExpiryMs?: number
+  /** A call's limit for a tool that names none; `turnClock.ts` DEFAULT_TOOL_LIMIT_MS by default. For tests. */
+  toolLimitMs?: number
 }
 
 
@@ -239,7 +247,7 @@ function openSession(conversationId: string, opts: AssistOptions): AssistSession
   async function runTurn(turnNumber: number, text: string, controller: AbortController, events: Channel<AssistEvent>) {
     const userMessage: ModelMessage = {role: 'user', content: text}
     const history = await opts.store.load(conversationId)
-    let model
+    let model: LanguageModel
     try {
       model = opts.transport.model()
     } catch (e) {
@@ -249,45 +257,6 @@ function openSession(conversationId: string, opts: AssistOptions): AssistSession
       events.push({type: 'done', finishReason: 'error'})
       return
     }
-    const outcomes = new Map<string, CallOutcome>()
-    // Two step counters, each exact for what it labels:
-    // - `streamStep` counts the stream's 'start-step' parts, for the parts the
-    //   reader reads (text, tool calls), which are in stream order;
-    // - `execStep` is set by prepareStep just before each model call, for
-    //   what tool execution does (approval requests, undo handles), which
-    //   can run ahead of the reader.
-    let streamStep = 0
-    let execStep = 0
-    let started = false
-    const streamStepId = () => `${turnNumber}.${streamStep}`
-    const execStepId = () => `${turnNumber}.${execStep}`
-    const {tools, nameOf} = toolSet(opts.registry.list(), {
-      stepId: execStepId,
-      push: (event) => events.push(event),
-      registry: opts.registry,
-      policy: opts.policy,
-      outcomes,
-      stepRecord,
-    })
-    const instructionsNow = () => withContext(opts.instructions, contextOf())
-    const toolsBytes = jsonBytes(opts.registry.list().map(({name, description, inputSchema}) =>
-      ({name, description, inputSchema})))
-    // A transport's cap can be above what a model's context takes (Pro's is
-    // the relay's technical one), so the smaller of the two holds.
-    const stepBudget = (instructions: string, requestCap: number | undefined) => (requestCap === undefined ? MAX_STEP_BYTES :
-      Math.min(MAX_STEP_BYTES, Math.max(0, requestCap - toolsBytes - jsonBytes(instructions) - REQUEST_SLACK_BYTES)))
-
-    if (typeof model !== 'string' && opts.transport.maxRequestBytes) {
-      model = retryTooLarge(model, {
-        transport: opts.transport,
-        signal: controller.signal,
-        budgetFor: stepBudget,
-        onResized: (fromBytes, toBytes, tier) => events.push({
-          type: 'recovered', condition: 'body_resized', fromBytes, toBytes, ...(tier === undefined ? {} : {tier}),
-        }),
-      })
-    }
-
     // One error event per turn: an abort, say, can surface both as the
     // stream's 'abort' part and as a rejection of what follows it.
     let failed = false
@@ -299,126 +268,197 @@ function openSession(conversationId: string, opts: AssistOptions): AssistSession
         events.push(event)
       }
     }
-    let stepsRun = 0
-    const result = streamText({
-      model,
-      instructions: instructionsNow(),
-      messages: [...wireHistory(history), userMessage],
-      tools,
-      stopWhen: stepCountIs(maxSteps),
-      abortSignal: controller.signal,
-      ...(opts.maxRetries === undefined ? {} : {maxRetries: opts.maxRetries}),
-      // The view changes as tools run, so each step gets the context as it
-      // is now ("Selection: 7" after a select), not as it was at send.
-      prepareStep: async ({stepNumber, messages}) => {
-        execStep = stepNumber
-        // Asked at every step: the relay names its cap on each response, and
-        // the credential (so the tier) can change mid-turn (Codex on #2305).
-        const requestCap = await opts.transport.maxRequestBytes?.()
-        // The last step answers instead of calling another tool
-        // (FINAL_STEP_NOTE), a one-step cap's only step included: a turn
-        // never ends on a tool call while the provider honours this.
-        const last = stepNumber === maxSteps - 1
-        const instructions = last ? `${instructionsNow()}\n\n${FINAL_STEP_NOTE}` : instructionsNow()
-        // Only present when over budget; the SDK carries an override forward,
-        // so a result stubbed here stays stubbed for the steps after.
-        const bounded = boundStepMessages(messages, stepBudget(instructions, requestCap))
-        return {
-          ...(bounded ? {messages: bounded} : {}),
-          instructions,
-          ...(last ? {toolChoice: 'none' as const} : {}),
-        }
-      },
-      // Errors are read from the stream below; without this the SDK also
-      // logs each one to the console.
-      onError: () => undefined,
-    })
 
+    // The turn's clock (turnClock.ts): it tells the host when the turn is
+    // slow, and ends it past its limit or when the model's stream goes
+    // silent. Its error is the turn's one error (`fail` keeps the first),
+    // so the abort that follows is not reported as the user's stop.
+    let timedOut = false
+    const clock = createTurnClock({
+      ...(opts.clockLimits ? {limits: opts.clockLimits} : {}),
+      onWaiting: (level, on, elapsedMs) => events.push({type: 'waiting', level, on, elapsedMs}),
+      onTimeout: (reason, on) => {
+        timedOut = true
+        fail({type: 'error', code: reason === 'turn_limit' ? 'timed_out' : 'stream_stalled', on})
+        controller.abort()
+      },
+    })
+    const unwatch = opts.transport.watchActivity?.(clock.activity) ?? (() => undefined)
     try {
-      for await (const part of result.fullStream) {
-        switch (part.type) {
-          case 'start-step':
-            if (started) {
-              streamStep++
-            }
-            started = true
-            stepsRun++
-            break
-          case 'text-delta':
-            if (part.text) {
-              events.push({type: 'text-delta', stepId: streamStepId(), text: part.text})
-            }
-            break
-          case 'tool-call':
-            events.push({type: 'tool-call', stepId: streamStepId(), callId: part.toolCallId,
-              name: nameOf(part.toolName), input: part.input})
-            break
-          case 'tool-result':
-          case 'tool-error': {
-            const outcome = outcomes.get(part.toolCallId) ?? refusedCall(part, nameOf, streamStepId())
-            outcomes.delete(part.toolCallId)
-            events.push({
-              type: 'tool-result', stepId: outcome.stepId, callId: part.toolCallId, name: outcome.name,
-              ok: outcome.ok, undoable: outcome.undoable,
-              ...(outcome.echo === undefined ? {} : {echo: outcome.echo}),
-              ...(outcome.refs === undefined ? {} : {refs: outcome.refs}),
-              ...(outcome.error === undefined ? {} : {error: outcome.error}),
-            })
-            break
-          }
-          case 'finish': {
-            const usage = part.totalUsage ?? {}
-            events.push({type: 'usage', inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-              totalTokens: usage.totalTokens})
-            break
-          }
-          case 'abort':
-            fail({type: 'error', code: 'aborted'})
-            break
-          case 'error':
-            fail({type: 'error', ...classifyError(part.error, controller.signal.aborted)})
-            break
-          default:
-            break
-        }
-      }
-    } catch (e) {
-      fail({type: 'error', ...classifyError(e, controller.signal.aborted)})
+      await streamTurn()
+    } finally {
+      clock.stop()
+      unwatch()
     }
 
-    // History. A finished turn keeps the user's message and every step's
-    // response messages whole (D10: providerOptions included). A failed or
-    // stopped one keeps only the user's message: its steps can end in a
-    // tool call whose result never came, and providers reject a history
-    // holding one. The view state those calls left is in the next turn's
-    // context block anyway.
-    let response: ModelMessage[] = []
-    if (!failed) {
+    /** The turn's model calls and their tools, on the clock above. */
+    async function streamTurn() {
+      const outcomes = new Map<string, CallOutcome>()
+      // Two step counters, each exact for what it labels:
+      // - `streamStep` counts the stream's 'start-step' parts, for the parts the
+      //   reader reads (text, tool calls), which are in stream order;
+      // - `execStep` is set by prepareStep just before each model call, for
+      //   what tool execution does (approval requests, undo handles), which
+      //   can run ahead of the reader.
+      let streamStep = 0
+      let execStep = 0
+      let started = false
+      const streamStepId = () => `${turnNumber}.${streamStep}`
+      const execStepId = () => `${turnNumber}.${execStep}`
+      const {tools, nameOf} = toolSet(opts.registry.list(), {
+        stepId: execStepId,
+        push: (event) => events.push(event),
+        registry: opts.registry,
+        policy: opts.policy,
+        outcomes,
+        stepRecord,
+        clock,
+        approvalExpiryMs: opts.approvalExpiryMs ?? APPROVAL_EXPIRY_MS,
+        toolLimitMs: opts.toolLimitMs ?? DEFAULT_TOOL_LIMIT_MS,
+      })
+      const instructionsNow = () => withContext(opts.instructions, contextOf())
+      const toolsBytes = jsonBytes(opts.registry.list().map(({name, description, inputSchema}) =>
+        ({name, description, inputSchema})))
+      // A transport's cap can be above what a model's context takes (Pro's is
+      // the relay's technical one), so the smaller of the two holds.
+      const stepBudget = (instructions: string, requestCap: number | undefined) => (requestCap === undefined ? MAX_STEP_BYTES :
+        Math.min(MAX_STEP_BYTES, Math.max(0, requestCap - toolsBytes - jsonBytes(instructions) - REQUEST_SLACK_BYTES)))
+
+      if (typeof model !== 'string' && opts.transport.maxRequestBytes) {
+        model = retryTooLarge(model, {
+          transport: opts.transport,
+          signal: controller.signal,
+          budgetFor: stepBudget,
+          onResized: (fromBytes, toBytes, tier) => events.push({
+            type: 'recovered', condition: 'body_resized', fromBytes, toBytes, ...(tier === undefined ? {} : {tier}),
+          }),
+        })
+      }
+
+      let stepsRun = 0
+      const result = streamText({
+        model,
+        instructions: instructionsNow(),
+        messages: [...wireHistory(history), userMessage],
+        tools,
+        stopWhen: stepCountIs(maxSteps),
+        abortSignal: controller.signal,
+        ...(opts.maxRetries === undefined ? {} : {maxRetries: opts.maxRetries}),
+        // The view changes as tools run, so each step gets the context as it
+        // is now ("Selection: 7" after a select), not as it was at send.
+        prepareStep: async ({stepNumber, messages}) => {
+          execStep = stepNumber
+          // A model request begins: the stream's silence is counted from here.
+          clock.activity()
+          // Asked at every step: the relay names its cap on each response, and
+          // the credential (so the tier) can change mid-turn (Codex on #2305).
+          const requestCap = await opts.transport.maxRequestBytes?.()
+          // The last step answers instead of calling another tool
+          // (FINAL_STEP_NOTE), a one-step cap's only step included: a turn
+          // never ends on a tool call while the provider honours this.
+          const last = stepNumber === maxSteps - 1
+          const instructions = last ? `${instructionsNow()}\n\n${FINAL_STEP_NOTE}` : instructionsNow()
+          // Only present when over budget; the SDK carries an override forward,
+          // so a result stubbed here stays stubbed for the steps after.
+          const bounded = boundStepMessages(messages, stepBudget(instructions, requestCap))
+          return {
+            ...(bounded ? {messages: bounded} : {}),
+            instructions,
+            ...(last ? {toolChoice: 'none' as const} : {}),
+          }
+        },
+        // Errors are read from the stream below; without this the SDK also
+        // logs each one to the console.
+        onError: () => undefined,
+      })
+
       try {
-        response = await result.responseMessages as ModelMessage[]
+        for await (const part of result.fullStream) {
+          clock.activity()
+          switch (part.type) {
+            case 'start-step':
+              if (started) {
+                streamStep++
+              }
+              started = true
+              stepsRun++
+              break
+            case 'text-delta':
+              if (part.text) {
+                events.push({type: 'text-delta', stepId: streamStepId(), text: part.text})
+              }
+              break
+            case 'tool-call':
+              events.push({type: 'tool-call', stepId: streamStepId(), callId: part.toolCallId,
+                name: nameOf(part.toolName), input: part.input})
+              break
+            case 'tool-result':
+            case 'tool-error': {
+              const outcome = outcomes.get(part.toolCallId) ?? refusedCall(part, nameOf, streamStepId())
+              outcomes.delete(part.toolCallId)
+              events.push({
+                type: 'tool-result', stepId: outcome.stepId, callId: part.toolCallId, name: outcome.name,
+                ok: outcome.ok, undoable: outcome.undoable,
+                ...(outcome.echo === undefined ? {} : {echo: outcome.echo}),
+                ...(outcome.refs === undefined ? {} : {refs: outcome.refs}),
+                ...(outcome.error === undefined ? {} : {error: outcome.error}),
+              })
+              break
+            }
+            case 'finish': {
+              const usage = part.totalUsage ?? {}
+              events.push({type: 'usage', inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+                totalTokens: usage.totalTokens})
+              break
+            }
+            case 'abort':
+              fail({type: 'error', code: 'aborted'})
+              break
+            case 'error':
+              fail({type: 'error', ...classifyError(part.error, controller.signal.aborted)})
+              break
+            default:
+              break
+          }
+        }
       } catch (e) {
         fail({type: 'error', ...classifyError(e, controller.signal.aborted)})
       }
+
+      // History. A finished turn keeps the user's message and every step's
+      // response messages whole (D10: providerOptions included). A failed or
+      // stopped one keeps only the user's message: its steps can end in a
+      // tool call whose result never came, and providers reject a history
+      // holding one. The view state those calls left is in the next turn's
+      // context block anyway.
+      let response: ModelMessage[] = []
+      if (!failed) {
+        try {
+          response = await result.responseMessages as ModelMessage[]
+        } catch (e) {
+          fail({type: 'error', ...classifyError(e, controller.signal.aborted)})
+        }
+      }
+      // A refusal that says when to try again (`resumeAt`, the hosted relay's
+      // out-of-credits) keeps nothing, like a missing key: the host holds the
+      // message and sends it again as the turn (Share's paused turn), and a
+      // copy kept here would reach the model twice.
+      if (!resumable) {
+        await opts.store.append(conversationId, failed ? [userMessage] : [userMessage, ...response])
+      }
+      if (failed) {
+        events.push({type: 'done', finishReason: controller.signal.aborted && !timedOut ? 'aborted' : 'error'})
+        return
+      }
+      const finishReason = String(await result.finishReason)
+      // Only the step cap ends a turn whose last step still called tools, and
+      // with the last step's tools off that is a provider that ignored
+      // `tool_choice: 'none'`.
+      if (finishReason === 'tool-calls' && stepsRun >= maxSteps) {
+        events.push({type: 'step-limit', steps: stepsRun})
+      }
+      events.push({type: 'done', finishReason})
     }
-    // A refusal that says when to try again (`resumeAt`, the hosted relay's
-    // out-of-credits) keeps nothing, like a missing key: the host holds the
-    // message and sends it again as the turn (Share's paused turn), and a
-    // copy kept here would reach the model twice.
-    if (!resumable) {
-      await opts.store.append(conversationId, failed ? [userMessage] : [userMessage, ...response])
-    }
-    if (failed) {
-      events.push({type: 'done', finishReason: controller.signal.aborted ? 'aborted' : 'error'})
-      return
-    }
-    const finishReason = String(await result.finishReason)
-    // Only the step cap ends a turn whose last step still called tools, and
-    // with the last step's tools off that is a provider that ignored
-    // `tool_choice: 'none'`.
-    if (finishReason === 'tool-calls' && stepsRun >= maxSteps) {
-      events.push({type: 'step-limit', steps: stepsRun})
-    }
-    events.push({type: 'done', finishReason})
   }
 
   return {
@@ -722,6 +762,11 @@ interface ToolHooks {
   policy?: ApprovalPolicy
   outcomes: Map<string, CallOutcome>
   stepRecord: (id: string) => StepRecord
+  /** The turn's clock: paused while a question asks, told what each call waits on. */
+  clock: TurnClock
+  approvalExpiryMs: number
+  /** A call's limit when its tool names none. */
+  toolLimitMs: number
 }
 
 
@@ -801,24 +846,43 @@ async function runTool(name: string, input: unknown, callId: string,
   } catch (e) {
     return fail(toolErrorJson(e))
   }
+  const descriptor = hooks.registry.list().find((known) => known.name === name)
   if (!RUNS_WITHOUT_ASKING.has(String(policy))) {
     hooks.push({type: 'approval-request', stepId, callId, name, input})
-    const annotations = hooks.registry.list().find((descriptor) => descriptor.name === name)?.annotations ?? {}
+    const annotations = descriptor?.annotations ?? {}
     let approved = false
+    // The question's own expiry (turnClock.ts APPROVAL_EXPIRY_MS): the turn's
+    // clock is paused while it asks, so without one a card nobody answers
+    // would hold the turn open for good.
+    const expiry = new AbortController()
+    const expiryTimer = setTimeout(() => expiry.abort(), hooks.approvalExpiryMs)
+    const endApproval = hooks.clock.approvalStarted()
     try {
       // Exactly `true`: 'no', {approved: false} and 1 are not approvals.
-      // Raced with the turn's abort: nothing else ends a host's pending
-      // question (a card nobody answers), and a stopped turn must not hang
-      // on it. The host gets the signal too, to take its question down.
-      const answer = hooks.policy?.confirm?.({name, input, annotations, callId, stepId, ...(signal ? {signal} : {})})
-      const settled = await untilAborted(Promise.resolve(answer), signal)
+      // Raced with the turn's abort and the expiry: nothing else ends a
+      // host's pending question, and a stopped turn must not hang on it.
+      // The host gets both signals, to take its question down.
+      const answer = hooks.policy?.confirm?.({name, input, annotations, callId, stepId,
+        ...(signal ? {signal} : {}), expired: expiry.signal})
+      const settled = await untilAborted(Promise.resolve(answer), anySignal(signal, expiry.signal))
       approved = settled?.result === true
     } catch {
       approved = false
+    } finally {
+      clearTimeout(expiryTimer)
+      endApproval()
     }
     if (signal?.aborted) {
       // An approval that lands with the stop does not run the tool.
       return fail({code: 'aborted', message: `'${name}' was stopped before it ran.`})
+    }
+    if (expiry.signal.aborted && !approved) {
+      const minutes = Math.round(hooks.approvalExpiryMs / MS_PER_MINUTE)
+      return fail({
+        code: 'expired',
+        message: `'${name}' waited ${minutes} min for the user's approval with no answer, so it was not run. ` +
+          'Tell the user it was not done; they can ask again.',
+      })
     }
     if (!approved) {
       return fail({
@@ -828,7 +892,11 @@ async function runTool(name: string, input: unknown, callId: string,
       })
     }
   }
-  const shouldCommit = () => !signal?.aborted && !record.undone
+  // Past its limit a call is given up on as a stopped one is: it must not
+  // change the view when (if) it lands.
+  let callTimedOut = false
+  const shouldCommit = () => !signal?.aborted && !record.undone && !callTimedOut
+  const endTool = hooks.clock.toolStarted(name)
   const call = hooks.registry.call(name, input, {...(signal ? {signal} : {}), shouldCommit})
   // What happens when the call lands: its undo is kept, or (stopped or
   // undone meanwhile) run at once. Tracked on the step so `undo` can wait
@@ -846,6 +914,11 @@ async function runTool(name: string, input: unknown, callId: string,
     record.calls.push({name, undo: result.undo})
     return {result, kept: true, rolledBack: false}
   })
+  // The race below can give up on the call (a stop, a timeout, or a turn
+  // already aborted when the SDK ran it, which the registry refuses with a
+  // rejection), so the call's own failure must never go unhandled: an
+  // unhandled rejection is a page error in the browser and a crash in Node.
+  landing.catch(() => undefined)
   // Only a call that can change the view is waited for by undo: a
   // read-only one ('run'), however slow (model.properties on a busy engine),
   // has nothing to land.
@@ -854,11 +927,27 @@ async function runTool(name: string, input: unknown, callId: string,
     record.inflight.add(settledLanding)
     settledLanding.then(() => record.inflight.delete(settledLanding))
   }
+  const limitMs = descriptor?.timeoutMs ?? hooks.toolLimitMs
+  const limit = new AbortController()
+  const limitTimer = setTimeout(() => {
+    callTimedOut = true
+    limit.abort()
+  }, limitMs)
   let settled
   try {
-    settled = await untilAborted(landing, signal)
+    settled = await untilAborted(landing, anySignal(signal, limit.signal))
   } catch (e) {
     return fail(toolErrorJson(e))
+  } finally {
+    clearTimeout(limitTimer)
+    endTool()
+  }
+  if (!settled && !signal?.aborted && callTimedOut) {
+    return fail({
+      code: 'timed_out',
+      message: `'${name}' did not finish within ${Math.round(limitMs / MS_PER_S)} s, so it was stopped and ` +
+        'nothing it did will take effect. Tell the user; do not retry it unchanged.',
+    })
   }
   if (!settled) {
     return fail({code: 'aborted', message: `'${name}' was stopped before it finished.`})
@@ -873,6 +962,31 @@ async function runTool(name: string, input: unknown, callId: string,
   }
   hooks.outcomes.set(callId, {name, stepId, ok: true, echo: result.echo, refs: result.refs, undoable: kept})
   return result.content
+}
+
+
+const MS_PER_S = 1000
+const MS_PER_MINUTE = 60_000
+
+
+/**
+ * @param signals
+ * @return one that fires when any of them does (or already has); undefined for none
+ */
+function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const present = signals.filter((signal): signal is AbortSignal => signal !== undefined)
+  if (present.length <= 1) {
+    return present[0]
+  }
+  const combined = new AbortController()
+  for (const signal of present) {
+    if (signal.aborted) {
+      combined.abort()
+      break
+    }
+    signal.addEventListener('abort', () => combined.abort(), {once: true})
+  }
+  return combined.signal
 }
 
 

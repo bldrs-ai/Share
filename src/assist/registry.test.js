@@ -105,6 +105,17 @@ describe('assist/registry', () => {
       expect(() => createRegistry([makeProvider('view', [makeTool('view.a', {description: ' '})])]))
         .toThrow(/description is required/)
     })
+
+    /* eslint-disable no-magic-numbers */
+    it('lists a tool\'s own call limit, and refuses one that is not a positive number', () => {
+      const registry = createRegistry([makeProvider('view', [makeTool('view.a', {timeoutMs: 90_000}), makeTool('view.b')])])
+      expect(registry.list().map((tool) => tool.timeoutMs)).toEqual([90_000, undefined])
+      for (const timeoutMs of [0, -1, Infinity, '60']) {
+        expect(() => createRegistry([makeProvider('view', [makeTool('view.a', {timeoutMs})])]))
+          .toThrow(/timeoutMs must be a positive number/)
+      }
+    })
+    /* eslint-enable no-magic-numbers */
   })
 
 
