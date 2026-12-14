@@ -54,6 +54,7 @@ import {
   forgetAssistConversation,
   resumePausedTurnNow,
   setTurnSender,
+  stopAndSubmitTurn,
   submitTurn,
 } from './assistForward'
 import {
@@ -309,6 +310,8 @@ export default function BotChat({isHosted = false}) {
 
   const theme = useTheme()
   const messagesContainerRef = useRef(null)
+  // A stop-and-send waiting for the stopped turn to unwind: a second Enter is not a second send.
+  const stopAndSendPending = useRef(false)
   const messagesEndRef = useRef(null)
 
   const userBg = theme.palette.primary.main
@@ -349,20 +352,22 @@ export default function BotChat({isHosted = false}) {
     const content = input.trim()
     // While a turn waits for its credits, it goes first: Cancel gives its
     // text back to edit, or it is sent at its time.
-    if (!content || undoPending || paused !== null) {
+    if (!content || undoPending || paused !== null || stopAndSendPending.current) {
       return
     }
-    setInput('')
     if (isStreaming) {
       // Stop and send: a message typed while a reply runs replaces it, as a
       // person interrupting would, rather than being refused as busy. The
-      // stopped turn unwinds first; the session takes one turn at a time.
-      const stopped = assistChat.get().streamingTurn
-      assistChat.update((chat) => ({...chat, stoppedTurn: stopped}))
-      assistInstance.current?.session?.abort()
-      void whenTurnEnds(stopped).then(() => submitTurn(content))
+      // text stays in the input until it goes (assistForward.js
+      // stopAndSubmitTurn): a switch meanwhile leaves it with its own chat.
+      stopAndSendPending.current = true
+      void stopAndSubmitTurn(content, () => assistInstance.current?.session?.abort(), () => setInput(''))
+        .finally(() => {
+          stopAndSendPending.current = false
+        })
       return
     }
+    setInput('')
     void submitTurn(content)
   }, [input, isStreaming, undoPending, paused, setInput])
 
@@ -1208,26 +1213,6 @@ export function waitingText({level, on}) {
       `${Math.round(TURN_LIMIT_MS / MS_PER_MINUTE)} min.`
   }
   return `Still working: ${what}`
-}
-
-
-/**
- * @param {?string} turn a `streamingTurn` id
- * @return {Promise<void>} once the chat has finished that turn (now, when it is not the one streaming)
- */
-export function whenTurnEnds(turn) {
-  return new Promise((resolve) => {
-    if (turn === null || assistChat.get().streamingTurn !== turn) {
-      resolve()
-      return
-    }
-    const unsubscribe = assistChat.subscribe(() => {
-      if (assistChat.get().streamingTurn !== turn) {
-        unsubscribe()
-        resolve()
-      }
-    })
-  })
 }
 
 

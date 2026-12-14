@@ -506,6 +506,22 @@ describe('BotChat', () => {
       expect(await screen.findByText('please try again')).toBeInTheDocument()
       expect(await screen.findByText(SCRIPT.fallback)).toBeInTheDocument()
       await waitFor(() => expect(screen.getByTestId('BotChat-SendButton')).toBeInTheDocument())
+      // Saved once, with its own turn: assistForward.test.js (stop-and-send).
+    })
+
+    it('a stop-and-send whose chat changes before the reply has stopped is not sent there; the text stays', async () => {
+      render(<BotChat/>, {wrapper: HelmetStoreRouteThemeCtx})
+      send(SCRIPT.longPrompt)
+      await screen.findByTestId('BotChat-Reply')
+      const input = screen.getByPlaceholderText('Type a message…')
+      fireEvent.change(input, {target: {value: 'please try again'}})
+      fireEvent.click(screen.getByRole('button', {name: 'Stop the reply and send'}))
+      // Another chat on screen before the stopped turn has unwound.
+      act(() => resetAssistChat())
+      await new Promise((resolve) => setTimeout(resolve, SCRIPT.longDelayMs * 3))
+      expect(screen.queryByText('please try again', {selector: '[data-testid="BotChat-User"], span'})).toBeNull()
+      expect(assistChat.get().messages).toEqual([])
+      expect(input).toHaveValue('please try again')
     })
 
     it('says it is still working, and on what, while a tool runs; the line goes when the turn ends', async () => {

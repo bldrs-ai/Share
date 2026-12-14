@@ -1180,6 +1180,59 @@ export function submitTurn(text) {
 
 
 /**
+ * Stop the reply streaming and send `text` as the next turn (the chat's
+ * stop-and-send, ai-workspace.md §9 "Timeouts"), in the chat it was typed
+ * in. Waits for the stopped turn's forward to finish, its transcript saved
+ * included (`forward` saves synchronously after its `done` settles), so the
+ * new bubble isn't saved with the stopped turn too (Codex on #2593). A chat
+ * or model switched to meanwhile is not where it was typed: nothing is sent.
+ *
+ * @param {string} text
+ * @param {Function} abort stops the session's turn
+ * @param {Function} [beforeSend] called just before it is sent (the panel clears its input)
+ * @return {Promise<boolean>} whether it was sent; false leaves the text with the caller
+ */
+export async function stopAndSubmitTurn(text, abort, beforeSend = () => undefined) {
+  const {conversationId, streamingTurn} = assistChat.get()
+  const logKey = session.log.key
+  assistChat.update((chat) => ({...chat, stoppedTurn: streamingTurn}))
+  const inFlight = forwarding.get(conversationId)
+  abort()
+  const unwound = inFlight ? inFlight.done : whenStreamingEnds(streamingTurn)
+  await Promise.race([unwound, new Promise((resolve) => setTimeout(resolve, UNWIND_WAIT_MS))])
+  // Past `done`'s settling, so past the stopped forward's own save.
+  await Promise.resolve()
+  const chat = assistChat.get()
+  if (chat.conversationId !== conversationId || session.log.key !== logKey || chat.streamingTurn !== null) {
+    return false
+  }
+  beforeSend()
+  await submitTurn(text)
+  return true
+}
+
+
+/**
+ * @param {?string} turn a `streamingTurn` id
+ * @return {Promise<void>} once the chat no longer streams it
+ */
+function whenStreamingEnds(turn) {
+  return new Promise((resolve) => {
+    if (turn === null || assistChat.get().streamingTurn !== turn) {
+      resolve()
+      return
+    }
+    const unsubscribe = assistChat.subscribe(() => {
+      if (assistChat.get().streamingTurn !== turn) {
+        unsubscribe()
+        resolve()
+      }
+    })
+  })
+}
+
+
+/**
  * Forward the paused turn now, from this tab, ignoring its `notBefore`: the
  * user added a key of their own, or pressed Resume (offered without Web
  * Locks once its time has come). A no-op when nothing is paused.
