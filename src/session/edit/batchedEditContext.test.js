@@ -355,6 +355,28 @@ describe('session/edit/batchedEditContext', () => {
         .toEqual({status: 'absent', reason: 'no occurrence at this path in the loaded model'})
     })
 
+    it('follows a body whose tree path is not its rows\' path, in the tree and the status (Share#2544)', () => {
+      // The body row's geometry path drifted ([20, 660, SHAPE_ID]) from its
+      // tree node's ([20, SHAPE_ID]): its ref resolves through its part and
+      // geometry id, and the status of the tree's path has to agree.
+      const mesh = decoratedStepBatch({
+        placements: [[100, [10, 11]], [100, [10, 12]], [200, [20, 660, SHAPE_ID]], [300, [30]]],
+      })
+      const bodyTree = stepTree()
+      const part = bodyTree.children.find((node) => node.expressID === 200)
+      part.children = [{
+        expressID: SHAPE_ID, Name: {value: 'body'}, type: 'PRODUCT', ephemeral: true,
+        occurrencePath: [20, SHAPE_ID], children: [],
+      }]
+      const context = makeBatchedEditContext(mesh, {spatialTree: bodyTree})
+      const ref = context.occurrenceRefOf([20, SHAPE_ID], SHAPE_ID)
+      expect(context.resolver.resolve(ref)).toMatchObject({status: 'live'})
+      expect(applyEditOp(docOp(EditOpKind.DELETE, [ref]), context).ok).toBe(true)
+      expect(context.backend.occurrenceStatus([20, SHAPE_ID], SHAPE_ID)).toBe('deleted')
+      expect(context.resolver.resolve(ref)).toEqual({status: 'absent', reason: 'element is deleted'})
+      expect(treeRows(editedSpatialTree(context.sourceTree, context.backend))).not.toContain(`20/${SHAPE_ID}`)
+    })
+
     it('refuses targets that overlap, an assembly and a part inside it, and changes nothing', () => {
       const mesh = decoratedStepBatch()
       const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})

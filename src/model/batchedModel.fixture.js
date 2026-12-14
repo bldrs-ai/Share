@@ -69,10 +69,14 @@ export function unitTriangleApi() {
  *
  * @param {object} [opts]
  * @param {Array<object>} [opts.colors] four `{x,y,z,w}` colors
+ * @param {Array<Array>} [opts.placements] four `[product, occurrencePath]`,
+ *   for a suite that needs other paths
  * @return {object} the decorated THREE.BatchedMesh
  */
-export function decoratedStepBatch({colors = [RED, RED, GREEN, BLUE]} = {}) {
-  const placements = [[100, [10, 11]], [100, [10, 12]], [200, [20]], [300, [30]]]
+export function decoratedStepBatch({
+  colors = [RED, RED, GREEN, BLUE],
+  placements = [[100, [10, 11]], [100, [10, 12]], [200, [20]], [300, [30]]],
+} = {}) {
   const flatMeshes = placements.map(([expressID, occurrencePath], i) => ({
     expressID,
     geometries: [{

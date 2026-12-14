@@ -425,6 +425,27 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeE
   }
 
   /**
+   * The ways one occurrence path can be read, in order, the way a permalink's
+   * are (`visibilityHash.js#resolveOccurrence`): as written, then, when it
+   * names nothing, as a part's path with one body's geometry id after it.
+   * A body narrowed already whose path ends with its own id (a tree body
+   * node, conway#628) may likewise be its part's path and that id.
+   *
+   * @param {Array<number>} path
+   * @param {?number} geometryId
+   * @return {Array<Array>} `[path, geometryId]` pairs
+   */
+  function readingsOf(path, geometryId) {
+    const readings = [[path, geometryId]]
+    const last = path[path.length - 1]
+    if (path.length > 1 && (geometryId === null || geometryId === last)) {
+      readings.push([path.slice(0, -1), last])
+    }
+    return readings
+  }
+
+
+  /**
    * @param {Array<number>} targets element ids
    * @return {boolean} whether any instance belongs to two of them
    */
@@ -837,11 +858,7 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeE
       if (!Array.isArray(ids) || ids.length === 0) {
         return null
       }
-      const readings = [[ids, null]]
-      if (ids.length > 1) {
-        readings.push([ids.slice(0, -1), ids[ids.length - 1]])
-      }
-      for (const [path, geometryId] of readings) {
+      for (const [path, geometryId] of readingsOf(ids, null)) {
         const key = occurrenceKey(path, geometryId)
         let elementId = occurrenceIds.get(key)
         if (elementId === undefined && rowsAt(path, geometryId).length > 0) {
@@ -876,7 +893,20 @@ export function makeBatchedEditBackend(model, {firstFreeElementId = 0, describeE
      * @return {string}
      */
     occurrenceStatus(path, geometryId = null) {
-      return Array.isArray(path) && path.length > 0 ? statusAt(path, geometryId) : ElementStatus.NONE
+      if (!Array.isArray(path) || path.length === 0) {
+        return ElementStatus.NONE
+      }
+      // The first reading that names something, as `occurrenceElement`
+      // takes the first that names rows: a body's tree path ([20, 327]) can
+      // differ from its rows' ([20, 660, 327], Share#2544), and then its ref
+      // and its delete are keyed by its part and geometry id ([20] # 327).
+      for (const [readPath, readGeometryId] of readingsOf(path, geometryId)) {
+        const status = statusAt(readPath, readGeometryId)
+        if (status !== ElementStatus.NONE) {
+          return status
+        }
+      }
+      return ElementStatus.NONE
     },
 
     /**

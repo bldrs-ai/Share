@@ -130,18 +130,16 @@ export function makeBatchedEditContext(model, {spatialTree = null} = {}) {
 
   /**
    * The status of an occurrence nothing has named yet: deleted when an
-   * assembly above it was. Both readings of the ids, as the backend's
-   * lookup tries them.
+   * assembly above it was. The backend reads the ids every way its lookup
+   * does (`batchedEditBackend#occurrenceStatus`).
    *
    * @param {Array<number>} ids
    * @return {string} an ElementStatus
    */
   function occurrenceStatusOf(ids) {
-    if (backend.occurrenceStatus(ids) === ElementStatus.DELETED) {
-      return ElementStatus.DELETED
-    }
-    return ids.length > 1 ? backend.occurrenceStatus(ids.slice(0, -1), ids[ids.length - 1]) : ElementStatus.NONE
+    return backend.occurrenceStatus(ids)
   }
+
 
   // expressID → tree node, for what a copy of a source element is called.
   // Built at the first ask, like the GlobalId map below. Occurrences are
