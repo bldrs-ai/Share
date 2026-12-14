@@ -80,6 +80,32 @@ describe('ShareControl', () => {
   })
 
 
+  // Follow-up AJ (#2598): the new shell's Share also opens the Save dialog.
+  describe('Save rows (isSaveOffered)', () => {
+    afterEach(() => {
+      act(() => {
+        useStore.setState({isShareVisible: false, isSaveModelVisible: false, saveModelTab: null})
+      })
+    })
+
+    it('are not drawn without it', async () => {
+      const {findByTestId: fbti, queryByTestId: qbti} = render(<ShareControl/>, {wrapper: HelmetStoreRouteThemeCtx})
+      fireEvent.click(await fbti('control-button-share'))
+      expect(await fbti('textfield-link')).toBeInTheDocument()
+      expect(qbti('share-save-rows')).toBeNull()
+    })
+
+    it('Export GLB closes Share and opens the Save dialog on Export', async () => {
+      const {findByTestId: fbti} = render(<ShareControl isSaveOffered/>, {wrapper: HelmetStoreRouteThemeCtx})
+      fireEvent.click(await fbti('control-button-share'))
+      fireEvent.click(await fbti('share-export-glb'))
+      expect(useStore.getState().isShareVisible).toBe(false)
+      expect(useStore.getState().isSaveModelVisible).toBe(true)
+      expect(useStore.getState().saveModelTab).toBe('export')
+    })
+  })
+
+
   describe('Cutplanes active', () => {
     beforeEach(async () => {
       const {result} = renderHook(() => useStore((state) => state.setIsCutPlaneActive))
@@ -301,6 +327,26 @@ describe('ShareControl for a local upload (#705)', () => {
     fireEvent.click(await findByTestId('gated-help-action'))
     expect(useStore.getState().isOpenModelVisible).toBe(true)
     expect(useStore.getState().isShareVisible).toBe(false)
+  })
+
+  // Follow-up AJ (#2598): only the new shell (TopBar2's isSaveOffered) adds
+  // Save and Export to the gate's help.
+  it('offers Save to GitHub and Export only when asked, closing the help as the Save dialog opens', async () => {
+    const {findByTestId, queryByTestId, unmount} = render(<ShareControl/>, {wrapper: HelmetStoreRouteThemeCtx})
+    fireEvent.click(await findByTestId('gated-share'))
+    expect(await findByTestId('gated-help')).toBeInTheDocument()
+    expect(queryByTestId('share-save-rows')).toBeNull()
+    unmount()
+
+    const offered = render(<ShareControl isSaveOffered/>, {wrapper: HelmetStoreRouteThemeCtx})
+    fireEvent.click(await offered.findByTestId('gated-share'))
+    fireEvent.click(await offered.findByTestId('share-save-to-github'))
+    expect(useStore.getState().isSaveModelVisible).toBe(true)
+    expect(useStore.getState().saveModelTab).toBe('github')
+    await waitFor(() => expect(offered.queryByTestId('gated-help')).toBeNull())
+    act(() => {
+      useStore.setState({isSaveModelVisible: false, saveModelTab: null})
+    })
   })
 
   // The dialog is visible-by-store-flag, and the flag is seeded from a

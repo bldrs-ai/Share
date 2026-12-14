@@ -12,7 +12,10 @@ import {
   mockedUserLoggedOut,
 } from '../../__mocks__/authentication'
 import {GATE_LOGIN_KEY, GATE_LOGIN_TTL_MS, clearGateLogin, noteGateLogin} from '../../Auth0/gateLogin'
+import {RouteThemeCtx} from '../../Share.fixture'
+import {SaveModelDialogHost} from './SaveModelControl'
 import {SaveModelControlFixture} from './SaveModelControl.fixture'
+import {SAVE_TAB_EXPORT, SAVE_TAB_GITHUB} from './saveModelTabs'
 import {MOCK_ORGANIZATIONS} from '../../net/github/Organizations.fixture'
 
 
@@ -120,6 +123,47 @@ describe('SaveModelControl', () => {
     expect(await findByTestId('export-section')).toBeInTheDocument()
     expect(useStore.getState().isSaveModelVisible).toBe(true)
     expect(queryByTestId('gated-export-anonymous')).toBeNull()
+  })
+
+  // Follow-up AJ (#2598): the new shell hosts the dialog without its button
+  // and opens it on a tab its entry points name.
+  describe('SaveModelDialogHost and tab requests', () => {
+    afterEach(() => {
+      act(() => {
+        useStore.getState().setSaveModelTab(null)
+      })
+    })
+
+    it('opens on Export when asked, for a signed-in user', async () => {
+      mockIsFeatureEnabled.mockReturnValue(true)
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedIn)
+      const {findByTestId, queryByTestId} = render(<RouteThemeCtx><SaveModelDialogHost/></RouteThemeCtx>)
+      expect(queryByTestId('control-button-save')).toBeNull()
+
+      await act(async () => {
+        useStore.getState().openSaveModel(SAVE_TAB_EXPORT)
+        await Promise.resolve()
+      })
+
+      expect(await findByTestId('export-section')).toBeInTheDocument()
+      // Taken once: the request is cleared as the dialog opens.
+      expect(useStore.getState().saveModelTab).toBeNull()
+    })
+
+    it('opens on GitHub when asked, over the signed-out rule that picks Export', async () => {
+      mockIsFeatureEnabled.mockReturnValue(true)
+      mockedUseAuth0.mockReturnValue(mockedUserLoggedOut)
+      const {findByTestId, queryByTestId} = render(<RouteThemeCtx><SaveModelDialogHost/></RouteThemeCtx>)
+
+      await act(async () => {
+        useStore.getState().openSaveModel(SAVE_TAB_GITHUB)
+        await Promise.resolve()
+      })
+
+      expect(await findByTestId('tabs-github-export')).toBeInTheDocument()
+      expect(queryByTestId('export-section')).toBeNull()
+      expect(useStore.getState().saveModelTab).toBeNull()
+    })
   })
 
   // codex review on Share#1968: the return has the attempt's lifecycle.

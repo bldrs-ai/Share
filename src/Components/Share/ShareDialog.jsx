@@ -16,6 +16,7 @@ import {MODEL_ACTIONS, MODEL_GATES, gtagEvent, modelContentId, modelRouteSource}
 import {trackModelActionWhenAuthSettled} from '../../app/modelActionTracking'
 import Dialog from '../Dialog'
 import Toggle from '../Toggle'
+import ShareSaveRows from './ShareSaveRows'
 import {
   ShareOutlined as ShareIcon,
   ContentCopy as ContentCopyIcon,
@@ -36,9 +37,11 @@ import {
  *
  * @property {boolean} isDialogDisplayed Passed to Dialog to be controlled
  * @property {Function} setIsDialogDisplayed Passed to Dialog to be controlled
+ * @property {boolean} [isSaveOffered] Offer Save to GitHub and Export GLB
+ *   under the switches (the new shell's, ShareControl)
  * @return {ReactElement}
  */
-export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed}) {
+export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed, isSaveOffered = false}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
   const cameraControls = useStore((state) => state.cameraControls)
@@ -302,6 +305,7 @@ export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed}) {
               Too many hidden or isolated parts for a link; it opens with the model&apos;s default visibility.
             </Typography>}
         </Stack>
+        {isSaveOffered && <ShareSaveRows onLeave={() => setIsDialogDisplayed(false)}/>}
       </Stack>
     </Dialog>
   )

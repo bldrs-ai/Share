@@ -267,13 +267,37 @@ describe('TopBar2', () => {
       expect(useStore.getState().isVersionsVisible).toBe(false)
     })
 
-    it('names a local file\'s source without offering a control', () => {
-      useStore.setState({modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'}})
+    // Follow-up AJ (#2598): the chip opens the Save dialog on its GitHub tab
+    // (the dialog is ShellMounts'), while Open is enabled, as the old shell
+    // shows Save only then.
+    it('opens Save to GitHub from a local file\'s source chip', () => {
+      useStore.setState({
+        modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'},
+        isOpenEnabled: true,
+        isSaveModelVisible: false,
+        saveModelTab: null,
+      })
       renderBar('/share/v/local-only/x.ifc')
       const chip = screen.getByTestId('TopBar2-Source')
       expect(chip).toHaveTextContent('local')
-      expect(chip.tagName).not.toBe('BUTTON')
+      expect(chip.tagName).toBe('BUTTON')
       expect(chip).toHaveAttribute('title', expect.stringContaining('Save to GitHub to keep versions'))
+      fireEvent.click(chip)
+      expect(useStore.getState().isSaveModelVisible).toBe(true)
+      expect(useStore.getState().saveModelTab).toBe('github')
+      act(() => {
+        useStore.setState({isSaveModelVisible: false, saveModelTab: null})
+      })
+    })
+
+    it('names a local file\'s source without a control while Open is disabled', () => {
+      useStore.setState({modelPath: {kind: 'file', isUploadedFile: true, filepath: '/x.ifc'}, isOpenEnabled: false})
+      renderBar('/share/v/local-only/x.ifc')
+      const chip = screen.getByTestId('TopBar2-Source')
+      expect(chip.tagName).not.toBe('BUTTON')
+      act(() => {
+        useStore.setState({isOpenEnabled: true})
+      })
     })
 
     it('opens the load report from the format chip once there is one', () => {

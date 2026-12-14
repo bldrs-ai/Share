@@ -28,6 +28,7 @@ import Tabs from '../Tabs'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import ExportSection from './ExportSection'
 import PleaseLogin from './PleaseLogin'
+import {SAVE_TAB_EXPORT, SAVE_TAB_GITHUB} from './saveModelTabs'
 import Selector from './Selector'
 import SelectorSeparator from './SelectorSeparator'
 
@@ -50,6 +51,40 @@ import SelectorSeparator from './SelectorSeparator'
 export default function SaveModelControl() {
   const isSaveModelVisible = useStore((state) => state.isSaveModelVisible)
   const setIsSaveModelVisible = useStore((state) => state.setIsSaveModelVisible)
+  return (
+    <ControlButton
+      title={MSG_SAVE}
+      isDialogDisplayed={isSaveModelVisible}
+      setIsDialogDisplayed={setIsSaveModelVisible}
+      icon={<SaveOutlinedIcon className='icon-share'/>}
+      placement='bottom'
+    >
+      <SaveModelDialogHost/>
+    </ControlButton>
+  )
+}
+
+
+/**
+ * The Save dialog and everything it runs, without a button: the old shell's
+ * SaveModelControl draws it under its Save button, and the new shell mounts
+ * it on its own (Shell/ShellMounts.jsx#SaveDialogMount, #2598), so both
+ * shells show one dialog with one set of rules. Driven by the store's
+ * `isSaveModelVisible`; the two shells never mount it together.
+ *
+ * An entry point may ask for a tab (UISlice#openSaveModel,
+ * saveModelTabs.js). The request is taken as the dialog opens, after the
+ * signed-out rule below, so an explicit "Save to GitHub" shows the GitHub
+ * tab (its "log in" for a signed-out user) rather than Export. Nothing in
+ * the old shell asks, so there the dialog chooses as it always has.
+ *
+ * @return {ReactElement}
+ */
+export function SaveModelDialogHost() {
+  const isSaveModelVisible = useStore((state) => state.isSaveModelVisible)
+  const setIsSaveModelVisible = useStore((state) => state.setIsSaveModelVisible)
+  const saveModelTab = useStore((state) => state.saveModelTab)
+  const setSaveModelTab = useStore((state) => state.setSaveModelTab)
   // Lifted from SaveModelDialog so the effects below can choose the tab.
   const [currentTab, setCurrentTab] = useState(0)
   const isExportEnabled = isFeatureEnabled('export')
@@ -116,23 +151,30 @@ export default function SaveModelControl() {
     }
   }, [isAuthenticated, isExportEnabled, setIsSaveModelVisible])
 
+  // After the signed-out rule above, so a tab asked for wins (see the
+  // comment above). Cleared once taken: a later open from the old shell's
+  // button, or a re-render, must not replay it.
+  useEffect(() => {
+    if (!isSaveModelVisible || saveModelTab === null) {
+      return
+    }
+    if (saveModelTab === SAVE_TAB_EXPORT && isExportEnabled) {
+      setCurrentTab(TAB_EXPORT)
+    } else if (saveModelTab === SAVE_TAB_GITHUB) {
+      setCurrentTab(TAB_GITHUB)
+    }
+    setSaveModelTab(null)
+  }, [isSaveModelVisible, saveModelTab, isExportEnabled, setSaveModelTab])
+
   return (
-    <ControlButton
-      title={MSG_SAVE}
+    <SaveModelDialog
       isDialogDisplayed={isSaveModelVisible}
       setIsDialogDisplayed={setIsSaveModelVisible}
-      icon={<SaveOutlinedIcon className='icon-share'/>}
-      placement='bottom'
-    >
-      <SaveModelDialog
-        isDialogDisplayed={isSaveModelVisible}
-        setIsDialogDisplayed={setIsSaveModelVisible}
-        navigate={navigate}
-        orgNamesArr={orgNamesArr}
-        currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
-      />
-    </ControlButton>
+      navigate={navigate}
+      orgNamesArr={orgNamesArr}
+      currentTab={currentTab}
+      setCurrentTab={setCurrentTab}
+    />
   )
 }
 
@@ -694,6 +736,7 @@ const MSG_REPOSITORY = 'Repository'
 // says what the tab actually contains (product-owner feedback on #1837's
 // deploy preview, #1838).
 const TAB_LABELS = ['GitHub', 'Export']
+const TAB_GITHUB = 0
 const TAB_EXPORT = 1
 // 1em between the tabs' bottom border and each panel's own content — the
 // same value both tabs use so the two panels read as one gutter system

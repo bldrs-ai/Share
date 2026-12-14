@@ -240,11 +240,13 @@ describeMobileAndDesktop('SessionsDrawer projects, archive and model lists (?fea
     const url = page.url()
     const recents = drawer.getByRole('group', {name: 'Recents'})
 
-    // The menu: a model's New session (Follow-up Z), Move to project,
-    // Archive, then Delete (no longer "Delete session").
+    // The menu: a model's New session (Follow-up Z), Export GLB… for the
+    // model on screen (Follow-up AJ), Move to project, Archive, then Delete
+    // (no longer "Delete session").
     await page.getByRole('button', {name: 'Actions for index.ifc'}).click()
     const menu = page.getByRole('menu', {name: 'Actions for index.ifc'})
-    await expect(menu.getByRole('menuitem')).toHaveText(['New session', 'Move to project', 'Archive', 'Delete'])
+    await expect(menu.getByRole('menuitem'))
+      .toHaveText(['New session', 'Export GLB…', 'Move to project', 'Archive', 'Delete'])
     await menu.getByRole('menuitem', {name: 'Archive'}).click()
 
     // Hidden, and nothing else: the same model, document and address.

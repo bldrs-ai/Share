@@ -1,5 +1,7 @@
 import {Page, Route, expect} from '@playwright/test'
 import {randomUUID} from 'crypto'
+import {readFileSync} from 'fs'
+import {basename} from 'path'
 import {
   DRIVE_PUBLIC_HEADER,
   EXPORT_SLOT_MISSING_REASON,
@@ -199,14 +201,56 @@ export async function loadModelAndWaitForArtifact(page: Page, extraFlags = '') {
 
 
 /**
+ * Whether the page shows the new app shell (`?feature=shell2`,
+ * design/new/interface-shell.md) rather than the old one. The helpers below
+ * that open a dialog or a panel ask this, so one helper works in either
+ * shell, and a live smoke spec follows the default when it flips (#2598).
+ * Read off the page, so call it once the page has rendered (after a load).
+ *
+ * @param page Playwright page
+ * @return true under the new shell
+ */
+export async function isShell2(page: Page): Promise<boolean> {
+  return await page.getByTestId('ShellRoot').count() > 0
+}
+
+
+/**
+ * Open the Save dialog on one of its tabs, as a user would in either shell.
+ *
+ * - Old shell: its Save button, then the tab.
+ * - New shell (Follow-up AJ, #2598): Share's "Save to GitHub…" or
+ *   "Export GLB…", which open the dialog on that tab. For a local file Share
+ *   is gated, and the two are in its help.
+ *
+ * @param page Playwright page
+ * @param tab 'github' or 'export'
+ */
+export async function openSaveDialog(page: Page, tab: 'github' | 'export') {
+  if (!await isShell2(page)) {
+    await page.getByTestId('control-button-save').click()
+    await page.getByTestId(`tab-${tab}`).click()
+    return
+  }
+  if (await page.getByTestId('gated-share').count() > 0) {
+    await clickGate(page, 'gated-share')
+  } else {
+    await page.getByTestId('control-button-share').click()
+  }
+  await page.getByTestId(tab === 'export' ? 'share-export-glb' : 'share-save-to-github').click()
+  await expect(page.getByTestId('button-close-dialog-save')).toBeVisible()
+}
+
+
+/**
  * Open the Save dialog's Export tab, where the export UI lives as of #1838.
  * Signed out, the dialog already opens on Export (Share#1964); the tab click
- * is then a no-op.
+ * is then a no-op. Either shell ({@link openSaveDialog}).
  *
  * @param page Playwright page
  */
 export async function openExportTab(page: Page) {
-  await page.getByTestId('control-button-save').click()
+  await openSaveDialog(page, 'export')
   await page.getByTestId('tab-export').click()
   await expect(page.getByTestId('export-section')).toBeVisible()
 }
@@ -639,6 +683,27 @@ export async function expectModelOnCanvas(page: Page, what: string): Promise<Can
 
 
 /**
+ * Drop a file from disk onto the viewer (`app/dragAndDrop.js`, in
+ * ViewerContainer in either shell), as a user dragging it from their
+ * desktop. The new shell's way to open a local file in {@link openLocalFile}:
+ * it has no Open button, and its Open dialog's entry (the Sessions drawer's
+ * Add model) is only under an open session.
+ *
+ * @param page Playwright page
+ * @param path the file on disk
+ */
+export async function dropLocalFile(page: Page, path: string) {
+  const bytes = [...readFileSync(path)]
+  const name = basename(path)
+  await page.getByTestId('cadview-dropzone').evaluate((zone, {bytesArg, nameArg}) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([new Uint8Array(bytesArg)], nameArg))
+    zone.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt}))
+  }, {bytesArg: bytes, nameArg: name})
+}
+
+
+/**
  * Open a file from disk through the Open dialog's Local tab — Browse, then
  * the file chooser — and wait until it has loaded. What {@link reopenLocalGlb}
  * does for a downloaded `.glb`, for any format the loader takes.
@@ -648,6 +713,12 @@ export async function expectModelOnCanvas(page: Page, what: string): Promise<Can
  * @param urlPattern what the model URL becomes once the upload has routed
  */
 export async function openLocalFile(page: Page, path: string, urlPattern: RegExp) {
+  if (await isShell2(page)) {
+    await dropLocalFile(page, path)
+    await expect(page).toHaveURL(urlPattern, {timeout: EXPORT_TEST_TIMEOUT_MS})
+    await expect(page.getByTestId('LoadStatusOk')).toBeVisible({timeout: EXPORT_TEST_TIMEOUT_MS})
+    return
+  }
   await page.getByTestId('control-button-open').click()
   // The dialog opens on whichever tab it last showed (Google, for a signed-in
   // user); Browse lives on Local.
@@ -1226,6 +1297,29 @@ export async function shiftDoubleClickAnotherInstance(
 
 
 /**
+ * Show the model tree, in either shell: the old shell's Navigation button,
+ * or the new shell's model crumb, whose path dropdown opens on the tree on a
+ * phone and on its search on a desktop, which then switches to the tree
+ * (design/new/interface-shell.md §2.2).
+ *
+ * @param page Playwright page
+ */
+export async function openNavTree(page: Page) {
+  if (!await isShell2(page)) {
+    await page.getByTestId('control-button-navigation').click()
+    return
+  }
+  const panel = page.getByTestId('NavTreePanel')
+  const showTree = page.getByTestId('PathDropdown-ShowTree')
+  await page.getByTestId('TopBar2-PathButton-model').click()
+  await expect(panel.or(showTree).first()).toBeVisible()
+  if (!await panel.isVisible()) {
+    await showTree.click()
+  }
+}
+
+
+/**
  * The NavTree row for a named product is highlighted as the selection.
  *
  * `expectNavTreeFollowsSelection` only asks that SOME row is selected, which
@@ -1240,7 +1334,7 @@ export async function shiftDoubleClickAnotherInstance(
 export async function expectProductRowSelected(page: Page, label: string) {
   const panel = page.getByTestId('NavTreePanel')
   if (!await panel.isVisible()) {
-    await page.getByTestId('control-button-navigation').click()
+    await openNavTree(page)
   }
   await expect(panel).toBeVisible()
   await expect(page.locator(`[data-node-label="${label}"][data-is-selected="true"]`)).toHaveCount(1)
@@ -1255,7 +1349,7 @@ export async function expectProductRowSelected(page: Page, label: string) {
 export async function expectNavTreeFollowsSelection(page: Page) {
   const panel = page.getByTestId('NavTreePanel')
   if (!await panel.isVisible()) {
-    await page.getByTestId('control-button-navigation').click()
+    await openNavTree(page)
   }
   await expect(panel).toBeVisible()
   await expect(page.locator('[data-is-selected="true"]').first()).toBeVisible()

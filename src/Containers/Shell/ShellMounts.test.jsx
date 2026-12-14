@@ -315,6 +315,27 @@ describe('ShellMounts', () => {
   })
 
 
+  // Follow-up AJ (#2598): the old shell's Save dialog, without its button.
+  // Its entry points only set the store.
+  describe('Save dialog', () => {
+    it('shows the Save dialog when the store says so, on the tab asked for', () => {
+      useStore.setState({isOpenEnabled: true, isSaveModelVisible: false, saveModelTab: null})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('button-close-dialog-save')).toBeNull()
+      expect(screen.queryByTestId('control-button-save')).toBeNull()
+      act(() => useStore.getState().openSaveModel('github'))
+      expect(screen.getByTestId('button-close-dialog-save')).toBeInTheDocument()
+      expect(screen.getByTestId('tab-github')).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('is not mounted where SaveModelControl would not be (isOpenEnabled off)', () => {
+      useStore.setState({isOpenEnabled: false, isSaveModelVisible: true})
+      render(<ShareMock><ShellMounts/></ShareMock>)
+      expect(screen.queryByTestId('button-close-dialog-save')).toBeNull()
+    })
+  })
+
+
   // Slice 3: VersionsControl's `v` hash, and the Versions panel.
   describe('Versions', () => {
     beforeEach(() => {

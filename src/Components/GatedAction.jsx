@@ -38,9 +38,11 @@ import {assertDefined} from '../utils/assert'
  * @property {Function} onAction Fired when the unlocking button is clicked
  * @property {ReactElement} children The control being gated
  * @property {Function} [onOpen] Fired when the help opens (analytics)
- * @property {ReactElement} [extra] Rendered under the body, e.g. a
+ * @property {ReactElement|Function} [extra] Rendered under the body, e.g. a
  *   "coming soon" line with its own handler. Clicks inside it leave the help
- *   open.
+ *   open. A function is called with a `closeHelp` callback and returns the
+ *   element, for an action in it that leads elsewhere (ShareControl's Save
+ *   and Export rows in the new shell).
  * @property {string} [secondaryActionLabel] A second, outlined button
  *   beside the main one, e.g. 'Sign in'
  * @property {Function} [onSecondaryAction] Fired when it is clicked; closes
@@ -138,7 +140,7 @@ export default function GatedAction({
         <Stack spacing={1} sx={{p: 2, maxWidth: '18em'}} data-testid='gated-help'>
           <Typography variant='subtitle1'>{title}</Typography>
           <Typography variant='body2' color='text.secondary'>{body}</Typography>
-          {extra}
+          {typeof extra === 'function' ? extra(() => setIsHelpOpen(false)) : extra}
           <Stack direction='row' spacing={1}>
             <Button
               variant='contained'

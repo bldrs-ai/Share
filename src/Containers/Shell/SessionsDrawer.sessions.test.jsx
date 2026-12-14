@@ -448,7 +448,9 @@ describe('SessionsDrawer: saved chats', () => {
     await waitFor(() => expect(rowsIn('Maple Street')).toEqual([['box.ifc', '1 model']]))
     fireEvent.click(screen.getByRole('button', {name: 'Actions for box.ifc'}))
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
-    expect(items).toEqual(['New session', 'Move to project', 'Archive', 'Delete'])
+    // Export GLB… on the model on screen's row (Follow-up AJ, #2598); a
+    // hosted model, so no Save to GitHub…, which is a local file's.
+    expect(items).toEqual(['New session', 'Export GLB…', 'Move to project', 'Archive', 'Delete'])
     fireEvent.click(screen.getByRole('menuitem', {name: 'New session'}))
     const key = assistCurrentSession.get().key
     expect(key).not.toBe(first)

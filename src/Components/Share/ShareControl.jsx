@@ -18,6 +18,7 @@ import GatedAction from '../GatedAction'
 import {HASH_PREFIX_SHARE} from './hashState'
 import {ShareOutlined as ShareIcon} from '@mui/icons-material'
 import ShareDialog from './ShareDialog'
+import ShareSaveRows from './ShareSaveRows'
 
 
 /**
@@ -45,10 +46,16 @@ import ShareDialog from './ShareDialog'
  * signed-out user, a Sign in action attributed to the gate in `login`
  * (Auth0/gateLogin.js).
  *
+ * In the new shell (TopBar2 passes `isSaveOffered`) the dialog, and the
+ * local-file gate's help, also offer Save to GitHub and Export GLB
+ * (ShareSaveRows, Follow-up AJ, #2598); the old shell passes nothing and
+ * shows neither.
+ *
+ * @property {boolean} [isSaveOffered] Offer Save to GitHub and Export GLB
  * @return {ReactElement} The button react component, with a hosted
  *   ShareDialog component
  */
-export default function ShareControl() {
+export default function ShareControl({isSaveOffered = false}) {
   const isShareVisible = useStore((state) => state.isShareVisible)
   const setIsShareVisible = useStore((state) => state.setIsShareVisible)
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
@@ -78,21 +85,24 @@ export default function ShareControl() {
         slug='share'
         title={MSG_LOCAL_SHARE_TITLE}
         body={MSG_LOCAL_SHARE_BODY}
-        extra={
-          <Typography variant='body2' data-testid='share-coming-soon'>
-            {isInterestNoted ?
-              MSG_SHARE_INTEREST_NOTED :
-              <Link
-                component='button'
-                variant='body2'
-                onClick={onInterestClick}
-                data-testid='share-interest'
-                sx={{textAlign: 'left'}}
-              >
-                {MSG_SHARE_COMING_SOON}
-              </Link>}
-          </Typography>
-        }
+        extra={(closeHelp) => (
+          <>
+            <Typography variant='body2' data-testid='share-coming-soon'>
+              {isInterestNoted ?
+                MSG_SHARE_INTEREST_NOTED :
+                <Link
+                  component='button'
+                  variant='body2'
+                  onClick={onInterestClick}
+                  data-testid='share-interest'
+                  sx={{textAlign: 'left'}}
+                >
+                  {MSG_SHARE_COMING_SOON}
+                </Link>}
+            </Typography>
+            {isSaveOffered && <ShareSaveRows onLeave={closeHelp}/>}
+          </>
+        )}
         actionLabel='Open a file'
         onAction={() => setIsOpenModelVisible(true)}
         secondaryActionLabel={isAuthenticated ? undefined : 'Sign in'}
@@ -143,6 +153,7 @@ export default function ShareControl() {
       <ShareDialog
         isDialogDisplayed={isShareVisible}
         setIsDialogDisplayed={setIsShareVisible}
+        isSaveOffered={isSaveOffered}
       />
     </ControlButtonWithHashState>
   )

@@ -51,6 +51,8 @@ import {assistScope, isEmptyAssistSessionKey} from '../../Components/Bot/assistS
 import {assistSessionList, noteAssistSessionModelPath} from '../../Components/Bot/assistSessions'
 import {assistChat} from '../../Components/Bot/assistState'
 import {useIsMobile} from '../../Components/Hooks'
+import {SAVE_TAB_EXPORT, SAVE_TAB_GITHUB} from '../../Components/Open/saveModelTabs'
+import {MSG_EXPORT_GLB, MSG_SAVE_TO_GITHUB} from '../../Components/Share/ShareSaveRows'
 import {RECENTS_NEWEST_FIRST, groupSessionsByProject} from '../../Components/Workspace/groupByProject'
 import NewProjectDialog from '../../Components/Workspace/NewProjectDialog'
 import {currentModelPathOf} from '../../Components/Workspace/useRecordOpenedModel'
@@ -291,6 +293,8 @@ function OpenSessionsDrawer() {
   const disarmWorkspaceCapture = useStore((state) => state.disarmWorkspaceCapture)
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
+  const openSaveModel = useStore((state) => state.openSaveModel)
+  const isLocalOnScreen = useStore((state) => state.modelPath?.isUploadedFile === true)
   const setSnackMessage = useStore((state) => state.setSnackMessage)
   const sessionModelListOpen = useStore((state) => state.sessionModelListOpen)
   const setSessionModelListOpen = useStore((state) => state.setSessionModelListOpen)
@@ -669,11 +673,48 @@ function OpenSessionsDrawer() {
     }
   }
 
+  // The open session's row, or a model's row while its model is on screen
+  // with no chat attached (the assistant still loading, or off). Not while
+  // a session with no model is shown: the model behind it is not that
+  // session's (Follow-up Z).
+  const isRowCurrent = (row) => (row.kind === 'session' && row.session.key === saved.currentKey) ||
+    (row.kind === 'model' && row.model.path === currentModelPath && !saved.isEmptyCurrent)
   // A row's menu (the owner, 2026-12-08, after the Claude app's session
   // menu): Move to project >, then Archive (Unarchive on an archived row)
   // and Delete. The fly-out lists every project, the row's own checked,
   // then, below a divider, Remove from <its project> (to Recents) while it
   // is in one, and New project, which moves it into the project it makes.
+  // A row's Export GLB… and, for a local file, Save to GitHub… (Follow-up
+  // AJ, #2598), after New session: on the row marked as on screen only (isRowCurrent), since
+  // the Save dialog acts on the model on screen; another row's model would
+  // have to be opened first. The dialog is ShellMounts' and is mounted
+  // while Open is enabled.
+  const saveMenuItems = (row, onClose) => {
+    if (!isOpenEnabled || !isRowCurrent(row)) {
+      return []
+    }
+    const item = (key, tab, label, testId) => (
+      <MenuItem
+        key={key}
+        onClick={() => {
+          onClose()
+          // As every drawer action but Add model (see openModel): a save
+          // goes on to open the saved model, which an armed join would take.
+          disarmAssistSessionJoin()
+          closeOnPhone()
+          openSaveModel(tab)
+        }}
+        sx={menuItemSx}
+        data-testid={testId}
+      >
+        <ListItemText>{label}</ListItemText>
+      </MenuItem>
+    )
+    return [
+      item('export', SAVE_TAB_EXPORT, MSG_EXPORT_GLB, 'SessionsDrawer-SessionMenu-ExportGlb'),
+      ...(isLocalOnScreen ? [item('save', SAVE_TAB_GITHUB, MSG_SAVE_TO_GITHUB, 'SessionsDrawer-SessionMenu-SaveToGitHub')] : []),
+    ]
+  }
   const rowMenuItems = (row, place) => (onClose) => {
     const current = workspaceProjects.find((project) => project.id === place)
     const isEmptySession = row.kind === 'session' && isEmptyAssistSessionKey(row.session.key)
@@ -700,6 +741,7 @@ function OpenSessionsDrawer() {
           <ListItemText>{NEW_SESSION_LABEL}</ListItemText>
         </MenuItem>,
       ] : []),
+      ...saveMenuItems(row, onClose),
       <SubmenuItem
         key='move'
         label='Move to project'
@@ -818,12 +860,7 @@ function OpenSessionsDrawer() {
 
   const renderRow = (row, place) => {
     const isOpenSession = row.kind === 'session' && row.session.key === saved.currentKey
-    // A model's row is marked while its model is on screen with no chat
-    // attached (the assistant still loading, or off).
-    // Not while a session with no model is shown: the model behind it is
-    // not that session's (Follow-up Z).
-    const isCurrent = isOpenSession ||
-      (row.kind === 'model' && row.model.path === currentModelPath && !saved.isEmptyCurrent)
+    const isCurrent = isRowCurrent(row)
     const key = row.kind === 'session' ? row.session.key : `model-${row.model.id}`
     const count = row.models.length
     // A session's model list: open for the open session, closed for the

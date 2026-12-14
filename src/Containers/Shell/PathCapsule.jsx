@@ -5,6 +5,7 @@ import {useTheme} from '@mui/material/styles'
 import {ChevronRight as ChevronRightIcon, Search as SearchIcon} from '@mui/icons-material'
 import {useIsMobile} from '../../Components/Hooks'
 import LoadReportCard from '../../Components/LoadReport/LoadReportCard'
+import {SAVE_TAB_GITHUB} from '../../Components/Open/saveModelTabs'
 import {selectReadModel} from '../../store/IFCSlice'
 import useStore from '../../store/useStore'
 import BarDropdown from './BarDropdown'
@@ -286,10 +287,11 @@ const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)'
  * Where the model lives (§2.1). For a GitHub model it opens Versions (a
  * panel host tenant; ShellMounts#VersionsSync keeps the `v` hash), as
  * VersionsControl does, and only where that control would show
- * (`isVersionsEnabled`). Any other source is named, not a control: a local
- * file's chip says to save to GitHub to keep versions (the Save dialog
- * isn't hosted in the new shell yet, so it offers no Save of its own), and
- * Drive, URL and hosted models say where they come from.
+ * (`isVersionsEnabled`). A local file's chip says to save to GitHub to keep
+ * versions, and opens the Save dialog on its GitHub tab (Follow-up AJ,
+ * #2598; the dialog is ShellMounts#SaveModelDialogHost's, mounted while
+ * Open is enabled, so the chip is a control only then). Drive, URL and
+ * hosted models are named, not a control: they say where they come from.
  *
  * @return {ReactElement|null}
  */
@@ -298,6 +300,7 @@ function SourceChip() {
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
   const isVersionsVisible = useStore((state) => state.isVersionsVisible)
   const setIsVersionsVisible = useStore((state) => state.setIsVersionsVisible)
+  const saveToGitHub = useSaveToGitHub()
   const source = sourceOf(routeResult)
   if (!source) {
     return null
@@ -315,7 +318,38 @@ function SourceChip() {
       />
     )
   }
+  // A local file is an upload (`routeResult.isUploadedFile`, what sourceOf
+  // calls 'local' and ShareControl gates on).
+  if (routeResult.isUploadedFile === true && saveToGitHub.onClick) {
+    return (
+      <ShellChip
+        text={source.label}
+        label={source.tip}
+        isActive={saveToGitHub.isOpen}
+        aria-haspopup='dialog'
+        onClick={saveToGitHub.onClick}
+        data-testid='TopBar2-Source'
+        data-source={source.kind}
+      />
+    )
+  }
   return <ShellChip text={source.label} label={source.tip} data-testid='TopBar2-Source' data-source={source.kind}/>
+}
+
+
+/**
+ * The local file's source chip's action (Follow-up AJ, #2598): open the Save
+ * dialog on its GitHub tab (UISlice#openSaveModel). Null while Open is
+ * disabled, as the dialog (ShellMounts#SaveModelDialogHost) is mounted only
+ * then. `isOpen` is whether the dialog is open, for the chip's Active look.
+ *
+ * @return {object} `{onClick, isOpen}`
+ */
+export function useSaveToGitHub() {
+  const isOpenEnabled = useStore((state) => state.isOpenEnabled)
+  const isOpen = useStore((state) => state.isSaveModelVisible)
+  const openSaveModel = useStore((state) => state.openSaveModel)
+  return {onClick: isOpenEnabled ? () => openSaveModel(SAVE_TAB_GITHUB) : null, isOpen}
 }
 
 
