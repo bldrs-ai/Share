@@ -49,7 +49,7 @@ Sizes are the mocks'. The phone breakpoint is `useIsMobile()` (`width <= MOBILE_
 - **Format chip.** Shows the format the user opened (IFC, STEP, GLB, …: the route's extension, since `model.type` is `glb` for a GLB cache hit) and opens the load report: the mocks' card hanging from the chip (`LoadReportCard`, Follow-up C: model, location (IFC only), units and bounds, geometry, stage times, Total and the JS heap with its MiB/B toggle, the notes, the warnings and errors counted with their messages behind Details (#2550), then the full log and Copy report). The report's Source line is one of the notes; the mocks' Source row is not drawn as a row.
 - **Model crumb.** `model?.name` where the loader extracted one, else the file name (`TopBar.jsx` and `app/modelDisplayName.js#labelForModelPath`). Named "Search in <name>".
 - **Element crumb.** The selected element's decoded `Name`, else `Type: expressID` with the type prettified (`utils/ifc.js#prettyType`, `Properties/itemProperties.js#entityTypeName`). Same rules as `TopBar.jsx` today. Named "Search in <name>".
-- **Properties dropdown.** 320px wide, at most 420px tall, with a Pin that moves it into the panel host (§2.4). Its button, and on a desktop its capsule, are drawn only while an element is selected (Follow-up M; the mocks drew it disabled, "Select an element first"). Pinned, its button minimizes and restores the pinned panel, and Unpin returns it to the dropdown. On a phone it opens a sheet.
+- **Properties dropdown.** 320px wide, at most 420px tall, with a Pin that moves it into the panel host (§2.4). Its button, and on a desktop its capsule, are drawn only while an element is selected (Follow-up M; the mocks drew it disabled, "Select an element first"). Pinned, its button minimizes and restores the pinned panel, and Unpin returns it to the dropdown. On a phone it opens a sheet. The dropdown, the pinned panel and the sheet draw one flat body (§2.4, "Follow-up AE: Properties in the new look").
 - **Profile on a phone.** The Mobile board drops it, but its menu holds what has no other home yet (Count my visits, which must stay there, `analytics-consent.md`; the theme; Manage Profile; Clear Local Cache) and its control owns the login dialog that `#login:` and More's Sign in open, so the phone keeps it beside Share.
 
 ### 2.2 Path dropdown (search and the tree)
@@ -105,6 +105,8 @@ On a desktop, pinning, unpinning, minimizing and restoring keep a panel's tenant
 Tenants: Notes, Properties (pinned), the model tree (pinned, in the left column), Versions, Apps (phone), Cut and Display (phone), bld (phone; a desktop's chat is its own frame, §2.6).
 
 Notes is drawn as the mocks draw it, with one change the owner made on 2026-12-06: the list's items are GitHub issues, and the list ends with a blue + that starts a new issue where the mocks have a message composer and a send. An issue opens in place, inside its own row, and its thread is comments, with a comment composer and send at the end. Desktop panel and phone sheet draw the same body (`Notes/HostedNotes.jsx`; Follow-up B). An element mention in an issue or a comment, `[Wand-036](ref:g…)`, is drawn as the assistant's element chip, which selects and frames its element; one the model on screen doesn't have is the chip's disabled form with its reason (Follow-up AD).
+
+Properties is a flat list on the host's surface: no card, no row hairlines, no "Property sets" heading. Labels and values are mono, the label column fixed and the value taking the rest, both wrapping rather than cut. Each property set is a section under a small uppercase label that opens and closes, the first open; "Expand all" shows only with two or more sets. With nothing selected, a pinned panel or a sheet shows one line. The dropdown, the pinned panel and the sheet draw this one body (`PropertiesBody isHosted`; "Follow-up AE: Properties in the new look").
 
 ### 2.5 Sessions drawer
 
@@ -1565,6 +1567,37 @@ The chat's half is Follow-up G. The rest of the story, 2026-12-06: a selection c
 - A "Mention in a new issue" taken while signed out waits in page memory until an issue form mounts, which may be much later.
 
 **Tests:** unit: `noteMentions.test.jsx` (the text at the caret, spaced, replacing a selection, at the end with none; only a selection chip's drag, only a well-formed mention; a drop at the field's caret and other drags left alone; the link filter for a ref, a malformed ref and other links; the new-issue requests; a saved mention as the chip that selects its element, inert for a ref not in the model, text when malformed, and no chip in the old shell's Notes), `BottomBar2.test.jsx` (the menu's new row on both form factors opening Notes on a new issue with the mention; none where Notes are off or for several; a pinned chip dragging its mention). E2E `HostedNotesMention.spec.ts`, desktop and phone, signed in against the GitHub mock: Mention in a new issue opens the form with the mention in its description, the title focused, and the posted issue's body is the mention; a comment with a mention (dropped from the bottom bar between two words at the caret on a desktop; typed on a phone) posts as its text and is drawn as the element chip, which selects Together after the selection is cleared.
+
+### Follow-up AE: Properties in the new look (#2583)
+
+The redesign pass the owner asked for on 2026-12-11: the Properties panel's frame was built to the mocks, but its body was the old shell's card. Flag off is unchanged but for two bug fixes that apply to both shells.
+
+**As built:**
+
+- **One body, three places.** `PropertiesBody isHosted` (`Components/Properties/PropertiesPanel.jsx`) is drawn by the top bar's dropdown (`PropertiesButton.jsx`), the pinned panel and the phone sheet (`panels.jsx`), which no longer add padding of their own. It passes `isHosted` to `Properties`, which draws `HostedProperties` in place of the old `Paper`.
+- **The list.** The same tables (`itemProperties.jsx`), drawn flat: no card, no hairline under each row, 4px between rows, padding 12px and 16px on the left, as Notes. A row's look reaches `Row` through a context (`PropertiesLook`), since the tables are built as elements before they are drawn. The label column is 96px on a desktop and 104px on a phone, 12px to the value; both wrap anywhere, so a long label or a GUID is read in full on a phone too. Double-click still stacks a row's label over its value.
+- **Type.** The shell's own sizes (`Containers/Shell/panelText.js`, the Sessions drawer's): values 15px on a desktop and 14px on a phone, labels 12px in `text.secondary`, on a 20px line. Labels and values are mono; the theme names no mono token, so it is the load report's `monospace` stack.
+- **Sets.** Each set is a flat section (`ExpansionPanel isHosted`): a divider above it, its name as a 12px uppercase label in `text.secondary` with the chevron, a row 28px tall on a desktop and 44px on a phone. The summary is MUI's button, so Enter and Space open and close it. The first set opens with the element; the rest start closed. "Expand all" / "Collapse all" is a small text button above the sets, only with two or more; there is no sets heading.
+- **States.** Nothing selected: "Select an element to see its properties." as one line. While the first table is read: "Loading properties…". A table that could not be built or a render failure: the existing messages as one line, no card or icon. The cache writer's line stays, at 12px.
+- **STEP and other formats.** No assumption of IFC sets: a STEP part shows its rows and no sets, no "Expand all", no heading. A volume has no selection, so no Properties.
+- **Both shells: no sets heading with no sets.** `createPsetsList` returned its list inside another array, whose length was always 1, so the old shell showed "Property sets" and its toggle for an element with none (every element of the home model). It returns the list.
+- **Both shells: unique ids.** Every set carried the same `id` and `aria-controls`; each now has its own from `useId`, so each summary names its own region.
+- **Links.** Nothing new in the URL: the `p` hash is as before, and a link recipient sees the same body for the linked element.
+
+**Decisions the request left open (owner may overrule):**
+
+- "Expand all" sits on its own right-aligned line above the sets, not beside the first set's label: a button inside the summary, itself a button, would nest controls.
+- The first set opens with the element (the audit's default); the old shell's sets still all start closed.
+- Labels are 12px and values the body size, both mono; the mock has both at 12px.
+- Long labels and values wrap, never ellipsize, in the new shell; the old shell still cuts them with a title.
+- The dropdown's body padding is the pinned panel's (12px on top), not the audit's 6px.
+
+**Found, not changed:**
+
+- Toggling "Expand all" re-reads every set from the engine (the effect that builds the sets depends on it), in both shells.
+- The old shell's `NoContent` copy, "Please select an element to access properties.", is unchanged there.
+
+**Tests:** unit: `Properties.test.jsx` (no sets heading with no sets, a set keeps it in the old shell, unique ids with each summary controlling its own region, each red against the old code; hosted: no card or heading, the first set open, mono labels and values at 12px and 15px, "Expand all" with two sets opening and closing them, none with one, the loading line), `PropertiesPanel.test.jsx` (the hosted line with nothing selected, the old prompt kept). E2E `Components/Properties/HostedProperties.spec.ts` on a Momentum.ifc column with six sets: desktop, the dropdown and then the pinned panel each flat, mono, with no heading, "Expand all", the 36-row set's long label wrapped and its GUID free to wrap (no `nowrap`, no ellipsis, a rule that breaks inside a word, nothing clipped: checks that hold in any monospace font, since a narrow one fits the GUID on one line), a short set opened and closed by Enter and Space, focus from Pin to "Expand all" to the first set; Expand all and Collapse all; the one line once the selection is cleared. Phone: the sheet at half and full height, 44px set rows. Both: a STEP part with its rows and no sets. Red with the pinned panel's `isHosted` dropped and with values cut instead of wrapped.
 
 ## 9. Related
 
