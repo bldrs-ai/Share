@@ -1,8 +1,9 @@
 /* eslint-disable no-magic-numbers */
 import {Matrix4} from 'three'
 import {forEachActiveInstance} from '../../model/batchedInstanceTables'
-import {SPACING, decoratedIfcModel} from '../../model/batchedModel.fixture'
+import {SHAPE_ID, SPACING, decoratedIfcModel, decoratedStepBatch, decoratedStepTree} from '../../model/batchedModel.fixture'
 import {makeBatchedEditContext} from './batchedEditContext'
+import {editedSpatialTree} from './editedTree'
 import {EditDirection, applyEditOp, revertEditOp} from './editApply'
 import {EditLayer, EditOpKind, makeEditOp} from './editOps'
 
@@ -105,9 +106,10 @@ describe('session/edit/batchedEditContext', () => {
       expect(resolver.resolve(WALL).status).toBe('unknown')
     })
 
-    it('answers unknown for STEP and scene-graph refs, which have no lookup yet', () => {
+    it('answers unknown for occurrence refs on an IFC model, and for scene-graph refs, which have no lookup yet', () => {
       const {resolver} = makeBatchedEditContext(decoratedIfcModel().model, {spatialTree: tree()})
-      expect(resolver.resolve('o10.11')).toEqual({status: 'unknown', reason: 'this model has no o refs'})
+      expect(resolver.resolve('o10.11'))
+        .toEqual({status: 'unknown', reason: 'o refs name STEP occurrences, and this model has none'})
       expect(resolver.resolve('nRoot/Part')).toEqual({status: 'unknown', reason: 'this model has no n refs'})
     })
   })
@@ -280,6 +282,152 @@ describe('session/edit/batchedEditContext', () => {
         reason: 'unknown generator "openscad"; this model can create: extrusion; nothing was changed',
       })
       expect(placements(fixture)).toEqual(before)
+    })
+  })
+
+  describe('a STEP model, by occurrence (model-edit.md §5.2)', () => {
+    const stepTree = decoratedStepTree
+
+    /**
+     * @param {object} mesh the STEP batch
+     * @return {object} per occurrence path key, its live rows' `[x, y]`
+     */
+    function stepPlacements(mesh) {
+      const out = {}
+      const matrix = new Matrix4()
+      forEachActiveInstance(mesh, (batchId) => {
+        mesh.getMatrixAt(batchId, matrix)
+        const key = (mesh.instanceOccurrencePaths[batchId] ?? ['copy', mesh.instanceParents[batchId]]).join('/')
+        out[key] = [...(out[key] ?? []), [matrix.elements[12], matrix.elements[13]]]
+      })
+      return out
+    }
+
+    /**
+     * @param {object} root
+     * @return {Array<string>} every node's occurrence path (or name), depth first
+     */
+    function treeRows(root) {
+      const rows = []
+      const walk = (node) => {
+        rows.push(Array.isArray(node.occurrencePath) ? node.occurrencePath.join('/') : node.Name.value)
+        node.children.forEach(walk)
+      }
+      walk(root)
+      return rows
+    }
+
+    it('names each occurrence of a reused part by its own path', () => {
+      const context = makeBatchedEditContext(decoratedStepBatch(), {spatialTree: stepTree()})
+      const one = context.resolver.resolve('o10.11')
+      const other = context.resolver.resolve('o10.12')
+      expect(one.status).toBe('live')
+      expect(other.status).toBe('live')
+      expect(one.target).not.toBe(other.target)
+      // Minted above every tree id and every row's parent, so neither can
+      // be mistaken for the product both nuts share.
+      expect(one.target).toBeGreaterThan(400)
+      // Asked again: the same element.
+      expect(context.resolver.resolve('o10.11')).toEqual(one)
+      expect(context.resolver.resolve('o10')).toMatchObject({status: 'live'})
+    })
+
+    it('answers absent for a path nothing is at, unknown for one with no geometry, and absent for any g ref', () => {
+      const context = makeBatchedEditContext(decoratedStepBatch(), {spatialTree: stepTree()})
+      expect(context.resolver.resolve('o99'))
+        .toEqual({status: 'absent', reason: 'no occurrence at this path in the loaded model'})
+      expect(context.resolver.resolve('o40')).toMatchObject({status: 'unknown'})
+      // STEP has no GlobalIds, so a g ref is only ever one the log made:
+      // this is what lets a duplicate mint its copy's.
+      expect(context.resolver.resolve(WALL))
+        .toEqual({status: 'absent', reason: 'no element with this GlobalId in the loaded model'})
+    })
+
+    it('reads a trailing id as a body under the part when the path alone names nothing', () => {
+      // A body that shares its part's path (pre-conway#628, or an anonymous
+      // piece) is the part's path plus its geometry id, as a permalink
+      // writes it (utils/occurrencePaths.js#occurrenceElementPathIds).
+      const context = makeBatchedEditContext(decoratedStepBatch(), {spatialTree: stepTree()})
+      const body = context.resolver.resolve(`o10.11.${SHAPE_ID}`)
+      expect(body.status).toBe('live')
+      expect(context.refOf(body.target)).toBe(`o10.11.${SHAPE_ID}`)
+      expect(context.resolver.resolve('o10.11.12345'))
+        .toEqual({status: 'absent', reason: 'no occurrence at this path in the loaded model'})
+    })
+
+    it('deletes one nut and leaves the other, in the scene and the tree, and undo brings it back', () => {
+      const mesh = decoratedStepBatch()
+      const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})
+      const before = stepPlacements(mesh)
+
+      const applied = applyEditOp(docOp(EditOpKind.DELETE, ['o10.11']), context)
+      expect(applied.ok).toBe(true)
+      const {'10/11': deleted, ...rest} = before
+      expect(deleted).toBeDefined()
+      expect(stepPlacements(mesh)).toEqual(rest)
+      expect(context.resolver.resolve('o10.11')).toEqual({status: 'absent', reason: 'element is deleted'})
+      expect(context.resolver.resolve('o10.12')).toMatchObject({status: 'live'})
+      expect(treeRows(editedSpatialTree(context.sourceTree, context.backend))).toEqual(['', '10', '10/12', '20', '30', '40'])
+
+      expect(revertEditOp(applied.op, applied.undo, context)).toEqual({ok: true})
+      expect(stepPlacements(mesh)).toEqual(before)
+      expect(editedSpatialTree(context.sourceTree, context.backend)).toBe(context.sourceTree)
+    })
+
+    it('deletes a sub-assembly with everything in it, and what is inside reads deleted though nobody named it', () => {
+      const mesh = decoratedStepBatch()
+      const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})
+      const before = stepPlacements(mesh)
+
+      const applied = applyEditOp(docOp(EditOpKind.DELETE, ['o10']), context)
+      expect(applied.ok).toBe(true)
+      expect(Object.keys(stepPlacements(mesh)).sort()).toEqual(['20', '30'])
+      expect(context.resolver.resolve('o10.12')).toEqual({status: 'absent', reason: 'element is deleted'})
+      expect(context.occurrenceRefOf([10, 12])).toBeNull()
+      expect(treeRows(editedSpatialTree(context.sourceTree, context.backend))).toEqual(['', '20', '30', '40'])
+
+      revertEditOp(applied.op, applied.undo, context)
+      expect(stepPlacements(mesh)).toEqual(before)
+      expect(context.occurrenceRefOf([10, 12])).toBe('o10.12')
+    })
+
+    it('moves one occurrence of a reused part and no other', () => {
+      const mesh = decoratedStepBatch()
+      const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})
+      const before = stepPlacements(mesh)
+
+      const applied = applyEditOp(docOp(EditOpKind.TRANSFORM, ['o10.12'], {matrix: MOVE_UP}), context)
+      expect(applied.ok).toBe(true)
+      expect(stepPlacements(mesh)).toEqual({...before, '10/12': [[SPACING, 7]]})
+      revertEditOp(applied.op, applied.undo, context)
+      expect(stepPlacements(mesh)).toEqual(before)
+    })
+
+    it('duplicates an occurrence as a created element named after it', () => {
+      const mesh = decoratedStepBatch()
+      const context = makeBatchedEditContext(mesh, {spatialTree: stepTree()})
+      const duplicate = docOp(EditOpKind.DUPLICATE, ['o10.11'], {matrix: MOVE_UP})
+      const [copyRef] = duplicate.payload.copies
+
+      expect(applyEditOp(duplicate, context).ok).toBe(true)
+      const {status, target: copyId} = context.resolver.resolve(copyRef)
+      expect(status).toBe('live')
+      // The copy is no occurrence of the source: no path, its own parent.
+      expect(stepPlacements(mesh)[`copy/${copyId}`]).toEqual([[0, 7]])
+      expect(context.backend.createdElement(copyId).props).toEqual({Name: 'nut', Type: 'PRODUCT'})
+      expect(context.refOf(copyId)).toBe(copyRef)
+      const edited = editedSpatialTree(context.sourceTree, context.backend)
+      expect(edited.children.at(-1)).toMatchObject({expressID: copyId, Name: {value: 'nut'}})
+    })
+
+    it('gives a STEP row no ref by its id, which every occurrence of its product shares', () => {
+      const context = makeBatchedEditContext(decoratedStepBatch(), {spatialTree: stepTree()})
+      expect(context.isOccurrenceModel).toBe(true)
+      expect(context.refOf(100)).toBeNull()
+      expect(context.occurrenceRefOf([10, 11])).toBe('o10.11')
+      expect(context.occurrenceRefOf([10, 11], SHAPE_ID)).toBe(`o10.11.${SHAPE_ID}`)
+      expect(context.occurrenceRefOf([40])).toBeNull()
+      expect(context.occurrenceRefOf([])).toBeNull()
     })
   })
 })

@@ -1,7 +1,14 @@
 /* eslint-disable no-magic-numbers */
 import {forEachActiveInstance} from '../../model/batchedInstanceTables'
-import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../../model/batchedModel.fixture'
-import {parseEditLog, serializeEditLog} from '../../session/edit/editLogFile'
+import {
+  IFC_TREE_GLOBAL_IDS,
+  decoratedIfcModel,
+  decoratedIfcTree,
+  decoratedStepBatch,
+  decoratedStepTree,
+} from '../../model/batchedModel.fixture'
+import {SOURCE_HASH_KEY} from '../../model/sourceHash'
+import {SOURCE_CHANGED_REASON, parseEditLog, serializeEditLog} from '../../session/edit/editLogFile'
 import {EditLayer, EditOpKind, makeEditOp} from '../../session/edit/editOps'
 import {globalIdRef} from '../../session/edit/editRefs'
 import useStore from '../../store/useStore'
@@ -158,7 +165,7 @@ describe('Components/Edit/editPersistence', () => {
     expect(restoredEdits.applied).toBe(1)
     expect(restoredEdits.skipped.map(({op}) => op)).toEqual([gone])
     expect(liveElements(model)).not.toContain(WALL)
-    expect(useStore.getState().snackMessage).toEqual({text: skippedMessage(1, 2), autoDismiss: false})
+    expect(useStore.getState().snackMessage).toBe(skippedMessage(1, 2))
     // Not rewritten by the replay itself.
     expect(savedOps()).toHaveLength(2)
 
@@ -187,7 +194,7 @@ describe('Components/Edit/editPersistence', () => {
     const {model, restoredEdits} = open()
     expect(restoredEdits).toBeNull()
     expect(liveElements(model)).toEqual(liveElements(decoratedIfcModel().model))
-    expect(useStore.getState().snackMessage).toEqual({text: SAVED_EDITS_UNREADABLE_MESSAGE, autoDismiss: false})
+    expect(useStore.getState().snackMessage).toBe(SAVED_EDITS_UNREADABLE_MESSAGE)
     expect(useStore.getState().editLog.cursor).toBe(0)
   })
 
@@ -220,7 +227,7 @@ describe('Components/Edit/editPersistence', () => {
     })
     select(WALL)
     deleteSelected()
-    expect(useStore.getState().snackMessage).toEqual({text: EDITS_NOT_SAVED_MESSAGE, autoDismiss: false})
+    expect(useStore.getState().snackMessage).toBe(EDITS_NOT_SAVED_MESSAGE)
     expect(useStore.getState().isEditDirty).toBe(true)
 
     useStore.setState({snackMessage: null})
@@ -264,6 +271,72 @@ describe('Components/Edit/editPersistence', () => {
       useStore.getState().setEditContext(context)
       restoreSavedEdits(context, KEY, model)
       expect(isRestoreWaiting(context, KEY, true)).toBe(false)
+    })
+  })
+
+  describe('a STEP model, whose edits name occurrences by their place in the file', () => {
+    const STEP_KEY = 'https://example.test/assembly.step'
+    const SOURCE = 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3'
+
+    /**
+     * @param {?string} sourceHash what the loader stamped, or null for none
+     * @return {object} `{model, restoredEdits}`
+     */
+    function openStep(sourceHash) {
+      const model = decoratedStepBatch()
+      if (sourceHash !== null) {
+        model.userData[SOURCE_HASH_KEY] = sourceHash
+      }
+      const context = editContextFor(model, decoratedStepTree())
+      useStore.setState({model, selectedElements: [], selectedOccurrencePath: null})
+      expect(useStore.getState().setEditContext(context)).toEqual({ok: true})
+      const restoredEdits = restoreSavedEdits(context, STEP_KEY, model)
+      stops.push(followEditLog(context, model))
+      return {model, restoredEdits}
+    }
+
+    const liveRows = (model) => {
+      const rows = []
+      forEachActiveInstance(model, (batchId) => rows.push(model.instanceOccurrencePaths[batchId].join('/')))
+      return rows.sort()
+    }
+
+    const deleteNut = () => {
+      useStore.setState({selectedElements: ['100'], selectedOccurrencePath: [10, 11]})
+      expect(deleteSelected().ok).toBe(true)
+    }
+
+    afterEach(() => {
+      useStore.setState({selectedOccurrencePath: null})
+    })
+
+    it('saves the log bound to the file\'s bytes and replays it over the same bytes', () => {
+      openStep(SOURCE)
+      deleteNut()
+      const saved = parseEditLog(loadEditLogText(STEP_KEY))
+      expect(saved.source).toBe(SOURCE)
+      expect(saved.ops.map((op) => op.targets)).toEqual([['o10.11']])
+
+      const {model, restoredEdits} = openStep(SOURCE)
+      expect(restoredEdits).toEqual({applied: 1, skipped: []})
+      expect(liveRows(model)).toEqual(['10/12', '20', '30'])
+    })
+
+    it('leaves the edit out over other bytes, where the same path may be another part', () => {
+      openStep(SOURCE)
+      deleteNut()
+
+      const {model, restoredEdits} = openStep('b94a8fe5ccb19ba61c4c0873d391e987982fbbd3')
+      expect(restoredEdits.skipped.map(({reason}) => reason)).toEqual([SOURCE_CHANGED_REASON])
+      expect(liveRows(model)).toEqual(['10/11', '10/12', '20', '30'])
+      expect(useStore.getState().snackMessage).toBe(skippedMessage(1, 1))
+    })
+
+    it('tells the user the edits are not saved when the file\'s bytes are not known', () => {
+      openStep(null)
+      deleteNut()
+      expect(loadEditLogText(STEP_KEY)).toBeNull()
+      expect(useStore.getState().snackMessage).toBe(EDITS_NOT_SAVED_MESSAGE)
     })
   })
 })

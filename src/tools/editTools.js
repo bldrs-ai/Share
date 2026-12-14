@@ -36,9 +36,11 @@ import {asViewTool} from './viewTools'
  * - **Coordinates are the scene's**, the ones `view.focus` and
  *   `model.measure` report. A matrix in an op is in the frame the model's
  *   instances are placed in; editActions.js converts.
- * - **Targets are `g` refs.** A tool takes any ref the read tools return
- *   and names the element by its GlobalId in the op, as the log requires
- *   (§5). A STEP occurrence has none yet and is refused.
+ * - **Targets are `g` and `o` refs.** A tool takes any ref the read tools
+ *   return and names the element by its GlobalId in the op, as the log
+ *   requires (§5), or, in a STEP model, by its occurrence (§5.2). A STEP
+ *   row named by its id, and a part placed at the file's top level outside
+ *   any assembly, have neither and are refused.
  */
 
 
@@ -49,7 +51,8 @@ const REFS_SCHEMA = {
   items: {type: 'string', minLength: 1, maxLength: 512},
   minItems: 1,
   maxItems: MAX_EDIT_REFS,
-  description: 'Element refs, as model.query returns them: e<id> or g<GlobalId>.',
+  description: 'Element refs, as model.query returns them: e<id> or g<GlobalId>; in a STEP model, o<path> ' +
+    '(one occurrence of a reused part).',
 }
 
 const VECTOR_SCHEMA = {
@@ -235,7 +238,11 @@ function editTargets(state, refs) {
   const unsupported = []
   const editRefs = []
   for (const target of targets) {
-    const editRef = target.kind === 'id' ? state.editContext.refOf(target.id) : null
+    // A STEP occurrence is named by its `o` ref in canonical form, which
+    // the context answers only while it is live (model-edit.md §5.2).
+    const editRef = target.kind === 'id' ?
+      state.editContext.refOf(target.id) :
+      state.editContext.occurrenceRefOf?.(target.occurrence.occurrencePath, target.occurrence.solidExpressId ?? null) ?? null
     if (editRef === null) {
       unsupported.push(target.ref)
     } else {
@@ -245,7 +252,8 @@ function editTargets(state, refs) {
   if (unsupported.length > 0) {
     throw new ToolError('unsupported_ref',
       `${unsupported.length} ref(s) name something that cannot be edited: ${unsupported.join(', ')}. ` +
-      'Only elements with their own GlobalId can be. Nothing was changed.',
+      'Only elements with their own GlobalId (IFC) and STEP occurrences inside an assembly (o refs) can be. ' +
+      'Nothing was changed.',
       {unsupported})
   }
   return [...new Set(editRefs)]

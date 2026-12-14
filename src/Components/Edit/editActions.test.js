@@ -1,7 +1,14 @@
 /* eslint-disable no-magic-numbers */
 import {Box3, Matrix4, Vector3} from 'three'
 import {forEachActiveInstance} from '../../model/batchedInstanceTables'
-import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../../model/batchedModel.fixture'
+import {
+  IFC_TREE_GLOBAL_IDS,
+  decoratedIfcModel,
+  decoratedIfcTree,
+  decoratedStepBatch,
+  decoratedStepTree,
+} from '../../model/batchedModel.fixture'
+import {appliedOps} from '../../session/edit/editLog'
 import useStore from '../../store/useStore'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import {
@@ -175,6 +182,83 @@ describe('Components/Edit/editActions', () => {
       expect(deleteSelected()).toEqual({ok: false, reason: 'nothing is selected'})
       expect(scene(model)).toEqual(before)
       expect(useStore.getState().canUndoEdit).toBe(false)
+    })
+  })
+
+
+  describe('a STEP model, by occurrence', () => {
+    let stepModel
+
+    /**
+     * @return {Array<string>} the occurrence path of each live row
+     */
+    const stepRows = () => {
+      const rows = []
+      forEachActiveInstance(stepModel, (batchId) => {
+        rows.push((stepModel.instanceOccurrencePaths[batchId] ?? ['copy']).join('/'))
+      })
+      return rows.sort()
+    }
+
+    beforeEach(() => {
+      stepModel = decoratedStepBatch()
+      const state = useStore.getState()
+      state.setEditContext(null)
+      useStore.setState({model: stepModel})
+      // Its tree has no GlobalIds and still gets a context.
+      expect(state.setEditContext(editContextFor(stepModel, decoratedStepTree()))).toEqual({ok: true})
+    })
+
+    afterEach(() => {
+      useStore.setState({selectedOccurrencePath: null, selectedSolidExpressId: null, selectedOccurrenceRows: null})
+    })
+
+    it('deletes the one nut selected, though its id is the other nut\'s too', () => {
+      // How a NavTree click or a pick on one nut leaves the selection: its
+      // product's id, and the occurrence beside it.
+      useStore.setState({selectedElements: ['100'], selectedOccurrencePath: [10, 11]})
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(true)
+      expect(deleteSelected()).toEqual({ok: true})
+      expect(stepRows()).toEqual(['10/12', '20', '30'])
+      expect(appliedOps(useStore.getState().editLog).map((op) => op.targets)).toEqual([['o10.11']])
+    })
+
+    it('offers nothing for a row selected by its id alone', () => {
+      useStore.setState({selectedElements: ['100'], selectedOccurrencePath: null})
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(false)
+    })
+
+    it('deletes each occurrence of a multi-selection', () => {
+      useStore.setState({
+        selectedElements: ['100', '300'],
+        selectedOccurrenceRows: [
+          {nodeId: 100, occurrencePath: [10, 12], solidExpressId: null},
+          {nodeId: 300, occurrencePath: [30], solidExpressId: null},
+        ],
+      })
+      expect(deleteSelected()).toEqual({ok: true})
+      expect(stepRows()).toEqual(['10/11', '20'])
+    })
+
+    it('drops a selection whose occurrence a redo takes away', () => {
+      useStore.setState({selectedElements: ['100'], selectedOccurrencePath: [10, 11]})
+      deleteSelected()
+      undoEdit()
+      useStore.setState({selectedElements: ['100'], selectedOccurrencePath: [10, 11]})
+      expect(redoEdit()).toEqual({ok: true})
+      expect(selected()).toEqual([])
+    })
+
+    it('duplicates an occurrence and selects the copy', () => {
+      useStore.setState({selectedElements: ['200'], selectedOccurrencePath: [20]})
+      expect(duplicateSelected()).toEqual({ok: true})
+      expect(stepRows()).toEqual(['10/11', '10/12', '20', '30', 'copy'])
+      const [copyId] = selected()
+      useStore.setState({selectedOccurrencePath: null})
+      // The copy is a created element: selected by its id, and an op on it
+      // names it by its own ref.
+      expect(editToolsState(useStore.getState()).hasSelection).toBe(true)
+      expect(useStore.getState().editContext.backend.createdElement(copyId).props.Name).toBe('plate')
     })
   })
 

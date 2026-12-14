@@ -163,6 +163,27 @@ export function withBvhPrototypes(raycast, fn) {
 }
 
 
+/**
+ * A spatial tree for {@link decoratedStepBatch}, as a STEP load's: every
+ * row carries its occurrence path (empty at the root), and a row's
+ * expressID is its product's. Product 100, a nut, is used twice in
+ * assembly 50, at [10, 11] and [10, 12]; 200 and 300 are top-level
+ * occurrences; 400 is an occurrence with no geometry, the largest id.
+ *
+ * @return {object} the tree's root
+ */
+export function decoratedStepTree() {
+  const node = (expressID, occurrencePath, name, children = []) =>
+    ({expressID, type: 'PRODUCT', Name: {value: name}, occurrencePath, children})
+  return node(1, [], 'root', [
+    node(50, [10], 'bolted', [node(100, [10, 11], 'nut'), node(100, [10, 12], 'nut')]),
+    node(200, [20], 'plate'),
+    node(300, [30], 'rod'),
+    node(400, [40], 'empty'),
+  ])
+}
+
+
 /** GlobalIds of {@link decoratedIfcTree}'s nodes. */
 export const IFC_TREE_GLOBAL_IDS = Object.freeze({
   project: '0aaaaaaaaaaaaaaaaaaaaa',
