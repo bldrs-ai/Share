@@ -5,6 +5,7 @@ import {
   replayEditLog,
   serializeEditLog,
 } from '../../session/edit/editLogFile'
+import {sourceHashOf} from '../../model/sourceHash'
 import useStore from '../../store/useStore'
 import {loadEditLogText, saveEditLogText} from '../../workspace/persistence'
 import {editFailure} from './editActions'
@@ -41,6 +42,11 @@ const modelKeys = new WeakMap()
 
 // Backends already told that saving failed, so the user is told once.
 const saveFailureTold = new WeakSet()
+
+// Each message below stays until the user closes it, so it is handed to
+// the snackbar as a plain string: a message object must auto-dismiss, and
+// AlertDialogAndSnackbar asserts that, so `{autoDismiss: false}` threw in
+// render and took the page down with it.
 
 /** Shown when a change could not be stored. */
 export const EDITS_NOT_SAVED_MESSAGE =
@@ -96,12 +102,12 @@ export function restoreSavedEdits(context, modelKey, model) {
   const saved = parseEditLog(text)
   if (!saved.ok) {
     // The text stays where it is until the next edit replaces it.
-    setSnackMessage({text: SAVED_EDITS_UNREADABLE_MESSAGE, autoDismiss: false})
+    setSnackMessage(SAVED_EDITS_UNREADABLE_MESSAGE)
     return null
   }
   let result
   try {
-    result = replayEditLog(saved, {apply: applyEdit, frame: editFrameOf(model)})
+    result = replayEditLog(saved, {apply: applyEdit, frame: editFrameOf(model), source: sourceHashOf(model)})
   } catch (error) {
     // The scene is in an unknown state and editing is off until a reload
     // (model-edit.md §6b). A reload would replay the same text into the
@@ -119,7 +125,7 @@ export function restoreSavedEdits(context, modelKey, model) {
   // ops stay saved until the user's next edit, which saves what is applied.
   markEditsClean()
   if (result.skipped.length > 0) {
-    setSnackMessage({text: skippedMessage(result.skipped.length, saved.ops.length), autoDismiss: false})
+    setSnackMessage(skippedMessage(result.skipped.length, saved.ops.length))
   }
   return result
 }
@@ -160,14 +166,14 @@ export function followEditLog(context, model) {
     if (ops.length === 0) {
       isSaved = saveEditLogText(modelKey, null)
     } else {
-      const serialized = serializeEditLog(ops, editFrameOf(model))
+      const serialized = serializeEditLog(ops, editFrameOf(model), sourceHashOf(model))
       isSaved = serialized.ok && saveEditLogText(modelKey, serialized.text)
     }
     if (isSaved) {
       state.markEditsClean()
     } else if (!saveFailureTold.has(backend)) {
       saveFailureTold.add(backend)
-      state.setSnackMessage({text: EDITS_NOT_SAVED_MESSAGE, autoDismiss: false})
+      state.setSnackMessage(EDITS_NOT_SAVED_MESSAGE)
     }
   })
 }

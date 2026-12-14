@@ -115,7 +115,10 @@ export function editContextFor(model, spatialTree) {
 export function followElementChanges(backend, viewer) {
   return backend.onElementChange(({kind, elementId}) => {
     const isolator = viewer?.isolator
-    if (!isolator || !Array.isArray(isolator.visualElementsIds)) {
+    // A STEP occurrence's id is minted for the op log and is no row's
+    // parent: the isolator's list is of parents, and the occurrence's
+    // product stays on it while any occurrence of it does.
+    if (!isolator || !Array.isArray(isolator.visualElementsIds) || backend.occurrenceOf(elementId)) {
       return
     }
     const at = isolator.visualElementsIds.indexOf(elementId)
@@ -157,13 +160,26 @@ export function editToolsState(state) {
  * whole op: so "delete this storey" would delete nothing. Its elements are
  * what the user means, and they are in the selection beside it.
  *
+ * A STEP selection is named by its occurrences, never by its ids: a row's
+ * id is its product's, which every occurrence of a reused part shares, so
+ * an op on it would act on all the nuts when one was picked. The
+ * occurrences are where the selection keeps them (store
+ * `selectedOccurrencePath` for one, `selectedOccurrenceRows` for a
+ * multi-selection, #2531), as tools/viewTools.js#selectionRefs reads them
+ * for the assistant. A row of a multi-selection that holds none of its
+ * occurrences (a product at the file's top, outside any assembly) has no
+ * ref yet.
+ *
  * @param {object} state
  * @return {Array<string>}
  */
 function selectedRefs(state) {
-  const {backend, refOf} = state.editContext ?? {}
+  const {backend, refOf, occurrenceRefOf, isOccurrenceModel} = state.editContext ?? {}
   if (!refOf) {
     return []
+  }
+  if (isOccurrenceModel) {
+    return occurrenceSelectionRefs(state, occurrenceRefOf, backend, refOf)
   }
   const refs = (state.selectedElements ?? [])
     .map(Number)
@@ -171,6 +187,58 @@ function selectedRefs(state) {
     .map((id) => refOf(id))
     .filter((ref) => ref !== null)
   return [...new Set(refs)]
+}
+
+
+/**
+ * @param {object} outer a selected row, `{occurrencePath, solidExpressId}`
+ * @param {object} inner another
+ * @return {boolean} whether every row `inner` names is also under `outer`:
+ *   `outer` names a whole occurrence (no body) at or above `inner`'s path,
+ *   and is not `inner` itself
+ */
+function occurrenceCovers(outer, inner) {
+  const outerSolid = outer.solidExpressId ?? null
+  const innerSolid = inner.solidExpressId ?? null
+  if (outerSolid !== null || outer.occurrencePath.length > inner.occurrencePath.length) {
+    return false
+  }
+  if (!outer.occurrencePath.every((id, i) => inner.occurrencePath[i] === id)) {
+    return false
+  }
+  return outer.occurrencePath.length < inner.occurrencePath.length || innerSolid !== null
+}
+
+
+/**
+ * @param {object} state the store's
+ * @param {Function} occurrenceRefOf the context's
+ * @param {object} backend the context's
+ * @param {Function} refOf the context's
+ * @return {Array<string>} the refs of a STEP model's selection: its
+ *   occurrences, and the elements the log created (which have no path)
+ */
+function occurrenceSelectionRefs(state, occurrenceRefOf, backend, refOf) {
+  const {selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows, selectedElements} = state
+  const refs = []
+  if (Array.isArray(selectedOccurrencePath) && selectedOccurrencePath.length > 0) {
+    refs.push(occurrenceRefOf(selectedOccurrencePath, selectedSolidExpressId ?? null))
+  } else {
+    const rows = (Array.isArray(selectedOccurrenceRows) ? selectedOccurrenceRows : [])
+      .filter((row) => Array.isArray(row.occurrencePath) && row.occurrencePath.length > 0)
+    // An assembly and one of its parts both selected (a shift-click in the
+    // NavTree) is the assembly: the backend refuses targets that overlap,
+    // since an op would reach the part twice (batchedEditBackend#unsupported).
+    for (const row of rows.filter((one) => !rows.some((other) => other !== one && occurrenceCovers(other, one)))) {
+      refs.push(occurrenceRefOf(row.occurrencePath, row.solidExpressId ?? null))
+    }
+  }
+  for (const id of (selectedElements ?? []).map(Number)) {
+    if (backend.createdElement(id) && backend.elementStatus(id) === ElementStatus.LIVE) {
+      refs.push(refOf(id))
+    }
+  }
+  return [...new Set(refs.filter((ref) => ref !== null))]
 }
 
 
@@ -373,9 +441,27 @@ export function dropDeadSelection() {
   const state = useStore.getState()
   const backend = state.editContext?.backend
   const selected = (state.selectedElements ?? []).map(Number)
-  if (backend && selected.some((id) => backend.elementStatus(id) === ElementStatus.DELETED)) {
+  if (backend && (selected.some((id) => backend.elementStatus(id) === ElementStatus.DELETED) ||
+      isOccurrenceSelectionDead(state, backend))) {
     select([])
   }
+}
+
+
+/**
+ * @param {object} state the store's
+ * @param {object} backend
+ * @return {boolean} whether a STEP selection holds an occurrence an edit
+ *   took away. Its ids cannot say: they are its product's, which the other
+ *   occurrences keep alive.
+ */
+function isOccurrenceSelectionDead(state, backend) {
+  const {selectedOccurrencePath, selectedSolidExpressId, selectedOccurrenceRows} = state
+  const isDead = (path, solid) => Array.isArray(path) && path.length > 0 &&
+    backend.occurrenceStatus(path, solid ?? null) === ElementStatus.DELETED
+  return isDead(selectedOccurrencePath, selectedSolidExpressId) ||
+    (Array.isArray(selectedOccurrenceRows) &&
+      selectedOccurrenceRows.some((row) => isDead(row.occurrencePath, row.solidExpressId)))
 }
 
 

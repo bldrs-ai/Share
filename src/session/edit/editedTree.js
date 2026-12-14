@@ -13,7 +13,10 @@ import {parseEditRef} from './editRefs'
  *
  * - **A deleted element's node is left out**, unless nodes under it
  *   survive (an element that aggregates parts): then it stays as their
- *   parent, since the tree has nowhere else to put them.
+ *   parent, since the tree has nowhere else to put them. In a STEP model
+ *   the element is the occurrence, so deleting one nut takes out that
+ *   nut's row and leaves the other nuts', and deleting a sub-assembly
+ *   takes out every row under it.
  * - **A created element is a child of the root**, after the root's own
  *   children, in creation order. It has no place in the source's spatial
  *   structure; L3 can give it one when an op says which storey it is in.
@@ -80,10 +83,30 @@ function withoutDeleted(node, backend) {
       keptChildren.push(kept)
     }
   }
-  if (keptChildren.length === 0 && backend.elementStatus(node.expressID) === ElementStatus.DELETED) {
+  if (keptChildren.length === 0 && statusOf(node, backend) === ElementStatus.DELETED) {
     return null
   }
   return changed ? {...node, children: keptChildren} : node
+}
+
+
+/**
+ * A node's status in the scene. A STEP occurrence is asked by its path:
+ * its expressID is its product's, which every occurrence of the product
+ * shares, so the nut deleted at one path would read as live for as long as
+ * any other nut was. A body (an ephemeral solid node) is narrowed to its
+ * own geometry, as the scene's own lookups narrow it
+ * (tools/viewTools.js#wholeProductOccurrence).
+ *
+ * @param {object} node
+ * @param {object} backend
+ * @return {string} an ElementStatus
+ */
+function statusOf(node, backend) {
+  if (Array.isArray(node.occurrencePath) && node.occurrencePath.length > 0) {
+    return backend.occurrenceStatus(node.occurrencePath, node.ephemeral === true ? node.expressID : null)
+  }
+  return backend.elementStatus(node.expressID)
 }
 
 

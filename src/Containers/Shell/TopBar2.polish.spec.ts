@@ -113,9 +113,9 @@ async function expectEvenWash(control: Locator, capsule: Locator, sides: Array<'
 
 
 /**
- * The path capsule's pads: from its hairline to what it draws first (its
- * first chip on a desktop, the first crumb's text on a phone), and from the
- * magnifier to its hairline, or to Properties' wash on a phone.
+ * The path capsule's pads on a desktop: from its hairline to its first
+ * chip, and from the last magnifier to its hairline. A phone's path starts
+ * and ends at capsule controls, measured by their washes (washOf).
  *
  * @return the left and right pads, in px
  */
@@ -237,13 +237,17 @@ describeMobileAndDesktop('TopBar2 polish (?feature=shell2)', (ff) => {
     await expect(page.getByTestId('TopBar2-Crumb-element')).toHaveText('Together')
     const expectEvenPads = async (step: string) => {
       const pads = await pathPads(page, ff.isMobile)
-      expect({step, left: Math.round(pads.left)}).toEqual({step, left: PATH_PAD})
       if (ff.isMobile) {
-        // The phone's path stretches to the actions, ending at Properties,
-        // a capsule control whose wash meets the hairline as every one does.
-        const properties = await washOf(page.getByTestId('TopBar2-Properties'), page.getByTestId('TopBar2-Path'))
+        // The phone's path starts at the tree icon (Follow-up AF, #2594)
+        // and stretches to the actions, ending at Properties: capsule
+        // controls both, whose washes meet the hairline as every one does.
+        const path = page.getByTestId('TopBar2-Path')
+        const tree = await washOf(page.getByTestId('TopBar2-TreeButton'), path)
+        expect({step, left: Math.round(tree.left)}).toEqual({step, left: WASH_INSET})
+        const properties = await washOf(page.getByTestId('TopBar2-Properties'), path)
         expect({step, right: Math.round(properties.right)}).toEqual({step, right: WASH_INSET})
       } else {
+        expect({step, left: Math.round(pads.left)}).toEqual({step, left: PATH_PAD})
         expect({step, right: Math.round(pads.right)}).toEqual({step, right: PATH_PAD})
       }
     }

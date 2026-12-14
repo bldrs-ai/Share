@@ -290,6 +290,16 @@ describeMobileAndDesktop('Path search: scoped Enter, live results (?feature=shel
     while (await up.count() > 0) {
       await up.click()
     }
+    // The tree keeps the selection in view, so on a phone, whose dropdown
+    // starts with the source and format chips (Follow-up AG, #2595), the
+    // root's row can be scrolled just above the box: read from its top.
+    await dropdown.getByRole('tree').evaluate((tree) => {
+      const scroller = [tree, ...Array.from(tree.querySelectorAll('*'))]
+        .find((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY !== 'visible')
+      if (scroller) {
+        scroller.scrollTop = 0
+      }
+    })
     await expect.poll(async () => (await treeRows(page))[0]).toBe('Bldrs')
     // The row's focus didn't go with it: Escape still closes.
     await page.keyboard.press('Escape')
