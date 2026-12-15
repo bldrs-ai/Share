@@ -1064,15 +1064,17 @@ pointer, a finger and the keyboard.
 
 | Module | Does |
 |---|---|
-| `src/Components/Edit/useModelEditSession.js` (+ `EditSession.jsx`) | The model's edit session, with no UI: installs the model's edit context, replays its saved edits, saves the log, follows element changes. CadView mounts it once under the flag, for both shells (#2606: it used to live in the Edit button, which the new shell never draws, so the new shell had no context). Interim: the context and log are already `ModelSession` fields, and the session is to own them (#2624) |
+| `src/session/edit/modelEditing.js` (`ModelSession#editing`) | The model's editing, owned by its session (#2624): makes the model's edit context when the model is ready, installs it, replays its saved edits, saves the log, and takes the context out during an isolation or when the scene goes. Derived from the session's own state, so a load, a return to a kept model and a dropped scene take the same path, whichever shell is drawn and whether or not the store shows the session. The context's maker (`session/edit/editContext.js#editContextFor`) is injected by the view (`useModelSessionHost.js`): the batched backend reaches Sentry's SDK |
+| `src/session/edit/editLogActions.js` | The log's actions (install, apply, undo, redo, clean, recover, the fail-stop) over a `{get, set}` port: the store's `EditSlice` runs them over the store, the session over its own state |
+| `src/Components/Edit/useModelEditSession.js` (+ `EditSession.jsx`) | A connector with no decisions: holds the host's `enableEditing` while `?feature=edit` is in the URL, and follows the installed backend's element changes into the viewer's isolator. CadView mounts it once (#2606 put the lifecycle here from the Edit button; #2624 moved it to the session) |
 | `src/Components/Edit/EditControl.jsx` | The old shell's Edit button in the bottom bar (ElementsControl) and its menu: Add box, Duplicate, Delete, Undo, Redo. A view only: drawn while there is a context |
 | `src/Components/Edit/editActions.js` | The actions, shared by the menu and the keys. Each builds an op from the selection and hands it to `EditSlice` |
 | `src/app/shortcutKeys.js` | The keys, tried before the view keys when the flag is on |
 
 ### Which models get the button
 
-`editContextFor(model, tree)` builds the context on first ask and keeps it
-per model object, weakly. A return to a kept model gets the same backend,
+`editContextFor(model, tree)` (`session/edit/editContext.js`) builds the
+context on first ask and keeps it per model object, weakly. A return to a kept model gets the same backend,
 so `EditSlice` keeps its log (§6b). It answers null, and no button is
 drawn, for:
 
@@ -1214,16 +1216,16 @@ its source and nothing here runs.
   log that holds a non-portable ref is bound to the source's bytes as well,
   through the header's `source` (§5.2, "As built"). One log per model: the "edit-log id" the story
   mentions waits for a second log to tell apart.
-- **The key travels with the model** (`session/edit/editLogKey.js`): the
-  load records its session's key against the model it built, and
-  the edit session reads it from there. It is never derived from the store's
-  `modelPath` at render. During a switch that is already the next model's
-  while the store still shows this one, and a key taken then saved this
-  model's edits under the other model, to be replayed over it later. A
-  model no load recorded a key for is editable, and its edits are not
-  saved.
-- **Saved at every change** (`Components/Edit/editPersistence.js`
-  `#followEditLog`): an edit, an undo and a redo each write the applied
+- **The key is the session's** (`ModelSession#modelKey`): the model's
+  editing belongs to its session (`session/edit/modelEditing.js`), which
+  saves under its own key. It is never derived from the store's
+  `modelPath`, which during a switch is already the next model's while the
+  store still shows this one; a key taken then once saved this model's
+  edits under the other model (before #2624 the load recorded the key
+  against the model in `editLogKey.js` for this reason).
+- **Saved at every change** (`session/edit/editPersistence.js`
+  `#saveEditLog`, called by the session's editing after each change of its
+  log): an edit, an undo and a redo each write the applied
   ops, and the log is then clean (`markEditsClean`). There is no Save
   button and nothing to warn about on leaving. If storage refuses the
   write the user is told once, and the log stays dirty.
@@ -1235,7 +1237,7 @@ its source and nothing here runs.
 ### Replay
 
 `editPersistence.js#restoreSavedEdits` runs once per built scene, right
-after the edit session (`useModelEditSession.js`) installs the model's context:
+after the model's session (`modelEditing.js`) installs the model's context:
 
 1. `parseEditLog` reads the text as untrusted, the device's own included.
    The length and the line count are checked before parsing, and every op
@@ -1243,8 +1245,9 @@ after the edit session (`useModelEditSession.js`) installs the model's context:
    A file that fails anywhere is refused whole, the model is shown without
    edits, and the user is told. One op is never dropped from the middle,
    because later ops may build on it.
-2. `replayEditLog` hands each op to the store's `applyEdit`, the door a
-   user's edit takes. So restored edits are in the log with fresh undo
+2. `replayEditLog` hands each op to the log's `applyEdit`
+   (`editLogActions.js`, over the session's state), the door a user's edit
+   takes. So restored edits are in the log with fresh undo
    records, and can be undone.
 3. **An op the model refuses is skipped and counted**: its target is gone
    because the source changed, or it built on an op that was skipped. The
@@ -1260,17 +1263,17 @@ after the edit session (`useModelEditSession.js`) installs the model's context:
    the model back. The edits are lost; the Sentry event the alert sends
    carries the backend's error.
 
-The replay does not depend on any Edit control being drawn: the edit
-session runs whichever shell is on screen. During an isolation editing is
+The replay does not depend on any Edit control being drawn, or on any
+component: the model's session runs it, whichever shell is on screen. During an isolation editing is
 off (§6d), and a link can open a model already isolated; the session then
 installs the context for the replay alone and takes it out again, so the
 model shows as the user left it and editing stays off until the isolation
 ends.
 
 "Once per built scene" is by backend object, like the log itself (§6b,
-EditSlice): the session's effect running again over the same model (an
-isolation turning editing off and on), and a return to a kept model,
-replay nothing.
+editLogActions.js): the session's editing looking again over the same
+model (an isolation turning editing off and on), and a return to a kept
+model, replay nothing.
 
 ### The cache rule: option (a)
 
@@ -1334,11 +1337,13 @@ nothing is written and the replay is immediate.
 ### Tests
 
 `editLogFile.test.js` (format, caps, every refusal, replay and its skips),
-`editPersistence.test.js` (save at each change, replay once per scene,
-skips kept until the next edit, a frame change, an unreadable file, a
-backend throw, a refused write) and `EditControl.test.jsx` (the wait for
-the cache write; the wait and the key staying the model's own when the
-page's path moves on). `Edit.spec.ts` deletes the wall and adds a box, reloads,
+`session/edit/editPersistence.test.js` (save at each change, replay once
+per scene, skips kept until the next edit, a frame change, an unreadable
+file, a backend throw, a refused write, each model under its own key) and
+`session/edit/modelEditing.test.js` (install when ready, the wait for the
+cache write, replay while isolated, editing off and on, a return to a
+kept model keeping its context and log, a dropped scene replayed into a
+new one). `Edit.spec.ts` deletes the wall and adds a box, reloads,
 and reads the same scene off the batches' tables on desktop and mobile,
 once over a cache hit and once over a cache miss. The miss is made the
 way a user makes one, by editing before the first load's cache write runs
