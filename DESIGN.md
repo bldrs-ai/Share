@@ -172,8 +172,7 @@ them owns state:
    E2E of the user's own action in every shell that draws it.
 
 **These rules bind new and touched code.** Existing code breaks them in
-more places than are listed here: `CutPlaneMenu.jsx` makes its live
-`#cp:` term, `CameraControl.jsx` and `MarkerControl.jsx` install viewer
+more places than are listed here: `CameraControl.jsx` and `MarkerControl.jsx` install viewer
 state from effects, and the #2610 audit files the rest (#2611–#2624).
 Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,

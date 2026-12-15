@@ -7,7 +7,8 @@ import {fileSuffixBoundaryRegex} from '../Filetype'
 import {useAuth0} from '../Auth0/Auth0Proxy'
 import {gtagEvent, isHostedDemoModel, isRealModelOpen} from '../privacy/analytics'
 import {getRenderMode} from '../privacy/preferences'
-import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/CutPlaneMenu'
+import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/cutPlaneActions'
+import useClipperBinding from '../Components/CutPlane/useClipperBinding'
 import {useIsMobile} from '../Components/Hooks'
 import {load} from '../loader/Loader'
 import {loadFailureInfoOf} from '../loader/loadProgress'
@@ -234,6 +235,9 @@ export default function CadView({
   // react to the URL (store/modelSwitch.js, "Effects across a model switch").
   // Recorded by CadView's LAST effect.
   const modelSwitch = useModelSwitch()
+  // The clipper's binding to the model and a dragged plane's `#cp:` write,
+  // whichever controls are mounted (CutPlane/useClipperBinding.js).
+  useClipperBinding()
 
   // Two useEffects below can each trigger `onViewer()` — the
   // [viewer]-dep effect fires when `onModelPath` sets a new viewer, and the
@@ -901,7 +905,7 @@ export default function CadView({
    *    round-2 rule, codex on #2445: a return's link terms beat its kept
    *    state).
    * 6. `#cp:`, else a return's kept planes, in the scene and the store
-   *    together (CutPlaneMenu#applyCutPlaneTerms).
+   *    together (cutPlaneActions#applyCutPlaneTerms).
    *
    * Not here, and the same for a load and a return all the same: the
    * camera's `#c:`, which CameraControl applies as the URL changes, with

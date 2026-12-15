@@ -524,7 +524,7 @@ to what the user is looking at.
 | Term | The user's change that starts it | Followed after that |
 |---|---|---|
 | Camera `#c:` | camera-controls input that moved the camera, a ViewCube move (`Camera/liveCameraLink.js`) | every camera `update` |
-| Cut planes `#cp:` | a plane's drag (`CutPlaneMenu`'s `onPlaneMoved`) | each drag; turning a plane on or off stays its own history step |
+| Cut planes `#cp:` | a plane's drag (`useClipperBinding`'s `onPlaneMoved`, #2612) | each drag; turning a plane on or off stays its own history step |
 | Display `#d:` (incl. `grid=`, §6.3b) | a Display menu choice, a hide or unhide, isolation (`viewLink.js#noteUserDisplayChange`, from `ResidencyControl`, `ElementsControl`, `HideToggleButton`, the H / U / I keys) | every change of the override stack and of hide / isolate (`LiveDisplayLink.jsx`) |
 
 Why it waits for the user: until then every change is the page's (the load's
