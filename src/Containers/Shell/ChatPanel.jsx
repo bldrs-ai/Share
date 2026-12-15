@@ -81,22 +81,10 @@ const INPUT_SELECTOR = '[aria-label="Message the assistant"]'
 const SCROLLER_SELECTOR = '[data-testid="BotChat-Messages"]'
 
 
-/**
- * Open the chat from the bld chip or `/`: restored if it was minimized,
- * and with its input focused once drawn when `focus` (ChatSession).
- *
- * @param {object} [opts]
- * @param {boolean} [opts.focus] Focus the input; a phone's chip doesn't, so
- *   the keyboard doesn't cover the sheet
- */
-export function openChat({focus = true} = {}) {
-  const state = useStore.getState()
-  state.setIsChatMinimized(false)
-  state.setIsBotVisible(true)
-  if (focus) {
-    state.requestChatFocus()
-  }
-}
+// openChat lives in chatState.js, which the tree and the selection chip
+// can import without this panel's module graph (it reaches NavTreePanel
+// through PanelHost, a cycle for NavTreeNode's Edit pencil).
+export {openChat} from './chatState'
 
 
 /**

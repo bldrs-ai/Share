@@ -52,7 +52,7 @@ describe('Components/Edit/editPersistence', () => {
 
   /**
    * A freshly built scene with its context installed, restored and
-   * followed: what EditControl does for a model.
+   * followed: what the edit session (useModelEditSession.js) does for a model.
    *
    * @param {string|null} modelKey
    * @return {object} `{model, context, restoredEdits}`

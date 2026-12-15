@@ -155,15 +155,22 @@ const listeners = new Set()
  * it has none) and take focus. Taken by MentionInput, now if it is mounted,
  * else when it next mounts.
  *
+ * With `around`, the mention comes with text either side of it, inserted as
+ * one piece with the caret after it: the Edit pencil's `Edit <mention>: `
+ * (Shell/editInChat.js). The text is plain; brackets in it stay text.
+ *
  * @param {{label: string, ref: string}} mention
+ * @param {object} [around]
+ * @param {string} [around.before] text before the mention
+ * @param {string} [around.after] text after it
  * @return {boolean} false when it isn't a mention (asMention)
  */
-export function requestMention(mention) {
+export function requestMention(mention, {before = '', after = ''} = {}) {
   const valid = asMention(mention)
   if (!valid) {
     return false
   }
-  pending = [...pending, valid]
+  pending = [...pending, (before || after) ? {...valid, before: String(before), after: String(after)} : valid]
   listeners.forEach((listener) => listener())
   return true
 }

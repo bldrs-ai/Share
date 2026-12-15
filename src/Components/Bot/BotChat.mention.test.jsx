@@ -125,6 +125,17 @@ describe('BotChat, hosted: element mentions (#2498)', () => {
     expect(document.activeElement).toBe(composer())
   })
 
+  it('inserts a template around a requested mention, as one piece, caret after it', () => {
+    renderHosted()
+    act(() => {
+      requestMention(WALL, {before: 'Edit ', after: ': '})
+    })
+    expect(composer().value).toBe('Edit [Wall A](ref:e100): ')
+    typeAtEnd('move it up')
+    fireEvent.keyDown(composer(), {key: 'Enter'})
+    expect(mockSubmitTurn).toHaveBeenCalledWith('Edit [Wall A](ref:e100): move it up')
+  })
+
   it('takes a mention asked for while it was closed, once it mounts', () => {
     act(() => {
       requestMention(WALL)
