@@ -1,10 +1,23 @@
+import path from 'path'
 import {unseenState, readUnseenMarker, UNSEEN_NEVER, UNSEEN_NEW, UNSEEN_NONE} from '../../utils/unseen'
 import NewsVisit from '../../../marketing/src/components/news/NewsVisit'
-// The marketing site's own React (19), not the viewer's (18): the component
-// imports `react` from marketing/node_modules, and a hook only runs under
-// the renderer of the React it was imported from.
-import {act, createElement} from '../../../marketing/node_modules/react'
-import {createRoot} from '../../../marketing/node_modules/react-dom/client'
+
+
+// A hook only runs under the renderer of the React it was imported from, so
+// this test takes React from wherever the component's own `import 'react'`
+// resolves: the marketing site's (19) once its packages are installed
+// (`bun run build`, CI's build job), and the viewer's (18) in a checkout
+// that has only run the root `bun install`, where marketing/node_modules
+// does not exist. Naming marketing/node_modules outright would fail the
+// pre-commit gate in that second checkout.
+const COMPONENT_DIR = path.resolve(__dirname, '../../../marketing/src/components/news')
+const fromComponent = (name) => require(require.resolve(name, {paths: [COMPONENT_DIR]}))
+const React = fromComponent('react')
+const {createElement} = React
+const {createRoot} = fromComponent('react-dom/client')
+// React 19 exports `act` itself; 18 has it in react-dom/test-utils, which 19
+// keeps only as a deprecated alias that warns.
+const act = React.act ?? fromComponent('react-dom/test-utils').act
 
 
 // The real visit, end to end on one side of the seam: the /blog index's
