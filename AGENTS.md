@@ -26,14 +26,17 @@ This file is the router for AI assistants working in this repo. Keep it small. T
   "would a fresh reader save five minutes by having this?", not
   "is this the absolute minimum?"
 - **Commands:** never invoke `tsc` directly (it emits stray `.js`); use `bun run lint` (eslint + tsc) or `bun run typecheck`. For tests, `bun run test` (Jest) and `bun run test-flows [spec]` (Playwright). Full dev/CI loop in [PLAYBOOK.md](PLAYBOOK.md).
-- **Controllers are not components.** A control (button, menu, chip, row)
-  only renders and calls an action. Actions and "is this offered?" checks
-  are plain functions in `*Actions.js` / `*State.js` modules. Lifecycle
-  (subscriptions, installs, replays, saves) goes in a `use…` hook mounted
-  once by a container every shell has. Never put it in a control: hide the
-  control or change shells and the feature silently stops working. Rules,
-  layers and review smells: [DESIGN.md](DESIGN.md) §"Controllers are not
-  components".
+- **Controllers are not components; CadView only composes.** A control
+  (button, menu, chip, row) only renders and calls an action. Choose the
+  state's owner by its lifetime first: the page, the workspace session, the
+  model's `ModelSession` (per-model fields in `session/modelStateFields.js`,
+  the store as its projection), or the restore step and live link for URL
+  terms. Its lifecycle lives with that owner. Actions (`*Actions.js`) and
+  conditions (`*State.js`) are plain functions. A `use…` hook only
+  connects an owner to React, mounted once. CadView (3,700+ lines) is a
+  composition scope that only gets smaller: no new logic inline, and pure
+  logic you touch moves out to a tested module. Rules, owner table and
+  smells: [DESIGN.md](DESIGN.md) §"Controllers are not components".
 - **Run tests; don't ask first.** Use `--config tools/jest/jest.config.js` when invoking Jest directly.
 - **The husky `.husky/pre-commit` hook runs `bun run precommit` (eslint + typecheck + jest) on every `git commit`.** Trust it — don't run `bun run precommit` yourself before `git commit` / `git push`. The hook is the gate; running it explicitly too is just doing the same multi-minute pass twice. It enforces the same checks CI's `build` job runs (`eslint src netlify tools --max-warnings 0 && bun run typecheck && bun run test`). If the hook isn't installed (fresh sandbox, `bun install --ignore-scripts`, etc.), run `bun install` to wire it in; don't paper over a missing hook by running the gate manually. Running a piece of the gate in isolation while iterating (e.g. one Jest file, `npx eslint <path>`) is fine — that's a development inner loop, not the commit gate. **Only `git commit` fires the hook.** `githooks(5)` defines `pre-commit` as a `git commit` hook, so *every other* commit-producing command lands ungated: `merge`, `cherry-pick`, `revert`, `rebase`, `am` — all verified on git 2.43, where the hook prints on `git commit` and on none of them. The one you will actually hit is the routine "merge `main` into my branch" before pushing a rework (Share#1769). Nothing local has checked such a commit, so the first real signal is CI, and on a draft PR that means the flip to ready. To force the gate on one, `git commit --amend --no-edit` — that *is* a `git commit`, so `pre-commit` fires.
 - **UI work: "if it's not doc'd, it doesn't exist; if it's not tested, it doesn't work."** Two standing requirements for any PR implementing UI epic/story/task work: (1) **doc** — the work is tracked as an epic-labeled issue with native sub-issues per story/task, all titles sharing the epic's name so the family is greppable; (2) **test** — an issue isn't done until each task/sub-issue has a happy-path E2E test on desktop *and* mobile, via `describeMobileAndDesktop` (`src/tests/e2e/formFactor.ts`). Cross-link the PR ↔ issues, and close the story/task sub-issues when the implementing PR is submitted. Full rule + worked example: [design/new/conversational-cad.md](design/new/conversational-cad.md) §7.1.
@@ -154,7 +157,7 @@ This file is the router for AI assistants working in this repo. Keep it small. T
 |---|---|
 | Module boundaries, top-level architecture | [DESIGN.md](DESIGN.md) |
 | Render loop, `setRenderUpdate` seam, `ThreeContext#onFrame` (per-frame upkeep that runs before the paint: hover pick, placemarks, the motion AO drop), the Perf panel in the debug dock (`?feature=perf`, or the backtick key in any session; FPS/ms/MB graphs and the renderer's counts summed over the composer frame), render-on-demand (on by default; `disableRenderOnDemand` is the kill switch and prod rollback): what must ask for a paint (`requestPaint`), what the hooks and probe catch, and how to roll back; the hover overlay paint (on by default; `disableHoverOverlay` is the kill switch and prod rollback): hover drawn on a cached frame (`requestOverlayPaint`) and the invalidation rule that makes every other ask a full paint; antialiasing (#2525): multisampling into a separate resolved target and SMAA kept last, each Off / At rest / Always as a device preference (`viewer/display/antialiasMode.js`, never `#d:`), At rest through MotionAO, `disableAntialiasing` the kill switch and prod rollback, opt-in in the Playwright build | [DESIGN.md](DESIGN.md) §"Render loop & perf monitor" |
-| Where feature logic goes: views vs actions vs lifecycle hooks vs model, mounting a lifecycle once for every shell, review smells | [DESIGN.md](DESIGN.md) §"Controllers are not components" |
+| Where feature logic goes: choosing a state's owner by lifetime (page, workspace session, `ModelSession`, restore step and live link, view), actions and conditions as plain functions, hooks as connectors only, review smells; CadView as a composition scope that only shrinks, and its split order | [DESIGN.md](DESIGN.md) §"Controllers are not components", §"CadView is a composition scope" |
 | Code style, lint rules | [STYLE.md](STYLE.md) |
 | Writing an assertion that can actually fail — the vacuous-assertion shapes seen in practice, the break-it-and-watch-it-go-red check, and why a feature needs one test of the user's own action (not just proxies), across every way its artifact reaches the viewer | [STYLE.md](STYLE.md) §"Assertions must be able to fail" |
 | Build, dev server, CI, Playwright setup | [PLAYBOOK.md](PLAYBOOK.md) |

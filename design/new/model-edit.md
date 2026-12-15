@@ -1064,7 +1064,7 @@ pointer, a finger and the keyboard.
 
 | Module | Does |
 |---|---|
-| `src/Components/Edit/useModelEditSession.js` (+ `EditSession.jsx`) | The model's edit session, with no UI: installs the model's edit context, replays its saved edits, saves the log, follows element changes. CadView mounts it once under the flag, for both shells (#2606: it used to live in the Edit button, which the new shell never draws, so the new shell had no context) |
+| `src/Components/Edit/useModelEditSession.js` (+ `EditSession.jsx`) | The model's edit session, with no UI: installs the model's edit context, replays its saved edits, saves the log, follows element changes. CadView mounts it once under the flag, for both shells (#2606: it used to live in the Edit button, which the new shell never draws, so the new shell had no context). Interim: the context and log are already `ModelSession` fields, and the session is to own them (#2624) |
 | `src/Components/Edit/EditControl.jsx` | The old shell's Edit button in the bottom bar (ElementsControl) and its menu: Add box, Duplicate, Delete, Undo, Redo. A view only: drawn while there is a context |
 | `src/Components/Edit/editActions.js` | The actions, shared by the menu and the keys. Each builds an op from the selection and hands it to `EditSlice` |
 | `src/app/shortcutKeys.js` | The keys, tried before the view keys when the flag is on |
