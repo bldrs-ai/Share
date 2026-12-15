@@ -2,6 +2,7 @@ import React from 'react'
 import {act, cleanup, render, screen} from '@testing-library/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
+import PanelHashes from '../../app/PanelHashes'
 import * as FirstTime from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import ShellMounts from './ShellMounts'
@@ -33,9 +34,9 @@ const mockMarkerControl = jest.fn(() => <div data-testid='MockMarkerControl'/>)
 jest.mock('../../Components/Markers/MarkerControl', () => ({
   __esModule: true, default: (props) => mockMarkerControl(props),
 }))
-const mockUseNotesSync = jest.fn(() => ({isNotesVisible: false, setIsNotesVisible: () => {}}))
+const mockUseNotesSync = jest.fn()
 jest.mock('../../Components/Notes/useNotesSync', () => ({
-  __esModule: true, default: () => mockUseNotesSync(),
+  __esModule: true, default: (isBound) => mockUseNotesSync(isBound),
 }))
 const mockIsMobile = jest.fn(() => false)
 jest.mock('../../Components/Hooks', () => ({
@@ -51,6 +52,25 @@ const mockAboutDialog = jest.fn(() => <div data-testid='MockAboutDialog'/>)
 jest.mock('../../Components/About/AboutDialog', () => ({
   __esModule: true, default: (props) => mockAboutDialog(props),
 }))
+
+
+// The page mounts PanelHashes once (Share.jsx), beside whichever shell is
+// drawn; the new shell's flags and their tokens are checked here together,
+// the table's own cases in app/PanelHashes.test.jsx. `shell2` is faked on
+// rather than put in the URL, which would also turn the assistant on
+// (`shell2` implies `assist`) and mount the chat these cases don't host.
+jest.mock('./useShell2', () => ({__esModule: true, default: () => true}))
+
+
+/** @return {React.ReactElement} the page's connectors and the shell's mounts */
+function PageAndMounts() {
+  return (
+    <>
+      <PanelHashes/>
+      <ShellMounts/>
+    </>
+  )
+}
 
 
 describe('ShellMounts', () => {
@@ -89,7 +109,7 @@ describe('ShellMounts', () => {
 
 
   it('mounts what RootLandscape mounted that features depend on', () => {
-    const {getByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
+    const {getByTestId} = render(<ShareMock><PageAndMounts/></ShareMock>)
     for (const id of [
       'MockDebugDock', 'MockWalkSession', 'MockAlertDialogAndSnackbar', 'MockLoadingBackdrop', 'MockViewTools',
     ]) {
@@ -101,7 +121,7 @@ describe('ShellMounts', () => {
   // unpinned Properties is its dropdown again.
   it('hands an unpinned tree back to the dropdown, open in tree mode, and never the pin itself in the URL', () => {
     useStore.setState({isNavTreeEnabled: true, isNavTreeVisible: false})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     act(() => {
       useStore.getState().openPanel('tree')
       useStore.getState().pinPanel('tree')
@@ -117,7 +137,7 @@ describe('ShellMounts', () => {
   it('leaves the tree\'s pin alone on a phone', () => {
     mockIsMobile.mockReturnValue(true)
     useStore.setState({isNavTreeEnabled: true, isNavTreeVisible: false, openPanels: ['tree'], pinnedPanels: []})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(useStore.getState().openPanels).toEqual(['tree'])
     expect(useStore.getState().isNavTreeVisible).toBe(false)
   })
@@ -131,7 +151,7 @@ describe('ShellMounts', () => {
 
     it('stays open on a phone while there is a report, and closes as a load starts', () => {
       mockIsMobile.mockReturnValue(true)
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       act(() => useStore.getState().openPanel('loadReport', true))
       expect(useStore.getState().openPanels).toEqual(['loadReport'])
       act(() => useStore.setState({currentLoadLine: 'Parsing...'}))
@@ -140,13 +160,13 @@ describe('ShellMounts', () => {
 
     it('is closed by a desktop, whose report is the format chip\'s card', () => {
       useStore.setState({openPanels: ['loadReport']})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual([])
     })
   })
 
   it('mounts CameraControl, and MarkerControl with OperationsGroup\'s props once the model is ready', () => {
-    const {getByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
+    const {getByTestId} = render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(getByTestId('MockCameraControl')).toBeInTheDocument()
     expect(getByTestId('MockMarkerControl')).toBeInTheDocument()
     expect(mockMarkerControl).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -158,18 +178,23 @@ describe('ShellMounts', () => {
 
   it('holds MarkerControl back while the model loads', () => {
     useStore.setState({isModelReady: false})
-    const {getByTestId, queryByTestId} = render(<ShareMock><ShellMounts/></ShareMock>)
+    const {getByTestId, queryByTestId} = render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(queryByTestId('MockMarkerControl')).toBeNull()
     expect(getByTestId('MockCameraControl')).toBeInTheDocument()
   })
 
-  it('runs the notes sync only while Notes is enabled, as OperationsGroup mounts NotesControl', () => {
-    const first = render(<ShareMock><ShellMounts/></ShareMock>)
-    expect(mockUseNotesSync).toHaveBeenCalled()
+  it('runs the notes sync once, through the page\'s PanelHashes, only while Notes is enabled', () => {
+    const first = render(<ShareMock><PageAndMounts/></ShareMock>)
+    expect(mockUseNotesSync).toHaveBeenLastCalledWith(true)
     first.unmount()
 
     mockUseNotesSync.mockClear()
     useStore.setState({isNotesEnabled: false})
+    render(<ShareMock><PageAndMounts/></ShareMock>)
+    expect(mockUseNotesSync).toHaveBeenLastCalledWith(false)
+  })
+
+  it('does not run the notes sync itself: ShellMounts alone leaves it to the page', () => {
     render(<ShareMock><ShellMounts/></ShareMock>)
     expect(mockUseNotesSync).not.toHaveBeenCalled()
   })
@@ -179,7 +204,7 @@ describe('ShellMounts', () => {
     const isFirstSpy = jest.spyOn(FirstTime, 'isFirst').mockReturnValue(true)
     const setVisitedSpy = jest.spyOn(FirstTime, 'setVisited').mockImplementation(() => {})
     try {
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       const {isDialogDisplayed, onClose} = mockAboutDialog.mock.calls.at(-1)[0]
       expect(isDialogDisplayed).toBe(true)
       act(() => onClose())
@@ -193,7 +218,7 @@ describe('ShellMounts', () => {
   })
 
   it('keeps the `about` hash with About, as AboutControl did', () => {
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(window.location.hash).not.toMatch(/about:/)
     act(() => useStore.getState().setIsAboutVisible(true))
     expect(mockAboutDialog.mock.calls.at(-1)[0].isDialogDisplayed).toBe(true)
@@ -206,7 +231,7 @@ describe('ShellMounts', () => {
   // dialogs are here, so they open with the Sessions drawer closed.
   it('shows Help while the store says so, and keeps the `help` hash with it', () => {
     useStore.setState({isHelpVisible: false})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(screen.queryByText('Multi-select')).toBeNull()
     act(() => useStore.getState().setIsHelpVisible(true))
     expect(screen.getByText('Multi-select')).toBeInTheDocument()
@@ -217,13 +242,13 @@ describe('ShellMounts', () => {
 
   it('leaves the help tooltips alone, which only TooltipIconButtons show', () => {
     useStore.setState({isHelpVisible: true, isHelpTooltipsVisible: false})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(useStore.getState().isHelpTooltipsVisible).toBe(false)
   })
 
   it('shows Shortcuts while the store says so', () => {
     useStore.setState({isShortcutsVisible: false})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     expect(screen.queryByText('To move the camera:')).toBeNull()
     act(() => useStore.getState().setIsShortcutsVisible(true))
     expect(screen.getByText('To move the camera:')).toBeInTheDocument()
@@ -235,7 +260,7 @@ describe('ShellMounts', () => {
   it('leaves a popup sign-in\'s `refreshAuth` to ProfileControl', async () => {
     const getAccessTokenSilently = jest.fn(() => Promise.resolve('popup-token'))
     useAuth0.mockReturnValue({getAccessTokenSilently})
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PageAndMounts/></ShareMock>)
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', {key: 'refreshAuth', newValue: 'true'}))
     })
@@ -263,7 +288,7 @@ describe('ShellMounts', () => {
 
 
     it('keeps the `p` hash in step with Properties, as PropertiesControl did', () => {
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(window.location.hash).not.toMatch(/p:/)
       act(() => useStore.getState().setIsPropertiesVisible(true))
       expect(window.location.hash).toMatch(/[#;]p:/)
@@ -273,7 +298,7 @@ describe('ShellMounts', () => {
 
     it('on a desktop holds Properties in the host only while pinned, and the dropdown has it otherwise', () => {
       useStore.setState({isPropertiesVisible: true})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       // Opening it does not put it in the host: the dropdown shows it.
       expect(useStore.getState().openPanels).toEqual([])
 
@@ -300,7 +325,7 @@ describe('ShellMounts', () => {
 
     it('on a phone is a sheet, kept in step both ways', () => {
       mockIsMobile.mockReturnValue(true)
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       act(() => useStore.getState().setIsPropertiesVisible(true))
       expect(useStore.getState().openPanels).toEqual(['properties'])
       act(() => useStore.getState().closePanel('properties'))
@@ -310,7 +335,7 @@ describe('ShellMounts', () => {
     it('is not synced while Properties is disabled', () => {
       useStore.setState({isPropertiesEnabled: false, isPropertiesVisible: true})
       mockIsMobile.mockReturnValue(true)
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual([])
       expect(window.location.hash).not.toMatch(/p:/)
     })
@@ -321,7 +346,7 @@ describe('ShellMounts', () => {
   describe('Open dialog', () => {
     it('shows the Open dialog when the store says so, and keeps the `open` hash with it', () => {
       useStore.setState({isOpenEnabled: true, isOpenModelVisible: false})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
       act(() => useStore.getState().setIsOpenModelVisible(true))
       expect(screen.getByTestId('dialog-open-model-tabs-stack')).toBeInTheDocument()
@@ -332,7 +357,7 @@ describe('ShellMounts', () => {
 
     it('is not mounted where OpenModelControl would not be (isOpenEnabled off)', () => {
       useStore.setState({isOpenEnabled: false, isOpenModelVisible: true})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(screen.queryByTestId('dialog-open-model-tabs-stack')).toBeNull()
     })
   })
@@ -343,7 +368,7 @@ describe('ShellMounts', () => {
   describe('Save dialog', () => {
     it('shows the Save dialog when the store says so, on the tab asked for', () => {
       useStore.setState({isOpenEnabled: true, isSaveModelVisible: false, saveModelTab: null})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(screen.queryByTestId('button-close-dialog-save')).toBeNull()
       expect(screen.queryByTestId('control-button-save')).toBeNull()
       act(() => useStore.getState().openSaveModel('github'))
@@ -353,7 +378,7 @@ describe('ShellMounts', () => {
 
     it('is not mounted where SaveModelControl would not be (isOpenEnabled off)', () => {
       useStore.setState({isOpenEnabled: false, isSaveModelVisible: true})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(screen.queryByTestId('button-close-dialog-save')).toBeNull()
     })
   })
@@ -372,7 +397,7 @@ describe('ShellMounts', () => {
 
 
     it('opens the Versions panel and keeps the `v` hash with its flag, as VersionsControl did', () => {
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       act(() => useStore.getState().setIsVersionsVisible(true))
       expect(useStore.getState().openPanels).toEqual(['versions'])
       expect(window.location.hash).toMatch(/[#;]v:/)
@@ -384,7 +409,7 @@ describe('ShellMounts', () => {
 
     it('is not synced while Versions is disabled (not a GitHub model)', () => {
       useStore.setState({isVersionsEnabled: false, isVersionsVisible: true})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual([])
     })
 
@@ -395,14 +420,14 @@ describe('ShellMounts', () => {
         openPanels: ['notes'],
         modelPath: {kind: 'file', filepath: '/index.ifc'},
       })
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual(['notes'])
       expect(window.location.hash).toMatch(/[#;]v:/)
     })
 
     it('opens the panel for a GitHub model', () => {
       useStore.setState({isVersionsVisible: true})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual(['versions'])
     })
   })
@@ -419,7 +444,7 @@ describe('ShellMounts', () => {
 
 
     it('keeps the `s` hash with the results and the `n` hash with the tree, as their controls did', () => {
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(window.location.hash).not.toMatch(/[#;][sn]:/)
       act(() => useStore.getState().setIsSearchBarVisible(true))
       expect(window.location.hash).toMatch(/[#;]s:/)
@@ -437,7 +462,7 @@ describe('ShellMounts', () => {
       useStore.setState({
         isSearchEnabled: false, isNavTreeEnabled: false, isSearchBarVisible: true, isNavTreeVisible: true,
       })
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(window.location.hash).not.toMatch(/[#;][sn]:/)
     })
   })
@@ -450,7 +475,7 @@ describe('ShellMounts', () => {
 
     it('keeps the `apps` hash with Apps and every running app\'s frame, with no drawer drawn', () => {
       useStore.setState({isAppsEnabled: true, isAppsVisible: false, runningApps: [app], selectedApp: app})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       // No view shows the app here, so its frame is mounted and hidden.
       expect(screen.getByTestId('AppFrame-ExampleApp')).toHaveAttribute('data-shown', 'false')
       expect(screen.getByTestId('AppFrame-ExampleApp').querySelector('iframe')).not.toBeNull()
@@ -463,7 +488,7 @@ describe('ShellMounts', () => {
 
     it('mounts none of it while Apps is disabled, a link\'s `#apps:` included', () => {
       useStore.setState({isAppsEnabled: false, isAppsVisible: true, runningApps: [app], selectedApp: app})
-      render(<ShareMock><ShellMounts/></ShareMock>)
+      render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(screen.queryByTestId('AppFrames')).toBeNull()
       expect(window.location.hash).not.toMatch(/apps:/)
     })
