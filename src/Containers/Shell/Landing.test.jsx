@@ -4,7 +4,9 @@ import ShareMock from '../../ShareMock'
 import {LANDING_LEAVING, LANDING_OFF, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {attachAssistSession, submitTurn} from '../../Components/Bot/assistForward'
+import {unseenStorageKey} from '../../utils/unseen'
 import Landing from './Landing'
+import {NEWS_LIST_PATH} from './landingNews'
 
 
 // ShareMock's Auth0 never settles; the page holds a prompt until it has.
@@ -112,5 +114,88 @@ describe('Landing', () => {
     fireEvent.click(getByTestId('Landing-Add'))
     expect(useStore.getState().isOpenModelVisible).toBe(true)
     expect(useStore.getState().currentTab).toBe(0)
+  })
+
+  describe('News badge', () => {
+    const POSTS = {posts: [
+      {slug: 'post-c', date: '2026-03-03'},
+      {slug: 'post-b', date: '2026-02-02'},
+      {slug: 'post-a', date: '2026-01-01'},
+    ]}
+    let fetchSpy
+
+    beforeEach(() => {
+      fetchSpy = jest.spyOn(global, 'fetch')
+    })
+
+    afterEach(() => {
+      fetchSpy.mockRestore()
+      localStorage.removeItem(unseenStorageKey('news'))
+    })
+
+    /** @param {object} response What fetch resolves to */
+    function answerList(response) {
+      fetchSpy.mockImplementation((url) => (
+        url === NEWS_LIST_PATH ? Promise.resolve(response) : Promise.reject(new Error(`unexpected ${url}`))
+      ))
+    }
+
+    it('shows a dot when News was never visited', async () => {
+      answerList({ok: true, json: () => Promise.resolve(POSTS)})
+      act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, new'))
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-dot')).not.toBeNull()
+    })
+
+    it('counts the posts since the last visit', async () => {
+      answerList({ok: true, json: () => Promise.resolve(POSTS)})
+      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 2, ids: ['post-a']}))
+      act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, 2 new'))
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-badge')).toHaveTextContent(/^2$/)
+    })
+
+    it('shows no badge when the list cannot be fetched', async () => {
+      answerList({ok: false, status: 404, json: () => Promise.reject(new Error('not json'))})
+      act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(NEWS_LIST_PATH))
+      // Let the failed answer settle before reading the link.
+      await act(() => Promise.resolve())
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-badge')).toHaveClass('MuiBadge-invisible')
+      expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
+      expect(getByTestId('Landing-News')).not.toHaveAttribute('data-unseen')
+    })
+
+    it('shows the dot, not a crash, when reaching localStorage throws', async () => {
+      answerList({ok: true, json: () => Promise.resolve(POSTS)})
+      const getter = jest.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      })
+      try {
+        act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+        const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+        await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, new'))
+        expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-dot')).not.toBeNull()
+        expect(getter).toHaveBeenCalled()
+      } finally {
+        getter.mockRestore()
+      }
+    })
+
+    it('reads the marker again when the page is shown again', async () => {
+      answerList({ok: true, json: () => Promise.resolve(POSTS)})
+      act(() => useStore.setState({landingStage: LANDING_SHOWN}))
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, new'))
+      // The visit to /blog, then back (bfcache: nothing remounts).
+      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 2, ids: ['post-c', 'post-b', 'post-a']}))
+      act(() => window.dispatchEvent(new Event('pageshow')))
+      expect(getByTestId('Landing-News')).toHaveAttribute('data-unseen', 'none')
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-badge')).toHaveClass('MuiBadge-invisible')
+      expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
+    })
   })
 })

@@ -1,6 +1,6 @@
 import React, {ReactElement, useCallback, useEffect, useRef, useState} from 'react'
 import {useLocation, useNavigate} from 'react-router-dom'
-import {Badge, Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography} from '@mui/material'
+import {Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography} from '@mui/material'
 import {alpha, useTheme} from '@mui/material/styles'
 import {
   Add as AddIcon,
@@ -13,14 +13,17 @@ import {attachAssistSession, submitTurn} from '../../Components/Bot/assistForwar
 import {assistScope} from '../../Components/Bot/assistSessionKey'
 import {useIsMobile} from '../../Components/Hooks'
 import {LogoB} from '../../Components/Logo/Logo'
+import UnseenBadge from '../../Components/UnseenBadge'
 import {SAMPLE_MODELS, thumbnailUrl} from '../../Components/Open/sampleModelRoster'
 import {handleDragLeave, handleDragOverOrEnter, handleFileDrop} from '../../app/dragAndDrop'
 import {defaultModelPathname, navigateToModel} from '../../app/navigate'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useQuota from '../../hooks/useQuota'
+import useUnseen from '../../hooks/useUnseen'
 import modelIdentity from '../../routes/modelIdentity'
 import {LANDING_COVERING, LANDING_LEAVING, LANDING_OFF, LANDING_SHOWN} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
+import {useNewsItems} from './landingNews'
 import {DIVE_MS, startLandingSweep} from './landingSweep'
 import {useTypedDemo} from './landingTypedDemo'
 
@@ -108,12 +111,6 @@ const PROMPT_HEIGHT = 148
 const ADD_BUTTON_SIZE = 56
 const LOGO_DESKTOP = 150
 const LOGO_PHONE = 108
-
-/**
- * A stand-in until the blog reports how many posts are new to this
- * visitor (owner, 2026-12-07: "a placeholder number like 7").
- */
-const NEWS_PLACEHOLDER_COUNT = 7
 
 /** The Open dialog's tabs, by position (OpenModelDialog.jsx#tabLabels). */
 const TAB_LOCAL = 0
@@ -423,6 +420,7 @@ function LandingTopBar({isMobile, sx}) {
   const {isAuthenticated} = useAuth0()
   const isLoginEnabled = useStore((state) => state.isLoginEnabled)
   const setIsLoginVisible = useStore((state) => state.setIsLoginVisible)
+  const news = useUnseen('news', useNewsItems())
   // ProfileControl's login dialog (TopBar2 keeps it mounted under the
   // page): one dialog for both, since a provider sign-in creates the
   // account on its first use.
@@ -448,20 +446,13 @@ function LandingTopBar({isMobile, sx}) {
         )}
       </Stack>
       <Stack direction='row' alignItems='center' gap={isMobile ? 1 : GAP_WIDE}>
-        <Badge
-          badgeContent={NEWS_PLACEHOLDER_COUNT}
-          sx={{
-            'mr': 1.5,
-            '& .MuiBadge-badge': {
-              backgroundColor: theme.palette.accent.main,
-              color: theme.palette.getContrastText(theme.palette.accent.main),
-            },
-          }}
-        >
+        {/* The marketing site's /blog index records the visit
+            (marketing/src/components/news/NewsVisit.tsx); D21. */}
+        <UnseenBadge state={news} label='News' color='accent' sx={{mr: 1.5}} data-testid='Landing-NewsBadge'>
           <Link href='/blog' underline='hover' color='text.primary' sx={{fontSize: 14, pr: 0.75}} data-testid='Landing-News'>
             News
           </Link>
-        </Badge>
+        </UnseenBadge>
         {isLoginEnabled && !isAuthenticated && (
           <>
             <Button variant='outlined' size='small' color='inherit' onClick={onLogin} data-testid='Landing-Login'>
