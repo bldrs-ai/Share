@@ -54,6 +54,7 @@ import {createModelRoot} from '../model/loadEvents'
 import {disposeModelRoot} from '../model/disposeRoot'
 import {attachEngineReads} from '../model/engineModelReads'
 import {makeLoadContext} from '../loader/loadContext'
+import {ModelDisplay} from './display/modelDisplay'
 import {appliedOps} from './edit/editLog'
 import {ModelState} from './modelState'
 import {loadedModelState, modelLoadingState, modelStateDefaults} from './modelStateFields'
@@ -655,6 +656,10 @@ export class ModelSession {
     // ShareViewer#detach), kept by the binder for a next attach of the same
     // root: `reload` and the single viewer's switch back (slices 4, 2d).
     this.viewState = null
+    // The model's display upkeep (#2613): its residency controller, motion
+    // driver and grid, built from this state while the session is on screen
+    // (session/display/modelDisplay.js).
+    this.display = new ModelDisplay(this)
   }
 
   /** @return {boolean} whether the view is bound to this session */
@@ -1457,6 +1462,7 @@ export class ModelSession {
    */
   clearRoot_() {
     this.emitClosing_()
+    this.display.forgetScene()
     disposeModelRoot(this.root)
   }
 
@@ -1483,6 +1489,7 @@ export class ModelSession {
     this.job?.leave()
     this.releaseLeases()
     this.forgetRehydrate_()
+    this.display.forgetScene()
     disposeModelRoot(this.root)
     this.runClosers_()
     this.state.set(loadedModelState())
@@ -1605,6 +1612,9 @@ export class ModelSession {
     this.releaseLeases()
     this.forgetRehydrate_()
     this.readyListeners.clear()
+    // What the display built over the model goes before its batches do.
+    this.display.stop()
+    this.display.forgetScene()
     // The root's content, last: at a switch this runs before the viewer it
     // was shown in is disposed (CadView's [modelPath] effect closes, then
     // rebuilds), and that viewer frees only its own things (layering.md §4.9).
@@ -1804,6 +1814,10 @@ export class ModelSessionHost {
     this.projection = null
     this.reportEvent = null
     this.captureRehydrateFailure = null
+    // The viewer-layer code a session's display drives (`configure`'s
+    // `display`), and the page's viewer it draws in (`attachDisplayView`).
+    this.display = null
+    this.displayView = null
     /** @type {ModelSession|null} the session the view is bound to */
     this.active = null
     // The view bound last (`bindView`): a remount binds the next view before
@@ -1888,16 +1902,61 @@ export class ModelSessionHost {
    * @param {Function} [options.captureRehydrateFailure] `(error, {kind,
    *   source}) => void`: a failed rehydrate, to Sentry
    *   (app/reportRehydrateFailure.js)
+   * @param {object} [options.display] the viewer-layer code a session's
+   *   display drives (viewer/display/displayMachinery.js;
+   *   `ModelSession#display`). Injected: this layer may not import the
+   *   viewer. None, no session keeps a display (headless)
    * @return {ModelSessionHost} this
    */
-  configure({onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure} = {}) {
-    const given = {onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure}
+  configure({
+    onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure, display,
+  } = {}) {
+    const given = {onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure, display}
+    const isNewDisplay = display !== undefined && display !== this.display
     for (const [key, value] of Object.entries(given)) {
       if (value !== undefined) {
         this[key] = value
       }
     }
+    // Only on a change: the view configures the host at every render.
+    if (isNewDisplay) {
+      this.refreshDisplays_()
+    }
     return this
+  }
+
+  /**
+   * Hand the sessions' displays the page's viewer, until the returned
+   * function is called (#2613): the viewer the session on screen ranks its
+   * residency from, drives its motion residency on and draws its grid in, and
+   * the grid's colour, the theme's. Held by
+   * Components/Residency/useModelDisplaySession.js, which hands the next one
+   * over as the viewer or the theme changes.
+   *
+   * @param {object} view `{viewer, gridColor}`
+   * @return {Function} takes it back; once, and only if still this one
+   */
+  attachDisplayView(view) {
+    this.displayView = view
+    this.refreshDisplays_()
+    return () => {
+      if (this.displayView === view) {
+        this.displayView = null
+        this.refreshDisplays_()
+      }
+    }
+  }
+
+  /**
+   * Tell every held session's display to look again: which session is on
+   * screen, the view or the injected code changed.
+   *
+   * @private
+   */
+  refreshDisplays_() {
+    for (const session of this.held.values()) {
+      session.display.refresh()
+    }
   }
 
   /**
@@ -2028,6 +2087,8 @@ export class ModelSessionHost {
     session.foregroundOrder = ++this.foregroundCount_
     session.syncLeases_()
     this.projection?.bind(session)
+    // On screen now: its display builds what it took out at its leave.
+    this.refreshDisplays_()
     // A third model on screen: the one that was kept for a swap back
     // (`isKeptForSwap`) is not the previous model any more, so it may rest
     // now. The rest still waits for this model's load (`scheduleRest_`).
@@ -2174,6 +2235,8 @@ export class ModelSessionHost {
       session.syncLeases_()
       this.projection?.unbind()
     }
+    // Off screen: its display takes its controller and driver out.
+    session.display.refresh()
     session.settleLeftView_()
     // Its rest waits for this: a session is in the background only once it
     // is not the active one.

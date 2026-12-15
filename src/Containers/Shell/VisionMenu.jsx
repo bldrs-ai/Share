@@ -18,6 +18,9 @@ import {
   unhideAll,
 } from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
+import {readGridNow} from '../../Components/Residency/displayActions'
+import {hasDisplaySection} from '../../Components/Residency/displayState'
+import useDisplaySections from '../../Components/Residency/useDisplaySections'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
@@ -26,7 +29,6 @@ import ShellIconButton from './ShellIconButton'
 import ToolMenuItem from './ToolMenuItem'
 import {PRESENT_MODE_LABEL, VISION_BUTTON_ID, setPresentMode} from './presentModeState'
 import {useOnTools} from './viewToolsState'
-import {useViewHosts} from './viewHosts'
 import {VISION_MENU_WIDTH} from './shellLayout'
 
 
@@ -89,7 +91,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const hasWalk = useStore((state) => state.walkController !== null)
   const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
   const setViewCard = useStore((state) => state.setViewCard)
-  const {isDisplayOffered} = useViewHosts()
+  const isDisplayOffered = hasDisplaySection(useDisplaySections())
   const onToolCount = useOnTools().length
   const isPresentMode = useStore((state) => state.isPresentMode)
   const [isOpen, setIsOpen] = useState(false)
@@ -200,7 +202,11 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             label='Display'
             icon={<DisplayIcon sx={iconSx}/>}
             disabledHint={displayHint}
-            onClick={() => openCard(VIEW_CARD_DISPLAY)}
+            onClick={() => {
+              // The card's grid switch should not wait for the idle read.
+              readGridNow()
+              openCard(VIEW_CARD_DISPLAY)
+            }}
             data-testid='VisionMenu-Display'
           />
           <Divider/>

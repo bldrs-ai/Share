@@ -1362,7 +1362,8 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     (`RootAttachment#bindModel_`). The residency motion driver is not
     moved: it belongs to `ResidencyControl`, which is remounted per model
     object and follows the store's model, the attached root's at cap 1.
-    3b, which attaches roots that are not the store's model, moves it.
+    3b, which attaches roots that are not the store's model, moves it. (#2613 moved it to the model's
+    `session/display/modelDisplay.js`.)
   - Detach needed nothing new: 2b's steps already let go of everything
     §8 lists. What held A once the viewer outlived it was elsewhere, each
     shown by a heap snapshot's retainer path and each with its fix:
@@ -2562,8 +2563,9 @@ A → B equals a fresh page's B.
     store still showed its model, so `ModelSessionHost#open` makes a new
     session there, as each view's own host did before 3a. And since the
     left session is now closed inside that commit, by CadView's effect,
-    `ResidencyControl` builds its controller only for the model the store
-    shows when its effect runs: its render's model can be the one just
+    `ResidencyControl` (the model's `session/display/modelDisplay.js`
+    since #2613, which never measures a freed scene) built its controller
+    only for the model the store showed when its effect ran: its render's model can be the one just
     freed, and measuring those batches threw out of the commit and took
     the tree down (found on #2442 by the signed-in Drive E2E,
     `GoogleDriveConnect.spec.ts`, which now loads a picked file to ready).

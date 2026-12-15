@@ -179,22 +179,24 @@ Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,
 and don't cite one as precedent.
 
-**Named interims.** Two of these must not move piecemeal. Keep each one
-as it is until it moves as a whole, with its spec and tests:
+**Named interims.** One of these must not move piecemeal. Keep it as it
+is until it moves as a whole, with its spec and tests:
 
 - **The edit context.** `Components/Edit/useModelEditSession.js` installs
   it from React. The context and the log are already `ModelSession` fields
   (`modelStateFields.js`), so the target is the session making and
   installing its context when its model is ready, with the hook reduced to
   a connector or gone (#2624).
-- **The display reader.** `#d:`'s model axes (colour, shading, residency,
-  volume, grid) have one reader: `ResidencyControl`'s per-model effect.
-  This is model-display-controls.md §6.5's named exception, and
-  `viewTermsSeam.test.js` holds that nothing else reads them. Don't add a
-  second reader, and don't move this one on its own. #2613 moves the
-  reader, §6.5's text and the seam tests together, and keeps a load and a
-  return to a kept model giving the same display
-  (`ResidencyControl.test.jsx`'s load-versus-return case).
+
+The display reader was the other one, and #2613 moved it as a whole:
+`#d:`'s model axes are read by the restore step's term
+(`Residency/displayActions.js#applyDisplayTerms`, model-display-controls.md
+§6.5), and the residency controller, the motion driver and the grid read
+are the model's (`session/display/modelDisplay.js`, built from session
+state with the viewer code injected through `ModelSessionHost#configure`).
+`modelDisplay.test.js` keeps a load and a return to a kept model giving
+the same display, and `viewTermsSeam.test.js` holds that nothing else
+reads the term.
 
 **Review smells.**
 - A `useEffect` that writes state, in a file named `*Control.jsx`,

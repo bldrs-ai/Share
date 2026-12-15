@@ -1,6 +1,5 @@
-import React, {ReactElement, useEffect, useRef, useState} from 'react'
+import React, {ReactElement, useEffect, useState} from 'react'
 import {createPortal} from 'react-dom'
-import {useTheme} from '@mui/material/styles'
 import {
   Box,
   Button,
@@ -17,37 +16,50 @@ import {
 import {Visibility as ResidencyIcon} from '@mui/icons-material'
 import {TooltipIconButton} from '../Buttons'
 import useStore from '../../store/useStore'
-import {ResidencyController, ResidencyMetric} from '../../model/ResidencyController'
-import {MotionResidency, MotionResidencyMode} from '../../viewer/residency/MotionResidency'
+import {ResidencyMetric} from '../../model/ResidencyController'
+import {MotionResidencyMode} from '../../viewer/residency/MotionResidency'
 import {ColorMode} from '../../viewer/display/colorMode'
 import {RESIDENCY_FULL} from '../../viewer/display/residencyMode'
 import {ShadingMode} from '../../viewer/display/shadingMode'
-import {VOLUME_DEFAULT, VOLUME_OPACITY_MAX, isDefaultVolume, volumeOf} from '../../viewer/display/volumeMode'
-import {
-  applyDisplayOverrides,
-  applyMotionResidencyOverrides,
-  applyResidencyOverrides,
-  modelHasColorChoice,
-  modelHasShadingChoice,
-  resolvedAppearance,
-} from '../../viewer/display/DisplayController'
-import {isFeatureEnabled} from '../../FeatureFlags'
-import {isMotionResidencyOn} from '../../viewer/display/motionResidencyMode'
+import {VOLUME_OPACITY_MAX, isDefaultVolume} from '../../viewer/display/volumeMode'
+import {resolvedAppearance} from '../../viewer/display/DisplayController'
 import {isLookOn} from '../../model/lookMode'
 import {setRenderPanelShown} from '../../viewer/debugPanels'
-import {noteUserDisplayChange} from '../Share/viewLink'
-import {readModelDisplayHash} from './displayHash'
 import LookChoice from './LookChoice'
-import {useGridAxes, useGridOverlay} from './useGridOverlay'
-import {gridAxisCount, modelCanFetchGrid} from '../../viewer/display/gridMode'
 import {remountKeyOf} from '../remountKey'
 import {useIsMobile} from '../Hooks'
-import {antialiasingOffReason, getAntialiasing, setAntialiasing} from '../../viewer/display/antialiasMode'
+import {antialiasingOffReason, getAntialiasing} from '../../viewer/display/antialiasMode'
 import AntialiasingSection from './AntialiasingSection'
+import {hasDisplaySection} from './displayState'
+import useDisplaySections from './useDisplaySections'
+import {
+  changeAntialiasing,
+  commitDisplayChange,
+  dragMotionResidency,
+  dragResidency,
+  dragVolume,
+  readGridNow,
+  resetVolume,
+  setColorMode,
+  setGridShown,
+  setMotionAuto,
+  setMotionMetric,
+  setResidencyMetric,
+  setShadingMode,
+} from './displayActions'
 
 
 /**
  * ResidencyControl — the model-display popover behind the "eyeball" button.
+ *
+ * It only renders and calls actions (#2613; DESIGN.md §"Controllers are not
+ * components"). The display it shows is the model session's: the override
+ * stack (a per-model field, store/DisplaySlice.js its projection), and the
+ * residency controller, motion driver and grid records the session's display
+ * upkeep keeps (session/display/modelDisplay.js). A `#d:` link is applied by
+ * the one restore step (displayActions.js#applyDisplayTerms), whether or not
+ * this is mounted. Its handlers are displayActions.js; which sections it
+ * shows, and whether it is offered at all, is displayState.js.
  *
  * Sections, all scoped to the whole model, in the order they render:
  *   - **Grid** (view-140, Share#2421) — the model's IfcGrid axes as lines,
@@ -78,9 +90,9 @@ import AntialiasingSection from './AntialiasingSection'
  *   - **Antialiasing** (#2525) — Multisampling and Edge smoothing, each Off,
  *     At rest or Always. Unlike the sections above it is a DEVICE preference
  *     (viewer/display/antialiasMode.js), kept in a cookie and never in
- *     `#d:`, so it is held here in component state rather than in the
- *     override stack. Shown for every model a viewer shows, so the menu is
- *     offered for every loaded model.
+ *     `#d:`, so the menu shows the page's copy rather than the override
+ *     stack. Shown for every model a viewer shows, so the menu is offered
+ *     for every loaded model.
  *   - **Render** (last; with the §6e look on) — Neutral vs Flat (LookChoice.jsx,
  *     #2535: moved here from the Profile menu), then Render..., the look
  *     panel.
@@ -91,53 +103,37 @@ import AntialiasingSection from './AntialiasingSection'
  * which flagged three sections as the point to revisit. It's crowded but
  * still coherent; a fourth axis (opacity, hidden) should force the split.
  *
- * All three sections read and write the display-override stack, so the whole
- * menu round-trips through the `#d:` permalink (S7) — see displayHash.
- *
- * Each section self-gates, and the button renders only if at least one has
- * something to offer: Shading needs the flag plus a model with materials,
- * Color needs a model the palette actually applies to, Residency needs
- * batched instances to evict.
- *
- * Two hosts, one component, so the effects below (the residency controller
- * and motion driver, a `#d:` link's display applied on load, the grid
- * overlay) run exactly once either way, menu open or not:
+ * Two hosts, one component:
  * - The old shell (ElementsControl): the button and its Popover.
  * - The new shell (`isHosted`, Containers/Shell/ViewTools.jsx; design/new/
- *   interface-shell.md Slice 4): no button. Mounted for as long as the
- *   shell is, and the same sections are drawn into `hostEl`, the Display
- *   card's body (a phone's sheet), while it is open. `onOfferChange` says
- *   whether there is anything to draw (the button's own condition), so the
- *   shell can offer Display or not; `onHostClose` closes the card where the
- *   menu would close itself (Render...).
+ *   interface-shell.md Slice 4): no button. Mounted while the Display card
+ *   is open, the same sections drawn into `hostEl`, the card's body (a
+ *   phone's sheet); `onHostClose` closes the card where the menu would close
+ *   itself (Render...).
  *
  * @property {boolean} [isHosted] Drawn by the new shell, without a button
  * @property {HTMLElement|null} [hostEl] Where the new shell wants the
- *   sections now; null while its Display card is closed
+ *   sections now
  * @property {Function} [onHostClose] Hosted: close the card
- * @property {Function} [onOfferChange] Hosted: `(isOffered) => void`
  * @return {ReactElement|null}
  */
-export default function ResidencyControl({isHosted, hostEl, onHostClose, onOfferChange}) {
+export default function ResidencyControl({isHosted, hostEl, onHostClose}) {
   const model = useStore((state) => state.model)
-  // Remounted for each model object. Everything in the menu is per model
-  // (the controller, the motion driver, Auto's last percent), and MUI keeps
-  // closures from the FIRST render of a mounted Popover for its whole life:
-  // useModal memoizes `handleClose` and `isTopModal` over its first props,
-  // `children` and `onClose` among them, and those reach this component's
-  // render scope and its `model`. So without a remount the first model shown
-  // stayed reachable after an in-app switch (open-205, #2019; found by heap
-  // snapshot, and residencyControlRetention.test.jsx). A theme change reloads
-  // the model into a new object, so it remounts too, which is invisible: the
-  // controller and driver were rebuilt for the new object anyway, and the
-  // menu is closed while the profile menu is open.
+  // Remounted for each model object. MUI keeps closures from the FIRST
+  // render of a mounted Popover for its whole life: useModal memoizes
+  // `handleClose` and `isTopModal` over its first props, `children` and
+  // `onClose` among them, and those reach this component's render scope and
+  // its `model`. So without a remount the first model shown stayed reachable
+  // after an in-app switch (open-205, #2019; found by heap snapshot, and
+  // residencyControlRetention.test.jsx). A theme change reloads the model
+  // into a new object, so it remounts too, which is invisible: the menu is
+  // closed while the profile menu is open.
   return (
     <ResidencyMenu
       key={remountKeyOf(model)}
       isHosted={isHosted}
       hostEl={hostEl}
       onHostClose={onHostClose}
-      onOfferChange={onOfferChange}
     />
   )
 }
@@ -149,209 +145,36 @@ export default function ResidencyControl({isHosted, hostEl, onHostClose, onOffer
  *
  * @return {ReactElement|null}
  */
-function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferChange}) {
+function ResidencyMenu({isHosted = false, hostEl = null, onHostClose}) {
   const model = useStore((state) => state.model)
   const viewer = useStore((state) => state.viewer)
-  const selectedElement = useStore((state) => state.selectedElement)
   const displayOverrides = useStore((state) => state.displayOverrides)
-  const setDisplayOverride = useStore((state) => state.setDisplayOverride)
+  const autoPercent = useStore((state) => state.motionAutoPercent)
   const [anchorEl, setAnchorEl] = useState(null)
-  const selectedRef = useRef(null)
+  const sectionsOffered = useDisplaySections()
+  const {showGrid, gridPending, showShading, showColor, showAntialiasing} = sectionsOffered
+  const controller = sectionsOffered.residency
+  const motionDriver = sectionsOffered.motion
+  const volumeFound = sectionsOffered.volume
 
-  // EVERY section is driven by the display-override stack (S3) — no local
-  // copy of any of it. The radios and the slider write a model-scope override
-  // into the store; DisplayController applies it. That's what lets the `#d:`
-  // permalink (S7) round-trip the whole menu and what future scoped controls
-  // (S5) will read.
-  const overrideList = Object.values(displayOverrides)
-  // Resolved per axis from the stack, falling back to the model's live state
-  // where there is one — so a freshly loaded (default auto-colored) model
-  // shows Auto without the store having to seed an override.
-  const appearance = resolvedAppearance(model, overrideList)
-  const {color: colorMode, shading: shadingMode, residency, motionResidency} = appearance
+  // Every axis is read off the override stack, falling back to the model's
+  // live state where there is one, so a freshly loaded (default auto-colored)
+  // model shows Auto without the store having to seed an override.
+  const appearance = resolvedAppearance(model, Object.values(displayOverrides))
+  const {color: colorMode, shading: shadingMode, residency, motionResidency, volume} = appearance
   const {percent, metric} = residency
   const isMotionAuto = motionResidency.mode === MotionResidencyMode.AUTO
-
-  // Color is offered only when the synthetic palette actually applies — on a
-  // model that shipped its own colors both options render identically, and an
-  // inert radio group implies a choice that does nothing. (The shading and
-  // residency sections self-gate the same way.)
-  const showColor = modelHasColorChoice(model)
-
-  // A volume (loader/nrrd.js): its window and opacity (volumeMode.js).
-  const volumeFound = volumeOf(model)
-  const volume = appearance.volume
-
-  // Shading section (S4) — gated on `displayControls` (default-on since the
-  // S7 landing; the gate is kept for S5's scoped controls). Whole-model scope.
-  const showShading = isFeatureEnabled('displayControls') && modelHasShadingChoice(model)
-
-  // Grid section (Share#2421): off by default since #2535, but still read
-  // from the engine after every IFC load, since the read says whether there
-  // is a switch to offer; once the model is ready and the page idle
-  // (useGridAxes), never on the load's path; at once if the menu opens
-  // first. The lines are built only while it is on (useGridOverlay). Both
-  // hooks run before the early return below, so a link's `grid=1` draws with
-  // the menu closed.
-  const theme = useTheme()
-  const isModelReady = useStore((state) => state.isModelReady)
   const gridOn = appearance.grid
-  // "Now" is the menu's being open: the Popover's anchor, or the new shell's
-  // card body.
-  const isMenuOpen = isHosted ? hostEl !== null : anchorEl !== null
-  const gridRecords = useGridAxes(model, {now: isMenuOpen, wanted: true, ready: isModelReady})
-  const showGrid = gridRecords !== null && gridAxisCount(gridRecords) > 0
-  // While the read is out, the section is there, disabled, so the open menu
-  // doesn't grow under the pointer when it answers. It goes again only for a
-  // model whose read found no grid (fast: a type-index scan).
-  const gridPending = gridRecords === null && modelCanFetchGrid(model)
-  useGridOverlay(model, viewer, gridRecords, gridOn, theme.palette.grey?.[500])
-
-  // Controller lifecycle belongs to an EFFECT, not useMemo: React
-  // StrictMode's simulated unmount runs effect cleanups once on mount,
-  // and disposing a memoized controller there would gut the instance
-  // table the surviving UI keeps driving (slider moves, nothing
-  // evicts). The effect recreates the controller after its own
-  // cleanup, so the live one is always intact.
-  const [controller, setController] = useState(null)
-  useEffect(() => {
-    // Only for the model the store shows now. This render's `model` can be a
-    // model already left and freed: a remount across route families mounts
-    // this menu on the store's model, and CadView's effect, in the same
-    // commit and before this one, opens the next view's session, which closes
-    // the one left and disposes its batches (the page's session host, open-t200
-    // slice 3a). A controller measured over those batches threw out of the
-    // commit (three's getMatrixAt on a freed texture), and the whole tree
-    // remounted (found on #2442 by the signed-in Drive E2E). The store's
-    // change re-renders this with the model that replaced it.
-    if (!model || model !== useStore.getState().model) {
-      setController(null)
-      return undefined
-    }
-    const instance = new ResidencyController(model, {
-      // `viewer.context` is the ThreeContext facade (three/ThreeContext.js),
-      // which has no `ifcCamera`: that lives on the legacy context it wraps.
-      // Reading `context.ifcCamera` here always gave null, so OCCUPANCY
-      // silently ranked by world-space radius alone, ignoring the eye.
-      // A disposed viewer can still be in the store until the next
-      // `setViewer` (a model switch); its `getCamera` throws once
-      // `ThreeContext.dispose` drops the legacy context, so that reads as
-      // "no camera", as it always did, rather than throwing out of a re-rank.
-      getCamera: () => {
-        try {
-          return viewer?.context?.getCamera?.() ?? null
-        } catch {
-          return null
-        }
-      },
-      getSelectionCenter: () => selectedRef.current,
-    })
-    setController(instance.instanceCount > 0 ? instance : null)
-    return () => instance.dispose()
-  }, [model, viewer])
-
-  // Camera-motion residency (B3), on unless `disableMotionResidency`
-  // (motionResidencyMode.js#isMotionResidencyOn). Its own effect,
-  // keyed on the controller it drives, so it is rebuilt — and its overlay
-  // dropped — whenever the controller is. `autoPercent` is what Auto last
-  // settled on, reported at each rest so the menu can show it.
-  const showMotion = isMotionResidencyOn()
-  const [motionDriver, setMotionDriver] = useState(null)
-  const [autoPercent, setAutoPercent] = useState(null)
-  useEffect(() => {
-    const context = viewer?.context
-    if (!showMotion || !controller || !context) {
-      setMotionDriver(null)
-      return undefined
-    }
-    const driver = new MotionResidency(controller, {
-      controls: context.getCameraControls?.() ?? null,
-      onFrame: (fn) => context.onFrame?.(fn) ?? null,
-      renderDemand: context.getRenderDemand?.() ?? null,
-      gl: context.getRenderer?.()?.getContext?.() ?? null,
-      onGestureEnd: (fraction) => setAutoPercent(Math.round(fraction * RESIDENCY_FULL)),
-      // Not while AO is still fading out (motionAO.js): Auto measures
-      // AO-free frames only.
-      shouldTime: () => !viewer?.postProcessor?.isAORunning?.(),
-    })
-    setMotionDriver(driver)
-    return () => driver.dispose()
-  }, [showMotion, controller, viewer])
-
-  // Selection center for the DISTANCE metric — resolved lazily from the
-  // controller's own instance table (first instance of the selected id).
-  //
-  // Both layers re-rank on every selection change, deselect included (no
-  // selection falls back to occupancy ordering): at rest by re-applying when
-  // the at-rest metric is DISTANCE — which before #2130 skipped the deselect
-  // — and in motion by dropping the prepared DISTANCE ordering and building
-  // it again in idle time, which before the owner's preview check on #2130
-  // never happened at all.
-  useEffect(() => {
-    selectedRef.current = null
-    if (!controller) {
-      return
-    }
-    const expressID = selectedElement?.expressID
-    if (expressID !== undefined && expressID !== null) {
-      const match = controller.instances.find((entry) => entry.expressID === Number(expressID))
-      selectedRef.current = match ? match.center : null
-    }
-    if (metric === ResidencyMetric.DISTANCE) {
-      controller.apply()
-    }
-    controller.selectionChanged()
-    motionDriver?.schedulePrepare()
-  }, [controller, selectedElement, metric, motionDriver])
-
-  // Residency reaches the scene from HERE rather than from the slider
-  // handler, because the controller is built in its own effect and does not
-  // exist yet on the tick the cold-load effect below seeds the store from
-  // `#d:`. Keying on (controller, overrides) closes that ordering gap in both
-  // directions: a residency override that arrived first lands the moment the
-  // controller appears, and a later user change lands on the next render.
-  // `applyResidencyOverrides` no-ops when nothing moved, so the extra runs
-  // this effect takes on unrelated axes (a color click) cost a comparison.
-  useEffect(() => {
-    applyResidencyOverrides(controller, Object.values(displayOverrides))
-    // An at-rest change drops the controller's prepared motion orderings.
-    motionDriver?.schedulePrepare()
-  }, [controller, displayOverrides, motionDriver])
-
-  // The motion setting reaches the driver the same way, for the same
-  // ordering reason (a `#d:mres=` term can arrive before the driver exists).
-  useEffect(() => {
-    applyMotionResidencyOverrides(motionDriver, Object.values(displayOverrides))
-  }, [motionDriver, displayOverrides])
-
-  // Cold-load: apply a shared `#d:` permalink's display state to the freshly
-  // loaded model, and seed the store so the controls reflect it. Mirrors how
-  // CutPlaneMenu restores `cp:` on model load. Model-scope only (S7); scoped
-  // terms follow with S5. Runs once per model — the model swap is the load
-  // event, and re-running on override changes would fight the user's clicks.
-  // The residency half of the patch is applied by the effect above, not here.
-  useEffect(() => {
-    if (!model) {
-      return
-    }
-    const hashAppearance = readModelDisplayHash(window.location)
-    if (Object.keys(hashAppearance).length > 0) {
-      setDisplayOverride({kind: 'model'}, hashAppearance)
-      applyDisplayOverrides(model, [{scope: {kind: 'model'}, appearance: hashAppearance}])
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model])
 
   // Antialiasing (#2525): the device's setting, read again at each remount
   // (one per model) from the page's copy, so both hosts and a rebuilt viewer
-  // agree. Applied to the viewer at once, which repaints.
+  // agree. What this menu shows of it, not state of the model.
   const isMobile = useIsMobile()
-  const [antialiasing, setAntialiasingState] = useState(() => getAntialiasing())
+  const [antialiasing, setAntialiasingShown] = useState(() => getAntialiasing())
   const viewerAntialiasing = viewer?.antialiasing ?? null
-  const showAntialiasing = Boolean(model && viewerAntialiasing)
   // Multisampling can become unavailable while the menu is open (the first
-  // multisampled paint failing its framebuffer check), so follow it rather
-  // than read it at render (ViewerAntialiasing#onUnavailableChange).
+  // multisampled paint failing its framebuffer check), so the row follows it
+  // rather than read it at render (ViewerAntialiasing#onUnavailableChange).
   const [multisampleUnavailable, setMultisampleUnavailable] =
     useState(() => viewerAntialiasing?.multisampleUnavailable?.() ?? null)
   useEffect(() => {
@@ -359,97 +182,22 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
     return viewerAntialiasing?.onUnavailableChange?.(
       (reason) => setMultisampleUnavailable(reason ?? null))
   }, [viewerAntialiasing])
-  const onAntialiasing = (patch) => {
-    const next = setAntialiasing({...antialiasing, ...patch})
-    viewer?.setAntialiasing?.(next)
-    setAntialiasingState(next)
-  }
 
-  const isOffered = Boolean(controller || showColor || showShading || volumeFound || showGrid || gridPending ||
-    showAntialiasing)
-  useEffect(() => {
-    if (isHosted) {
-      onOfferChange(isOffered)
-    }
-  }, [isHosted, isOffered, onOfferChange])
-
-  if (!isOffered) {
+  if (!hasDisplaySection(sectionsOffered)) {
     return null
   }
 
-  /**
-   * Move one or more axes: store (the stack owns the state), scene, then the
-   * `#d:` token.
-   *
-   * The store set is async to this closure, so the scene apply composes the
-   * NEXT appearance explicitly rather than reading `displayOverrides` back
-   * this tick. The `#d:` write needn't: the live view link writes from the
-   * store once the change has settled (Share/viewLink.js).
-   *
-   * @param {object} patch appearance axes to change
-   */
-  const setModelAppearance = (patch) => {
-    setDisplayOverride({kind: 'model'}, patch)
-    applyDisplayOverrides(model, [{scope: {kind: 'model'}, appearance: patch}])
-    // The user's own change: the live view link's display term takes it from
-    // here, writing `#d:` from the store once it settles (Share/viewLink.js).
-    noteUserDisplayChange()
-  }
-
-  // `setDisplayOverride` merges axes but not WITHIN an axis, so a residency
-  // patch has to carry both halves or the untouched one is dropped.
-  const onSlider = (event, value) => {
-    // Store only while dragging: the effect above pushes it at the
-    // controller. Once the display term is live, the store change is what it
-    // follows, debounced and in place; the user's first drag makes it live
-    // on release (onChangeCommitted).
-    setDisplayOverride({kind: 'model'}, {residency: {percent: value, metric}})
-  }
-  const onSliderCommitted = () => {
-    noteUserDisplayChange()
-  }
-  const onMetric = (event) => {
-    setModelAppearance({residency: {percent, metric: event.target.value}})
-  }
-  // The motion section's handlers mirror the at-rest ones: store while the
-  // slider drags, the user's change noted on commit, and every patch carries
-  // the whole axis.
-  const onMotionSlider = (event, value) => {
-    setDisplayOverride({kind: 'model'},
-      {motionResidency: {...motionResidency, mode: MotionResidencyMode.MANUAL, percent: value}})
-  }
-  const onMotionSliderCommitted = () => {
-    noteUserDisplayChange()
-  }
-  const onMotionAuto = (event) => {
-    const mode = event.target.checked ? MotionResidencyMode.AUTO : MotionResidencyMode.MANUAL
-    setModelAppearance({motionResidency: {...motionResidency, mode}})
-  }
-  const onMotionMetric = (event) => {
-    setModelAppearance({motionResidency: {...motionResidency, metric: event.target.value}})
-  }
-  const onColorMode = (event) => {
-    setModelAppearance({color: event.target.value})
-  }
-  const onShadingMode = (event) => {
-    setModelAppearance({shading: event.target.value})
-  }
-  const onGrid = (event) => {
-    setModelAppearance({grid: event.target.checked})
-  }
-  // The volume sliders, like the residency one: the store and the scene on
-  // every tick (a uniform; nothing to rebuild), the user's change noted on
-  // release. The axis carries both halves, since `setDisplayOverride` merges
-  // axes but not within one.
-  const setVolume = (patch) => {
-    const next = {...volume, ...patch}
-    setDisplayOverride({kind: 'model'}, {volume: next})
-    applyDisplayOverrides(model, [{scope: {kind: 'model'}, appearance: {volume: next}}])
-  }
-  const onVolumeWindow = (event, value) => setVolume({window: value})
-  const onVolumeOpacity = (event, value) => setVolume({opacity: value})
-  const onVolumeCommitted = () => noteUserDisplayChange()
-  const onVolumeReset = () => setModelAppearance({volume: {...VOLUME_DEFAULT}})
+  const onSlider = (event, value) => dragResidency(value)
+  const onMetric = (event) => setResidencyMetric(event.target.value)
+  const onMotionSlider = (event, value) => dragMotionResidency(value)
+  const onMotionAuto = (event) => setMotionAuto(event.target.checked)
+  const onMotionMetric = (event) => setMotionMetric(event.target.value)
+  const onColorMode = (event) => setColorMode(event.target.value)
+  const onShadingMode = (event) => setShadingMode(event.target.value)
+  const onGrid = (event) => setGridShown(event.target.checked)
+  const onVolumeWindow = (event, value) => dragVolume({window: value})
+  const onVolumeOpacity = (event, value) => dragVolume({opacity: value})
+  const onAntialiasing = (patch) => setAntialiasingShown(changeAntialiasing(antialiasing, patch))
 
   const sections = (
     <Stack spacing={1} sx={{p: 2, width: '16em'}}>
@@ -480,8 +228,8 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
           volume={volume}
           onWindow={onVolumeWindow}
           onOpacity={onVolumeOpacity}
-          onCommitted={onVolumeCommitted}
-          onReset={onVolumeReset}
+          onCommitted={commitDisplayChange}
+          onReset={resetVolume}
         />}
 
       {showShading &&
@@ -547,7 +295,7 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
           <Slider
             value={percent}
             onChange={onSlider}
-            onChangeCommitted={onSliderCommitted}
+            onChangeCommitted={commitDisplayChange}
             min={0}
             max={RESIDENCY_FULL}
             data-testid='residency-slider'
@@ -611,7 +359,7 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
           <Slider
             value={isMotionAuto && autoPercent !== null ? autoPercent : motionResidency.percent}
             onChange={onMotionSlider}
-            onChangeCommitted={onMotionSliderCommitted}
+            onChangeCommitted={commitDisplayChange}
             disabled={isMotionAuto}
             min={0}
             max={RESIDENCY_FULL}
@@ -693,7 +441,11 @@ function ResidencyMenu({isHosted = false, hostEl = null, onHostClose, onOfferCha
       <TooltipIconButton
         title='Display'
         icon={<ResidencyIcon className='icon-share'/>}
-        onClick={(event) => setAnchorEl(event.currentTarget)}
+        onClick={(event) => {
+          // Open: the grid's switch should not wait for the idle read.
+          readGridNow()
+          setAnchorEl(event.currentTarget)
+        }}
         placement='top'
         variant='solid'
         selected={anchorEl !== null || percent < RESIDENCY_FULL ||

@@ -2,7 +2,9 @@ import React, {ReactElement} from 'react'
 import {Box, FormControlLabel, Switch, Typography} from '@mui/material'
 import {VIEW_CARD_CUT} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
-import {useHostRef, useViewHosts} from './viewHosts'
+import {hasDisplaySection} from '../../Components/Residency/displayState'
+import useDisplaySections from '../../Components/Residency/useDisplaySections'
+import {useHostRef} from './viewHosts'
 
 
 /**
@@ -20,7 +22,7 @@ import {useHostRef, useViewHosts} from './viewHosts'
  * @return {ReactElement}
  */
 export default function ViewCardBody({card}) {
-  const {isDisplayOffered} = useViewHosts()
+  const isDisplayOffered = hasDisplaySection(useDisplaySections())
   const cutRef = useHostRef('cut')
   const displayRef = useHostRef('display')
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)

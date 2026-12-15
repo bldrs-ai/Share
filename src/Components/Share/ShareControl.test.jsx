@@ -6,6 +6,7 @@ import useStore from '../../store/useStore'
 import {mockedUseAuth0, mockedUserLoggedIn, mockedUserLoggedOut} from '../../__mocks__/authentication'
 import {takeGateLoginSource} from '../../Auth0/gateLogin'
 import {gtagEvent, gtagEventWithCid, modelActionTier, trackModelAction} from '../../privacy/analytics'
+import {applyDisplayTerms} from '../Residency/displayActions'
 import ShareControl, {
   MSG_LOCAL_SHARE_BODY,
   MSG_LOCAL_SHARE_TITLE,
@@ -143,9 +144,9 @@ describe('ShareDialog display-settings toggle', () => {
   })
 
   /**
-   * Open the dialog with a loaded model and a non-default Display menu state
-   * in the store — what ResidencyControl would have written when the user
-   * made the choice.
+   * Open the dialog with a ready model and a non-default Display menu state
+   * in the store — what the Display menu's actions would have written when
+   * the user made the choice.
    *
    * @return {Promise<Function>} findByTestId for the open dialog
    */
@@ -153,6 +154,7 @@ describe('ShareDialog display-settings toggle', () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => {
       result.current.setModel(displayableModel())
+      result.current.setIsModelReady(true)
       result.current.setDisplayOverride({kind: 'model'}, {
         color: ColorMode.SOURCE,
         shading: ShadingMode.WIREFRAME,
@@ -169,6 +171,7 @@ describe('ShareDialog display-settings toggle', () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => {
       result.current.setModel(null)
+      result.current.setIsModelReady(false)
       result.current.resetDisplayOverrides()
     })
   })
@@ -218,11 +221,38 @@ describe('ShareDialog display-settings toggle', () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => {
       result.current.setModel(painted)
+      result.current.setIsModelReady(true)
     })
     const {findByTestId} = render(<ShareControl/>, {wrapper: HelmetStoreRouteThemeCtx})
     fireEvent.click(await findByTestId('control-button-share'))
     expect(await findByTestId('toggle-display')).toBeInTheDocument()
     expect(window.location.hash).not.toContain('d:')
+  })
+
+  // #2613: the one restore step seeds the stack from a cold link's `#d:`
+  // before it raises `isModelReady`, with no Display menu mounted. The
+  // dialog, open before that, must not write the empty stack over the link.
+  // Break-it: gate the write on `model` alone, as before, and the link's
+  // `wire=1` is gone before the step reads it.
+  it('leaves a link\'s #d: alone until the restore step has read it, then writes what it read', async () => {
+    window.location.hash = '#d:wire=1'
+    const model = displayableModel()
+    const {result} = renderHook(() => useStore((state) => state))
+    await act(() => {
+      result.current.setModel(model)
+    })
+    const {findByTestId} = render(<ShareControl/>, {wrapper: HelmetStoreRouteThemeCtx})
+    fireEvent.click(await findByTestId('control-button-share'))
+    expect(await findByTestId('toggle-display')).toBeInTheDocument()
+    expect(window.location.hash).toContain('wire=1')
+
+    // The step: the link's terms, then ready.
+    await act(() => {
+      applyDisplayTerms(window.location, model)
+      result.current.setIsModelReady(true)
+    })
+    expect(model.material.wireframe).toBe(true)
+    expect(window.location.hash).toContain('wire=1')
   })
 })
 

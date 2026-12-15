@@ -198,11 +198,11 @@ describeMobileAndDesktop('Display permalink', () => {
     test.setTimeout(TEST_TIMEOUT_MS)
     page.on('pageerror', (err) => console.warn(`[pageerror] ${err.message}`))
 
-    // The ordering case this test exists for: `ResidencyController` is built
-    // in its own effect, so on the tick ResidencyControl seeds the override
-    // stack from `#d:` there is nothing to evict yet. The residency override
-    // has to reach the scene once the controller appears — see
-    // ResidencyControl's `applyResidencyOverrides` effect, which is keyed on
+    // The ordering case this test exists for: the restore step seeds the
+    // override stack from `#d:` before the model's display upkeep has built
+    // its `ResidencyController`, so there is nothing to evict yet. The
+    // residency override has to reach the scene once the controller appears —
+    // see session/display/modelDisplay.js#syncOverrides_, which is keyed on
     // (controller, overrides) for exactly this reason. A store-only
     // regression here still renders the slider at 50 while the whole model
     // stays on screen, so the scene read below is the assertion that matters.

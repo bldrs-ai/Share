@@ -80,6 +80,7 @@ import {noteEditLogKey} from '../session/edit/editLogKey'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
+import {applyDisplayTerms} from '../Components/Residency/displayActions'
 import EditSession from '../Components/Edit/EditSession'
 import SelectionHashWriter from './SelectionHashWriter'
 import {
@@ -894,12 +895,12 @@ export default function CadView({
    *    hides, display overrides and the view state's planes back on the
    *    model the load brought up (putKeptStateOnModel), as that attach does
    *    on a filled root: the load's root was attached empty.
-   * 5. `#sel:`, then `#d:`'s hides and isolation (`hide=`, `iso=`): a
-   *    selection link wins over the path's, and isolating leaves the
-   *    selection it finds unpainted, as it does live. Before `isModelReady`
-   *    rises, so the `#sel:` and `#d:` writers write what the link said (the
-   *    round-2 rule, codex on #2445: a return's link terms beat its kept
-   *    state).
+   * 5. `#d:`'s model axes (applyDisplayTerms, #2613), `#sel:`, then `#d:`'s
+   *    hides and isolation (`hide=`, `iso=`): a selection link wins over the
+   *    path's, and isolating leaves the selection it finds unpainted, as it
+   *    does live. Before `isModelReady` rises, so the `#sel:` and `#d:`
+   *    writers write what the link said (the round-2 rule, codex on #2445: a
+   *    return's link terms beat its kept state).
    * 6. `#cp:`, else a return's kept planes, in the scene and the store
    *    together (CutPlaneMenu#applyCutPlaneTerms).
    *
@@ -908,8 +909,7 @@ export default function CadView({
    * `isCameraPinnedByLink` keeping a load's follow and fit off it and a
    * return's attach from putting the kept pose over it (the kept pose is
    * put back by the attach, before the root's first paint, not after the
-   * isolator's bind that this step waits for); `#d:`'s model axes, which
-   * ResidencyControl applies as the store's model changes; and `#w:`, which
+   * isolator's bind that this step waits for); and `#w:`, which
    * WalkSession applies as `isModelReady` rises.
    *
    * @param {object} [options]
@@ -947,9 +947,9 @@ export default function CadView({
     } else if (viewState === null) {
       reapplyHiddenElements(viewer)
     }
-    // A link's hide / isolate terms win over the above: on a cold load there
-    // is nothing above, and on a re-init the live view link has kept the
-    // terms current once the user changed them (Residency/LiveDisplayLink.jsx).
+    // A link's display terms win over the above: on a cold load there is
+    // nothing above, and on a re-init the live link has kept them current.
+    applyDisplayTerms(window.location, shownModel)
     // After the tree is up, which STEP occurrence refs resolve against.
     if (viewer.isolator?.ifcModel) {
       selectFromSelectionHash()
@@ -1405,8 +1405,8 @@ export default function CadView({
    * on the model this load brought up; the URL's `#sel:` and `#d:` terms win over them
    * (the step's next), as on any load. A pick's exact instance ids are the
    * last load's, which a cache hit's batches need not number alike, so the
-   * selection goes back by its rows. Residency comes back by itself:
-   * ResidencyControl pushes the overrides at the new model's controller.
+   * selection goes back by its rows. Residency comes back by itself: the
+   * session's display applies the overrides to the new model's controller.
    * Written to the store, which writes the shown session's state with it
    * (store/modelProjection.js), as the rest of the step does. The cut planes
    * the leave kept go back in the scene too, which the attach puts back on a

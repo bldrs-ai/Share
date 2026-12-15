@@ -268,8 +268,8 @@ export class ResidencyController {
   /**
    * The selection moved: the DISTANCE metric's scores are stale.
    *
-   * At rest that is B2's job and B2 already does it — ResidencyControl
-   * re-applies on a selection change when the at-rest metric is DISTANCE,
+   * At rest that is B2's job and B2 already does it — the model's display upkeep
+   * (session/display/modelDisplay.js) re-applies on a selection change when the at-rest metric is DISTANCE,
    * and `apply` drops every prepared motion ordering. What it missed is a
    * DISTANCE *motion* ordering under another at-rest metric: prepared once,
    * it kept ranking by the old selection until something else dropped it

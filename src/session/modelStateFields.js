@@ -226,6 +226,27 @@ export function displayModelState() {
 
 
 /**
+ * What the model's display upkeep built over the model it holds now
+ * (session/display/modelDisplay.js, #2613), for the Display menu to show:
+ * the residency controller (null for a model with nothing to evict), the
+ * camera-motion driver and what its Auto last settled on, and the model's
+ * grid records (null until read). The session's `ModelDisplay` is their only
+ * writer. In `loadedModelState`, so forgetting the model resets them; the
+ * upkeep writes them again while it still holds them.
+ *
+ * @return {object} fresh defaults
+ */
+export function displayUpkeepModelState() {
+  return {
+    residencyController: null,
+    motionResidencyDriver: null,
+    motionAutoPercent: null,
+    gridAxes: null,
+  }
+}
+
+
+/**
  * The log's fields as EditSlice shows them: the log and the booleans derived
  * from it, kept in step on every change so a component can select one
  * without re-deriving it.
@@ -270,7 +291,7 @@ export function editModelState() {
  * The per-model fields a load brings up, and what forgetting a model resets
  * (store/modelState.js#resetModelState): the model, its tree and report, its
  * artifact and source file, whether it has properties, the tree's
- * expansion, the isolation. Not the loading UI, which the run that put it up
+ * expansion, the isolation, the display upkeep's. Not the loading UI, which the run that put it up
  * takes down (LoadJob#endLoading), nor the edit log, which EditSlice keeps
  * per backend; neither was reset by a forget before slice 3a.
  *
@@ -283,6 +304,7 @@ export function loadedModelState() {
     ...navTreeModelState(),
     ...browserModelState(),
     ...isolatorModelState(),
+    ...displayUpkeepModelState(),
   }
 }
 
