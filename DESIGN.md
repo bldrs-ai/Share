@@ -140,7 +140,8 @@ them owns state:
 1. **Choose the owner first.** Before writing the code, say which row of
    the owner table the state belongs to. Per-model state is a
    `ModelSession` field, declared in `modelStateFields.js`. A view term in
-   the URL goes through the restore step and the live link. Never add a
+   the URL goes through the restore step and the live link (but see the
+   named interims below). Never add a
    store field that only a component or a hook keeps up to date.
 2. **No lifecycle in a control.** If a `useEffect` in a button, menu,
    chip or panel subscribes, installs or replaces state, loads, saves,
@@ -169,12 +170,22 @@ them owns state:
    gets a thin test that it calls its action, plus the desktop and mobile
    E2E of the user's own action in every shell that draws it.
 
-**Known interim.** `Components/Edit/useModelEditSession.js` installs the
-edit context from React. The context and the log are already
-`ModelSession` fields (`modelStateFields.js`), so the target is the
-session making and installing its context when its model is ready, with
-the hook reduced to a connector or gone. It is the first move under this
-rule (#2624, under the audit #2610).
+**Named interims.** Two places break these rules on purpose today. Keep
+each one as it is until it moves as a whole, with its spec and tests:
+
+- **The edit context.** `Components/Edit/useModelEditSession.js` installs
+  it from React. The context and the log are already `ModelSession` fields
+  (`modelStateFields.js`), so the target is the session making and
+  installing its context when its model is ready, with the hook reduced to
+  a connector or gone (#2624).
+- **The display reader.** `#d:`'s model axes (colour, shading, residency,
+  volume, grid) have one reader: `ResidencyControl`'s per-model effect.
+  This is model-display-controls.md §6.5's named exception, and
+  `viewTermsSeam.test.js` holds that nothing else reads them. Don't add a
+  second reader, and don't move this one on its own. #2613 moves the
+  reader, §6.5's text and the seam tests together, and keeps a load and a
+  return to a kept model giving the same display
+  (`ResidencyControl.test.jsx`'s load-versus-return case).
 
 **Review smells.**
 - A `useEffect` that writes state, in a file named `*Control.jsx`,
