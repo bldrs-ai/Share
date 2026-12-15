@@ -1040,7 +1040,10 @@ the session code and four load-end blocks out of it (`loadFailure.js`,
 `modelOpenEvents.js`, `modelPlacement.js`, `useModelSessionHost.js`,
 `store/modelState.js#forgetModelState`), which leaves 2,936. The rest is
 planned here and tracked on its own issue (the "CadView: split into
-focused modules (plan)" sub-issue of #2011). The goal is the one the owner
+focused modules (plan)" sub-issue of #2011). It has grown back since: 3,724
+lines on main at `5c9a54c5` (2026-12-15). The standing directive is
+DESIGN.md §"CadView is a composition scope": every change leaves it the
+same size or smaller, and pure logic it touches moves out. The goal is the one the owner
 set on #2247: CadView keeps the sequencing and the wiring, and each
 responsibility lives in a module with its own tests.
 

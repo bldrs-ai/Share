@@ -98,61 +98,118 @@ GitHub API integration for model versioning and collaboration:
 
 ## Controllers are not components
 
-A feature's behaviour lives outside the components that draw it. A button,
-menu item, chip or tree row is a **view**: it reads state and calls an
-action. Everything else is the **controller** or the **model**, and goes in
-its own module that no component owns. The rule exists because of a real
-failure: the edit lifecycle (installing the model's edit context, replaying
-saved edits, saving the log) lived inside the old shell's Edit button
-(`EditControl.jsx`). The new shell didn't draw that button, so it had no
-context, and the assistant's edit tools refused every edit there, telling
-users their STEP model was read-only. Moving the lifecycle into
-`Components/Edit/useModelEditSession.js`, mounted once by CadView, fixed
-both shells at once.
+A feature's behaviour lives outside the components that draw it, with the
+thing that owns its state. A button, menu item, chip or tree row is a
+**view**: it reads state and calls an action. This section answers two
+questions: what may not be in a view, and where it goes instead.
 
-The layers, and where each goes:
+**Why.** The edit lifecycle (install the model's edit context, replay its
+saved edits, save the log) lived in the old shell's Edit button
+(`EditControl.jsx`). The new shell never drew that button, so it had no
+context, and the assistant told users their STEP model was read-only
+(#2606). Taking the logic out of the button fixed it (#2607). But "out of
+the button" is half a rule: if every such fix ends in one more hook in
+CadView, the logic has only moved from many controls into one container.
+It still isn't a model. The other half is the owner.
 
-| Layer | What it holds | Where | Examples |
+### Where code goes: pick the owner by lifetime
+
+Every piece of state has one owner, chosen by how long it lives. Its
+lifecycle and its truth live with that owner. These owners are the layers
+of [layering.md](design/tracks/open-t200/layering.md) §2, seen from the UI:
+
+| Lives as long as… | Owner | Holds | Where |
 |---|---|---|---|
-| Model | Document and scene state, and the code that changes it | `src/model/`, `src/session/`, store slices (`src/store/`) | `batchedEditBackend.js`, `session/edit/`, `EditSlice.js` |
-| Controller: actions | Functions that read the store, decide, and act. They are callable from a click, a key, the assistant's tools and tests, with no React | `*Actions.js` / `*State.js` modules beside the feature | `Edit/editActions.js`, `elementsActions.js`, `Shell/editInChat.js` |
-| Controller: lifecycle | Effects that must run while a model or session is open, whatever is on screen: subscriptions, installs, replays, saves | A `use…` hook in its own module, mounted once by a container that exists in every shell (CadView), through a headless component that renders `null` | `useModelEditSession.js` + `EditSession.jsx` |
-| View | Drawing, layout, local UI state (open/closed, hover, a menu's anchor), and calls into the above | `*.jsx` components | `EditControl.jsx`, `SelectionChip.jsx`, `NavTreeNode.jsx` |
+| the tab | **the page** | the viewer, sign-in and its refresh, the visitor id, the return after sign-in, the keys, which panels are open | `src/app/`, `src/viewer/` (layer 5), store slices that are not per-model, hooks mounted by `Share.jsx` |
+| the user's document: a conversation, its models, their placements | **the workspace session** (`WorkspaceSession`) | saved chats and their attach, projects, model refs | `src/workspace/`, `Components/Bot/assist*.js` |
+| one open model | **its `ModelSession`** | the model's load, root, selection, display, cut planes, camera view, edit context and edit log | `src/session/`. Each field is declared in `session/modelStateFields.js`. The store is the session's projection (layering.md §4.5) |
+| a model's view as a link carries it | **the one restore step** reads it; **the live link** writes it | `#c:`, `#cp:`, `#d:`, `#sel:` and every view term | model-display-controls.md §6.5; `Share/viewLink.js#createLiveTerm` |
+| one render of one control | **the view** | open/closed, hover, a menu's anchor | the component's own `useState` |
 
-The rules:
+Then the UI layer adds three kinds of code around those owners. None of
+them owns state:
 
-1. **No lifecycle in a control.** If a `useEffect` in a button, menu, chip
-   or panel subscribes to something, installs or replaces store state, loads
-   or saves, it belongs in a lifecycle hook. Ask: *if this control were
-   hidden, moved to another shell or drawn twice, would the feature break or
-   run twice?* If yes, it isn't a view concern.
-2. **One owner per lifecycle.** Mount the hook once, at the level whose
-   lifetime matches the thing it manages (a model: CadView; the page:
-   `Share.jsx`). Never mount it per control or per shell.
-3. **Actions are plain functions.** A component's handler is one call:
-   `onClick={() => deleteSelected()}`. The decision (what's selected, is it
-   allowed, what to tell the user) is in the action, so the keyboard
-   (`app/shortcutKeys.js`), the assistant (`src/tools/`) and a test reach
-   the same behaviour without rendering anything.
-4. **Conditions are functions too.** "When is this control offered?" is a
-   pure function of state (`editToolsState`, `elementToolsState`,
-   `canEditInChat`). The component selects it with `useStore(fn)` and
-   decides only how to draw it.
-5. **Every way into a feature is a peer.** The old shell, the new shell,
-   keys, the assistant and links each call the same actions over the same
-   state. None of them may be where that state comes from. A new surface
-   (a shell, a panel, a tool) should need nothing but views.
-6. **Test the layers apart.** Actions and conditions get unit tests with
-   the store and no DOM. A lifecycle hook gets a render test of its headless
-   component. The view gets a thin test that it calls the action, plus the
-   desktop and mobile E2E for the user's own action in each shell that draws
-   it.
+| Kind | Does | Where | Examples |
+|---|---|---|---|
+| **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `elementsActions.js`, `Edit/editActions.js`, `Shell/editInChat.js` |
+| **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `viewToolsState.js` |
+| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no decisions | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `SelectionHashWriter.jsx`, `LiveDisplayLink.jsx`, `EditSession.jsx` |
 
-Smells to catch in review: `useEffect` in a file named `*Control.jsx`,
-`*Button.jsx` or `*Menu.jsx` that writes to the store; a feature that works
-in one shell and not the other; a store field set only while some control
-is mounted; an assistant tool that refuses because a component isn't on
-screen.
+### The rules
+
+1. **Choose the owner first.** Before writing the code, say which row of
+   the owner table the state belongs to. Per-model state is a
+   `ModelSession` field, declared in `modelStateFields.js`. A view term in
+   the URL goes through the restore step and the live link. Never add a
+   store field that only a component or a hook keeps up to date.
+2. **No lifecycle in a control.** If a `useEffect` in a button, menu,
+   chip or panel subscribes, installs or replaces state, loads, saves,
+   seeds from the URL or writes to it, it is in the wrong place. The test:
+   *if this control were hidden, moved to another shell or drawn twice,
+   would the feature break or run twice?* If yes, it goes to its owner.
+3. **Connectors connect; owners decide.** A hook holds no decisions and
+   no state of its own. Mount it once, at the level of its owner's
+   lifetime: a page owner from `Share.jsx`, a model owner from CadView
+   (until the session runs it itself). Never mount it per control or per
+   shell.
+4. **Actions are plain functions.** A handler is one call:
+   `onClick={() => deleteSelected()}`. The decision (what is selected, is
+   it allowed, what the user is told) is in the action, so the keys
+   (`app/shortcutKeys.js`), the assistant (`src/tools/`) and a test get the
+   same behaviour. Actions hold no state; they call the owner.
+5. **Conditions are pure functions.** The component selects one with
+   `useStore(fn)` and decides only how to draw it. A rule written in two
+   views is a condition that hasn't been extracted yet.
+6. **Every way in is a peer.** The old shell, the new shell, keys, the
+   assistant and links all call the same actions over the same owner. None
+   of them is where the state comes from. A new surface (a shell, a panel,
+   a tool) needs nothing but views.
+7. **Test the layers apart.** Owners and actions get unit tests with no
+   DOM. A connector gets a render test of its headless component. A view
+   gets a thin test that it calls its action, plus the desktop and mobile
+   E2E of the user's own action in every shell that draws it.
+
+**Known interim.** `Components/Edit/useModelEditSession.js` installs the
+edit context from React. The context and the log are already
+`ModelSession` fields (`modelStateFields.js`), so the target is the
+session making and installing its context when its model is ready, with
+the hook reduced to a connector or gone. It is the first move under this
+rule (#2624, under the audit #2610).
+
+**Review smells.**
+- A `useEffect` that writes state, in a file named `*Control.jsx`,
+  `*Button.jsx`, `*Menu.jsx`, `*Chip.jsx` or `*Dialog.jsx`.
+- A feature that works in one shell and not the other.
+- A store field set only while some control is mounted.
+- An assistant tool refusing because a component isn't on screen.
+- The same rule written in two views.
+- A new `use…` hook added to CadView that decides something.
+
+### CadView is a composition scope
+
+`Containers/CadView.jsx` is the page's model container, and at 3,700+
+lines it is far too big. Its job is to **compose**: wire the store, run
+the load queue and the session host, mount the connectors, and render the
+shell. It should not decide anything itself. The goal is in
+[in-app-model-switch.md](design/new/in-app-model-switch.md) §4.10: about
+500 lines of wiring, with every responsibility in a module that has its
+own tests.
+
+The directive, for every change that touches it:
+
+- **CadView only gets smaller.** A change to CadView leaves it the same
+  size or smaller. New logic goes in a module or a connector of its own,
+  never inline.
+- **Move what you touch.** Pure logic you edit in CadView (a computation,
+  a resolver, a branch on state) moves out to a helper module with its own
+  unit test. Behaviour with state goes to its owner, by the table above. A
+  piece of JSX with conditions of its own becomes a component.
+- **No new effect with a body.** A new `useEffect` in CadView is a call
+  to a named hook from its own file, or it isn't added.
+- **The big pieces follow §4.10's order:** `useViewerLifecycle`,
+  `modelLoadRun.js`, `modelTree.js`, `useSceneSelection` +
+  `canvasPicks.js`, `useLocationSelection`. Each step is
+  behaviour-neutral and lands with the existing tests unchanged.
 
 ## Model Processing Pipeline
 1. URL parsing and model path resolution (`Share.jsx`, `src/utils/urlHelpers.js`)
