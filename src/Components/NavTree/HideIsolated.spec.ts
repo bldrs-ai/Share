@@ -222,6 +222,80 @@ for (const model of [IFC, STEP]) {
         await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT)
       })
 
+    // Review of #2604, round 4 (L): a show the user made under a hidden
+    // container drew its part inside every later isolation, since the
+    // isolation was rules in the same space. It is a mask over them now.
+    test('old shell: a part shown under a hidden container is not drawn in an isolation of another part',
+      async ({page}) => {
+        await page.goto(model.thingPath)
+        await waitForModelReady(page)
+        await pauseViewerRendering(page)
+        await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT)
+
+        // Hide Thing with its eye, then show two leaves under it with theirs
+        // (the second so it can be selected: a hidden element can't be).
+        let {thing, leaves} = await openNavTree(page)
+        await thing.getByTestId('hide-icon').click()
+        await expect.poll(() => drawnInstances(page)).toBe(0)
+        await leaves.nth(0).getByTestId('unhide-icon').click()
+        await leaves.nth(1).getByTestId('unhide-icon').click()
+        await expect.poll(() => drawnInstances(page)).toBe(2)
+
+        // Isolate the second: only it is drawn, not the first.
+        await leaves.nth(1).getByTestId('NavTreeNodeLabel').click()
+        await closeNavTree(page)
+        await page.getByTestId('Isolate').click()
+        await expect.poll(() => isIsolating(page)).toBe(true)
+        await expect.poll(() => drawnInstances(page)).toBe(1)
+        ;({thing, leaves} = await openNavTree(page))
+        await expect(leaves.nth(0).getByTestId('unhide-icon')).toBeVisible()
+
+        // Ending it: the first is drawn again, Thing still hidden.
+        await closeNavTree(page)
+        await page.getByTestId('Isolate').click()
+        await expect.poll(() => isIsolating(page)).toBe(false)
+        await expect.poll(() => drawnInstances(page)).toBe(2)
+        ;({thing, leaves} = await openNavTree(page))
+        await expect(thing.getByTestId('unhide-icon')).toBeVisible()
+        await expect(leaves.nth(0).getByTestId('hide-icon')).toBeVisible()
+        await expect(leaves.nth(2).getByTestId('unhide-icon')).toBeVisible()
+      })
+
+    // Review of #2604, round 4 (K): a row shown from outside an isolation
+    // joins it, and ends with it, instead of leaving a show rule behind.
+    test('old shell: a row shown during an isolation is not drawn in the next isolation',
+      async ({page}) => {
+        await page.goto(model.thingPath)
+        await waitForModelReady(page)
+        await pauseViewerRendering(page)
+        await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT)
+
+        // Isolate one leaf, and show another from its eye.
+        let {leaves} = await openNavTree(page)
+        await leaves.nth(0).getByTestId('NavTreeNodeLabel').click()
+        await closeNavTree(page)
+        await page.getByTestId('Isolate').click()
+        await expect.poll(() => isIsolating(page)).toBe(true)
+        await expect.poll(() => drawnInstances(page)).toBe(1)
+        ;({leaves} = await openNavTree(page))
+        await leaves.nth(1).getByTestId('unhide-icon').click()
+        await expect.poll(() => drawnInstances(page)).toBe(2)
+
+        // End it: everything is drawn.
+        await closeNavTree(page)
+        await page.getByTestId('Isolate').click()
+        await expect.poll(() => isIsolating(page)).toBe(false)
+        await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT)
+
+        // Isolate a third leaf: only it is drawn.
+        ;({leaves} = await openNavTree(page))
+        await leaves.nth(2).getByTestId('NavTreeNodeLabel').click()
+        await closeNavTree(page)
+        await page.getByTestId('Isolate').click()
+        await expect.poll(() => isIsolating(page)).toBe(true)
+        await expect.poll(() => drawnInstances(page)).toBe(1)
+      })
+
     test('?feature=shell2: the selection chip hides inside it; ending it keeps the hide; Show all clears it',
       async ({page}) => {
         await page.goto(`${model.thingPath}${SHELL2}`)

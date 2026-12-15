@@ -1,6 +1,8 @@
 /* eslint-disable no-magic-numbers */
 import {BufferGeometry, Group, Mesh, MeshBasicMaterial} from 'three'
 import IfcIsolator from '../../viewer/three/IfcIsolator'
+import {captureVisibility, restoreVisibility} from '../../viewer/three/visibilityState'
+import {hasKeptVisibility} from '../../viewer/rootAttachment'
 import {
   VISIBILITY_TERMS_MAX_CHARS,
   applyVisibilityHash,
@@ -201,6 +203,106 @@ describe('Components/Residency/visibilityHash', () => {
       expect(crown4.visible).toBe(false)
       expect(warn).toHaveBeenCalledTimes(1)
       warn.mockRestore()
+    })
+
+    // Review of #2604, round 4: a loader's hide the user took away (Show all)
+    // was written to the link and kept in a view state as a `show`, which
+    // drew the overlay under a hide the user made after it. Sender, cold
+    // link and return to a kept model draw the same set.
+    describe('the loader\'s hides, by link and by return', () => {
+      /**
+       * @param {object} adf from loadAdf
+       * @return {object} what it draws: the overlay and crowns' flags, and
+       *   the elements the rules leave out
+       */
+      function shown({viewer, facc, crown4, crown6}) {
+        return {
+          visible: [facc.visible, crown4.visible, crown6.visible],
+          undrawn: [...viewer.isolator._undrawnIds].sort(),
+        }
+      }
+
+      /**
+       * @param {object} sender from loadAdf, its state built
+       * @return {Promise<object>} `{linked, returned, location}`
+       */
+      async function bothWays(sender) {
+        const location = loc()
+        writeVisibilityHash(location, sender.viewer)
+        const linked = await loadAdf()
+        expect(applyVisibilityHash(location, linked.viewer, null)).toEqual([])
+        const returned = await loadAdf()
+        const kept = captureVisibility(sender.viewer.isolator)
+        // A return puts back only a state that holds something.
+        if (hasKeptVisibility(kept)) {
+          restoreVisibility(returned.viewer.isolator, kept)
+        }
+        expect(shown(linked)).toEqual(shown(sender))
+        expect(shown(returned)).toEqual(shown(sender))
+        return {linked, returned, location}
+      }
+
+      it('(d) untouched: the overlay hidden', async () => {
+        const sender = await loadAdf()
+        await bothWays(sender)
+        expect(sender.facc.visible).toBe(false)
+      })
+
+      it('(c) Show all: the overlay drawn', async () => {
+        const sender = await loadAdf()
+        sender.viewer.isolator.unHideAllElements()
+        const {location} = await bothWays(sender)
+        expect(sender.facc.visible).toBe(true)
+        expect(location.hash).toBe('#d:show=nUpper%20Jaw/facc')
+      })
+
+      // Break-it: in visibilityRules#isDrawn, draw a show outside every
+      // isolated node, and the linked overlay is drawn.
+      it('(a) Show all, then isolate a tooth: the overlay not drawn, and drawn again at the end', async () => {
+        const sender = await loadAdf()
+        sender.viewer.isolator.unHideAllElements()
+        sender.viewer.isolator.isolateElementsById([3, 4])
+        expect(sender.facc.visible).toBe(false)
+        const {linked, returned} = await bothWays(sender)
+        for (const fixture of [sender, linked, returned]) {
+          fixture.viewer.isolator.resetTempIsolation()
+        }
+        expect(shown(linked)).toEqual(shown(sender))
+        expect(shown(returned)).toEqual(shown(sender))
+        expect(sender.facc.visible).toBe(true)
+      })
+
+      // Break-it: write each loader's hide taken away as a `show` again
+      // (drop `hasHideAbove` in ruleRefs), or kept it as a show rule in
+      // captureVisibility, and the overlay is drawn under the hidden jaw.
+      it('(b) Show all, then hide the jaw: the overlay hidden with it', async () => {
+        const sender = await loadAdf()
+        sender.viewer.isolator.unHideAllElements()
+        sender.viewer.isolator.hideElementsById([1])
+        const {location, returned} = await bothWays(sender)
+        expect(sender.facc.visible).toBe(false)
+        expect(location.hash).toBe('#d:hide=nUpper%20Jaw')
+        // The return is exact: showing the jaw again shows the overlay, as on
+        // the sender. (The link can't say the default hide went; its
+        // recipient keeps the overlay hidden then, as on main.)
+        for (const fixture of [sender, returned]) {
+          fixture.viewer.isolator.unHideElementsById([1])
+        }
+        expect(shown(returned)).toEqual(shown(sender))
+        expect(sender.facc.visible).toBe(true)
+      })
+
+      it('a link written before #2546 opens the same', async () => {
+        for (const [hash, expected] of [
+          ['#d:show=nUpper%20Jaw/facc', [true, true, true]],
+          ['#d:hide=nUpper%20Jaw', [false, false, false]],
+          ['#d:show=nUpper%20Jaw/facc,iso=nUpper%20Jaw/Tooth', [false, true, false]],
+        ]) {
+          const receiver = await loadAdf()
+          applyVisibilityHash(loc(hash), receiver.viewer, null)
+          expect(shown(receiver).visible).toEqual(expected)
+        }
+      })
     })
 
     it('does nothing before the isolator has a model', () => {

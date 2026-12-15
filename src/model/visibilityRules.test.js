@@ -2,6 +2,7 @@ import {
   HIDE,
   SHOW,
   coveredMembers,
+  dropStaleShows,
   emptyRules,
   endIsolation,
   hide,
@@ -48,7 +49,7 @@ function drawn(state) {
 }
 
 
-describe('model/visibilityRules: the nearest rule wins', () => {
+describe('model/visibilityRules: the nearest rule wins, the isolation a mask over it', () => {
   it('draws everything with no rule', () => {
     expect(drawn(emptyRules())).toEqual([1, 2, 3, 4, 5, 6, 7])
     expect(nearestRule(emptyRules(), [4, 3, 2, 1])).toBeNull()
@@ -71,15 +72,16 @@ describe('model/visibilityRules: the nearest rule wins', () => {
     expect(drawn(under)).toEqual([1, 2, 4, 5, 6, 7])
   })
 
-  it('Isolate X adds root: hide and X: show', () => {
+  it('Isolate X draws X and its subtree only, and adds no rule', () => {
     const state = isolate(emptyRules(), [3])
-    expect(nearestRule(state, [])).toBe(HIDE)
-    expect(nearestRule(state, [3])).toBe(SHOW)
+    expect(state.rules).toEqual(new Map())
     expect(drawn(state)).toEqual([3, 4])
+    expect(isDrawn(state, [7, 6, 1])).toBe(false)
+    expect(isDrawn(state, [4, 3, 2, 1])).toBe(true)
   })
 
   // Break-it: have endIsolation() clear `rules` too, and the window comes back.
-  it('End the isolation removes only those two rules', () => {
+  it('End the isolation keeps the user\'s rules', () => {
     const inside = hide(isolate(emptyRules(), [3]), [4])
     expect(drawn(inside)).toEqual([3])
     const ended = endIsolation(inside)
@@ -98,7 +100,7 @@ describe('model/visibilityRules: the nearest rule wins', () => {
     expect(drawn(state)).toEqual([2, 3, 5])
   })
 
-  it('an element hidden by an ancestor is drawn when isolated: its own show is nearer', () => {
+  it('an element hidden by an ancestor is drawn when isolated: a rule above the isolation does not reach in', () => {
     const state = isolate(hide(emptyRules(), [2]), [3])
     expect(drawn(state)).toEqual([3, 4])
     // And hidden again once the isolation ends.
@@ -128,11 +130,88 @@ describe('model/visibilityRules: the nearest rule wins', () => {
     expect(drawn(show(endIsolation(state), [2], ancestorsOf))).toEqual([1, 2, 3, 5, 6, 7])
   })
 
-  it('showing an element outside the isolation draws it in the isolation', () => {
+  // Break-it: have show() add `7: show` instead of joining the isolation,
+  // and the rules are no longer empty.
+  it('showing an element outside the isolation adds it to the isolation, not a rule', () => {
     const state = show(isolate(emptyRules(), [3]), [7], ancestorsOf)
-    expect(state.rules).toEqual(new Map([[7, SHOW]]))
+    expect(state.rules).toEqual(new Map())
+    expect(state.isolation).toEqual(new Set([3, 7]))
     expect(drawn(state)).toEqual([3, 4, 7])
     expect(isDrawn(state, [7, 6, 1])).toBe(true)
+    // It ends with the isolation.
+    expect(drawn(endIsolation(state))).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('showing a hidden element outside the isolation drops its own hide as it joins', () => {
+    const state = show(isolate(hide(emptyRules(), [7]), [3]), [7], ancestorsOf)
+    expect(state.rules).toEqual(new Map())
+    expect(state.isolation).toEqual(new Set([3, 7]))
+  })
+
+  // Review of #2604, round 4, P1: the isolation as `root: hide` lost to any
+  // user show, which was nearer. As a mask, a show outside it draws nothing.
+  describe('the user\'s rules and the isolation do not compete', () => {
+    // Break-it: in isDrawn / undrawnInTree, take a user `show` outside every
+    // isolated node as drawing it, and the window is drawn here.
+    it('L: a show under a hidden element is not drawn in an isolation elsewhere', () => {
+      let state = hide(emptyRules(), [3])
+      state = show(state, [4], ancestorsOf)
+      expect(drawn(state)).toEqual([1, 2, 4, 5, 6, 7])
+      state = isolate(state, [7])
+      expect(drawn(state)).toEqual([7])
+      // Ended: the wall hidden, its window shown, as before.
+      expect(drawn(endIsolation(state))).toEqual([1, 2, 4, 5, 6, 7])
+    })
+
+    it('K: an element shown during one isolation is not drawn in the next', () => {
+      let state = show(isolate(emptyRules(), [7]), [4], ancestorsOf)
+      expect(drawn(state)).toEqual([4, 7])
+      state = endIsolation(state)
+      expect(state.rules).toEqual(new Map())
+      expect(drawn(isolate(state, [5]))).toEqual([5])
+    })
+
+    // Break-it: drop the dropStaleShows call's filter on the hide above, and
+    // the window's show stays.
+    it('I: a show left with no hide above it is dropped, and leaks into nothing', () => {
+      let state = hide(emptyRules(), [3])
+      state = show(state, [4], ancestorsOf)
+      state = show(state, [3], ancestorsOf)
+      expect(state.rules).toEqual(new Map([[4, SHOW]]))
+      state = dropStaleShows(state, ancestorsOf)
+      expect(state.rules).toEqual(new Map())
+      expect(drawn(isolate(state, [7]))).toEqual([7])
+    })
+
+    it('keeps a show a hide above it still needs, and drops one under another show', () => {
+      let state = hide(emptyRules(), [2])
+      state.rules.set(3, SHOW)
+      state.rules.set(4, SHOW)
+      state = dropStaleShows(state, ancestorsOf)
+      expect(state.rules).toEqual(new Map([[2, HIDE], [3, SHOW]]))
+    })
+
+    // Break-it: let a rule above the top-most isolated node reach in, and
+    // the window under the isolated wall is hidden.
+    it('rules above the top-most isolated node do not reach in', () => {
+      const state = isolate(hide(emptyRules(), [1]), [3])
+      expect(drawn(state)).toEqual([3, 4])
+    })
+
+    // The first review round's bug, now by construction: isolating a storey
+    // with its window listed, then hiding the wall between them.
+    // Break-it: read the user's rules only up to the NEAREST isolated node,
+    // and the window, isolated itself, stays drawn.
+    it('a hide between two isolated nodes wins', () => {
+      const state = hide(isolate(emptyRules(), [2, 4]), [3])
+      expect(drawn(state)).toEqual([2, 5])
+      expect(isDrawn(state, [4, 3, 2, 1])).toBe(false)
+    })
+
+    it('a hide on the isolated node itself still counts', () => {
+      expect(drawn(hide(isolate(emptyRules(), [3]), [3]))).toEqual([])
+      expect(isDrawn(hide(isolate(emptyRules(), [3]), [3]), [4, 3])).toBe(false)
+    })
   })
 
   it('hide replaces a show on the same node', () => {
@@ -156,12 +235,39 @@ describe('model/visibilityRules: the nearest rule wins', () => {
       expect(covered).toEqual(new Map([[1, HIDE], [2, SHOW], [3, HIDE]]))
     })
 
-    it('a member no ruled node covers is left to the root', () => {
+    it('a member no isolated node covers is not drawn while isolating', () => {
       const state = isolate(emptyRules(), ['a/p'])
       const covered = coveredMembers(state, [{...part}])
       expect(covered).toEqual(new Map([[2, SHOW], [3, SHOW]]))
       expect(covered.has(1)).toBe(false)
-      expect(nearestRule(state, [])).toBe(HIDE)
+    })
+
+    // P2 of the review's round 4, in occurrence form: an assembly and a body
+    // under its part isolated, then the part between them hidden.
+    // Break-it: read rules no shallower than the DEEPEST isolated node, and
+    // the body stays drawn.
+    it('a hide between two isolated nodes wins, by depth', () => {
+      const state = hide(isolate(emptyRules(), ['a', 'a/p#9']), ['a/p'])
+      const covered = coveredMembers(state, [
+        {key: 'a', depth: 2, members: [1, 2, 3]},
+        {key: 'a/p#9', depth: 5, members: [3]},
+        {key: 'a/p', depth: 4, members: [2, 3]},
+      ])
+      expect(covered).toEqual(new Map([[1, SHOW], [2, HIDE], [3, HIDE]]))
+    })
+
+    it('a rule shallower than the top-most isolated node does not reach in', () => {
+      const state = isolate(hide(emptyRules(), ['a']), ['a/p'])
+      const covered = coveredMembers(state, [assembly, {...part}])
+      expect(covered).toEqual(new Map([[2, SHOW], [3, SHOW]]))
+    })
+
+    it('a show outside every isolated node draws nothing (J)', () => {
+      let state = hide(emptyRules(), ['a'])
+      state.rules.set('a/p', SHOW)
+      state = isolate(state, ['b'])
+      const covered = coveredMembers(state, [assembly, part, {key: 'b', depth: 2, members: [7]}])
+      expect(covered).toEqual(new Map([[7, SHOW]]))
     })
   })
 })

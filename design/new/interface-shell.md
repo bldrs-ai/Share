@@ -1734,9 +1734,9 @@ Both shells. The tree's eyes are live during an isolation again (#2545 had taken
 - **Selection chip:** Hide is no longer disabled with "Leave isolation first" while isolated.
 - **Vision menu:** the Hide row has no isolation hint, and is ticked whenever something is hidden, inside an isolation too.
 - **Tool chips:** the Hide chip shows during an isolation; clicking it is Show all, which ends the isolation as well, so the Isolate chip goes with it. Cut is still left out during an isolation.
-- **Tree rows:** the isolated row keeps its glasses; the rows of what it holds (an IFC storey isolates the ids of its contents too) get eyes, so a hide inside it can be made from the tree. An isolated row hidden by its own rule shows its crossed eye.
+- **Tree rows:** the isolated row keeps its glasses; the rows of what it holds (an IFC storey isolates the ids of its contents too) get eyes, so a hide inside it can be made from the tree. An isolated row hidden by its own rule shows its crossed eye. A row outside the isolation reads hidden; its eye adds it to the isolation, so it gets glasses and goes when the isolation ends (review of #2604, round 4).
 
-**Tests:** unit: `HideToggleButton.test.jsx`, `BottomBar2.test.jsx` (Hide inside an isolation), `viewToolsState.test.js` (the Hide chip during an isolation), `ElementsControl.test.jsx`. E2E `NavTree/HideIsolated.spec.ts`, desktop and phone, IFC and STEP: the old shell's eye and H key, and `shell2`'s selection chip, hide inside an isolation; ending it keeps the hide; a cold link of the state shows the same set; Show all clears everything.
+**Tests:** unit: `HideToggleButton.test.jsx`, `BottomBar2.test.jsx` (Hide inside an isolation), `viewToolsState.test.js` (the Hide chip during an isolation), `ElementsControl.test.jsx`. E2E `NavTree/HideIsolated.spec.ts`, desktop and phone, IFC and STEP: the old shell's eye and H key, and `shell2`'s selection chip, hide inside an isolation; ending it keeps the hide; a cold link of the state shows the same set; Show all clears everything; a part shown under a hidden container is not drawn in an isolation of another part, and a row shown during one isolation is not drawn in the next.
 
 ## 9. Related
 

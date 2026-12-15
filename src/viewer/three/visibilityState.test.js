@@ -196,6 +196,62 @@ describe('viewer/three/visibilityState: a hide inside an isolation, by link and 
   })
 
 
+  // Review of #2604, round 4: an isolation is a mask over the user's rules.
+  // A tree selection of a container names it with every part under it, and
+  // the isolation keeps them all; a hide on a container inside and a show
+  // under it hold, on the sender, by link and by return (the reviewer's
+  // round-trip check, kept as a guard: the link names every id isolated).
+  it('IFC: a container isolated with its parts, a storey hidden inside and a wall shown under it', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([3, 10, 100, 101, 102, 103, 20, 200, 201, 202])
+    isolator.hideElementsById([10])
+    isolator.unHideElementsById([101])
+    expect(visibleProducts(sender.batch)).toEqual([101, 200, 201, 202])
+    const {linked, returned, location} = await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+    expect(location.hash).toBe('#d:hide=e10,show=e101,iso=e3+e10+e100+e101+e102+e103+e20+e200+e201+e202')
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.resetTempIsolation()
+      expect(visibleProducts(fixture.batch)).toEqual([101, 200, 201, 202])
+    }
+  })
+
+
+  // Break-it: have Show on a row outside the isolation add a `show` rule
+  // again (visibilityRules.js#show), and the link carries `show=e200` and
+  // the next isolation draws it.
+  it('IFC: a wall shown from outside the isolation joins it, by link and by return, and ends with it', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([10])
+    isolator.unHideElementsById([200])
+    expect(visibleProducts(sender.batch)).toEqual([100, 101, 102, 103, 200])
+    const {linked, returned, location} = await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+    expect(location.hash).toBe('#d:iso=e10+e200')
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.resetTempIsolation()
+      expect(visibleProducts(fixture.batch)).toEqual([100, 101, 102, 103, 200, 201, 202])
+      fixture.viewer.isolator.isolateElementsById([20])
+      expect(visibleProducts(fixture.batch)).toEqual([200, 201, 202])
+    }
+  })
+
+
+  it('STEP: a plate shown from outside the isolation joins it, by link and by return', async () => {
+    const sender = await load(() => makeStepModel())
+    const {isolator} = sender.viewer
+    isolator.isolateOccurrences([{nodeId: 10, occurrencePath: [10], solidExpressId: null}])
+    isolator.unHideOccurrences([{nodeId: 20, occurrencePath: [20], solidExpressId: null}])
+    expect(drawn(sender)).toEqual(['100@10/11', '100@10/12', '200@20'])
+    const {linked, returned, location} = await bothWays(sender, () => makeStepModel({order: [3, 2, 1, 0]}), drawn)
+    expect(location.hash).toBe('#d:iso=o10+o20')
+    for (const fixture of [sender, linked, returned]) {
+      fixture.viewer.isolator.resetTempIsolation()
+      expect(drawn(fixture)).toEqual(['100@10/11', '100@10/12', '200@20', '500@'])
+    }
+  })
+
+
   it('STEP: isolate an assembly, hide one bolt in it; both ways show it, and end isolation keeps the hide', async () => {
     const sender = await load(() => makeStepModel())
     const {isolator} = sender.viewer

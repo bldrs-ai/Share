@@ -22,10 +22,12 @@ import {
   HIDE,
   SHOW,
   coveredMembers,
+  dropStaleShows,
   emptyRules,
   endIsolation,
   hasRules,
   hide as hideRule,
+  isDrawn,
   isolate as isolateRule,
   nearestRule,
   show as showRule,
@@ -157,6 +159,56 @@ function occurrenceDepth(occurrence) {
 }
 
 
+/**
+ * @param {Array<object>} occurrences `{occurrencePath, solidExpressId}`
+ * @param {Function} instancesOf occurrence → the instances it stands for
+ * @return {Array<object>} those none of the others is an ancestor of: an
+ *   occurrence whose path the other's starts with (a named body below its
+ *   part's own row included), and whose instances hold the other's. An entry
+ *   that holds less than its path (`inexact`, split off a product) is no
+ *   ancestor of what it doesn't hold, and a top-level product's own geometry
+ *   (an empty path) of nothing: it covers its root-level instances only.
+ *   Hide puts one rule on an assembly named with a part below it, as it
+ *   does on an IFC container named with its parts (`_topMostIds`), so
+ *   showing the assembly brings the part back (review of #2604, round 4).
+ */
+function topMostOccurrences(occurrences, instancesOf) {
+  const instances = new Map(occurrences.map((occurrence) => [occurrence, new Set(instancesOf(occurrence))]))
+  const isAncestor = (above, below) => {
+    const top = above.occurrencePath
+    const path = below.occurrencePath
+    if (!Array.isArray(top) || top.length === 0 || !Array.isArray(path) || above === below ||
+        (above.solidExpressId ?? null) !== null || path.length < top.length ||
+        !top.every((segment, index) => segment === path[index])) {
+      return false
+    }
+    const isBelow = path.length > top.length || (below.solidExpressId ?? null) !== null
+    return isBelow && [...instances.get(below)].every((id) => instances.get(above).has(id))
+  }
+  return occurrences.filter((occurrence) => !occurrences.some((other) => isAncestor(other, occurrence)))
+}
+
+
+/**
+ * @param {object} occurrence `{nodeId, occurrencePath, solidExpressId,
+ *   inexact?, instanceIds?}` with a path
+ * @return {object} the entry `isolatedOccurrences` keeps for it: what the
+ *   link and a kept state are built from
+ */
+function isolatedOccurrenceEntry({nodeId, occurrencePath, solidExpressId, inexact, instanceIds: held}) {
+  return {
+    nodeId, occurrencePath: [...occurrencePath], solidExpressId: solidExpressId ?? null,
+    ...(inexact === true ? {inexact: true} : {}),
+    // A product's own geometry has no path to resolve, and an inexact
+    // entry's path resolves to more than it holds, so each keeps its
+    // instances. A snapshot (`visibilityState.js`) restores the isolation
+    // from this list.
+    ...((occurrencePath.length === 0 || inexact === true) && Array.isArray(held) ?
+      {instanceIds: [...held]} : {}),
+  }
+}
+
+
 // What a detached isolator reads (createMemoryStatePort): the fields it reads
 // without a guard, at their store defaults.
 const DETACHED_STATE = Object.freeze({
@@ -234,9 +286,10 @@ export default class IfcIsolator {
   // set when it is shown.
   _productParts = new Map()
   // STEP per-occurrence SHOW rules (#2546): an occurrence the user showed
-  // while an ancestor's rule (a hidden assembly, or the isolation's root)
-  // still hid it. Keyed and shaped as `hiddenOccurrences` /
-  // `hiddenOccurrencePaths`; a key is in one pair or the other, never both.
+  // while a hidden ancestor still hid it (a row shown outside an isolation
+  // joins the isolation instead, `_joinOccurrenceIsolation`). Keyed and
+  // shaped as `hiddenOccurrences` / `hiddenOccurrencePaths`; a key is in one
+  // pair or the other, never both.
   shownOccurrences = new Map()
   shownOccurrencePaths = new Map()
   // What the loader left hidden (scene-graph overlays, with their subtrees):
@@ -250,7 +303,7 @@ export default class IfcIsolator {
   isolatedInstanceIds = null
   isolatedOccurrences = null
   // Each isolated occurrence's instances, keyed as the hides are: the
-  // isolation's `X: show` rules for the occurrence rule set. Empty unless
+  // isolated occurrences, the mask over the occurrence rules. Empty unless
   // isolating by occurrence.
   _isolatedOccurrenceInstances = new Map()
   // The element rule set (model/visibilityRules.js, #2546): hide and show
@@ -1039,12 +1092,13 @@ export default class IfcIsolator {
 
   /**
    * Re-derive what the element rules leave drawn (model/visibilityRules.js,
-   * #2546), after any change to a rule, the isolation or the model's tree:
+   * #2546), after any change to a rule, the isolation or the model's tree,
+   * dropping first any show rule no hide above it needs:
    *
    *  - `hiddenIds`: the elements the user's element rules hide, the
    *    isolation left out (the store's `hiddenElements`, through
    *    `_syncHiddenStore`, and picking);
-   *  - `_undrawnIds`: those, plus what an isolation by id hides.
+   *  - `_undrawnIds`: what is drawn once the isolation by id masks them.
    *
    * The STEP occurrence rules' answer, by instance, is worked out where it
    * is read (`_hiddenInstanceIdSet`, `_drawnIsolatedInstanceSet`): a few
@@ -1055,6 +1109,9 @@ export default class IfcIsolator {
    * @private
    */
   _refreshVisibility() {
+    // A show with no hide above it left to answer goes, here, after every
+    // change to the rules (visibilityRules.js#dropStaleShows).
+    this._elementRules = dropStaleShows(this._elementRules, (id) => this._elementAncestors(id))
     const rules = this._elementRules
     if (!hasRules(rules)) {
       this.hiddenIds = []
@@ -1073,11 +1130,11 @@ export default class IfcIsolator {
 
   /**
    * Whether no rule draws this element: `_undrawnIds`, or, for an element the
-   * walk behind it never saw, the rule on it or the root's. That is an
+   * walk behind it never saw, its own rule and the isolation. That is an
    * element created after the walk (a replayed duplicate or extrusion,
    * model-edit.md §6f), whose new parent id sits under the root (§6e), so
-   * with no rule of its own the isolation's `root: hide` decides it. Main
-   * kept it out through the isolation's parent whitelist (review of #2604).
+   * while isolating it is drawn only once it is isolated itself. Main kept
+   * it out through the isolation's parent whitelist (review of #2604).
    *
    * @param {number} id an element id
    * @return {boolean}
@@ -1087,7 +1144,7 @@ export default class IfcIsolator {
     if (this._walkedIds.has(id)) {
       return this._undrawnIds.has(id)
     }
-    return nearestRule(this._elementRules, [id]) === HIDE
+    return !isDrawn(this._elementRules, [id])
   }
 
 
@@ -1160,9 +1217,10 @@ export default class IfcIsolator {
 
 
   /**
-   * Whether an occurrence row is drawn: its own rule, else its nearest
-   * ruled ancestor's (an occurrence whose instances hold the row's), else
-   * the isolation's root.
+   * Whether an occurrence row is drawn, read as an element is
+   * (visibilityRules.js#isDrawn): its ancestors are the occurrences with a
+   * rule or in the isolation whose instances hold the row's, shallower
+   * than it.
    *
    * @param {string} key the row's `occurrenceKey`
    * @param {object} occurrence `{occurrencePath, solidExpressId}`
@@ -1180,7 +1238,7 @@ export default class IfcIsolator {
     const ancestors = probe === undefined ? [] : this._occurrenceRuleNodes(true)
       .filter((node) => node.key !== key && node.depth < depth && node.members.includes(probe))
       .sort((a, b) => b.depth - a.depth)
-    return nearestRule(state, [key, ...ancestors.map((node) => node.key)]) !== HIDE
+    return isDrawn(state, [key, ...ancestors.map((node) => node.key)])
   }
 
 
@@ -1272,6 +1330,23 @@ export default class IfcIsolator {
 
 
   /**
+   * @param {number} id an element id
+   * @return {Array<number>} its ancestors in the spatial tree, nearest first
+   * @private
+   */
+  _elementAncestors(id) {
+    const parentOf = this._elementParents()
+    const out = []
+    const seen = new Set([id])
+    for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
+      out.push(p)
+      seen.add(p)
+    }
+    return out
+  }
+
+
+  /**
    * @param {Array<number>} ids
    * @param {Map<number, number>} parentOf from `_elementParents`
    * @return {Array<number>} the ids none of whose ancestors is among them: a
@@ -1315,15 +1390,27 @@ export default class IfcIsolator {
 
 
   /**
+   * @param {number} id an element id
+   * @return {boolean} whether a hide rule above it hides it, the isolation
+   *   left out: a loader's hide the user took away there changes nothing
+   *   drawn, and a link that wrote it as a `show` would draw the node under
+   *   that hide (visibilityHash.js#ruleRefs)
+   */
+  hasHideAbove(id) {
+    return nearestRule(this._elementRules, this._elementAncestors(Number(id))) === HIDE
+  }
+
+
+  /**
    * Put a whole visibility state on the model at once, from nothing: the
    * element rules, the occurrence rules and the isolation. The one way a
    * `#d:` link (visibilityHash#applyVisibilityHash) and a kept view state
    * (visibilityState#restoreVisibility) are put back, so a cold link, a load
    * and a return show the same set (model-display-controls.md §6.5).
    *
-   * Rules are set as they are given, not through Hide and Show: a show rule
-   * outside the isolation is only needed once the isolation is on, and is
-   * kept as the sender had it.
+   * Rules are set as they are given, not through Hide and Show, then a show
+   * no hide above it needs is dropped, as after any change. The isolation
+   * names every row the sender's did, those shown into it included.
    *
    * @param {object} spec
    * @param {Array<number>} [spec.hide] element ids with a hide rule
@@ -1359,6 +1446,10 @@ export default class IfcIsolator {
         ...(occurrence.inexact === true ? {inexact: true} : {}),
       })
     }
+    // As after any change: a show no hide above needs goes. A link written
+    // before #2546's mask could name a show outside its isolation; it is not
+    // drawn there now, as the sender's isolation no longer draws it.
+    this._dropStaleOccurrenceShows()
     this._syncHiddenStore()
     if (this.hiddenIds.length > 0) {
       // As a hide does: what is hidden leaves the selection.
@@ -1564,8 +1655,9 @@ export default class IfcIsolator {
    * `unHideOccurrence` for several at once: Show, per occurrence (#2546).
    * An entry with a path shows that one occurrence; one without shows every
    * occurrence hidden under its row id. Each loses its hide rule, and one
-   * still hidden after that, by a hidden ancestor or the isolation's root,
-   * gets a show rule, so what the user showed is drawn.
+   * still hidden after that by a hidden ancestor gets a show rule, so what
+   * the user showed is drawn; one outside an isolation by occurrence joins
+   * the isolation instead (visibilityRules.js#show).
    *
    * @param {Array<object>} occurrences `{nodeId, occurrencePath?, solidExpressId?, instanceIds?}`
    */
@@ -1594,10 +1686,17 @@ export default class IfcIsolator {
         this._productParts.forEach((parts) => parts.delete(key))
         changed = true
       }
+      const instanceIds = this._showRuleInstanceIds(occurrence)
+      // Outside the isolation it joins the isolation rather than taking a
+      // show rule, which would outlive it (visibilityRules.js#show).
+      if (instanceIds.length > 0 && this._isOutsideOccurrenceIsolation(key, occurrence, instanceIds)) {
+        this._joinOccurrenceIsolation(key, occurrence, instanceIds)
+        changed = true
+        continue
+      }
       if (this.shownOccurrences.has(key)) {
         continue
       }
-      const instanceIds = this._showRuleInstanceIds(occurrence)
       if (instanceIds.length > 0 && !this._isOccurrenceDrawn(key, occurrence, instanceIds)) {
         this.shownOccurrences.set(key, instanceIds)
         this.shownOccurrencePaths.set(key, {
@@ -1612,10 +1711,90 @@ export default class IfcIsolator {
     if (!changed) {
       return
     }
+    this._dropStaleOccurrenceShows()
     this._syncHiddenStore()
     this._applyRulesToScene()
     this._rebuildSelectionVisualFromStore()
     this._resetRevealMode()
+  }
+
+
+  /**
+   * @param {string} key an occurrence's key
+   * @param {object} occurrence `{occurrencePath, solidExpressId}`
+   * @param {Array<number>} instanceIds its instances
+   * @return {boolean} whether an isolation by occurrence is on and no
+   *   isolated occurrence is at or above this one
+   * @private
+   */
+  _isOutsideOccurrenceIsolation(key, occurrence, instanceIds) {
+    if (this._isolatedOccurrenceInstances.size === 0) {
+      return false
+    }
+    const depth = occurrenceDepth(occurrence)
+    const probe = instanceIds[0]
+    return ![...this._isolatedOccurrenceInstances].some(([isolatedKey, node]) =>
+      isolatedKey === key || (node.depth < depth && node.members.includes(probe)))
+  }
+
+
+  /**
+   * Add an occurrence to the isolation by occurrence that is on: Show on a
+   * row outside it. Named with the rest for its glasses and the link, and
+   * gone when the isolation ends.
+   *
+   * @param {string} key
+   * @param {object} occurrence `{nodeId, occurrencePath, solidExpressId, inexact?}`
+   * @param {Array<number>} instanceIds its instances
+   * @private
+   */
+  _joinOccurrenceIsolation(key, occurrence, instanceIds) {
+    this._isolatedOccurrenceInstances.set(key, {depth: occurrenceDepth(occurrence), members: [...instanceIds]})
+    this.isolatedIds = [...this.isolatedIds, occurrence.nodeId]
+    this.isolatedInstanceIds = new Set([...(this.isolatedInstanceIds ?? []), ...instanceIds])
+    if (Array.isArray(occurrence.occurrencePath)) {
+      this.isolatedOccurrences = [...(this.isolatedOccurrences ?? []),
+        isolatedOccurrenceEntry({...occurrence, instanceIds})]
+    }
+    this.statePort.set({
+      isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true])),
+      isolatedOccurrenceKeys: Object.fromEntries([...this._isolatedOccurrenceInstances.keys()].map((k) => [k, true])),
+    })
+  }
+
+
+  /**
+   * Drop each occurrence show rule no hide above it needs, as the element
+   * rules do after every change (visibilityRules.js#dropStaleShows). An
+   * occurrence's ancestors are the ruled occurrences shallower than it whose
+   * instances hold its own.
+   *
+   * @private
+   */
+  _dropStaleOccurrenceShows() {
+    if (this.shownOccurrences.size === 0) {
+      return
+    }
+    const nodes = this._occurrenceRuleNodes(false)
+    const byKey = new Map(nodes.map((node) => [node.key, node]))
+    const ancestorsOf = (key) => {
+      const node = byKey.get(key)
+      const probe = node?.members[0]
+      if (probe === undefined) {
+        return []
+      }
+      return nodes
+        .filter((other) => other.key !== key && other.depth < node.depth && other.members.includes(probe))
+        .sort((a, b) => b.depth - a.depth)
+        .map((other) => other.key)
+    }
+    const kept = dropStaleShows(this._occurrenceRuleState(false), ancestorsOf).rules
+    for (const key of [...this.shownOccurrences.keys()]) {
+      if (!kept.has(key)) {
+        this.shownOccurrences.delete(key)
+        this.shownOccurrencePaths.delete(key)
+      }
+    }
   }
 
 
@@ -2118,7 +2297,7 @@ export default class IfcIsolator {
     }
     const product = findRootLevelProductNode(this.statePort.get().rootElement, nodeId)
     // Hidden by its own eye or H: show what was hidden with it. Hidden only by
-    // a rule above it (the isolation's root, #2546): show the whole product.
+    // the isolation (#2546): show the whole product, which joins it.
     const isOwnHidden = this.hiddenOccurrencePaths.has(occurrenceKey([], null, product.expressID))
     this.unHideOccurrences(isOwnHidden ?
       this._withProductParts([{nodeId: product.expressID, occurrencePath: []}]) :
@@ -2263,13 +2442,14 @@ export default class IfcIsolator {
         // A row split off a product hidden by its own rule is shown with it
         // only if it was hidden with it (`_withProductParts`); one the user
         // hid first stays hidden. A product hidden only by a rule above it
-        // (the isolation's root, #2546) has no such record: all of it shows,
+        // (the isolation, #2546) has no such record: all of it shows,
         // its rows too, as under its eye (`unHideProduct`; review of #2604).
         const isOwnHidden = (nodeId) => this.hiddenOccurrencePaths.has(occurrenceKey([], null, nodeId))
         this.unHideOccurrences(this._withProductParts(
           occurrences.filter(({fromProduct}) => fromProduct === undefined || !isOwnHidden(fromProduct))))
       } else {
-        this.hideOccurrences(occurrences
+        // The top-most only, as for element ids (`_addElementHideRules`).
+        this.hideOccurrences(topMostOccurrences(occurrences, (occurrence) => this._occurrenceInstanceIds(occurrence))
           .filter((occurrence) => !isHidden(occurrence))
           .map((occurrence) => ({...occurrence, instanceIds: this._occurrenceInstanceIds(occurrence)})))
       }
@@ -2447,8 +2627,9 @@ export default class IfcIsolator {
 
   /**
    * Unhides ifc elements by their ids: Show, per element (#2546). Each
-   * loses its hide rule; one still hidden after that, by a hidden ancestor
-   * or the isolation's root, gets a show rule, so it is drawn.
+   * loses its hide rule; one still hidden after that by a hidden ancestor
+   * gets a show rule, so it is drawn; one outside an isolation joins the
+   * isolation instead (visibilityRules.js#show).
    *
    * @param {Array|number} toBeUnhiddenElementIds element ids to be unhidden
    */
@@ -2462,7 +2643,6 @@ export default class IfcIsolator {
     if (!ids) {
       return
     }
-    const parentOf = this._elementParents()
     const numeric = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
     // Only what is hidden now, by a rule of its own or above it.
     const targets = numeric
@@ -2470,24 +2650,25 @@ export default class IfcIsolator {
     if (targets.length === 0) {
       return
     }
-    const ancestorsOf = (id) => {
-      const out = []
-      const seen = new Set()
-      for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
-        out.push(p)
-        seen.add(p)
-      }
-      return out
-    }
+    const ancestorsOf = (id) => this._elementAncestors(id)
     // Ancestors first: a part shown after its element is drawn by then, and
     // needs no rule of its own.
     const depth = new Map(targets.map((id) => [id, ancestorsOf(id).length]))
     targets.sort((a, b) => depth.get(a) - depth.get(b))
+    const before = this._elementRules.isolation
     this._elementRules = showRule(this._elementRules, targets, ancestorsOf)
     // A part of a shown element with a hide rule of its own stays hidden: a
     // more specific rule is never dropped because one above it was reset
     // (owner, 2026-12-14).
     this._refreshVisibility()
+    // A row shown from outside the isolation joined it (visibilityRules.js
+    // #show): its glasses, and the link's `iso=`, name it with the rest, and
+    // it ends with the isolation.
+    const joined = before ? [...this._elementRules.isolation].filter((id) => !before.has(id)) : []
+    if (joined.length > 0) {
+      this.isolatedIds = [...this.isolatedIds, ...joined]
+      this.statePort.set({isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true]))})
+    }
     this._syncHiddenStore()
     this._applyRulesToScene()
     // Rebuild the selection visual (cyan) from the preserved store
@@ -2665,23 +2846,15 @@ export default class IfcIsolator {
    * @return {boolean} true if hidden, otherwise false
    */
   canBePickedInScene(elementId) {
-    // The element rules' answer, the isolation by id included: its own rule,
-    // else its nearest ruled ancestor's, else the isolation's root. Isolated
-    // by instance, only the isolated instances are drawn or hit by a ray, and
-    // none of them carries a tree row's id, so there is nothing to filter by
-    // id beyond the element rules.
+    // The element rules' answer, the isolation by id masking them
+    // (visibilityRules.js#isDrawn). Isolated by instance, only the isolated
+    // instances are drawn or hit by a ray, and none of them carries a tree
+    // row's id, so there is nothing to filter by id beyond the element rules.
     const id = Number(elementId)
     if (!hasRules(this._elementRules)) {
       return true
     }
-    const parentOf = this._elementParents()
-    const chain = [id]
-    const seen = new Set(chain)
-    for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
-      chain.push(p)
-      seen.add(p)
-    }
-    return nearestRule(this._elementRules, chain) !== HIDE
+    return isDrawn(this._elementRules, [id, ...this._elementAncestors(id)])
   }
 
   /**
@@ -2753,10 +2926,11 @@ export default class IfcIsolator {
         instanceIds.add(id)
       }
     }
-    // The isolation's rules (#2546): `X: show` on each occurrence, by the
-    // instances it covers, under a `root: hide`. Refused, as for element ids,
-    // when that would draw nothing at all (every one hidden by a rule of its
-    // own, or nothing to isolate).
+    // The isolation masks the occurrence rules as it does the element rules
+    // (#2546, visibilityRules.js#coveredMembers): every occurrence named, by
+    // the instances it covers, and a hide on one of them or between two of
+    // them still wins. Refused, as for element ids, when that would draw
+    // nothing at all, decided on the state it would make.
     const previous = this._isolatedOccurrenceInstances
     this._isolatedOccurrenceInstances = new Map()
     for (const occurrence of occurrences) {
@@ -2783,16 +2957,7 @@ export default class IfcIsolator {
     // root-level geometry, written by its row id (`splitProductOccurrences`).
     this.isolatedOccurrences = occurrences
       .filter(({occurrencePath}) => Array.isArray(occurrencePath))
-      .map(({nodeId, occurrencePath, solidExpressId, inexact, instanceIds: held}) => ({
-        nodeId, occurrencePath: [...occurrencePath], solidExpressId: solidExpressId ?? null,
-        ...(inexact === true ? {inexact: true} : {}),
-        // A product's own geometry has no path to resolve, and an inexact
-        // entry's path resolves to more than it holds, so each keeps its
-        // instances. A snapshot (`visibilityState.js`) restores
-        // the isolation from this list.
-        ...((occurrencePath.length === 0 || inexact === true) && Array.isArray(held) ?
-          {instanceIds: [...held]} : {}),
-      }))
+      .map(isolatedOccurrenceEntry)
     // The rows' ids, for everything that reads isolated ids; and each
     // occurrence's key, for its row's isolation glasses (the copies of a
     // reused sub-assembly share their row ids, and only one may be isolated).
@@ -2803,6 +2968,22 @@ export default class IfcIsolator {
     })
     this.initTemporaryIsolationSubset(null, instanceIds)
   }
+
+  /**
+   * @param {object} state an element rule set
+   * @return {boolean} whether it draws any element with geometry
+   * @private
+   */
+  _drawsAnyElement(state) {
+    if (state.isolation === null || state.isolation.size === 0) {
+      return state.isolation === null
+    }
+    const order = ancestorFirst(this.spatialStructure,
+      [...this.visualElementsIds, ...state.rules.keys(), ...state.isolation])
+    const undrawn = undrawnInTree(state, order)
+    return this.visualElementsIds.some((id) => !undrawn.has(id))
+  }
+
 
   /**
    * Isolates the given elements. The selection's path, and a permalink's
@@ -2825,35 +3006,23 @@ export default class IfcIsolator {
     if (!this.ifcModel) {
       return
     }
-    // The isolation's rules (#2546): `X: show` on each, under a
-    // `root: hide`. Isolating nothing, or only elements hidden by a rule of
-    // their own, would show nothing at all. (This used to be `selection`
-    // equal to `hiddenIds`, which misses both cases once anything else is
-    // hidden, as ADF's overlays are from load.) An element hidden only by a
-    // rule above it is drawn: its own `show` is nearer.
-    //
-    // The check reads the top-most of them, the ones the `show` rules go on
-    // (below). H on a container selected in the tree hides the container
-    // alone and keeps the selection, parts and all; I straight after names
-    // parts with no rule of their own, and a check over every id named
-    // would let it through to an isolation whose one `show` sits under the
-    // container's own hide, drawing nothing (review of #2604).
+    // The isolation masks the user's rules (#2546, visibilityRules.js): it
+    // keeps every id named, and a hide on a container among them, or between
+    // them, still wins. Refused when it would draw no element with geometry
+    // at all, decided on the state it would make: a part shown under its
+    // hidden container, isolated with it, is drawn; parts all hidden on
+    // their own eyes are not (review of #2604, P3.1 and P3.2). `restoring`
+    // puts back what a link or a kept state sent, as sent.
     const keys = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
-    const topMost = this._topMostIds(keys, this._elementParents())
-    if (!restoring && topMost.every((id) => this._elementRules.rules.get(id) === HIDE)) {
+    const candidate = isolateRule(this._elementRules, keys)
+    if (!restoring && !this._drawsAnyElement(candidate)) {
       return
     }
     // One isolation at a time: one by id ends one by occurrence.
     this._isolatedOccurrenceInstances = new Map()
     this.isolatedInstanceIds = null
     this.isolatedOccurrences = null
-    // The show rules go on the top-most of them only, as hide rules do
-    // (`_addElementHideRules`). A container selected in the tree arrives
-    // with every part under it (`Containers/selection.js`); a show on each
-    // part would be nearer than a hide made later on a container between
-    // them, which would then hide nothing. `isolatedIds` below keeps the
-    // whole list: the subset, the store and the tree's glasses read it.
-    this._elementRules = isolateRule(this._elementRules, topMost)
+    this._elementRules = candidate
     this._refreshVisibility()
     this.tempIsolationModeOn = true
     this.statePort.set({isTempIsolationModeOn: true})
@@ -2878,8 +3047,9 @@ export default class IfcIsolator {
     this._isolatedSelection = null
     this.isolatedInstanceIds = null
     this.isolatedOccurrences = null
-    // Only the isolation's two rules go (#2546): every hide and show the user
-    // made, inside the isolation or before it, stays.
+    // Only the isolation goes (#2546): every hide and show the user made,
+    // inside the isolation or before it, stays. Rows shown into the
+    // isolation from outside it were part of it, and go with it.
     this._isolatedOccurrenceInstances = new Map()
     this._elementRules = endIsolation(this._elementRules)
     this._refreshVisibility()

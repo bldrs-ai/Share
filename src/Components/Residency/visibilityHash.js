@@ -109,7 +109,13 @@ export function visibilityRefs(viewer) {
  * the recipient's rules are the sender's, and a hide made inside an
  * isolation still holds there once it ends. Against the loader's defaults,
  * which the reader starts from: a default hide is written only once it is
- * gone, as a `show`.
+ * gone, as a `show`, which the reader takes as removing the default hide
+ * (IfcIsolator#applyVisibilityRules: a `show` no hide above needs is
+ * dropped). Not where a hide of the user's above it hides the node anyway
+ * (Show all on an ADF, then its jaw hidden): there a `show` would be a rule
+ * the reader draws the overlay by, which the sender did not, and the
+ * reader's default hide draws the same (review of #2604, round 4). As on
+ * main, the link then can't say the default went, only what is drawn.
  *
  * Old readers read these right too: their cascade (visibilityRefs.js) is
  * the nearest rule, so a rule set read as a hidden-set diff draws the same.
@@ -130,7 +136,7 @@ function ruleRefs(isolator) {
     }
   }
   for (const id of seeded) {
-    if (!rules.has(id)) {
+    if (!rules.has(id) && isolator.hasHideAbove?.(id) !== true) {
       show.push(id)
     }
   }
