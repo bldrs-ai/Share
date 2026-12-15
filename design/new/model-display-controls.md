@@ -557,7 +557,9 @@ Consequences, as built:
   (`Containers/selection.js`); a show on each part would be nearer than a
   hide made later on a container between them, which would then hide
   nothing (review of #2604). `isolatedIds` and the link's `iso=` keep the
-  whole list.
+  whole list. The refusal to isolate only hidden elements reads the same
+  top-most ids: H on that container then I names parts with no rule of their
+  own, under a container whose hide is nearer than the isolation's show.
 - **A whole STEP product outside an isolation** is not drawn because of the
   isolation's root, not a hide of its own, so H on it shows all of it, its
   child rows too, as its eye does (`unHideProduct`). Only a product hidden by

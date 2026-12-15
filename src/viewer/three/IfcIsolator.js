@@ -2831,8 +2831,16 @@ export default class IfcIsolator {
     // equal to `hiddenIds`, which misses both cases once anything else is
     // hidden, as ADF's overlays are from load.) An element hidden only by a
     // rule above it is drawn: its own `show` is nearer.
+    //
+    // The check reads the top-most of them, the ones the `show` rules go on
+    // (below). H on a container selected in the tree hides the container
+    // alone and keeps the selection, parts and all; I straight after names
+    // parts with no rule of their own, and a check over every id named
+    // would let it through to an isolation whose one `show` sits under the
+    // container's own hide, drawing nothing (review of #2604).
     const keys = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
-    if (!restoring && keys.every((id) => this._elementRules.rules.get(id) === HIDE)) {
+    const topMost = this._topMostIds(keys, this._elementParents())
+    if (!restoring && topMost.every((id) => this._elementRules.rules.get(id) === HIDE)) {
       return
     }
     // One isolation at a time: one by id ends one by occurrence.
@@ -2845,7 +2853,7 @@ export default class IfcIsolator {
     // part would be nearer than a hide made later on a container between
     // them, which would then hide nothing. `isolatedIds` below keeps the
     // whole list: the subset, the store and the tree's glasses read it.
-    this._elementRules = isolateRule(this._elementRules, this._topMostIds(keys, this._elementParents()))
+    this._elementRules = isolateRule(this._elementRules, topMost)
     this._refreshVisibility()
     this.tempIsolationModeOn = true
     this.statePort.set({isTempIsolationModeOn: true})

@@ -195,6 +195,29 @@ describe('viewer/three/IfcIsolator', () => {
       expect(iso.canBePickedInScene(11)).toBe(false)
       expect(iso.canBePickedInScene(12)).toBe(false)
     })
+
+    // The other side of the same reduction. H on that tree selection puts one
+    // hide on the container and keeps the selection; I straight after names
+    // the parts too, none of which has a rule of its own. Reduced to the
+    // container, whose own hide is nearer than the isolation's show, the
+    // isolation would draw nothing at all: it is refused, as isolating a
+    // hidden element always was (review of #2604).
+    it('refuses to isolate a hidden element named with its parts', () => {
+      const iso = makeIsolator()
+      iso.ifcModel = {}
+      iso.initTemporaryIsolationSubset = jest.fn()
+      iso.spatialStructure = {1: [10], 10: [11, 12]}
+      iso.visualElementsIds = [11, 12]
+
+      iso._addElementHideRules([10, 11, 12])
+      iso.isolateElementsById([10, 11, 12])
+      expect(iso.tempIsolationModeOn).toBe(false)
+      expect(iso.initTemporaryIsolationSubset).not.toHaveBeenCalled()
+
+      // A part with no hidden element above it in the list still isolates.
+      iso.isolateElementsById([10, 11, 12, 1])
+      expect(iso.tempIsolationModeOn).toBe(true)
+    })
   })
 
 
