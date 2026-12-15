@@ -28,7 +28,10 @@ import {
   hide as hideRule,
   isolate as isolateRule,
   nearestRule,
+  rootRule,
   show as showRule,
+  switchIsolation,
+  switchUserRules,
   undrawnInTree,
 } from '../../model/visibilityRules'
 import {ancestorFirst} from '../../model/visibilityRefs'
@@ -1022,11 +1025,33 @@ export default class IfcIsolator {
     // id, for everything that reads hidden ids (a copy of a reused
     // sub-assembly marks the id its copies share).
     const hiddenOccurrenceKeys = {}
-    for (const [key, {nodeId}] of this.hiddenOccurrencePaths) {
-      hiddenOccurrenceKeys[key] = true
-      hiddenElements[nodeId] = true
+    const hidesOff = this.areHidesOff()
+    if (!hidesOff) {
+      for (const [key, {nodeId}] of this.hiddenOccurrencePaths) {
+        hiddenOccurrenceKeys[key] = true
+        hiddenElements[nodeId] = true
+      }
     }
+    // With the user's rules off the store says what is drawn (nothing hidden
+    // by them), as the eyes do, and `isHidingOff` keeps the Hidden tool chip
+    // in the bar while there are hides to switch back on (#2609).
+    this._setHidingOffFlag(hidesOff && (this._elementRules.rules.size > 0 || this.hiddenOccurrences.size > 0))
     this.statePort.set({hiddenElements, hiddenOccurrenceKeys})
+  }
+
+
+  /**
+   * The store's `isHidingOff`, written only when it changes: every hide and
+   * show syncs the hidden set, and the flag is false for all of them but a
+   * switch off (#2609).
+   *
+   * @param {boolean} isHidingOff
+   * @private
+   */
+  _setHidingOffFlag(isHidingOff) {
+    if (isHidingOff !== (this.statePort.get().isHidingOff === true)) {
+      this.statePort.set({isHidingOff})
+    }
   }
 
 
@@ -1056,9 +1081,10 @@ export default class IfcIsolator {
     }
     const order = ancestorFirst(this.spatialStructure,
       [...this.visualElementsIds, ...rules.rules.keys(), ...(rules.isolation ?? [])])
-    const hidden = undrawnInTree({rules: rules.rules, isolation: null}, order)
+    // Spread, not a literal: the user's rules may be switched off (#2609).
+    const hidden = undrawnInTree({...rules, isolation: null}, order)
     this.hiddenIds = [...hidden]
-    this._undrawnIds = rules.isolation ? undrawnInTree(rules, order) : hidden
+    this._undrawnIds = rootRule(rules) ? undrawnInTree(rules, order) : hidden
   }
 
 
@@ -1071,7 +1097,7 @@ export default class IfcIsolator {
    * @private
    */
   _drawnIsolatedInstanceSet() {
-    if (this._isolatedOccurrenceInstances.size === 0) {
+    if (!this._isIsolatingByOccurrence()) {
       return null
     }
     const drawn = new Set()
@@ -1098,8 +1124,23 @@ export default class IfcIsolator {
     for (const key of this.shownOccurrences.keys()) {
       rules.set(key, SHOW)
     }
-    const isIsolating = withIsolation && this._isolatedOccurrenceInstances.size > 0
-    return {rules, isolation: isIsolating ? new Set(this._isolatedOccurrenceInstances.keys()) : null}
+    const isIsolating = withIsolation && this._isIsolatingByOccurrence()
+    return {
+      rules,
+      isolation: isIsolating ? new Set(this._isolatedOccurrenceInstances.keys()) : null,
+      // One switch for the user's rules, element and occurrence alike (#2609).
+      rulesOff: this.areHidesOff(),
+    }
+  }
+
+
+  /**
+   * @return {boolean} whether an isolation by STEP occurrence is drawn now:
+   *   held, and not switched off (#2609)
+   * @private
+   */
+  _isIsolatingByOccurrence() {
+    return this._isolatedOccurrenceInstances.size > 0 && !this._elementRules.isolationOff
   }
 
 
@@ -1197,11 +1238,11 @@ export default class IfcIsolator {
     if (!Number.isInteger(id)) {
       return this.statePort.get().hiddenElements?.[elementId] === true
     }
-    if (this._undrawnIds.has(id) || this.hiddenOccurrencePaths.get(occurrenceKey([], null, id))) {
+    if (this._undrawnIds.has(id) || (!this.areHidesOff() && this.hiddenOccurrencePaths.get(occurrenceKey([], null, id)))) {
       return true
     }
     // A top-level STEP product's own geometry, under an occurrence isolation.
-    if (this._isolatedOccurrenceInstances.size > 0) {
+    if (this._isIsolatingByOccurrence()) {
       const own = this.productRootLevelOccurrence(id, this.statePort.get().rootElement)
       if (own) {
         return !this._isOccurrenceDrawn(occurrenceKey([], null, id), own, own.instanceIds)
@@ -1304,8 +1345,15 @@ export default class IfcIsolator {
    *   solidExpressId, instanceIds, inexact?}`, as `hideOccurrences` takes
    * @param {Array<object>} [spec.shownOccurrences] the same, shown
    * @param {object|null} [spec.isolation] `{ids}` or `{occurrences}`
+   * @param {object|null} [spec.off] `{hides, isolation}`: the layers the user
+   *   switched off (#2609), put back off. Only a kept view state carries this
+   *   (visibilityState.js): a link carries only what is drawn
+   *   (visibilityHash.js#visibilityRefs), so its recipient sees what the
+   *   sender sees, with nothing to switch on. The one input in which a
+   *   return differs from a cold link (model-display-controls.md §6.5).
    */
-  applyVisibilityRules({hide = [], show = [], hiddenOccurrences = [], shownOccurrences = [], isolation = null}) {
+  applyVisibilityRules({hide = [], show = [], hiddenOccurrences = [], shownOccurrences = [], isolation = null,
+    off = null}) {
     this.unHideAllElements()
     const rules = hideRule(emptyRules(), hide.map(Number))
     show.forEach((id) => rules.rules.set(Number(id), SHOW))
@@ -1349,6 +1397,107 @@ export default class IfcIsolator {
     if (!this.tempIsolationModeOn) {
       this._applyRulesToScene()
     }
+    if (off?.hides === true) {
+      this.setHidesOn(false)
+    }
+    if (off?.isolation === true) {
+      this.setIsolationOn(false)
+    }
+  }
+
+
+  /**
+   * @return {boolean} whether the user's hides and shows are switched off
+   *   (#2609): kept, but nothing they hide is hidden
+   */
+  areHidesOff() {
+    return this._elementRules.rulesOff === true
+  }
+
+
+  /**
+   * @return {boolean} whether an isolation is held but switched off (#2609)
+   */
+  isIsolationOff() {
+    return this._elementRules.isolationOff === true
+  }
+
+
+  /**
+   * Switch the user's hides and shows off, keeping them, or back on as they
+   * were (the Hidden tool chip, #2609; visibilityRules.js#switchUserRules).
+   * Off only while something is hidden by them. Applied through the one
+   * refresh every rule change uses, so every backend follows.
+   *
+   * @param {boolean} on
+   */
+  setHidesOn(on) {
+    if (on !== this.areHidesOff()) {
+      return
+    }
+    if (!on && this.hiddenIds.length === 0 && this.hiddenOccurrencePaths.size === 0) {
+      return
+    }
+    this._elementRules = switchUserRules(this._elementRules, on)
+    this._refreshVisibility()
+    this._syncHiddenStore()
+    this._applyRulesToScene()
+    // As a hide and a show do: the selection's paint off what is hidden, and
+    // back once it is drawn again.
+    if (on) {
+      this._clearSelectionVisualOnly()
+    } else {
+      this._rebuildSelectionVisualFromStore()
+    }
+    this._resetRevealMode()
+  }
+
+
+  /**
+   * A new Hide or Show while the user's rules are off switches them on
+   * first, so it adds to the hides the user sees come back (#2609).
+   *
+   * @private
+   */
+  _hidesOnForAction() {
+    if (this.areHidesOff()) {
+      this.setHidesOn(true)
+    }
+  }
+
+
+  /**
+   * Switch the isolation off, keeping it, or back on as it was (the Isolate
+   * tool chip, #2609; visibilityRules.js#switchIsolation). The store's
+   * `isTempIsolationModeOn` says whether an isolation is drawn, so while it
+   * is off everything that reads it (the cut planes, the ViewCube, the link)
+   * acts as with none; `isIsolationOff` says one is kept.
+   *
+   * @param {boolean} on
+   */
+  setIsolationOn(on) {
+    if (on ? !this.isIsolationOff() : !this.tempIsolationModeOn) {
+      return
+    }
+    if (this.revealHiddenElementsMode) {
+      this.toggleRevealHiddenElements()
+    }
+    this._elementRules = switchIsolation(this._elementRules, on)
+    this.tempIsolationModeOn = on
+    this._refreshVisibility()
+    if (on) {
+      this.statePort.set({
+        isTempIsolationModeOn: true,
+        isIsolationOff: false,
+        isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true])),
+        isolatedOccurrenceKeys: Object.fromEntries([...this._isolatedOccurrenceInstances.keys()].map((key) => [key, true])),
+      })
+      this.initTemporaryIsolationSubset(this.isolatedInstanceIds ? null : this.isolatedIds, this.isolatedInstanceIds)
+      return
+    }
+    this._isolatedSelection = null
+    this.statePort.set({isTempIsolationModeOn: false, isIsolationOff: true, isolatedElements: {}, isolatedOccurrenceKeys: {}})
+    this._leaveIsolationScene()
   }
 
 
@@ -1415,6 +1564,7 @@ export default class IfcIsolator {
   hideOccurrences(occurrences) {
     // Inside an isolation too (#2546): each is a hide rule, which survives
     // the isolation's end.
+    this._hidesOnForAction()
     let changed = false
     const added = []
     for (const {nodeId, instanceIds, occurrencePath, solidExpressId, inexact} of occurrences) {
@@ -1541,6 +1691,7 @@ export default class IfcIsolator {
    * @param {Array<object>} occurrences `{nodeId, occurrencePath?, solidExpressId?, instanceIds?}`
    */
   unHideOccurrences(occurrences) {
+    this._hidesOnForAction()
     const targets = new Map()
     for (const occurrence of occurrences) {
       const {nodeId, occurrencePath, solidExpressId, instanceIds} = occurrence
@@ -2224,13 +2375,17 @@ export default class IfcIsolator {
     const occurrences = this.splitProductOccurrences(this._selectionOccurrences())
     if (occurrences.length > 0) {
       // Hidden by its own rule, or not drawn at all (outside an isolation):
-      // then H shows it, as its eye would.
+      // then H shows it, as its eye would. Asked of what is drawn now, so
+      // with the hides switched off H hides what the user sees, once they
+      // are back on (#2609).
       const isHidden = (occurrence) => {
         const key = occurrenceKey(occurrence.occurrencePath, occurrence.solidExpressId, occurrence.nodeId)
-        return this.hiddenOccurrences.has(key) ||
+        return (!this.areHidesOff() && this.hiddenOccurrences.has(key)) ||
           !this._isOccurrenceDrawn(key, occurrence, this._occurrenceInstanceIds(occurrence))
       }
-      if (occurrences.every(isHidden)) {
+      const allHidden = occurrences.every(isHidden)
+      this._hidesOnForAction()
+      if (allHidden) {
         // A row split off a product is shown with it only if it was hidden
         // with it (`_withProductParts`); one the user hid first stays hidden.
         this.unHideOccurrences(this._withProductParts(
@@ -2257,8 +2412,10 @@ export default class IfcIsolator {
     // below) so the hide reads cleanly; the unhide branch
     // (`unHideElementsById` / `unHideAllElements`) rebuilds it from
     // the preserved store state via `_rebuildSelectionVisualFromStore`.
-    // Not drawn, by a hide or by the isolation: H shows them.
+    // Not drawn, by a hide or by the isolation: H shows them. Asked before
+    // the hides are switched back on (#2609), as for occurrences above.
     const allSelectedHidden = selection.every((id) => this._undrawnIds.has(Number(id)))
+    this._hidesOnForAction()
     if (allSelectedHidden) {
       this.unHideElementsById([...selection])
       return
@@ -2376,7 +2533,11 @@ export default class IfcIsolator {
     } else if (Number.isFinite(toBeHiddenElementIds)) {
       ids = [toBeHiddenElementIds]
     }
-    if (!ids || !this._addElementHideRules(ids)) {
+    if (!ids) {
+      return
+    }
+    this._hidesOnForAction()
+    if (!this._addElementHideRules(ids)) {
       return
     }
     this._applyRulesToScene()
@@ -2429,6 +2590,7 @@ export default class IfcIsolator {
     if (!ids) {
       return
     }
+    this._hidesOnForAction()
     const parentOf = this._elementParents()
     const numeric = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
     // Only what is hidden now, by a rule of its own or above it.
@@ -2476,7 +2638,7 @@ export default class IfcIsolator {
    *
    */
   unHideAllElements() {
-    if (this.tempIsolationModeOn) {
+    if (this.tempIsolationModeOn || this.isIsolationOff()) {
       this.resetTempIsolation()
     }
     this._removeSubsetFromScene(this.unhiddenSubset)
@@ -2492,6 +2654,7 @@ export default class IfcIsolator {
     this._productParts.clear()
     this._refreshVisibility()
     this._restoreModelToScene()
+    this._setHidingOffFlag(false)
     this.statePort.set({hiddenElements: {}, hiddenOccurrenceKeys: {}})
     // Rebuild the cyan selection visual from the preserved store
     // state. `hideSelectedElements` cleared the visual but kept the
@@ -2725,6 +2888,9 @@ export default class IfcIsolator {
     // when that would draw nothing at all (every one hidden by a rule of its
     // own, or nothing to isolate).
     const previous = this._isolatedOccurrenceInstances
+    const previousRules = this._elementRules
+    // The new isolation is on, replacing one held off (#2609): asked as drawn.
+    this._elementRules = switchIsolation(this._elementRules, true)
     this._isolatedOccurrenceInstances = new Map()
     for (const occurrence of occurrences) {
       const key = occurrenceKey(occurrence.occurrencePath, occurrence.solidExpressId, occurrence.nodeId)
@@ -2737,13 +2903,14 @@ export default class IfcIsolator {
     }
     if (instanceIds.size === 0 || (!restoring && this._drawnIsolatedInstanceSet().size === 0)) {
       this._isolatedOccurrenceInstances = previous
+      this._elementRules = previousRules
       return
     }
     // One isolation at a time: one by occurrence ends one by id.
     this._elementRules = endIsolation(this._elementRules)
     this._refreshVisibility()
     this.tempIsolationModeOn = true
-    this.statePort.set({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true, isIsolationOff: false})
     this.isolatedIds = occurrences.map(({nodeId}) => nodeId)
     this.isolatedInstanceIds = instanceIds
     // What the link is built from. An empty path is a top-level product's own
@@ -2799,7 +2966,10 @@ export default class IfcIsolator {
     // hidden, as ADF's overlays are from load.) An element hidden only by a
     // rule above it is drawn: its own `show` is nearer.
     const keys = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
-    if (!restoring && keys.every((id) => this._elementRules.rules.get(id) === HIDE)) {
+    // With the hides switched off (#2609) what they hide is drawn, so there
+    // is something new to show.
+    if (!restoring && (keys.length === 0 ||
+        (!this.areHidesOff() && keys.every((id) => this._elementRules.rules.get(id) === HIDE)))) {
       return
     }
     // One isolation at a time: one by id ends one by occurrence.
@@ -2815,7 +2985,7 @@ export default class IfcIsolator {
     this._elementRules = isolateRule(this._elementRules, this._topMostIds(keys, this._elementParents()))
     this._refreshVisibility()
     this.tempIsolationModeOn = true
-    this.statePort.set({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true, isIsolationOff: false})
     this.isolatedIds = [...ids]
     const isolatedIdsObject = Object.fromEntries(
       this.isolatedIds.map((id) => [id, true]))
@@ -2828,11 +2998,14 @@ export default class IfcIsolator {
    *
    */
   resetTempIsolation() {
-    if (!this.tempIsolationModeOn) {
+    // An isolation switched off (#2609) ends too, with nothing on screen to
+    // change: it is not drawn.
+    const wasDrawn = this.tempIsolationModeOn
+    if (!wasDrawn && !this.isIsolationOff()) {
       return
     }
     this.tempIsolationModeOn = false
-    this.statePort.set({isTempIsolationModeOn: false})
+    this.statePort.set({isTempIsolationModeOn: false, isIsolationOff: false})
     this.isolatedIds = []
     this._isolatedSelection = null
     this.isolatedInstanceIds = null
@@ -2843,6 +3016,19 @@ export default class IfcIsolator {
     this._elementRules = endIsolation(this._elementRules)
     this._refreshVisibility()
     this.statePort.set({isolatedElements: {}, isolatedOccurrenceKeys: {}})
+    if (wasDrawn) {
+      this._leaveIsolationScene()
+    }
+  }
+
+
+  /**
+   * Take the isolation's drawing off the scene and put back what the rules
+   * draw without it: its end, or its switch off (#2609).
+   *
+   * @private
+   */
+  _leaveIsolationScene() {
     this._removeSubsetFromScene(this.isolationSubset)
     this.isolationSubset = null
     // Rebuild the hide reveal (which subtracts occurrence-hidden instances) when

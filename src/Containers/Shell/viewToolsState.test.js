@@ -1,5 +1,15 @@
 import useStore from '../../store/useStore'
-import {TOOL_CUT, TOOL_HIDE, TOOL_ISOLATE, TOOL_WALK, onTools, turnToolOff} from './viewToolsState'
+import {
+  TOOL_CUT,
+  TOOL_HIDE,
+  TOOL_ISOLATE,
+  TOOL_WALK,
+  isSwitchable,
+  offTools,
+  onTools,
+  toggleTool,
+  turnToolOff,
+} from './viewToolsState'
 
 
 const mockNoteUserDisplayChange = jest.fn()
@@ -15,7 +25,9 @@ jest.mock('../../Components/CutPlane/CutPlaneMenu', () => ({
 }))
 
 
-const IDLE = {isTempIsolationModeOn: false, hiddenElements: {}, cutPlanes: [], walkMode: 'off'}
+const IDLE = {
+  isTempIsolationModeOn: false, isIsolationOff: false, hiddenElements: {}, isHidingOff: false, cutPlanes: [], walkMode: 'off',
+}
 
 
 describe('viewToolsState', () => {
@@ -51,6 +63,24 @@ describe('viewToolsState', () => {
         walkMode: 'walking',
       })).toEqual([TOOL_ISOLATE, TOOL_HIDE, TOOL_WALK])
     })
+
+    // #2609. Break-it: list the isolation only while it is drawn, and the
+    // chip of an isolation switched off leaves the bar.
+    it('keeps an isolation and hides switched off, as off, and offers cut planes again', () => {
+      const state = {
+        ...IDLE,
+        isIsolationOff: true,
+        isHidingOff: true,
+        cutPlanes: [{direction: 'x', offset: 0}],
+      }
+      expect(onTools(state)).toEqual([TOOL_ISOLATE, TOOL_HIDE, TOOL_CUT])
+      expect([...offTools(state)]).toEqual([TOOL_ISOLATE, TOOL_HIDE])
+      expect(offTools({...IDLE, isTempIsolationModeOn: true, hiddenElements: {12: true}}).size).toBe(0)
+    })
+
+    it('switches only the isolation and the hides; Cut and Walk only stop', () => {
+      expect([TOOL_ISOLATE, TOOL_HIDE, TOOL_CUT, TOOL_WALK].map(isSwitchable)).toEqual([true, true, false, false])
+    })
   })
 
 
@@ -66,7 +96,10 @@ describe('viewToolsState', () => {
     beforeEach(() => {
       jest.clearAllMocks()
       viewer = {
-        isolator: {toggleIsolationMode: jest.fn(), unHideAllElements: jest.fn(), hideSelectedElements: jest.fn()},
+        isolator: {
+          toggleIsolationMode: jest.fn(), resetTempIsolation: jest.fn(), unHideAllElements: jest.fn(),
+          hideSelectedElements: jest.fn(), setIsolationOn: jest.fn(), setHidesOn: jest.fn(),
+        },
       }
       walkController = {mode: 'walking', exit: jest.fn(), startPlacing: jest.fn()}
       useStore.setState({viewer, walkController})
@@ -76,9 +109,12 @@ describe('viewToolsState', () => {
       useStore.setState(initial, true)
     })
 
-    it('leaves isolation and notes the user\'s display change, as ElementsControl\'s Isolate', () => {
+    // Ends it, drawn or switched off (#2609): never the toggle, which would
+    // isolate the selection while the isolation is off.
+    it('ends the isolation and notes the user\'s display change', () => {
       turnToolOff(TOOL_ISOLATE)
-      expect(viewer.isolator.toggleIsolationMode).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.resetTempIsolation).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.toggleIsolationMode).not.toHaveBeenCalled()
       expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
     })
 
@@ -99,6 +135,53 @@ describe('viewToolsState', () => {
       turnToolOff(TOOL_WALK)
       expect(walkController.exit).toHaveBeenCalledTimes(1)
       expect(walkController.startPlacing).not.toHaveBeenCalled()
+    })
+  })
+
+
+  // #2609: a press on the chip's body.
+  describe('toggleTool', () => {
+    let initial
+    let viewer
+
+    beforeAll(() => {
+      initial = useStore.getState()
+    })
+
+    beforeEach(() => {
+      jest.clearAllMocks()
+      viewer = {isolator: {setIsolationOn: jest.fn(), setHidesOn: jest.fn(), resetTempIsolation: jest.fn()}}
+      useStore.setState({viewer, walkController: {mode: 'walking', exit: jest.fn(), startPlacing: jest.fn()}})
+    })
+
+    afterAll(() => {
+      useStore.setState(initial, true)
+    })
+
+    it('switches a drawn isolation off and one that is off back on, noting each change', () => {
+      useStore.setState({isIsolationOff: false})
+      toggleTool(TOOL_ISOLATE)
+      expect(viewer.isolator.setIsolationOn).toHaveBeenLastCalledWith(false)
+      useStore.setState({isIsolationOff: true})
+      toggleTool(TOOL_ISOLATE)
+      expect(viewer.isolator.setIsolationOn).toHaveBeenLastCalledWith(true)
+      expect(viewer.isolator.resetTempIsolation).not.toHaveBeenCalled()
+      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('switches the hides off and back on', () => {
+      useStore.setState({isHidingOff: false})
+      toggleTool(TOOL_HIDE)
+      expect(viewer.isolator.setHidesOn).toHaveBeenLastCalledWith(false)
+      useStore.setState({isHidingOff: true})
+      toggleTool(TOOL_HIDE)
+      expect(viewer.isolator.setHidesOn).toHaveBeenLastCalledWith(true)
+    })
+
+    it('stops walking, as its remove does', () => {
+      const {walkController} = useStore.getState()
+      toggleTool(TOOL_WALK)
+      expect(walkController.exit).toHaveBeenCalledTimes(1)
     })
   })
 })

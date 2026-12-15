@@ -54,7 +54,7 @@ export default function createIsolatorSlice(set, get) {
      */
     claimHiddenElementsForModel: (modelPath) => set((state) => (
       state.hiddenElementsModelPath === modelPath ? {} :
-        {hiddenElements: {}, hiddenOccurrenceKeys: {}, hiddenElementsModelPath: modelPath,
+        {hiddenElements: {}, hiddenOccurrenceKeys: {}, isHidingOff: false, hiddenElementsModelPath: modelPath,
           sceneGraphDefaultsSeeded: false})),
     setIsolatedElements: (elements) => set(() => ({isolatedElements: elements})),
     setIsTempIsolationModeOn: (isOn) => set(() => ({isTempIsolationModeOn: isOn})),

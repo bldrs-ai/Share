@@ -14,6 +14,15 @@
  *
  * The user's rules and the isolation's are kept apart, so ending the
  * isolation removes exactly its own two and nothing the user set inside it.
+ *
+ * Each of those two layers can be switched off without being forgotten
+ * (#2609, the new shell's tool chips): a layer that is off is left out when
+ * the model answers what is drawn, and is there to switch back on as it was.
+ * They compose: with the isolation off, a hide made inside it still hides;
+ * with the user's rules off, the isolation still isolates. A new action on
+ * a layer switches it on first (Hide or Show on the user's rules, Isolate on
+ * the isolation); ending the isolation and Show all remove a layer whether
+ * it is on or off.
  * On one node holding both, the user's rule wins: hiding the isolated
  * element itself hides it, and an element hidden before it was isolated
  * stays hidden (the isolator then refuses the isolation, which would show
@@ -37,12 +46,40 @@ export const SHOW = 'show'
 
 
 /**
- * @return {object} `{rules, isolation}`: a Map of node key → `hide` / `show`,
- *   and the isolated keys (a Set) or null. No rules, no isolation:
- *   everything drawn
+ * @return {object} `{rules, isolation, rulesOff, isolationOff}`: a Map of
+ *   node key → `hide` / `show`, the isolated keys (a Set) or null, and
+ *   whether each layer is switched off. No rules, no isolation: everything
+ *   drawn. A state without the two flags (a caller's own literal) has both
+ *   layers on.
  */
 export function emptyRules() {
-  return {rules: new Map(), isolation: null}
+  return {rules: new Map(), isolation: null, rulesOff: false, isolationOff: false}
+}
+
+
+/**
+ * Switch the user's rules (every hide and show) off or on, keeping them.
+ *
+ * @param {object} state
+ * @param {boolean} on
+ * @return {object}
+ */
+export function switchUserRules(state, on) {
+  return {...state, rulesOff: !on}
+}
+
+
+/**
+ * Switch the isolation off or on, keeping it. The flag is kept even with no
+ * isolation by key here: IfcIsolator holds a STEP isolation by occurrence
+ * outside this state, and reads this one flag for both.
+ *
+ * @param {object} state
+ * @param {boolean} on
+ * @return {object}
+ */
+export function switchIsolation(state, on) {
+  return {...state, isolationOff: !on}
 }
 
 
@@ -53,20 +90,21 @@ export function emptyRules() {
  *   isolation's `show` on an isolated node, else none
  */
 export function ruleAt(state, key) {
-  const own = state.rules.get(key)
+  const own = state.rulesOff ? undefined : state.rules.get(key)
   if (own) {
     return own
   }
-  return state.isolation?.has(key) ? SHOW : null
+  return (!state.isolationOff && state.isolation?.has(key)) ? SHOW : null
 }
 
 
 /**
  * @param {object} state
- * @return {string|null} the rule above every node: `hide` while isolating
+ * @return {string|null} the rule above every node: `hide` while isolating,
+ *   the isolation switched on
  */
 export function rootRule(state) {
-  return state.isolation ? HIDE : null
+  return (state.isolation && !state.isolationOff) ? HIDE : null
 }
 
 
@@ -99,16 +137,17 @@ export function isDrawn(state, chain) {
 
 /**
  * @param {object} state
- * @return {boolean} whether there is any rule at all (nothing hidden
- *   otherwise)
+ * @return {boolean} whether any rule is in force, a layer that is off left
+ *   out (nothing hidden otherwise)
  */
 export function hasRules(state) {
-  return state.rules.size > 0 || state.isolation !== null
+  return (!state.rulesOff && state.rules.size > 0) || rootRule(state) !== null
 }
 
 
 /**
- * Hide Y: `Y: hide`, in place of any `show` Y had.
+ * Hide Y: `Y: hide`, in place of any `show` Y had. Switches the user's
+ * rules on first.
  *
  * @param {object} state
  * @param {Array<*>} keys
@@ -117,13 +156,15 @@ export function hasRules(state) {
 export function hide(state, keys) {
   const rules = new Map(state.rules)
   keys.forEach((key) => rules.set(key, HIDE))
-  return {...state, rules}
+  return {...state, rules, rulesOff: false}
 }
 
 
 /**
  * Show Y: drop `Y: hide`; then, if an ancestor's rule still hides Y, add
  * `Y: show`. Each key in turn, so a key shown first counts for one below it.
+ * Switches the user's rules on first, so whether Y is still hidden is asked
+ * of the rules that will be drawn.
  *
  * @param {object} state
  * @param {Array<*>} keys
@@ -132,7 +173,7 @@ export function hide(state, keys) {
  * @return {object} the new state
  */
 export function show(state, keys, ancestorsOf) {
-  const next = {...state, rules: new Map(state.rules)}
+  const next = {...state, rules: new Map(state.rules), rulesOff: false}
   for (const key of keys) {
     if (next.rules.get(key) === HIDE) {
       next.rules.delete(key)
@@ -146,30 +187,31 @@ export function show(state, keys, ancestorsOf) {
 
 
 /**
- * Isolate X: `root: hide` and `X: show`, replacing an isolation already on.
+ * Isolate X: `root: hide` and `X: show`, replacing an isolation already
+ * there, on or off. The new one is on.
  *
  * @param {object} state
  * @param {Array<*>} keys
  * @return {object}
  */
 export function isolate(state, keys) {
-  return {...state, isolation: new Set(keys)}
+  return {...state, isolation: new Set(keys), isolationOff: false}
 }
 
 
 /**
- * End the isolation: its two rules go, the user's stay.
+ * End the isolation, on or off: its two rules go, the user's stay.
  *
  * @param {object} state
  * @return {object}
  */
 export function endIsolation(state) {
-  return {...state, isolation: null}
+  return {...state, isolation: null, isolationOff: false}
 }
 
 
 /**
- * Show all: every rule goes, the isolation's too.
+ * Show all: every rule goes, the isolation's too, each layer on or off.
  *
  * @return {object}
  */

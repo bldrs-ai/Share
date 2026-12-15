@@ -527,8 +527,10 @@ backend (batched mask, subsets, scene graph, STEP occurrences).
 | Hide Y (eye, H, the Hide button, the selection chip) | adds `Y: hide` (replacing a `Y: show`) |
 | Show Y (eye, H on a hidden selection) | removes `Y: hide`; adds `Y: show` if Y is still hidden by a rule above it (a hidden ancestor, or the isolation's root) |
 | Isolate X | adds `root: hide` and `X: show` |
-| End isolation | removes only those two |
-| Show all | removes every rule, the isolation's with them |
+| End isolation | removes only those two, whether they are on or off |
+| Show all | removes every rule, the isolation's with them, on or off |
+| Switch the isolation off (#2609) | keeps its two rules; they are left out of what is drawn until it is switched on |
+| Switch the hides off (#2609) | keeps every user rule; they are left out of what is drawn until switched on |
 
 On one node the user's own rule beats the isolation's, so hiding the isolated
 element itself hides it.
@@ -572,6 +574,37 @@ Consequences, as built:
 - **A walk's door** (street-view-walk.md) opened before an isolation and
   closed during it loses only the walk's own hide (`removeHideRules`), never
   gains a show rule.
+
+**A layer switched off (#2609, `shell2`'s tool chips, interface-shell.md
+Follow-up AM).** The isolation and the user's rules are each a layer that
+can be switched off without being forgotten (`switchIsolation`,
+`switchUserRules`; the `isolationOff` and `rulesOff` flags of the rule
+state). A layer that is off is left out when the model answers what is
+drawn (`ruleAt`, `rootRule`, `hasRules`) and is there to switch back on.
+
+- **They compose.** With the isolation off a hide made inside it still
+  hides; with the hides off the isolation still isolates; both off, all is
+  drawn.
+- **A new action on a layer switches it on first.** Hide, Show, H, an eye:
+  the hides come back on, then the change applies; H decides hide or show
+  from what is drawn when it is pressed. Isolate while an isolation is off
+  replaces it, on. Ending the isolation and Show all remove a layer on or
+  off.
+- **One refresh.** `IfcIsolator#setIsolationOn` / `#setHidesOn` go through
+  the refresh and scene seams every rule change uses (`_refreshVisibility`,
+  `_applyRulesToScene`, the isolation subset and its leaving), so the
+  batched mask, the subsets, the scene graph and STEP occurrences follow
+  with no per-format branch.
+- **The store keeps its meaning.** `isTempIsolationModeOn` is an isolation
+  drawn, `hiddenElements` what is drawn hidden; `isIsolationOff` and
+  `isHidingOff` say a layer is held off. The eyes, the selection chip and
+  the Vision menu answer from what is drawn now.
+- **The link carries what is drawn** (`visibilityRefs`): a layer that is
+  off is left out, so a recipient sees the sender's view. A kept view state
+  keeps it off (`visibilityState.js`'s `off`, the `off` parameter of
+  `applyVisibilityRules`): the one input in which a return differs from a
+  link (§6.5). Seam test: `visibilityState.test.js` ("a layer switched off,
+  by link and by return").
 
 Not changed: the assistant's `view.hide` tool still refuses during an
 isolation (`tools/viewTools.js`), and a re-init of the model

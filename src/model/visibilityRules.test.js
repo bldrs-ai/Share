@@ -4,12 +4,15 @@ import {
   coveredMembers,
   emptyRules,
   endIsolation,
+  hasRules,
   hide,
   isDrawn,
   isolate,
   nearestRule,
   show,
   showAll,
+  switchIsolation,
+  switchUserRules,
   undrawnInTree,
 } from './visibilityRules'
 
@@ -163,5 +166,83 @@ describe('model/visibilityRules: the nearest rule wins', () => {
       expect(covered.has(1)).toBe(false)
       expect(nearestRule(state, [])).toBe(HIDE)
     })
+  })
+})
+
+
+/**
+ * #2609: each layer, the isolation and the user's rules, can be switched off
+ * without being forgotten (model-display-controls.md §6.3d).
+ */
+describe('model/visibilityRules: a layer switched off', () => {
+  // Isolate storey 2, then hide wall 3 inside it.
+  const both = () => hide(isolate(emptyRules(), [2]), [3])
+
+  // Break-it: let ruleAt or rootRule ignore `isolationOff`, and the off
+  // isolation still hides storey 6.
+  it('with the isolation off, a hide made inside it still hides, and the rest is drawn', () => {
+    const state = switchIsolation(both(), false)
+    expect(drawn(state)).toEqual([1, 2, 5, 6, 7])
+    expect(state.isolation).toEqual(new Set([2]))
+  })
+
+  // Break-it: let ruleAt ignore `rulesOff`, and the wall stays hidden.
+  it('with the user\'s rules off, the isolation still isolates', () => {
+    const state = switchUserRules(both(), false)
+    expect(drawn(state)).toEqual([2, 3, 4, 5])
+    expect(state.rules.get(3)).toBe(HIDE)
+  })
+
+  it('with both off everything is drawn, and nothing is in force', () => {
+    const state = switchUserRules(switchIsolation(both(), false), false)
+    expect(drawn(state)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(hasRules(state)).toBe(false)
+    expect(hasRules(both())).toBe(true)
+  })
+
+  it('switched back on, each layer is as it was', () => {
+    const off = switchUserRules(switchIsolation(both(), false), false)
+    expect(drawn(switchIsolation(switchUserRules(off, true), true))).toEqual(drawn(both()))
+    expect(drawn(switchUserRules(off, true))).toEqual(drawn(switchIsolation(both(), false)))
+  })
+
+  // Break-it: drop `rulesOff: false` from hide (or show), and the new hide
+  // is held but not drawn.
+  it('a Hide or a Show on the user\'s rules switches them on first', () => {
+    const off = switchUserRules(both(), false)
+    const hidden = hide(off, [5])
+    expect(hidden.rulesOff).toBe(false)
+    expect(drawn(hidden)).toEqual([2])
+    const shown = show(off, [3], ancestorsOf)
+    expect(shown.rulesOff).toBe(false)
+    expect(drawn(shown)).toEqual([2, 3, 4, 5])
+  })
+
+  it('Isolate replaces an isolation that is off, on', () => {
+    const state = isolate(switchIsolation(both(), false), [6])
+    expect(state.isolationOff).toBe(false)
+    expect(drawn(state)).toEqual([6, 7])
+  })
+
+  it('ending an isolation that is off removes it and leaves the user\'s rules', () => {
+    const state = endIsolation(switchIsolation(both(), false))
+    expect(state.isolation).toBeNull()
+    expect(state.isolationOff).toBe(false)
+    expect(drawn(state)).toEqual([1, 2, 5, 6, 7])
+  })
+
+  it('Show all removes both layers, on or off', () => {
+    expect(showAll()).toEqual(emptyRules())
+    expect(drawn(showAll())).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('nodes by the members they cover follow the same switches (STEP occurrences)', () => {
+    const assembly = {key: 'a', depth: 2, members: [1, 2, 3]}
+    const part = {key: 'a/p', depth: 4, members: [2, 3]}
+    const state = hide(isolate(emptyRules(), ['a']), ['a/p'])
+    expect(coveredMembers(switchUserRules(state, false), [assembly, part])).toEqual(new Map([[1, SHOW], [2, SHOW], [3, SHOW]]))
+    const isolationOff = switchIsolation(state, false)
+    expect(coveredMembers(isolationOff, [assembly, part])).toEqual(new Map([[2, HIDE], [3, HIDE]]))
+    expect(nearestRule(isolationOff, [])).toBeNull()
   })
 })

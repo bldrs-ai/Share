@@ -226,3 +226,106 @@ describe('viewer/three/visibilityState: a hide inside an isolation, by link and 
     }
   })
 })
+
+
+/**
+ * A layer switched off (#2609, model-display-controls.md §6.3d): the link
+ * carries what is drawn, so a recipient sees the sender's view with nothing
+ * held off; a return puts the view back as it was left, the layer held and
+ * off, so switching it on shows what the sender had on. The one input in
+ * which the two paths differ (`IfcIsolator#applyVisibilityRules`'s `off`).
+ */
+describe('viewer/three/visibilityState: a layer switched off, by link and by return', () => {
+  /**
+   * @param {object} sender fixture with its state built
+   * @param {Function} build the fixture builder
+   * @param {Function} shown what a fixture draws
+   * @return {Promise<object>} `{linked, returned, location}`
+   */
+  async function bothWays(sender, build, shown) {
+    const location = {hash: '', pathname: '/', search: ''}
+    writeVisibilityHash(location, sender.viewer)
+    const linked = await load(build)
+    expect(applyVisibilityHash(location, linked.viewer, linked.tree)).toEqual([])
+    const returned = await load(build)
+    restoreVisibility(returned.viewer.isolator, captureVisibility(sender.viewer.isolator))
+    expect(shown(linked)).toEqual(shown(sender))
+    expect(shown(returned)).toEqual(shown(sender))
+    return {linked, returned, location}
+  }
+
+
+  // Break-it: write `iso=` while the isolation is off (visibilityRefs), and
+  // the recipient sees an isolation the sender doesn't.
+  it('IFC: the isolation off, a hide made inside it on', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([10])
+    isolator.hideElementsById([100])
+    isolator.setIsolationOn(false)
+    expect(visibleProducts(sender.batch)).toEqual([101, 102, 103, 200, 201, 202])
+    const {linked, returned, location} = await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+    expect(location.hash).toBe('#d:hide=e100')
+    expect(linked.viewer.isolator.isIsolationOff()).toBe(false)
+    // Break-it: drop `off` from restoreVisibility, and the return comes back
+    // isolated (the visible-set check above goes red first).
+    expect(returned.viewer.isolator.isIsolationOff()).toBe(true)
+    returned.viewer.isolator.setIsolationOn(true)
+    sender.viewer.isolator.setIsolationOn(true)
+    expect(visibleProducts(returned.batch)).toEqual([101, 102, 103])
+    expect(visibleProducts(sender.batch)).toEqual([101, 102, 103])
+  })
+
+
+  it('IFC: the hides off, the isolation on', async () => {
+    const sender = await load(() => makeModel())
+    const {isolator} = sender.viewer
+    isolator.isolateElementsById([10])
+    isolator.hideElementsById([100])
+    isolator.setHidesOn(false)
+    expect(visibleProducts(sender.batch)).toEqual([100, 101, 102, 103])
+    const {linked, returned, location} = await bothWays(sender, () => makeModel(), (f) => visibleProducts(f.batch))
+    expect(location.hash).toBe('#d:iso=e10')
+    expect(linked.viewer.isolator.areHidesOff()).toBe(false)
+    expect(returned.viewer.isolator.areHidesOff()).toBe(true)
+    returned.viewer.isolator.setHidesOn(true)
+    expect(visibleProducts(returned.batch)).toEqual([101, 102, 103])
+  })
+
+
+  // Break-it: write the occurrence hides while they are off
+  // (visibilityRefs), and the recipient sees a bolt hidden the sender sees.
+  it('STEP: a bolt hidden, the hides off', async () => {
+    const sender = await load(() => makeStepModel())
+    const {isolator} = sender.viewer
+    isolator.hideOccurrences([{nodeId: 11, occurrencePath: [10, 11], solidExpressId: null,
+      instanceIds: sender.viewer.getInstanceIdsForOccurrencePath(0, [10, 11])}])
+    const all = ['100@10/11', '100@10/12', '200@20', '500@']
+    expect(drawn(sender)).toEqual(['100@10/12', '200@20', '500@'])
+    isolator.setHidesOn(false)
+    expect(drawn(sender)).toEqual(all)
+    const {linked, returned, location} = await bothWays(sender, () => makeStepModel({order: [3, 2, 1, 0]}), drawn)
+    expect(location.hash).toBe('')
+    expect(linked.viewer.isolator.areHidesOff()).toBe(false)
+    expect(returned.viewer.isolator.areHidesOff()).toBe(true)
+    returned.viewer.isolator.setHidesOn(true)
+    expect(drawn(returned)).toEqual(['100@10/12', '200@20', '500@'])
+  })
+
+  it('STEP: an occurrence isolation off, a bolt hidden inside it on; then on again', async () => {
+    const sender = await load(() => makeStepModel())
+    const {isolator} = sender.viewer
+    isolator.isolateOccurrences([{nodeId: 10, occurrencePath: [10], solidExpressId: null}])
+    isolator.hideOccurrences([{nodeId: 11, occurrencePath: [10, 11], solidExpressId: null,
+      instanceIds: sender.viewer.getInstanceIdsForOccurrencePath(0, [10, 11])}])
+    isolator.setIsolationOn(false)
+    expect(drawn(sender)).toEqual(['100@10/12', '200@20', '500@'])
+    const {returned, location} = await bothWays(sender, () => makeStepModel({order: [3, 2, 1, 0]}), drawn)
+    expect(location.hash).toBe('#d:hide=o10.11')
+    returned.viewer.isolator.setIsolationOn(true)
+    expect(drawn(returned)).toEqual(['100@10/12'])
+    // And the hides off under the isolation: both bolts.
+    returned.viewer.isolator.setHidesOn(false)
+    expect(drawn(returned)).toEqual(['100@10/11', '100@10/12'])
+  })
+})

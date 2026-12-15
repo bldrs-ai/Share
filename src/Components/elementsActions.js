@@ -27,6 +27,45 @@ export function toggleIsolation(viewer) {
 
 
 /**
+ * End the isolation, whether it is drawn or switched off (#2609): the
+ * Isolate tool chip's remove. Unlike {@link toggleIsolation} it never
+ * isolates.
+ *
+ * @param {object} viewer
+ */
+export function endIsolation(viewer) {
+  viewer.isolator.resetTempIsolation()
+  noteUserDisplayChange()
+}
+
+
+/**
+ * Switch the isolation off, keeping it, or back on as it was (#2609,
+ * model-display-controls.md §6.3d): the Isolate tool chip's press.
+ *
+ * @param {object} viewer
+ * @param {boolean} on
+ */
+export function setIsolationOn(viewer, on) {
+  viewer.isolator.setIsolationOn(on)
+  noteUserDisplayChange()
+}
+
+
+/**
+ * Switch the user's hides off, keeping them, or back on as they were
+ * (#2609): the Hidden tool chip's press.
+ *
+ * @param {object} viewer
+ * @param {boolean} on
+ */
+export function setHidesOn(viewer, on) {
+  viewer.isolator.setHidesOn(on)
+  noteUserDisplayChange()
+}
+
+
+/**
  * Hide the selection, inside an isolation as outside it (#2546).
  *
  * @param {object} viewer

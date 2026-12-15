@@ -1,14 +1,20 @@
 import {resetState as clearCutPlanes} from '../../Components/CutPlane/CutPlaneMenu'
-import {hasHiddenElements, toggleIsolation, unhideAll} from '../../Components/elementsActions'
+import {endIsolation, hasHiddenElements, setHidesOn, setIsolationOn, unhideAll} from '../../Components/elementsActions'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
 import useStore from '../../store/useStore'
 
 
-/** Isolation is on (the store's `isTempIsolationModeOn`). */
+/**
+ * Isolation is held: drawn (the store's `isTempIsolationModeOn`) or switched
+ * off (`isIsolationOff`, #2609).
+ */
 export const TOOL_ISOLATE = 'isolate'
 
 
-/** Some elements are hidden (the store's `hiddenElements`). */
+/**
+ * The user's hides are held: some elements hidden (the store's
+ * `hiddenElements`), or the hides switched off (`isHidingOff`, #2609).
+ */
 export const TOOL_HIDE = 'hide'
 
 
@@ -32,15 +38,20 @@ export const TOOL_WALK = 'walk'
  * isolation are allowed, and Show all clears them and the isolation
  * (#2546).
  *
+ * A tool switched off but kept (#2609: the isolation, the user's hides) is
+ * still listed, so its chip stays in the bar and reads as off
+ * ({@link offTools}). An isolation switched off is not drawn, so the cut
+ * planes are offered again.
+ *
  * @param {object} state The store's state
- * @return {Array<string>} the TOOL_* that are on
+ * @return {Array<string>} the TOOL_* that are on, or kept off
  */
-export function onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkMode}) {
+export function onTools({isTempIsolationModeOn, isIsolationOff, hiddenElements, isHidingOff, cutPlanes, walkMode}) {
   const tools = []
-  if (isTempIsolationModeOn) {
+  if (isTempIsolationModeOn || isIsolationOff) {
     tools.push(TOOL_ISOLATE)
   }
-  if (hasHiddenElements(hiddenElements)) {
+  if (hasHiddenElements(hiddenElements) || isHidingOff) {
     tools.push(TOOL_HIDE)
   }
   if (!isTempIsolationModeOn && cutPlanes.length > 0) {
@@ -54,12 +65,64 @@ export function onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkM
 
 
 /**
- * Turn a tool off, the way the old shell's own control does: leave
- * isolation (ElementsControl's Isolate), show every hidden element (Show
- * all), clear every cut plane (CutPlaneMenu's Clear all, which also takes
- * them out of the `#cp:` link), stop walking (WalkControl). The element
- * actions note the user's display change for the live `#d:` link
- * (elementsActions.js).
+ * @param {object} state The store's state
+ * @return {Set<string>} the TOOL_* held but switched off (#2609): listed by
+ *   {@link onTools}, drawn as off
+ */
+export function offTools({isIsolationOff, isHidingOff}) {
+  const off = new Set()
+  if (isIsolationOff) {
+    off.add(TOOL_ISOLATE)
+  }
+  if (isHidingOff) {
+    off.add(TOOL_HIDE)
+  }
+  return off
+}
+
+
+/**
+ * @param {string} tool A TOOL_*
+ * @return {boolean} whether a press on its chip switches it off and on
+ *   (#2609), keeping it. Cut and Walk have no state that is off but kept:
+ *   a press on either stops it, as its remove does.
+ */
+export function isSwitchable(tool) {
+  return tool === TOOL_ISOLATE || tool === TOOL_HIDE
+}
+
+
+/**
+ * A press on a tool's chip (#2609, design/new/interface-shell.md Follow-up
+ * AM): the isolation and the user's hides switch off, kept, and the next
+ * press switches them on as they were; Cut and Walk stop
+ * ({@link turnToolOff}).
+ *
+ * @param {string} tool A TOOL_*
+ */
+export function toggleTool(tool) {
+  const {viewer, isIsolationOff, isHidingOff} = useStore.getState()
+  switch (tool) {
+    case TOOL_ISOLATE:
+      setIsolationOn(viewer, isIsolationOff)
+      break
+    case TOOL_HIDE:
+      setHidesOn(viewer, isHidingOff)
+      break
+    default:
+      turnToolOff(tool)
+  }
+}
+
+
+/**
+ * Remove a tool, the way the old shell's own control does: end the
+ * isolation, drawn or switched off (ElementsControl's Isolate), show every
+ * hidden element (Show all, which ends the isolation too, #2546), clear
+ * every cut plane (CutPlaneMenu's Clear all, which also takes them out of
+ * the `#cp:` link), stop walking (WalkControl). A tool chip's remove, and
+ * the Vision menu's. The element actions note the user's display change for
+ * the live `#d:` link (elementsActions.js).
  *
  * @param {string} tool A TOOL_*
  */
@@ -67,7 +130,7 @@ export function turnToolOff(tool) {
   const {viewer, setCutPlaneDirections, setIsCutPlaneActive} = useStore.getState()
   switch (tool) {
     case TOOL_ISOLATE:
-      toggleIsolation(viewer)
+      endIsolation(viewer)
       break
     case TOOL_HIDE:
       unhideAll(viewer)
@@ -85,13 +148,26 @@ export function turnToolOff(tool) {
 
 
 /**
- * @return {Array<string>} the TOOL_* that are on now, re-rendering when
- *   that changes
+ * @return {{tools: Array<string>, off: Set<string>}} the TOOL_* that are on
+ *   or kept off now, and those of them that are off, re-rendering when that
+ *   changes
  */
-export function useOnTools() {
+export function useViewTools() {
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
+  const isIsolationOff = useStore((state) => state.isIsolationOff)
   const hiddenElements = useStore((state) => state.hiddenElements)
+  const isHidingOff = useStore((state) => state.isHidingOff)
   const cutPlanes = useStore((state) => state.cutPlanes)
   const walkMode = useStore((state) => state.walkMode)
-  return onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkMode})
+  const state = {isTempIsolationModeOn, isIsolationOff, hiddenElements, isHidingOff, cutPlanes, walkMode}
+  return {tools: onTools(state), off: offTools(state)}
+}
+
+
+/**
+ * @return {Array<string>} the TOOL_* that are on or kept off now (each a
+ *   chip), re-rendering when that changes
+ */
+export function useOnTools() {
+  return useViewTools().tools
 }

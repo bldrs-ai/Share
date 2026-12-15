@@ -2,6 +2,7 @@ import React, {ReactElement, useState} from 'react'
 import {Badge, Divider, MenuList} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
+  Close as RemoveIcon,
   CropOutlined as CutIcon,
   DirectionsWalk as WalkIcon,
   FilterCenterFocus as IsolateIcon,
@@ -14,8 +15,9 @@ import {
   elementToolsState,
   hasHiddenElements,
   hideSelected,
+  setHidesOn,
+  setIsolationOn,
   toggleIsolation,
-  unhideAll,
 } from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
@@ -25,7 +27,7 @@ import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
 import ToolMenuItem from './ToolMenuItem'
 import {PRESENT_MODE_LABEL, VISION_BUTTON_ID, setPresentMode} from './presentModeState'
-import {useOnTools} from './viewToolsState'
+import {TOOL_HIDE, TOOL_ISOLATE, turnToolOff, useViewTools} from './viewToolsState'
 import {useViewHosts} from './viewHosts'
 import {VISION_MENU_WIDTH} from './shellLayout'
 
@@ -40,6 +42,10 @@ export const HINT_LEAVE_ISOLATION = 'Leave isolation first'
 
 /** Why Cut and Walk wait */
 export const HINT_MODEL_NOT_READY = 'Once the model has loaded'
+
+
+/** A row's second line while its tool is kept but switched off (#2609) */
+export const DETAIL_OFF = 'Off'
 
 
 /** Why Display can't act: nothing in its card applies */
@@ -66,10 +72,17 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
  *   the reason: Isolate and Hide need a selection (and the model), Hide
  *   and Cut are not offered during isolation, Walk needs the model (and is
  *   left out where the viewer has no walk controller, as WalkControl is).
- * - Hide is a checkbox of "something is hidden": ticked, it shows
- *   everything again (the old shell's Show all), whatever is selected;
- *   unticked with a selection, it hides it. Hiding more while some are
- *   hidden is the selection chip's Hide.
+ * - Isolate and Hide are checkboxes of their tool being on (Follow-up AM,
+ *   #2609, as the desktop's tool chips): with none held, a press isolates or
+ *   hides the selection; held, a press switches the isolation or the hides
+ *   off, kept (the row unticked, its second line "Off"), and the next
+ *   switches them on as they were. While one is held a row under it removes
+ *   it, as the chip's × does: Leave isolation, and Show hidden elements (the
+ *   old shell's Show all, which ends the isolation too). Hiding more while
+ *   some are hidden is the selection chip's Hide. This is a phone's way to
+ *   both actions, with no tool chips.
+ * - The eye's badge counts the tools held, on or off: each is a chip on a
+ *   desktop, which stays while off. Its name says how many of them are off.
  *
  * @property {HTMLElement|null} anchorEl The eye, once mounted
  * @property {Function} setAnchorEl The eye's callback ref
@@ -83,14 +96,18 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const selectedElements = useStore((state) => state.selectedElements)
   const isModelReady = useStore((state) => state.isModelReady)
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
+  const isIsolationOff = useStore((state) => state.isIsolationOff)
   const hiddenElements = useStore((state) => state.hiddenElements)
+  const isHidingOff = useStore((state) => state.isHidingOff)
   const cutCount = useStore((state) => state.cutPlanes.length)
   const walkMode = useStore((state) => state.walkMode)
   const hasWalk = useStore((state) => state.walkController !== null)
   const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
   const setViewCard = useStore((state) => state.setViewCard)
   const {isDisplayOffered} = useViewHosts()
-  const onToolCount = useOnTools().length
+  const viewTools = useViewTools()
+  const onToolCount = viewTools.tools.length
+  const offToolCount = viewTools.off.size
   const isPresentMode = useStore((state) => state.isPresentMode)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -103,13 +120,32 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   }
 
   let isolateHint = null
-  if (!canIsolateOrHide && !isIsolated) {
+  if (!canIsolateOrHide && !isIsolated && !isIsolationOff) {
     isolateHint = HINT_SELECT_FIRST
   }
   // Hide and Show all work inside an isolation as outside it (#2546).
   let hideHint = null
-  if (!canIsolateOrHide && !hasHidden) {
+  if (!canIsolateOrHide && !hasHidden && !isHidingOff) {
     hideHint = HINT_SELECT_FIRST
+  }
+  const onIsolate = () => {
+    if (isIsolated || isIsolationOff) {
+      setIsolationOn(viewer, isIsolationOff)
+    } else {
+      toggleIsolation(viewer)
+    }
+  }
+  const onHide = () => {
+    if (hasHidden || isHidingOff) {
+      setHidesOn(viewer, isHidingOff)
+    } else {
+      hideSelected(viewer)
+    }
+  }
+  let visionLabel = 'Vision'
+  if (isMobile && onToolCount > 0) {
+    visionLabel = offToolCount > 0 ?
+      `Vision, ${onToolCount - offToolCount} on, ${offToolCount} off` : `Vision, ${onToolCount} on`
   }
   let cutHint = null
   if (isIsolated) {
@@ -127,7 +163,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
         ref={setAnchorEl}
         id={VISION_BUTTON_ID}
         // The badge is drawn, so its count is said in the name.
-        label={(isMobile && onToolCount > 0) ? `Vision, ${onToolCount} on` : 'Vision'}
+        label={visionLabel}
         isActive={isOpen}
         aria-haspopup='menu'
         aria-expanded={isOpen}
@@ -166,17 +202,35 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             icon={<IsolateIcon sx={iconSx}/>}
             isChecked={isIsolated}
             disabledHint={isolateHint}
-            onClick={() => toggleIsolation(viewer)}
+            detail={isIsolationOff ? DETAIL_OFF : undefined}
+            onClick={onIsolate}
             data-testid='VisionMenu-Isolate'
           />
+          {(isIsolated || isIsolationOff) && (
+            <ToolMenuItem
+              label='Leave isolation'
+              icon={<RemoveIcon sx={iconSx}/>}
+              onClick={() => turnToolOff(TOOL_ISOLATE)}
+              data-testid='VisionMenu-Isolate-remove'
+            />
+          )}
           <ToolMenuItem
             label='Hide'
             icon={<HideIcon sx={iconSx}/>}
             isChecked={hasHidden}
             disabledHint={hideHint}
-            onClick={() => (hasHidden ? unhideAll(viewer) : hideSelected(viewer))}
+            detail={isHidingOff ? DETAIL_OFF : undefined}
+            onClick={onHide}
             data-testid='VisionMenu-Hide'
           />
+          {(hasHidden || isHidingOff) && (
+            <ToolMenuItem
+              label='Show hidden elements'
+              icon={<RemoveIcon sx={iconSx}/>}
+              onClick={() => turnToolOff(TOOL_HIDE)}
+              data-testid='VisionMenu-Hide-remove'
+            />
+          )}
           <ToolMenuItem
             label='Cut'
             icon={<CutIcon sx={iconSx}/>}
