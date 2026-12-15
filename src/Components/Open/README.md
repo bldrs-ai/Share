@@ -32,7 +32,7 @@ GoogleDrivePickerDialog                (rendered outside Dialog, activated
 
 ## Entry point: `OpenModelControl`
 
-Renders a `ControlButtonWithHashState` toolbar button. When the dialog
+Renders a `ControlButton` toolbar button (its `#open:` hash is app/panelHashTable.js). When the dialog
 becomes visible it fetches the authenticated user's GitHub organisations so
 `GitHubFileBrowser` has them ready. Dialog visibility is stored in Zustand
 (`isOpenModelVisible`) and reflected in the URL hash (`#open:`).
