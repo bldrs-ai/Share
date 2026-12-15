@@ -88,7 +88,7 @@ export default function createNotesSlice(set, get) {
     // and the alert's Reset). A page load starts from these initial values;
     // in-app they used to carry over, so the next model's viewer put down the
     // left model's markers, NotesControl skipped the refetch (it does while a
-    // note is selected and markers exist), and MarkerControl wrote the left
+    // note is selected and markers exist), and usePlacemarks wrote the left
     // selection back into the new model's URL hash. Called by Share.jsx when
     // the model path's identity changes; a viewer re-created for the same
     // model (a theme change) keeps all of it, as #2017 requires.

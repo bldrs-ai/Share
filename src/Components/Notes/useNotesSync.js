@@ -52,7 +52,7 @@ export function issuesToNotes(issueArr) {
  * The notes work that outlives any button: fetches the repository's issues
  * as notes while Notes is open, turns their placemark links (and a `#m:` in
  * the URL that matches none of them) into the store's `markers`, which
- * MarkerControl puts down in the scene, scrolls to the note and comment the
+ * usePlacemarks puts down in the scene, scrolls to the note and comment the
  * hash selects, and follows `hashchange` for them.
  *
  * A connector, mounted once for the page by app/PanelHashes.jsx, so a
@@ -92,7 +92,7 @@ export default function useNotesSync(isBound = true) {
   // runs more than once as a model opens, and since the issues are the page's
   // kept answer (net/github/keptReads.js) the runs now resolve together. Each
   // write toggles `synchSidebar`, so two in one render batch toggled it back
-  // to where it was, and MarkerControl's placement (keyed on that toggle)
+  // to where it was, and usePlacemarks's placement (keyed on that toggle)
   // never put the markers down.
   const notesFetch = useRef(0)
 

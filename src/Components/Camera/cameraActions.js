@@ -1,8 +1,5 @@
-import React, {ReactElement, useEffect} from 'react'
-import {useLocation} from 'react-router-dom'
-import {useModelSwitch} from '../../store/modelSwitch'
-import useStore from '../../store/useStore'
 import debug from '../../utils/debug'
+import useStore from '../../store/useStore'
 import {
   addHashListener,
   addHashParams,
@@ -22,78 +19,72 @@ import {startLiveCameraLink} from './liveCameraLink'
 
 
 /**
- * The CameraControl applies the URL hash's `#c:` camera when a link opens
- * (and when the location changes to a different `#c:`, e.g. Back), and keeps
- * the live camera link running: after the user's own first camera move the
- * `#c:` token follows the camera for the session (liveCameraLink.js).
+ * The camera's `#c:` link as plain functions: read a token and move the
+ * camera to it, write the camera into a token. No React, no store. The
+ * connector that runs them for the page is `useCameraLink.js`; the live
+ * link's timing is `liveCameraLink.js`.
  *
- * @return {ReactElement}
+ * What is NOT here is the switch step's camera: a model's `#c:` is applied
+ * as its root is bound (CadView#bindRoot, which calls {@link onLocation}),
+ * and a kept pose is restored by the root attach (viewer/rootAttachment.js).
+ * These functions serve both that step and a change of the URL within one
+ * model (Back, a note's camera).
  */
-export default function CameraControl() {
-  const setCameraControls = useStore((state) => state.setCameraControls)
-  const viewer = useStore((state) => state.viewer)
-  // The open (Share.jsx sets a new route result per open; routes/modelOpen.ts),
-  // which the live link below is started for.
-  const modelPath = useStore((state) => state.modelPath)
 
-  const location = useLocation()
 
-  const cameraControls = viewer.context.getCameraControls()
-  // Whether a commit's URL is another model's than the last commit's
-  // (store/modelSwitch.js, "Effects across a model switch"). Recorded by this
-  // component's last effect.
-  const modelSwitch = useModelSwitch()
+/**
+ * The camera's half of a location change: what `useCameraLink` runs for each
+ * commit.
+ *
+ * Not across a switch. The commit the URL becomes the next model's runs
+ * before CadView's `[modelPath]` effect leaves the model still attached,
+ * whose leave keeps the camera as its view state: the next model's `#c:`
+ * applied here was kept as the left model's, and a return to it with no
+ * `#c:` came back at that pose (codex on #2445, round 6). The next model's
+ * `#c:` is applied as its root is bound (CadView#bindRoot), after the leave.
+ * The synced token is the left model's too: forgotten, so the bind applies
+ * whatever the URL says.
+ *
+ * @param {object} location react-router's location
+ * @param {object} cameraControls obtained from the viewer
+ * @param {{isUrlSwitch: function(): boolean}} modelSwitch store/modelSwitch.js
+ * @return {boolean} whether a camera was applied
+ */
+export function applyCameraOnLocation(location, cameraControls, modelSwitch) {
+  if (modelSwitch.isUrlSwitch()) {
+    forgetSyncedCameraToken()
+    return false
+  }
+  return onLocation(location, cameraControls)
+}
 
-  useEffect(() => {
-    setCameraControls(cameraControls)
-    // Not across a switch. This effect runs in the commit the URL becomes the
-    // next model's, before CadView's `[modelPath]` effect leaves the model
-    // still attached, whose leave keeps the camera as its view state: the
-    // next model's `#c:` applied here was kept as the left model's, and a
-    // return to it with no `#c:` came back at that pose (codex on #2445,
-    // round 6). The next model's `#c:` is applied as its root is bound
-    // (CadView#bindRoot), after the leave. The synced token is the left
-    // model's too: forgotten, so the bind applies whatever the URL says.
-    if (modelSwitch.isUrlSwitch()) {
-      forgetSyncedCameraToken()
-      return
-    }
-    onLocation(location, cameraControls)
-  }, [location, cameraControls, setCameraControls, modelSwitch])
 
-  // Keyed on the controls and the open, not the location: the live link stays
-  // live across navigations within an open (selecting an element changes the
-  // path), and starts over — waiting for a new first move — with each open.
-  // A viewer per open gave each open new controls; one viewer for the page
-  // (utils/singleViewerMode.js, on by default since open-t200 slice 2e) keeps
-  // the controls, and keyed on them alone the link stayed started for the
-  // page's first open, whose `modelPath` check below then refused every
-  // write for any model opened after it (its burn-in,
-  // spaModelHistory.spec.ts).
-  useEffect(() => {
-    addHashListener('camera', () => onHash(window.location, cameraControls))
-    // A Back, a Forward or an in-app open makes the URL another model's a few
-    // renders before the store's open changes (and, with a viewer per open,
-    // this viewer is disposed), and the camera goes on moving meanwhile
-    // (damping, or the new entry's `#c:` being applied to it): each move
-    // would schedule a write of this model's pose into the next model's
-    // entry (open-205, #2021). A write scheduled before the URL changed is
-    // the debounce's to drop (liveCameraLink.js); one scheduled after, this.
-    const builtFor = modelPath
-    const liveLink = startLiveCameraLink(cameraControls, {
-      write: replaceCameraUrlParams,
-      isEnabled: () => useStore.getState().isCameraInUrl && useStore.getState().modelPath === builtFor,
-    })
-    return () => {
-      removeHashListener('camera')
-      liveLink.dispose()
-    }
-  }, [cameraControls, viewer, modelPath])
-
-  // LAST of this component's effects, every commit (store/modelSwitch.js).
-  useEffect(() => modelSwitch.record())
-
-  return <div style={{display: 'none'}}>Camera</div>
+/**
+ * Start following the URL's `#c:` hash and the live camera link for one open.
+ *
+ * A Back, a Forward or an in-app open makes the URL another model's a few
+ * renders before the store's open changes (and, with a viewer per open,
+ * the viewer is disposed), and the camera goes on moving meanwhile
+ * (damping, or the new entry's `#c:` being applied to it): each move
+ * would schedule a write of this model's pose into the next model's
+ * entry (open-205, #2021). A write scheduled before the URL changed is
+ * the debounce's to drop (liveCameraLink.js); one scheduled after, the
+ * `modelPath` check here.
+ *
+ * @param {object} cameraControls obtained from the viewer
+ * @param {object} modelPath the store's open this link is for
+ * @return {Function} stops both
+ */
+export function startCameraLink(cameraControls, modelPath) {
+  addHashListener('camera', () => onHash(window.location, cameraControls))
+  const liveLink = startLiveCameraLink(cameraControls, {
+    write: replaceCameraUrlParams,
+    isEnabled: () => useStore.getState().isCameraInUrl && useStore.getState().modelPath === modelPath,
+  })
+  return () => {
+    removeHashListener('camera')
+    liveLink.dispose()
+  }
 }
 
 
@@ -215,7 +206,7 @@ const paramRegex = new RegExp(paramPattern)
 export function parseHashParams(encodedParams) {
   const match = encodedParams.match(paramRegex)
 
-  debug().log('CameraControl#onHash: match: ', match)
+  debug().log('cameraActions#onHash: match: ', match)
 
   if (match && match[1] !== undefined && match[2] !== undefined && match[3] !== undefined) {
     // parseFloat, not floatStrTrim: re-rounding to 3 decimals on read
@@ -231,7 +222,7 @@ export function parseHashParams(encodedParams) {
       return [x, y, z, parseFloat(match[4]), parseFloat(match[5]), parseFloat(match[6])]
     }
   } else {
-    debug().warn('CameraControl#onHash, no camera coordinate present in hash: ', location.hash)
+    debug().warn('cameraActions#onHash, no camera coordinate present in hash: ', location.hash)
   }
 }
 

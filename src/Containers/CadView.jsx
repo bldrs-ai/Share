@@ -60,7 +60,7 @@ import {
 import {isOutOfMemoryError} from '../utils/oom'
 import {LoadAbortedError, isAborted, raceLoadAbort} from '../utils/loadAbort'
 import {hasParams} from '../utils/location'
-import {onLocation as onCameraLocation} from '../Components/Camera/CameraControl'
+import {onLocation as onCameraLocation} from '../Components/Camera/cameraActions'
 import {HASH_PREFIX_CAMERA} from '../Components/Camera/hashState'
 import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
 import {isSingleViewerOn} from '../utils/singleViewerMode'
@@ -88,6 +88,7 @@ import {
 import ShellSwitch from './Shell/ShellSwitch'
 import {isPrefixSearch, searchSelection} from './Shell/pathDropdownState'
 import ViewerContainer from './ViewerContainer'
+import ViewerLinks from './ViewerLinks'
 import {
   AUTH_SETTLE_GRACE_MS,
   AUTH_SETTLE_RETRY_MS,
@@ -588,9 +589,9 @@ export default function CadView({
     isCameraTakenDuringLoadRef.current = Boolean(viewState?.camera)
     // The camera's half of the switch step: a `#c:` link's pose, applied as
     // the root is bound, a load's or a return's, which is after the left
-    // model's leave kept its camera. CameraControl applies a `#c:` only
+    // model's leave kept its camera. useCameraLink applies a `#c:` only
     // within a model (store/modelSwitch.js; codex on #2445, round 6). A no-op
-    // for the token already applied (a cold open's, at CameraControl's mount
+    // for the token already applied (a cold open's, at useCameraLink's mount
     // or here, once).
     if (isCameraPinnedByLink()) {
       onCameraLocation(window.location, viewer.context.getCameraControls())
@@ -904,7 +905,7 @@ export default function CadView({
    *    together (CutPlaneMenu#applyCutPlaneTerms).
    *
    * Not here, and the same for a load and a return all the same: the
-   * camera's `#c:`, which CameraControl applies as the URL changes, with
+   * camera's `#c:`, which useCameraLink applies as the URL changes, with
    * `isCameraPinnedByLink` keeping a load's follow and fit off it and a
    * return's attach from putting the kept pose over it (the kept pose is
    * put back by the attach, before the root's first paint, not after the
@@ -3655,6 +3656,9 @@ export default function CadView({
       {<ViewerContainer/>}
       <LiveDisplayLink/>
       <SelectionHashWriter/>
+      {/* The camera's `#c:` link and the viewer's PlaceMark, for either
+          shell (ViewerLinks.jsx). */}
+      {viewer && <ViewerLinks/>}
       {/* The model's edit context and saved edits, for whichever shell
           draws the controls (Edit/useModelEditSession.js). */}
       {isEditEnabled && <EditSession/>}

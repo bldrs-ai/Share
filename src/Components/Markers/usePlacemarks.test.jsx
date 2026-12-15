@@ -2,7 +2,7 @@ import React from 'react'
 import {act, render, renderHook} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
-import MarkerControl from './MarkerControl'
+import usePlacemarks from './usePlacemarks'
 // Slice 5d.4: load the Jest harness before CadView (→ ShareViewer →
 // IfcContext / ShareIfc) so its dep mocks register; ShareViewer no
 // longer self-triggers it. The
@@ -102,7 +102,19 @@ jest.mock('@auth0/auth0-react', () => {
   }
 })
 
-describe('MarkerControl', () => {
+/**
+ * The connector on a stand-in viewer binding, as ViewerLinks gives it.
+ *
+ * @param {object} props
+ * @return {null}
+ */
+function Placemarks({context, oppositeObjects, postProcessor}) {
+  usePlacemarks({context, oppositeObjects, postProcessor})
+  return null
+}
+
+
+describe('usePlacemarks', () => {
   let viewer
 
   let originalWorker
@@ -169,13 +181,13 @@ describe('MarkerControl', () => {
     })
   })
 
-  it('Renders MarkerControl without crashing', async () => {
+  it('Mounts the placemark connector without crashing', async () => {
     const {result} = renderHook(() => useStore((state) => state))
     await act(() => result.current.setModelPath({filepath: `/index.ifc`}))
     const {container} = render(
       <ShareMock>
         <CadView installPrefix='/' appPrefix='' pathPrefix='' modelPath={{filepath: '/index.ifc'}}/>
-        <MarkerControl
+        <Placemarks
           context={mockContext}
           oppositeObjects={mockOppositeObjects}
           postProcessor={mockPostProcessor}
@@ -192,7 +204,7 @@ describe('MarkerControl', () => {
     render(
       <ShareMock>
         <CadView installPrefix='/' appPrefix='' pathPrefix='' modelPath={{filepath: '/index.ifc'}}/>
-        <MarkerControl
+        <Placemarks
           context={mockContext}
           oppositeObjects={mockOppositeObjects}
           postProcessor={mockPostProcessor}

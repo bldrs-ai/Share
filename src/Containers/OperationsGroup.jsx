@@ -1,9 +1,7 @@
 import React, {ReactElement} from 'react'
 import {Divider, Stack} from '@mui/material'
 import AppsControl from '../Components/Apps/AppsControl'
-import CameraControl from '../Components/Camera/CameraControl'
 import EarthControl from '../Components/Earth/EarthControl'
-import MarkerControl from '../Components/Markers/MarkerControl'
 import NotesControl from '../Components/Notes/NotesControl'
 import ProfileControl from '../Components/Profile/ProfileControl'
 import PropertiesControl from '../Components/Properties/PropertiesControl'
@@ -29,11 +27,6 @@ export default function OperationsGroup() {
   // instead of heading this column (#1665, #1992).
   const isWorkspaceEnabled = useExistInFeature('workspace')
 
-  // required for MarkerControl
-  const viewer = useStore((state) => state.viewer)
-  const isModelReady = useStore((state) => state.isModelReady)
-  const model = useStore((state) => state.model)
-
   return (
     <Stack
       sx={{
@@ -53,16 +46,6 @@ export default function OperationsGroup() {
         {isPropertiesEnabled && isAnElementSelected && <PropertiesControl/>}
         {/* Only while the grounded model has the Earth under it (view-310). */}
         <EarthControl/>
-        {(viewer && isModelReady) && (
-          <MarkerControl
-            context={viewer.context ? viewer.context : null}
-            oppositeObjects={[model ? model : null]}
-            postProcessor={viewer ? viewer.postProcessor : null}
-            data-testid='markerControl'
-          />
-        )}
-        {/* Invisible */}
-        <CameraControl/>
       </Stack>
     </Stack>
   )

@@ -26,8 +26,6 @@ jest.mock('../../Components/DebugDock/DebugDock', () => ({__esModule: true, defa
 jest.mock('../../Components/Walk/WalkSession', () => ({__esModule: true, default: () => null}))
 jest.mock('../AlertDialogAndSnackbar', () => ({__esModule: true, default: () => null}))
 jest.mock('../../Components/LoadingBackdrop', () => ({__esModule: true, default: () => null}))
-jest.mock('../../Components/Camera/CameraControl', () => ({__esModule: true, default: () => null}))
-jest.mock('../../Components/Markers/MarkerControl', () => ({__esModule: true, default: () => null}))
 jest.mock('../../Components/Notes/useNotesSync', () => ({
   __esModule: true, default: () => ({isNotesVisible: false, setIsNotesVisible: () => {}}),
 }))

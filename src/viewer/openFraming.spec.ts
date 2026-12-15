@@ -103,7 +103,7 @@ function expectDirection(actual: number[], expected: number[], what: string) {
  * Follow a `#c:` link to a pose of B's from below, in the app: a new history
  * entry, whose location change CameraControl applies to the camera.
  *
- * The token is written as the app writes one (CameraControl.jsx
+ * The token is written as the app writes one (Camera/cameraActions.js
  * #cameraUrlParams: three decimals here), or applying it writes its own
  * rounding back as one more entry each time Back reaches it.
  *
