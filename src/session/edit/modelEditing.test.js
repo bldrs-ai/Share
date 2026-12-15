@@ -267,6 +267,33 @@ describe('session/edit/modelEditing', () => {
       expect(contextOfA.backend.elementStatus(WALL)).toBe('deleted')
     })
 
+    // A session left during its source's cache write: the write ends in
+    // the background, but the replay waits for the session to be shown
+    // again, so a throw reaches the user's alert and a session that will
+    // rest does not replay into a scene it is about to drop.
+    it('does not replay a session left during its cache write until the user returns to it', async () => {
+      await load('A')
+      select(WALL)
+      deleteSelected()
+      await settle()
+
+      const a = await load('A', {isCacheWriteInFlight: true})
+      const context = editContextFor(a.model, decoratedIfcTree())
+      expect(useStore.getState().editContext, 'waiting on the cache write').toBeNull()
+
+      await load('B')
+      expect(a.session.isClosed, 'kept in the background').toBe(false)
+      a.job.set({isCacheWriteInFlight: false})
+      await settle()
+      expect(context.backend.elementStatus(WALL), 'no replay in the background').toBe('live')
+      expect(a.session.state.get('editContext')).not.toBe(context)
+
+      await returnTo('A')
+      expect(context.backend.elementStatus(WALL)).toBe('deleted')
+      expect(useStore.getState().editContext).toBe(context)
+      expect(a.session.edits.cursor).toBe(1)
+    })
+
     it('replays the saved edits into a new scene when the kept one was dropped', async () => {
       const a = await load('A')
       select(WALL)

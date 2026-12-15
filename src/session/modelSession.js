@@ -2084,6 +2084,9 @@ export class ModelSessionHost {
     session.foregroundOrder = ++this.foregroundCount_
     session.syncLeases_()
     this.projection?.bind(session)
+    // A scene waiting to be installed and replayed waits for this
+    // (session/edit/modelEditing.js): its state may not change at the bind.
+    session.editing.refresh()
     // A third model on screen: the one that was kept for a swap back
     // (`isKeptForSwap`) is not the previous model any more, so it may rest
     // now. The rest still waits for this model's load (`scheduleRest_`).

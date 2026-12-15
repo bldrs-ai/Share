@@ -23,7 +23,7 @@ import {editLogFields} from '../modelStateFields'
  *   (store/modelProjection.js), so the store's log IS the session's;
  * - **the model's session** (`session/edit/modelEditing.js`), over its own
  *   state (`ModelSession#writeState`): the install and the replay of saved
- *   edits, which it runs whether or not the store shows it.
+ *   edits, which it runs while the session is the one shown.
  *
  * The port holds no THREE and no model, so the actions are testable with
  * the fake in `editBackend.fixture.js`.

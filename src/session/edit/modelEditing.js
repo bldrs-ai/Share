@@ -52,6 +52,10 @@ import {isRestoreWaiting, isRestored, restoreSavedEdits, saveEditLog} from './ed
  * context comes out, and the next run builds a new scene, a new backend, a
  * new log, with the saved edits replayed over it.
  *
+ * **Only while shown.** A new scene is installed and replayed only while the
+ * session is the active one (`sync_`); a scene already restored keeps its
+ * context in the background, and a return replays what waited.
+ *
  * **Isolation turns editing off.** While `isTempIsolationModeOn` the context
  * goes in only for the replay and straight back out, so a link that opens a
  * model isolated still shows it as the user left it, not its source with a
@@ -146,7 +150,20 @@ export class ModelEditing {
     const {session} = this
     const state = session.state
     const isOn = !session.isClosed && session.host?.isEditingOn?.() === true
-    const context = isOn ? this.readyContext_() : null
+    let context = isOn ? this.readyContext_() : null
+    // A new scene is installed and replayed only while the session is the
+    // one shown (coordinator on #2628): a replay that throws then always
+    // reaches the user's alert (`alert` is the view's, not a per-model
+    // field, and a background session's write of it is dropped), and a
+    // session left during its cache write, which will rest once the write
+    // ends, does not replay into a scene it is about to drop. Its return
+    // makes it active (`ModelSessionHost#activate_` asks again) and the
+    // replay runs then. A scene already restored stays as it is, in the
+    // background too; and what is no longer wanted still comes out, so a
+    // dropped scene's backend is not held until a return.
+    if (context !== null && !isRestored(context) && !session.isActive()) {
+      context = null
+    }
     if (context !== null && !isRestored(context)) {
       // A new scene: in for the replay, whatever comes next. A backend that
       // failed before is refused, and has nothing to replay into.
