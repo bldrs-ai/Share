@@ -258,11 +258,14 @@ export function restoreKeptVisibility(isolator, visibility, statePort) {
  *   before its model was in it keeps none (NO_VISIBILITY)
  */
 export function hasKeptVisibility(visibility) {
-  // A rule counts though it hides nothing now: Show all of a model that
-  // hides parts from load (ADF's overlays) is a show rule (#2546).
+  // A rule counts though it hides nothing now, and so does a loader's hide
+  // taken away: Show all of a model that hides parts from load (ADF's
+  // overlays) leaves no rule, and must not come back with them hidden
+  // (#2546; visibilityState.js#captureVisibility).
   return Boolean(visibility) && (visibility.isolation !== null ||
     visibility.hiddenIds.length > 0 || visibility.hiddenOccurrences.length > 0 ||
-    (visibility.elementRules?.length ?? 0) > 0 || (visibility.shownOccurrences?.length ?? 0) > 0)
+    (visibility.elementRules?.length ?? 0) > 0 || (visibility.shownOccurrences?.length ?? 0) > 0 ||
+    (visibility.removedDefaultHides?.length ?? 0) > 0)
 }
 
 

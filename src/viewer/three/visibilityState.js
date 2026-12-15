@@ -83,21 +83,21 @@ export function captureVisibility(isolator) {
       isolation = {ids: [...isolator.isolatedIds]}
     }
   }
-  // The rules themselves, where the isolator keeps them (#2546): the hidden
-  // set alone can't tell a hide under a show from no rule at all, and a show
-  // inside an isolation from the isolation's own.
-  // What a model hid from its load and the user showed again has no rule
-  // left; kept as a show, as the link writes it, or a return would hide it
-  // again.
+  // The rules themselves, as the isolator keeps them (#2546): the hidden set
+  // alone can't tell a hide under a show from no rule at all. Restored from
+  // nothing (`applyVisibilityRules`), so a loader's hide the user took away
+  // stays away by being absent. It is listed apart, so the snapshot still
+  // counts as holding something (rootAttachment.js#hasKeptVisibility) and a
+  // return doesn't load the model with its default hides back. It used to be
+  // kept as a `show` rule, which under a hide the user made later (Show all
+  // on an ADF, then its jaw hidden) drew the overlay the sender didn't
+  // (review of #2604, round 4).
   let elementRules = null
+  let removedDefaultHides = []
   if (typeof isolator.elementRuleEntries === 'function') {
     elementRules = isolator.elementRuleEntries().map(([id, rule]) => [id, rule])
     const ruled = new Set(elementRules.map(([id]) => id))
-    for (const id of isolator.loadHiddenRoots?.() ?? []) {
-      if (!ruled.has(id)) {
-        elementRules.push([id, 'show'])
-      }
-    }
+    removedDefaultHides = (isolator.loadHiddenRoots?.() ?? []).filter((id) => !ruled.has(id))
   }
   const shownOccurrences = [...(isolator.shownOccurrencePaths ?? new Map()).entries()].map(
     ([key, {nodeId, occurrencePath, solidExpressId, inexact}]) => ({
@@ -108,10 +108,13 @@ export function captureVisibility(isolator) {
       ...(inexact === true ? {inexact: true} : {}),
     }))
   // `hiddenIds` is what is drawn hidden now: none while the hides are off,
-  // which the rules above still hold.
+  // which the rules above still hold. `off` puts a switched-off layer back
+  // off on a return (#2609); a link never carries it.
   const off = {hides: isolator.areHidesOff?.() === true, isolation: isIsolationOff}
-  return {hiddenIds: [...isolator.hiddenIds], elementRules, hiddenOccurrences, shownOccurrences, productHideParts, isolation,
-    off}
+  return {
+    hiddenIds: [...isolator.hiddenIds], elementRules, removedDefaultHides, hiddenOccurrences, shownOccurrences,
+    productHideParts, isolation, off,
+  }
 }
 
 
@@ -192,6 +195,6 @@ function onBoundModel(isolator, occurrence) {
 
 /** Nothing hidden, nothing isolated: what {@link restoreVisibility} clears to. */
 export const NO_VISIBILITY = Object.freeze({
-  hiddenIds: [], elementRules: [], hiddenOccurrences: [], shownOccurrences: [], productHideParts: [], isolation: null,
-  off: null,
+  hiddenIds: [], elementRules: [], removedDefaultHides: [], hiddenOccurrences: [], shownOccurrences: [],
+  productHideParts: [], isolation: null, off: null,
 })

@@ -919,6 +919,20 @@ merged (follow-up PR):
     stalled.
 
 
+## The landing page's News badge (no account)
+
+`src/Containers/Shell/LandingNews.live.spec.ts` checks the one thing the
+mocked suite can't: the marketing site's real `/blog` index resetting the
+viewer's News badge (interface-shell.md Follow-up AL, D21). On a fresh
+profile it opens the bare root with `?feature=shell2` and expects the dot
+(`data-unseen="never"`, which also proves `/news.json` was served), opens
+`/blog/` and waits for the marker in `localStorage`, then opens the root
+again and expects no badge (`data-unseen="none"`). It reads the state, not a
+count, so it doesn't depend on how many posts are published. It needs no
+account and no secret, only `LIVE_BASE_URL`, and skips without WebGL as the
+model specs do. It needs `?feature=shell2` until the new shell is on by
+default; drop the flag then.
+
 ## What ran where
 
 | Check | Where it ran | Result |
@@ -946,6 +960,7 @@ merged (follow-up PR):
 | `/subscribe/` fix, #1949's preview | CI ([37750199168](https://github.com/bldrs-ai/Share/actions/runs/37750199168)), chromium | 11 passed, 2 skipped (the #1939-only specs) |
 | Full run, #1939's preview with #1948 and #1949 merged | CI ([37820640515](https://github.com/bldrs-ai/Share/actions/runs/37820640515)), all 5 projects | 27 passed, 1 failed, 37 skipped. The failure was mobile-pixel's Exported snackbar auto-hiding during the download read (#1950) |
 | mobile-pixel with #1950 | CI ([37823278603](https://github.com/bldrs-ai/Share/actions/runs/37823278603)) | 11 passed, 2 skipped, 0 failed |
+| `LandingNews.live.spec.ts`, `LIVE_BASE_URL` = a local `bun run build-prod` (marketing overlaid) served by `http-server docs` | This sandbox, `chromium` + `mobile-pixel` (2026-12-14) | 2 passed. Red (both) with the index's `NewsVisit` mount commented out and marketing rebuilt: no marker after `/blog/`. Without `LIVE_BASE_URL`, 5 skipped |
 | chromium after #1939's stale-memo fix | CI ([37828097215](https://github.com/bldrs-ai/Share/actions/runs/37828097215)) | 12 passed, 1 skipped, 0 failed |
 
 **Verified since the owner's setup (2026-10-08):** real Auth0 login in

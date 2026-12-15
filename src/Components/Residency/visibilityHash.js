@@ -115,7 +115,18 @@ export function visibilityRefs(viewer) {
  * the recipient's rules are the sender's, and a hide made inside an
  * isolation still holds there once it ends. Against the loader's defaults,
  * which the reader starts from: a default hide is written only once it is
- * gone, as a `show`.
+ * gone, as a `show`, which the reader takes as removing the default hide
+ * (IfcIsolator#applyVisibilityRules: a `show` no hide above needs is
+ * dropped). Not where a hide of the user's above it hides the node anyway
+ * (Show all on an ADF, then its jaw hidden): there a `show` would be a rule
+ * the reader draws the overlay by, which the sender did not, and the
+ * reader's default hide draws the same (review of #2604, round 4). Under
+ * such a hide it is written only while the sender draws the node, which an
+ * isolation at or below the hide does (the jaw hidden, then the overlay
+ * isolated): left out, the reader's default hide would sit inside the
+ * isolation and blank it (round 5). As on main, the link under a hide of
+ * the user's can't say the default went, only what is drawn: its recipient
+ * differs from the sender once that hide or that isolation is taken away.
  *
  * Old readers read these right too: their cascade (visibilityRefs.js) is
  * the nearest rule, so a rule set read as a hidden-set diff draws the same.
@@ -125,8 +136,11 @@ export function visibilityRefs(viewer) {
  */
 function ruleRefs(isolator) {
   const seeded = new Set(isolator.loadHiddenRoots?.() ?? [])
-  // Switched off (#2609), the user's rules draw nothing: the link says so,
-  // which for a model that hides parts from its load is a show on each.
+  // Switched off (#2609), the rules draw nothing, the loader's defaults
+  // included: the link says so, which for a model that hides parts from its
+  // load is a show on each default that is drawn (`isElementDrawn` below
+  // reads the switches as the sender has them, so the recipient, who gets
+  // no switch, draws what the sender draws).
   const rules = new Map(isolator.areHidesOff?.() === true ? [] : isolator.elementRuleEntries())
   const hide = []
   const show = []
@@ -138,7 +152,7 @@ function ruleRefs(isolator) {
     }
   }
   for (const id of seeded) {
-    if (!rules.has(id)) {
+    if (!rules.has(id) && (isolator.hasHideAbove?.(id) !== true || isolator.isElementDrawn?.(id) === true)) {
       show.push(id)
     }
   }

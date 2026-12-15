@@ -12,7 +12,7 @@ import {
 import {appliedOps} from '../session/edit/editLog'
 import useStore from '../store/useStore'
 import {createRegistry} from '../assist'
-import {createEditToolProvider} from './editTools'
+import {NOT_EDITABLE_MESSAGE, createEditToolProvider} from './editTools'
 import {registerSelectionFunnel} from './selectionFunnel'
 
 
@@ -271,7 +271,8 @@ describe('tools/editTools', () => {
     const before = scene(model)
     expect(await codeOf(call('edit.delete', {refs: [`e${WALL}`]}, {shouldCommit: () => false}))).toBe('rolled_back')
     useStore.getState().setEditContext(null)
-    expect(await codeOf(call('edit.delete', {refs: [`e${WALL}`]}))).toBe('rejected')
+    // Refused; which code says why (the describe below).
+    expect(await codeOf(call('edit.delete', {refs: [`e${WALL}`]}))).toBe('not_ready')
     expect(scene(model)).toEqual(before)
   })
 
@@ -316,5 +317,44 @@ describe('tools/editTools', () => {
     expect(alert.cause.message).toBe('allocation failed')
     expect(isEditInconsistent).toBe(true)
     expect(await codeOf(call('edit.createBox', {size: [1, 1, 1], center: [0, 0, 0]}))).toBe('rejected')
+  })
+  describe('without an edit context, names the cause', () => {
+    const errorOf = (promise) => promise.then(() => null, (error) => error)
+    const deleteWall = () => errorOf(call('edit.delete', {refs: [`e${WALL}`]}))
+
+    beforeEach(() => {
+      useStore.getState().setEditContext(null)
+      useStore.setState({isModelReady: true, isTempIsolationModeOn: false})
+    })
+
+    afterEach(() => {
+      useStore.setState({isModelReady: false, isTempIsolationModeOn: false})
+    })
+
+    it('an isolation', async () => {
+      useStore.setState({isTempIsolationModeOn: true})
+      const error = await deleteWall()
+      expect(error.code).toBe('rejected')
+      expect(error.message).toMatch(/isolated/)
+    })
+
+    it('a load still running', async () => {
+      useStore.setState({isModelReady: false})
+      expect((await deleteWall()).code).toBe('not_ready')
+    })
+
+    it('a format the backend cannot edit', async () => {
+      // A scene graph: no batched elements, so no context can be made.
+      useStore.setState({model: {traverse: () => undefined}})
+      const error = await deleteWall()
+      expect(error.code).toBe('rejected')
+      expect(error.message).toBe(NOT_EDITABLE_MESSAGE)
+    })
+
+    it('an editable model whose context is not in yet', async () => {
+      const error = await deleteWall()
+      expect(error.code).toBe('not_ready')
+      expect(error.message).toMatch(/still starting/)
+    })
   })
 })

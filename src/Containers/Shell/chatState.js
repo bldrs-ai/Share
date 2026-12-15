@@ -1,4 +1,5 @@
 import {parseMentions} from '../../Components/Bot/chatMentions'
+import useStore from '../../store/useStore'
 import {DEFAULT_MODEL_LABEL} from '../../tools/assistModels'
 import {BAR_INSET, BLD_SUMMARY_MAX_CHARS} from './shellLayout'
 
@@ -315,4 +316,22 @@ export function chatViewCubeInset({isOpen, isMobile, isPinned, isFullScene, chat
     return 0
   }
   return sessionsWidth + (isPinned ? 0 : BAR_INSET) + chatWidth
+}
+
+
+/**
+ * Open the chat from the bld chip or `/`: restored if it was minimized,
+ * and with its input focused once drawn when `focus` (ChatSession).
+ *
+ * @param {object} [opts]
+ * @param {boolean} [opts.focus] Focus the input; a phone's chip doesn't, so
+ *   the keyboard doesn't cover the sheet
+ */
+export function openChat({focus = true} = {}) {
+  const state = useStore.getState()
+  state.setIsChatMinimized(false)
+  state.setIsBotVisible(true)
+  if (focus) {
+    state.requestChatFocus()
+  }
 }
