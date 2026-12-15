@@ -114,8 +114,13 @@ export function visibilityRefs(viewer) {
  * dropped). Not where a hide of the user's above it hides the node anyway
  * (Show all on an ADF, then its jaw hidden): there a `show` would be a rule
  * the reader draws the overlay by, which the sender did not, and the
- * reader's default hide draws the same (review of #2604, round 4). As on
- * main, the link then can't say the default went, only what is drawn.
+ * reader's default hide draws the same (review of #2604, round 4). Under
+ * such a hide it is written only while the sender draws the node, which an
+ * isolation at or below the hide does (the jaw hidden, then the overlay
+ * isolated): left out, the reader's default hide would sit inside the
+ * isolation and blank it (round 5). As on main, the link under a hide of
+ * the user's can't say the default went, only what is drawn: its recipient
+ * differs from the sender once that hide or that isolation is taken away.
  *
  * Old readers read these right too: their cascade (visibilityRefs.js) is
  * the nearest rule, so a rule set read as a hidden-set diff draws the same.
@@ -136,7 +141,7 @@ function ruleRefs(isolator) {
     }
   }
   for (const id of seeded) {
-    if (!rules.has(id) && isolator.hasHideAbove?.(id) !== true) {
+    if (!rules.has(id) && (isolator.hasHideAbove?.(id) !== true || isolator.isElementDrawn?.(id) === true)) {
       show.push(id)
     }
   }

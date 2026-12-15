@@ -1402,6 +1402,18 @@ export default class IfcIsolator {
 
 
   /**
+   * @param {number} id an element id
+   * @return {boolean} whether the rules and the isolation draw it now. A
+   *   loader's hide taken away under a hide of the user's is still drawn
+   *   where an isolation at or below that hide keeps the hide out, and the
+   *   link must then say so (visibilityHash.js#ruleRefs)
+   */
+  isElementDrawn(id) {
+    return !this._isElementUndrawn(Number(id))
+  }
+
+
+  /**
    * Put a whole visibility state on the model at once, from nothing: the
    * element rules, the occurrence rules and the isolation. The one way a
    * `#d:` link (visibilityHash#applyVisibilityHash) and a kept view state

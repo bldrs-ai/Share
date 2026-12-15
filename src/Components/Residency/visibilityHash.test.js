@@ -292,6 +292,28 @@ describe('Components/Residency/visibilityHash', () => {
         expect(sender.facc.visible).toBe(true)
       })
 
+      // Review of #2604, round 5. Break-it: leave the overlay's default hide
+      // out of the link whenever a hide is above it (drop the drawn check in
+      // ruleRefs), and the linked overlay, isolated under the hidden jaw,
+      // opens with its default hide back and is not drawn.
+      it('(e) Show all, hide the jaw, then isolate the overlay: the overlay drawn', async () => {
+        const sender = await loadAdf()
+        sender.viewer.isolator.unHideAllElements()
+        sender.viewer.isolator.hideElementsById([1])
+        sender.viewer.isolator.isolateElementsById([2])
+        expect(sender.facc.visible).toBe(true)
+        const {location, returned} = await bothWays(sender)
+        expect(location.hash).toBe('#d:hide=nUpper%20Jaw,show=nUpper%20Jaw/facc,iso=nUpper%20Jaw/facc')
+        // The return is exact past the isolation too: the overlay goes back
+        // under the hidden jaw. (The link's recipient keeps it drawn then:
+        // one `show` term can't say both "the default went" and "no rule".)
+        for (const fixture of [sender, returned]) {
+          fixture.viewer.isolator.resetTempIsolation()
+        }
+        expect(shown(returned)).toEqual(shown(sender))
+        expect(sender.facc.visible).toBe(false)
+      })
+
       it('a link written before #2546 opens the same', async () => {
         for (const [hash, expected] of [
           ['#d:show=nUpper%20Jaw/facc', [true, true, true]],

@@ -624,11 +624,18 @@ Consequences, as built:
   only where no hide of the user's is above it, which the reader takes as
   removing the default (a `show` with no hide above it is dropped); under
   one, it writes nothing, and the reader's default hide draws the same set,
-  as main's links did. A kept view state lists the defaults taken away
-  apart (`removedDefaultHides`), so its rules are exact and a return after
-  Show all still counts as holding a state. Tests: the ADF round trip in
+  as main's links did. The exception is a node the sender draws under such
+  a hide, which an isolation at or below the hide does (the jaw hidden,
+  then the overlay isolated): there the `show` is written
+  (`IfcIsolator#isElementDrawn`), or the reader's default hide would sit
+  inside the isolation and blank it. Under a hide of the user's the link
+  says what is drawn, not that the default went, so its recipient differs
+  from the sender once that hide or that isolation is taken away. A kept
+  view state lists the defaults taken away apart (`removedDefaultHides`),
+  so its rules are exact and a return after Show all still counts as
+  holding a state. Tests: the ADF round trip in
   `Residency/visibilityHash.test.js` ("the loader's hides, by link and by
-  return"; review of #2604, round 4).
+  return"; review of #2604, rounds 4 and 5).
 - **A re-init of the model** (`modelPlacement.js#reapplyHiddenElements`, a
   theme change) puts back the rules that draw the store's hidden set
   (`diffHidden`) through `applyVisibilityRules`, so a part shown under its
