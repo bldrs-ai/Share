@@ -121,9 +121,9 @@ of [layering.md](design/tracks/open-t200/layering.md) §2, seen from the UI:
 | Lives as long as… | Owner | Holds | Where |
 |---|---|---|---|
 | the tab | **the page** | the viewer, sign-in and its refresh, the visitor id, the return after sign-in, the keys, which panels are open | `src/app/`, `src/viewer/` (layer 5), store slices that are not per-model, hooks mounted by `Share.jsx` |
-| the user's document: a conversation, its models, their placements | **the workspace session** (`WorkspaceSession`) | saved chats and their attach, projects, model refs | `src/workspace/`, `Components/Bot/assist*.js` |
+| the user's document: a conversation, its models, their placements | **the workspace session** (`WorkspaceSession` in the design docs; not yet a class) | saved chats and their attach, projects, model refs | `src/workspace/`, `Components/Bot/assist*.js` |
 | one open model | **its `ModelSession`** | the model's load, root, selection, display, cut planes, camera view, edit context and edit log | `src/session/`. Each field is declared in `session/modelStateFields.js`. The store is the session's projection (layering.md §4.5) |
-| a model's view as a link carries it | **the one restore step** reads it; **the live link** writes it | `#c:`, `#cp:`, `#d:`, `#sel:` and every view term | model-display-controls.md §6.5; `Share/viewLink.js#createLiveTerm` |
+| a model's view as a link carries it | **the one restore step** reads it; **the live link** writes it | `#c:`, `#cp:`, `#d:`, `#sel:` and every view term | model-display-controls.md §6.5; `src/Components/Share/viewLink.js#createLiveTerm` |
 | one render of one control | **the view** | open/closed, hover, a menu's anchor | the component's own `useState` |
 
 Then the UI layer adds three kinds of code around those owners. None of
@@ -131,27 +131,28 @@ them owns state:
 
 | Kind | Does | Where | Examples |
 |---|---|---|---|
-| **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `elementsActions.js`, `Edit/editActions.js`, `Shell/editInChat.js` |
-| **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `viewToolsState.js` |
-| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no decisions | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `SelectionHashWriter.jsx`, `LiveDisplayLink.jsx`, `EditSession.jsx` |
+| **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `src/Components/elementsActions.js`, `src/Components/Edit/editActions.js`, `src/Containers/Shell/editInChat.js` |
+| **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `src/Containers/Shell/viewToolsState.js` |
+| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` |
 
 ### The rules
 
 1. **Choose the owner first.** Before writing the code, say which row of
    the owner table the state belongs to. Per-model state is a
    `ModelSession` field, declared in `modelStateFields.js`. A view term in
-   the URL goes through the restore step and the live link (but see the
-   named interims below). Never add a
+   the URL goes through the restore step and the live link; the named
+   interims below are the exceptions. Never add a
    store field that only a component or a hook keeps up to date.
 2. **No lifecycle in a control.** If a `useEffect` in a button, menu,
    chip or panel subscribes, installs or replaces state, loads, saves,
    seeds from the URL or writes to it, it is in the wrong place. The test:
    *if this control were hidden, moved to another shell or drawn twice,
    would the feature break or run twice?* If yes, it goes to its owner.
-3. **Connectors connect; owners decide.** A hook holds no decisions and
-   no state of its own. Mount it once, at the level of its owner's
+3. **Connectors connect; owners decide.** A hook holds no domain
+   decisions and no domain state. Wiring-level timing (wait until the
+   model is shown, skip a browser back) and a ref for it are fine. Mount it once, at the level of its owner's
    lifetime: a page owner from `Share.jsx`, a model owner from CadView
-   (until the session runs it itself). Never mount it per control or per
+   (until the session runs it itself; #2624 is the first). Never mount it per control or per
    shell.
 4. **Actions are plain functions.** A handler is one call:
    `onClick={() => deleteSelected()}`. The decision (what is selected, is
@@ -170,8 +171,16 @@ them owns state:
    gets a thin test that it calls its action, plus the desktop and mobile
    E2E of the user's own action in every shell that draws it.
 
-**Named interims.** Two places break these rules on purpose today. Keep
-each one as it is until it moves as a whole, with its spec and tests:
+**These rules bind new and touched code.** Existing code breaks them in
+more places than are listed here: `CutPlaneMenu.jsx` makes its live
+`#cp:` term, `CameraControl.jsx` and `MarkerControl.jsx` install viewer
+state from effects, and the #2610 audit files the rest (#2611–#2624).
+Each moves to its owner when that issue lands or when the file is next
+changed for a reason of its own. Don't copy their pattern into new code,
+and don't cite one as precedent.
+
+**Named interims.** Two of these must not move piecemeal. Keep each one
+as it is until it moves as a whole, with its spec and tests:
 
 - **The edit context.** `Components/Edit/useModelEditSession.js` installs
   it from React. The context and the log are already `ModelSession` fields
@@ -216,7 +225,9 @@ The directive, for every change that touches it:
   unit test. Behaviour with state goes to its owner, by the table above. A
   piece of JSX with conditions of its own becomes a component.
 - **No new effect with a body.** A new `useEffect` in CadView is a call
-  to a named hook from its own file, or it isn't added.
+  to a named hook from its own file, or it isn't added. Changing the body
+  of one of CadView's existing inline effects counts as touching it: move
+  it to a named hook in the same change.
 - **The big pieces follow §4.10's order:** `useViewerLifecycle`,
   `modelLoadRun.js`, `modelTree.js`, `useSceneSelection` +
   `canvasPicks.js`, `useLocationSelection`. Each step is
