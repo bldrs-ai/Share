@@ -12,7 +12,8 @@
 #   /privacy/, /tos/   → marketing static HTML (file-match wins before _redirects)
 #   /sitemap.xml,
 #   /robots.txt,
-#   /feed.xml          → marketing
+#   /feed.xml,
+#   /news.json         → marketing
 # _redirects carries an explicit SPA allowlist so unknown paths 404 instead
 # of returning the SPA shell with HTTP 200 (soft-404 SEO trap). Marketing's
 # static export emits no out/index.html (root page.tsx removed), so the

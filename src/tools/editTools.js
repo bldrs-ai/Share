@@ -2,6 +2,7 @@ import {ToolError} from '../assist'
 import {
   copyOffset,
   dropDeadSelection,
+  editContextFor,
   editFailure,
   sceneBoxShape,
   sceneExtrusionMatrix,
@@ -204,6 +205,37 @@ export function createEditToolProvider() {
 }
 
 
+/** The refusal for a model whose format the edit backend can't edit */
+export const NOT_EDITABLE_MESSAGE =
+  'This model\'s format cannot be edited: IFC and STEP models can, while scene-graph formats ' +
+  '(glTF, OBJ, STL and the like) and scans are view-only. Nothing was changed.'
+
+
+/**
+ * Why there is no edit context, as a tool error.
+ *
+ * @param {object} state the store's
+ * @return {ToolError}
+ */
+function noContextError(state) {
+  if (state.isTempIsolationModeOn) {
+    return new ToolError('rejected',
+      'Editing is off while elements are isolated. Ask the user to leave the isolation, then try again. ' +
+      'Nothing was changed.')
+  }
+  if (!state.isModelReady) {
+    return new ToolError('not_ready', 'The model is still loading. Try again once it has loaded.')
+  }
+  if (editContextFor(state.model, state.rootElement) === null) {
+    return new ToolError('rejected', NOT_EDITABLE_MESSAGE)
+  }
+  // An editable model whose context isn't in yet: its saved edits wait for
+  // the source's cache write (Edit/editPersistence.js#isRestoreWaiting).
+  return new ToolError('not_ready',
+    'Editing is still starting for this model: its saved edits are being restored. Try again in a moment.')
+}
+
+
 /**
  * @return {object} the store's state, for a model that can be edited now
  * @throws {ToolError} not_ready or rejected
@@ -218,9 +250,11 @@ function editState() {
       'An earlier edit failed and editing is off until the page is reloaded. Nothing was changed.')
   }
   if (!state.editContext) {
-    throw new ToolError('rejected',
-      'This model cannot be edited right now: its format is not editable, or elements are isolated. ' +
-      'Nothing was changed.')
+    // Each cause named, so the assistant tells the user the real one: a
+    // message that offered "not editable" as a guess was read back as
+    // "STEP is read-only" in prod, when the cause was the new shell never
+    // installing a context (Edit/useModelEditSession.js).
+    throw noContextError(state)
   }
   return state
 }

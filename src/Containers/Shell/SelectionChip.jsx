@@ -4,6 +4,7 @@ import {useTheme} from '@mui/material/styles'
 import {
   AlternateEmail as MentionIcon,
   Close as ClearIcon,
+  EditOutlined as EditIcon,
   FilterCenterFocus as IsolateIcon,
   FormatListBulleted as PropertiesIcon,
   HideSourceOutlined as HideIcon,
@@ -16,6 +17,7 @@ import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {requestNoteMention} from '../../Components/Notes/noteMentions'
 import {clearSelection, elementToolsState, hideSelected, toggleIsolation} from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
+import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
 import useStore from '../../store/useStore'
 import {selectAndFrame} from '../../tools/viewTools'
@@ -23,6 +25,8 @@ import BarDropdown from './BarDropdown'
 import Capsule, {CAPSULE_CONTROL_CLASS} from './Capsule'
 import ToolMenuItem from './ToolMenuItem'
 import {openChat} from './ChatPanel'
+import {CHAT_TITLE} from './chatState'
+import {canEditInChat, editInChat} from './editInChat'
 import {elementCrumb} from './pathCrumbs'
 import {currentSelectedElement, selectionChipLabel, selectionMention, selectionWash} from './selectionChipState'
 import {
@@ -67,6 +71,10 @@ export const HINT_NAME_PENDING = 'Once its name has loaded'
  * - Named after its element (selectionChipState.js#selectionChipLabel):
  *   one element's name; several, the first named one's and `+N`; none
  *   named, "Selection <serial>".
+ * - The selection's chip has an Edit pencil beside it while the assistant
+ *   could edit that element (`?feature=edit` and `assist`, one element, an
+ *   editable model, no isolation): it opens the chat with `Edit <mention>: `
+ *   ready to finish (editInChat.js).
  * - Its menu: Isolate, Hide, Mention in chat, Mention in a new issue
  *   (#2488, while Notes are enabled), Pin, Clear on a desktop;
  *   Properties (opens the Properties sheet, slice 3) first on a phone. Pin is
@@ -357,6 +365,9 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
   const isNotesEnabled = useStore((state) => state.isNotesEnabled)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   const setIsCreateNoteVisible = useStore((state) => state.setIsCreateNoteVisible)
+  // The Edit pencil's condition (editInChat.js); subscribed so it follows.
+  const canEdit = useStore(canEditInChat)
+  const isAssistOn = useExistInFeature('assist')
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -485,6 +496,23 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
           {text}
         </Box>
       </ButtonBase>
+      {(canEdit && isAssistOn && Boolean(crumb)) && (
+        <ButtonBase
+          aria-label={`Edit ${crumb} with ${CHAT_TITLE}`}
+          title={`Edit with ${CHAT_TITLE}`}
+          onClick={() => editInChat(useStore.getState(), crumb)}
+          className={CAPSULE_CONTROL_CLASS}
+          sx={{
+            ...chipSx(theme, height),
+            'width': height,
+            'justifyContent': 'center',
+            '&:hover': {backgroundColor: theme.palette.action.hover},
+          }}
+          data-testid='SelectionChip-Edit'
+        >
+          <EditIcon sx={{fontSize: theme.typography.body1.fontSize}}/>
+        </ButtonBase>
+      )}
       <BarDropdown
         anchorEl={anchorEl}
         open={isOpen}

@@ -190,7 +190,22 @@ export default function MentionInput({value, onChange, onKeyDown, placeholder, a
     editor.focus({preventScroll: true})
     let at = range
     for (const mention of requests) {
-      insertMention(editor, at, makeChip(mention))
+      if (mention.before || mention.after) {
+        // A template (chatMentions.js#requestMention's `around`): its own
+        // text either side, so insertMention's spacing is not added.
+        const doc = editor.ownerDocument
+        const fragment = doc.createDocumentFragment()
+        if (mention.before) {
+          fragment.appendChild(doc.createTextNode(mention.before))
+        }
+        fragment.appendChild(makeChip(mention))
+        if (mention.after) {
+          fragment.appendChild(doc.createTextNode(mention.after))
+        }
+        insertFragment(editor, at, fragment)
+      } else {
+        insertMention(editor, at, makeChip(mention))
+      }
       at = caretRange()
     }
     // Where a focus that comes after this (the chat's own, once a phone's
