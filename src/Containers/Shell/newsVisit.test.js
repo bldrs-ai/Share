@@ -24,13 +24,14 @@ const act = React.act ?? fromComponent('react-dom/test-utils').act
 // NewsVisit component writes the marker, and the landing page's reader
 // (utils/unseen.js) reads it back. The Playwright build has no marketing
 // site, so this, tools/marketing/newsList.test.js (the page mounts it with
-// the newest posts) and LandingNews.live.spec.ts (a deployed site) are what
+// the whole list) and LandingNews.live.spec.ts (a deployed site) are what
 // cover the real component; LandingNews.spec.ts uses a stand-in.
 const LIST = [
   {id: 'post-c', date: '2026-03-03'},
   {id: 'post-b', date: '2026-02-02'},
 ]
-const NEWEST = [{slug: 'post-c', date: '2026-03-03'}]
+// The list as the index passes it, from /news.json's own shape.
+const NEWS = {posts: LIST.map(({id, date}) => ({slug: id, date}))}
 
 
 describe('marketing NewsVisit', () => {
@@ -56,10 +57,11 @@ describe('marketing NewsVisit', () => {
 
   it('records a visit that the landing page reads as nothing new', () => {
     expect(unseenState(LIST, readUnseenMarker('news'))).toEqual({kind: UNSEEN_NEVER})
-    act(() => root.render(createElement(NewsVisit, {newest: NEWEST})))
+    act(() => root.render(createElement(NewsVisit, {list: NEWS})))
     expect(unseenState(LIST, readUnseenMarker('news'))).toEqual({kind: UNSEEN_NONE})
-    // A post published after the visit is counted.
-    expect(unseenState([{id: 'post-d', date: '2026-03-03'}, ...LIST], readUnseenMarker('news')))
+    // A post added after the visit is counted, also one dated before the
+    // newest post seen (backdated).
+    expect(unseenState([...LIST, {id: 'post-d', date: '2026-02-20'}], readUnseenMarker('news')))
       .toEqual({kind: UNSEEN_NEW, count: 1})
     expect(container.childNodes).toHaveLength(0)
   })

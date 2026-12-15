@@ -27,9 +27,9 @@ const POSTS = {posts: [
   {slug: 'post-b', date: '2026-02-02'},
   {slug: 'post-a', date: '2026-01-01'},
 ]}
-// A visit that saw post-b: post-c and post-d came after it.
-const MARKER_AT_B = {v: 1, day: '2026-02-02', ids: ['post-b']}
-const MARKER_AT_D = {v: 1, day: '2026-04-05', ids: ['post-d']}
+// A visit that saw post-b and post-a: post-c and post-d came after it.
+const MARKER_AT_B = {v: 2, ids: ['post-b', 'post-a']}
+const MARKER_AT_D = {v: 2, ids: ['post-d', 'post-c', 'post-b', 'post-a']}
 const HTTP_OK = 200
 
 
@@ -103,7 +103,7 @@ describeMobileAndDesktop('Landing News badge (?feature=shell2)', () => {
     // page's answer and not for the moment before it.
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('data-unseen', 'none')
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
-    await expect(page.getByTestId('Landing-NewsBadge')).toHaveCount(0)
+    await expect(page.getByTestId('Landing-NewsBadge').locator('.MuiBadge-badge')).toHaveClass(/MuiBadge-invisible/)
   })
 
   test('News read in another tab clears the count without a reload', async ({page}) => {
@@ -129,7 +129,7 @@ describeMobileAndDesktop('Landing News badge (?feature=shell2)', () => {
     await expect.poll(() => other.evaluate((key) => localStorage.getItem(key), NEWS_KEY)).toContain('post-d')
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('data-unseen', 'none')
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
-    await expect(page.getByTestId('Landing-NewsBadge')).toHaveCount(0)
+    await expect(page.getByTestId('Landing-NewsBadge').locator('.MuiBadge-badge')).toHaveClass(/MuiBadge-invisible/)
     await other.close()
   })
 })

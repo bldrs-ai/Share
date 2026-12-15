@@ -3,25 +3,25 @@
 // chats and issues later. One rule for every channel:
 //
 // - never seen: no marker is stored. The badge is a dot with no number;
-// - N new: N items were published since the last visit;
+// - N new: N items are listed that were not listed at the last visit;
 // - nothing new: no badge.
 //
 // The marker is written where the user looks at the list: for News, the
 // marketing site's /blog index (marketing/src/components/news/NewsVisit.tsx
 // through marketing/src/lib/newsList.mjs, which calls writeUnseenMarker
 // here, so both sides share one key and one shape). It is a user-interface
-// state on the device only:
-// no identifier, the visit's day and never a time of day, never sent
+// state on the device only: no identifier, no date or time, never sent
 // anywhere (design/new/analytics-consent.md, "Where the line is").
 //
-// Items carry a day-granular date (`YYYY-MM-DD`), so "published after the
-// visit" can't be a date compare: an item published later on the day of
-// the visit would be counted as seen. The marker therefore keeps the ids of
-// the newest day's items as they were at the visit, and an item is new when
-// it is dated after that day, or on that day and not among those ids. Only
-// when none of those ids is listed any more (unpublished) does it fall back
-// to the visit's day. This file imports nothing, so the marketing build and
-// its tests under plain Node load it as it is.
+// The marker is the set of ids listed at the visit, and an item is new
+// when its id is not in it. Not a date: an item's date is what its author
+// typed, not when it went live, and posts are often backdated, so "dated
+// after the newest one seen" missed a post that landed after the visit
+// with an earlier date (found in review of #2608). An item unpublished
+// since the visit drops out of the count by itself. Only the newest
+// UNSEEN_MAX_IDS items by date are kept, and counted, so a pathological
+// list can't fill storage. This file imports nothing, so the marketing
+// build and its tests under plain Node load it as it is.
 
 
 /** No marker stored: the user has never looked at the list. */
@@ -36,12 +36,20 @@ export const UNSEEN_NEW = 'new'
 export const UNSEEN_NONE = 'none'
 
 
-/** The marker's shape version, for a later change of what it holds. */
-const MARKER_VERSION = 1
+/**
+ * The marker's shape version. 1 was a day and that day's ids (never
+ * shipped); a stored value of any other version reads as never seen.
+ */
+const MARKER_VERSION = 2
 
 
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-const DAY_LENGTH = 'YYYY-MM-DD'.length
+/**
+ * How many ids a marker keeps: the newest by date. A list longer than this
+ * is counted over its newest UNSEEN_MAX_IDS items too, so an item older than
+ * that is neither kept nor counted, rather than counted as new forever.
+ * News has a few dozen posts; a few hundred slugs is a few kilobytes.
+ */
+export const UNSEEN_MAX_IDS = 300
 
 
 /**
@@ -54,42 +62,43 @@ export function unseenStorageKey(channel) {
 
 
 /**
- * @param {Date} [now]
- * @return {string} the day, `YYYY-MM-DD` in UTC: the marker keeps no finer time
+ * @param {Array<{id: string, date: string}>} items
+ * @return {Array<{id: string, date: string}>} the newest UNSEEN_MAX_IDS of
+ *   them by date, whatever order they came in. A stable sort, so ties keep
+ *   their order and the marker and the count cut at the same item.
  */
-export function unseenDay(now = new Date()) {
-  return now.toISOString().slice(0, DAY_LENGTH)
+function newestItems(items) {
+  return [...items]
+    .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? 1 : -1)))
+    .slice(0, UNSEEN_MAX_IDS)
 }
 
 
 /**
- * The marker a visit to the list leaves.
+ * The marker a visit to the list leaves: the ids it listed.
  *
  * @param {Array<{id: string, date: string}>} items The list as it was seen
- * @param {string} day The visit's day, `YYYY-MM-DD`
- * @return {{v: number, day: string, ids: Array<string>}}
+ * @return {{v: number, ids: Array<string>}}
  */
-export function unseenMarker(items, day) {
-  const newest = items.reduce((max, item) => (item.date > max ? item.date : max), '')
-  return {v: MARKER_VERSION, day, ids: items.filter((item) => item.date === newest).map((item) => item.id)}
+export function unseenMarker(items) {
+  return {v: MARKER_VERSION, ids: newestItems(items).map((item) => item.id)}
 }
 
 
 /**
  * @param {*} value A parsed marker, or anything a stored item held
- * @return {{v: number, day: string, ids: Array<string>}|null} it, when it is one
+ * @return {{v: number, ids: Array<string>}|null} it, when it is one
  */
 function validMarker(value) {
-  if (!value || typeof value !== 'object' || value.v !== MARKER_VERSION ||
-    typeof value.day !== 'string' || !DAY_PATTERN.test(value.day) || !Array.isArray(value.ids)) {
+  if (!value || typeof value !== 'object' || value.v !== MARKER_VERSION || !Array.isArray(value.ids)) {
     return null
   }
-  return {v: MARKER_VERSION, day: value.day, ids: value.ids.filter((id) => typeof id === 'string')}
+  return {v: MARKER_VERSION, ids: value.ids.filter((id) => typeof id === 'string')}
 }
 
 
 /**
- * @param {Array<{id: string, date: string}>} items The published items
+ * @param {Array<{id: string, date: string}>} items The published items, in any order
  * @param {object|null} marker The stored marker (unseenMarker), or null
  * @return {{kind: string, count: (number|undefined)}} UNSEEN_NEVER, UNSEEN_NEW with
  *   its count, or UNSEEN_NONE. An empty list is UNSEEN_NONE: there is
@@ -104,14 +113,7 @@ export function unseenState(items, marker) {
     return {kind: UNSEEN_NEVER}
   }
   const ids = new Set(seen.ids)
-  const listed = items.filter((item) => ids.has(item.id))
-  let count
-  if (listed.length > 0) {
-    const anchor = listed.reduce((max, item) => (item.date > max ? item.date : max), '')
-    count = items.filter((item) => item.date > anchor || (item.date === anchor && !ids.has(item.id))).length
-  } else {
-    count = items.filter((item) => item.date > seen.day).length
-  }
+  const count = newestItems(items).filter((item) => !ids.has(item.id)).length
   return count > 0 ? {kind: UNSEEN_NEW, count} : {kind: UNSEEN_NONE}
 }
 
@@ -146,11 +148,10 @@ export function readUnseenMarker(channel, storage) {
  * @param {string} channel
  * @param {Array<{id: string, date: string}>} items The list as it was seen
  * @param {Storage} [storage] For tests; the page's localStorage when omitted
- * @param {Date} [now]
  */
-export function writeUnseenMarker(channel, items, storage, now = new Date()) {
+export function writeUnseenMarker(channel, items, storage) {
   try {
-    siteStorage(storage)?.setItem(unseenStorageKey(channel), JSON.stringify(unseenMarker(items, unseenDay(now))))
+    siteStorage(storage)?.setItem(unseenStorageKey(channel), JSON.stringify(unseenMarker(items)))
   } catch {
     // Full or unavailable: the next read is "never seen".
   }

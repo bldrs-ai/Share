@@ -33,7 +33,8 @@ export function unseenLabel(label, state) {
  *
  * - never seen: a dot, no number;
  * - N new: the number, "99+" past UNSEEN_MAX;
- * - nothing new, or no state yet (null): no badge, only the child.
+ * - nothing new, or no state yet (null): no badge drawn; the root stays,
+ *   so the child doesn't move between states.
  *
  * The drawn badge is hidden from screen readers; instead the one child
  * gets `aria-label` from unseenLabel, so the state is part of its name
@@ -44,7 +45,7 @@ export function unseenLabel(label, state) {
  * @property {string} [color] A palette key with a `main` ('accent',
  *   'primary', 'secondary', 'error', 'success', ...); the text takes
  *   `getContrastText` of it, in light and dark themes alike
- * @property {object} [sx] For the badge's root
+ * @property {object} [sx] For the badge's root, applied in every state
  * @property {ReactElement} children One element, which takes the name
  * @return {ReactElement}
  */
@@ -59,14 +60,16 @@ export default function UnseenBadge({state, label, color = 'primary', sx = {}, c
   })
   const isDot = state?.kind === UNSEEN_NEVER
   const isCount = state?.kind === UNSEEN_NEW
-  if (!isDot && !isCount) {
-    return child
-  }
+  // The root is drawn in every state, the badge hidden (`invisible`) when
+  // there is nothing to show, so the child keeps its place and the `sx`
+  // margin whether the list is in or not: returning the bare child dropped
+  // `sx`, and the link moved once the badge appeared (#2608 review).
   const main = theme.palette[color].main
   return (
     <Badge
       variant={isDot ? 'dot' : 'standard'}
-      badgeContent={isDot ? 1 : state.count}
+      badgeContent={isCount ? state.count : null}
+      invisible={!isDot && !isCount}
       max={UNSEEN_MAX}
       slotProps={{badge: {'aria-hidden': true}}}
       sx={{

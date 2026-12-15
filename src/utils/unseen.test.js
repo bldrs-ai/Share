@@ -2,8 +2,8 @@ import {
   UNSEEN_NEVER,
   UNSEEN_NEW,
   UNSEEN_NONE,
+  UNSEEN_MAX_IDS,
   readUnseenMarker,
-  unseenDay,
   unseenMarker,
   unseenState,
   unseenStorageKey,
@@ -41,54 +41,68 @@ function throwingStorage() {
 
 
 describe('utils/unseen', () => {
-  it('is never seen without a marker', () => {
+  it('is never seen without a marker, or with one of another shape', () => {
     expect(unseenState(LIST, null)).toEqual({kind: UNSEEN_NEVER})
-    expect(unseenState(LIST, {v: 1, day: 'yesterday', ids: []})).toEqual({kind: UNSEEN_NEVER})
+    expect(unseenState(LIST, {v: 2, ids: 'c'})).toEqual({kind: UNSEEN_NEVER})
+    // The first version's shape (a day and that day's ids), never shipped.
+    expect(unseenState(LIST, {v: 1, day: '2026-03-03', ids: ['c']})).toEqual({kind: UNSEEN_NEVER})
   })
 
-  it('counts the items published since the visit', () => {
-    const marker = unseenMarker(LIST.slice(2), '2026-01-01')
-    expect(marker).toEqual({v: 1, day: '2026-01-01', ids: ['a']})
+  it('counts the items listed since the visit', () => {
+    const marker = unseenMarker(LIST.slice(2))
+    expect(marker).toEqual({v: 2, ids: ['a']})
     expect(unseenState(LIST, marker)).toEqual({kind: UNSEEN_NEW, count: 2})
   })
 
   it('is nothing new right after a visit', () => {
-    expect(unseenState(LIST, unseenMarker(LIST, '2026-03-03'))).toEqual({kind: UNSEEN_NONE})
+    expect(unseenState(LIST, unseenMarker(LIST))).toEqual({kind: UNSEEN_NONE})
   })
 
-  it('counts an item published later on the day of the visit', () => {
-    // The visit saw 'c' on 2026-03-03; 'd' was published that same day
-    // afterwards. A compare of days alone would call it seen.
-    const marker = unseenMarker(LIST, '2026-03-03')
-    const later = [item('d', '2026-03-03'), ...LIST]
+  it('counts a backdated item that landed after the visit', () => {
+    // #2608 review: a post's date is what its author typed, not when it
+    // went live. The visit saw A (dated D) and B (D-10); C lands later,
+    // dated D-5, and must be counted.
+    const marker = unseenMarker([item('A', '2026-03-20'), item('B', '2026-03-10')])
+    const later = [item('A', '2026-03-20'), item('C', '2026-03-15'), item('B', '2026-03-10')]
     expect(unseenState(later, marker)).toEqual({kind: UNSEEN_NEW, count: 1})
   })
 
-  it('keeps every item of the newest day in the marker', () => {
-    const sameDay = [item('e', '2026-03-03'), ...LIST]
-    expect(unseenMarker(sameDay, '2026-03-04').ids).toEqual(['e', 'c'])
-    expect(unseenState(sameDay, unseenMarker(sameDay, '2026-03-04'))).toEqual({kind: UNSEEN_NONE})
+  it('counts an item published later on the day of the visit', () => {
+    const later = [item('d', '2026-03-03'), ...LIST]
+    expect(unseenState(later, unseenMarker(LIST))).toEqual({kind: UNSEEN_NEW, count: 1})
   })
 
-  it('falls back to the visit day when the seen item was unpublished', () => {
-    const marker = unseenMarker(LIST, '2026-03-05')
-    const withoutC = [item('f', '2026-04-04'), item('g', '2026-03-05'), ...LIST.slice(1)]
-    // 'g' is dated the visit's day and so reads as seen; 'f' is after it.
-    expect(unseenState(withoutC, marker)).toEqual({kind: UNSEEN_NEW, count: 1})
+  it('drops an unpublished item out of the count', () => {
+    const withoutC = [item('f', '2026-04-04'), ...LIST.slice(1)]
+    expect(unseenState(withoutC, unseenMarker(LIST))).toEqual({kind: UNSEEN_NEW, count: 1})
+    expect(unseenState(LIST.slice(1), unseenMarker(LIST))).toEqual({kind: UNSEEN_NONE})
+  })
+
+  it('keeps and counts only the newest UNSEEN_MAX_IDS items, in any order', () => {
+    const dated = (n) => `2026-01-01T${String(n).padStart(6, '0')}`
+    // Oldest first, so the cut must sort and not take the first ones.
+    const many = Array.from({length: UNSEEN_MAX_IDS + 5}, (_, n) => item(`p${n}`, dated(n)))
+    const marker = unseenMarker(many)
+    expect(marker.ids).toHaveLength(UNSEEN_MAX_IDS)
+    expect(marker.ids).toContain(`p${UNSEEN_MAX_IDS + 4}`)
+    expect(marker.ids).not.toContain('p0')
+    // The five oldest, past the cap, are neither kept nor counted.
+    expect(unseenState(many, marker)).toEqual({kind: UNSEEN_NONE})
+    expect(unseenState([...many, item('new', dated(UNSEEN_MAX_IDS + 5))], marker)).toEqual({kind: UNSEEN_NEW, count: 1})
   })
 
   it('shows nothing for an empty list, seen or not', () => {
     expect(unseenState([], null)).toEqual({kind: UNSEEN_NONE})
-    expect(unseenState([], unseenMarker(LIST, '2026-03-03'))).toEqual({kind: UNSEEN_NONE})
+    expect(unseenState([], unseenMarker(LIST))).toEqual({kind: UNSEEN_NONE})
   })
 
-  it('writes and reads a marker under the channel key, at day precision', () => {
+  it('writes and reads a marker under the channel key, with no date or time', () => {
     const storage = memoryStorage()
-    writeUnseenMarker('news', LIST, storage, new Date('2026-03-04T23:59:58.123Z'))
+    writeUnseenMarker('news', LIST, storage)
     const raw = storage.getItem(unseenStorageKey('news'))
-    expect(JSON.parse(raw)).toEqual({v: 1, day: '2026-03-04', ids: ['c']})
-    expect(raw).not.toMatch(/\d{2}:\d{2}/)
-    expect(readUnseenMarker('news', storage)).toEqual({v: 1, day: '2026-03-04', ids: ['c']})
+    expect(JSON.parse(raw)).toEqual({v: 2, ids: ['c', 'b', 'a']})
+    expect(raw).not.toMatch(/\d{4}-\d{2}/)
+    expect(readUnseenMarker('news', storage)).toEqual({v: 2, ids: ['c', 'b', 'a']})
     expect(readUnseenMarker('chats', storage)).toBeNull()
     expect(unseenStorageKey('news')).toBe('bldrs:unseen:news')
   })
@@ -115,9 +129,5 @@ describe('utils/unseen', () => {
     } finally {
       getter.mockRestore()
     }
-  })
-
-  it('takes the day in UTC', () => {
-    expect(unseenDay(new Date('2026-12-14T00:30:00Z'))).toBe('2026-12-14')
   })
 })

@@ -4,7 +4,7 @@ import NewsShell, {MonoLabel} from '@/components/news/NewsShell'
 import {PostCard} from '@/components/news/NewsCards'
 import NewsVisit from '@/components/news/NewsVisit'
 import {listBlogPosts, toSummary} from '@/lib/blog'
-import {newestNews, newsList} from '@/lib/newsList.mjs'
+import {newsList} from '@/lib/newsList.mjs'
 import {SITE_NAME, SITE_URL} from '@/lib/site'
 
 
@@ -51,9 +51,9 @@ export default async function BlogIndexPage() {
   const years = [...new Set(rest.map((p) => p.date.slice(0, 4)))]
   return (
     <NewsShell wide>
-      {/* Resets the viewer's News badge on this device (D21); only the
-          newest day's posts are passed, all the visit's marker keeps. */}
-      <NewsVisit newest={newestNews(newsList(all))}/>
+      {/* Resets the viewer's News badge on this device (D21): the visit
+          marks every listed post as seen. */}
+      <NewsVisit list={newsList(all)}/>
       <Box sx={{textAlign: 'center', mb: {xs: 4, md: 6}}}>
         <MonoLabel sx={{mb: 1.5}}>Fastest browser-based CAD</MonoLabel>
         <Typography

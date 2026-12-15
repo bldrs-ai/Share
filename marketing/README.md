@@ -28,8 +28,8 @@ homepage IFC model at `/share/v/p/index.ifc` and must not be claimed here.
 | `/news.json` | `src/app/news.json/route.ts`: published posts' slug and date, newest first, for the viewer's News badge |
 
 **The News badge.** The viewer's landing page badges its News link with the
-posts published since this device last opened `/blog` (a dot before the
-first visit). It reads `/news.json`; the `/blog` index records the visit in
+posts listed now that weren't listed when this device last opened `/blog`
+(a dot before the first visit), so a backdated post still counts. It reads `/news.json`; the `/blog` index records the visit in
 `localStorage` (`src/components/news/NewsVisit.tsx`, through
 `src/lib/newsList.mjs`, which uses the viewer's own `src/utils/unseen.js`).
 A post's own page doesn't reset it. The rule and its reasons:

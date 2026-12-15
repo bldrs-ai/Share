@@ -57,7 +57,20 @@ describe('UnseenBadge', () => {
       } else {
         expect(getByTestId('child')).not.toHaveAttribute('data-unseen')
       }
-      expect(container.querySelector('.MuiBadge-root')).toBeNull()
+      expect(container.querySelector('.MuiBadge-badge')).toHaveClass('MuiBadge-invisible')
+      unmount()
+    }
+  })
+
+  it('keeps the child where it is in every state, so it does not move when the list arrives', () => {
+    // #2608 review: the none and not-known states once returned the bare
+    // child and dropped `sx`, so the News link shifted by its margin once
+    // the badge appeared.
+    for (const state of [null, {kind: UNSEEN_NONE}, {kind: UNSEEN_NEVER}, {kind: UNSEEN_NEW, count: 3}]) {
+      const {getByTestId, unmount} = renderBadge({state, sx: {mr: 1.5}})
+      const wrapper = getByTestId('child').parentElement
+      expect(wrapper).toHaveClass('MuiBadge-root')
+      expect(window.getComputedStyle(wrapper).marginRight).toBe('12px')
       unmount()
     }
   })

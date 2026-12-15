@@ -51,6 +51,6 @@ test.describe('Live smoke: landing News badge', () => {
     await page.goto(LANDING, {waitUntil: 'domcontentloaded'})
     await expect(page.getByTestId('Landing')).toBeVisible()
     await expect(page.getByTestId('Landing-News')).toHaveAttribute('data-unseen', 'none')
-    await expect(page.getByTestId('Landing-NewsBadge')).toHaveCount(0)
+    await expect(page.getByTestId('Landing-NewsBadge').locator('.MuiBadge-badge')).toHaveClass(/MuiBadge-invisible/)
   })
 })

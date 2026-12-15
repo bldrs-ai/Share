@@ -150,7 +150,7 @@ describe('Landing', () => {
 
     it('counts the posts since the last visit', async () => {
       answerList({ok: true, json: () => Promise.resolve(POSTS)})
-      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 1, day: '2026-01-02', ids: ['post-a']}))
+      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 2, ids: ['post-a']}))
       act(() => useStore.setState({landingStage: LANDING_SHOWN}))
       const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
       await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, 2 new'))
@@ -160,11 +160,11 @@ describe('Landing', () => {
     it('shows no badge when the list cannot be fetched', async () => {
       answerList({ok: false, status: 404, json: () => Promise.reject(new Error('not json'))})
       act(() => useStore.setState({landingStage: LANDING_SHOWN}))
-      const {getByTestId, queryByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(NEWS_LIST_PATH))
       // Let the failed answer settle before reading the link.
       await act(() => Promise.resolve())
-      expect(queryByTestId('Landing-NewsBadge')).toBeNull()
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-badge')).toHaveClass('MuiBadge-invisible')
       expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
       expect(getByTestId('Landing-News')).not.toHaveAttribute('data-unseen')
     })
@@ -188,13 +188,13 @@ describe('Landing', () => {
     it('reads the marker again when the page is shown again', async () => {
       answerList({ok: true, json: () => Promise.resolve(POSTS)})
       act(() => useStore.setState({landingStage: LANDING_SHOWN}))
-      const {getByTestId, queryByTestId} = render(<ShareMock><Landing/></ShareMock>)
+      const {getByTestId} = render(<ShareMock><Landing/></ShareMock>)
       await waitFor(() => expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News, new'))
       // The visit to /blog, then back (bfcache: nothing remounts).
-      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 1, day: '2026-03-04', ids: ['post-c']}))
+      localStorage.setItem(unseenStorageKey('news'), JSON.stringify({v: 2, ids: ['post-c', 'post-b', 'post-a']}))
       act(() => window.dispatchEvent(new Event('pageshow')))
       expect(getByTestId('Landing-News')).toHaveAttribute('data-unseen', 'none')
-      expect(queryByTestId('Landing-NewsBadge')).toBeNull()
+      expect(getByTestId('Landing-NewsBadge').querySelector('.MuiBadge-badge')).toHaveClass('MuiBadge-invisible')
       expect(getByTestId('Landing-News')).toHaveAttribute('aria-label', 'News')
     })
   })
