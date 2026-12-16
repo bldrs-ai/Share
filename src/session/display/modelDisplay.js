@@ -62,8 +62,11 @@ export class ModelDisplay {
    */
   constructor(session) {
     this.session = session
-    // The model whose root the session freed (forgetScene): not built again.
-    this.freedModel_ = null
+    // The models whose roots the session freed (forgetScene): not built
+    // again. Weak, so a dormant session's model can still be collected
+    // (backgroundSessions.spec.ts's dormant case: a strong reference here
+    // kept it reachable).
+    this.freedModels_ = new WeakSet()
     // `{model, controller, built}`: `controller` is null for a model with
     // nothing to evict, and `built` is what to dispose either way.
     this.residency_ = null
@@ -113,7 +116,7 @@ export class ModelDisplay {
   forgetScene() {
     const model = this.session.state.get('model')
     if (model) {
-      this.freedModel_ = model
+      this.freedModels_.add(model)
     }
     this.release_()
     this.grid_?.cancel?.()
@@ -157,7 +160,7 @@ export class ModelDisplay {
     const view = session.host?.displayView ?? null
     const model = state.get('model') ?? null
     const isShown = machinery !== null && !session.isClosed && session.isActive() &&
-      model !== null && model !== this.freedModel_
+      model !== null && !this.freedModels_.has(model)
     const overrides = Object.values(state.get('displayOverrides') ?? {})
 
     this.syncResidency_(machinery, isShown ? model : null)
