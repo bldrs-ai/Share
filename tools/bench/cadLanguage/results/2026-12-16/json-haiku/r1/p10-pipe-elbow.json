@@ -1,0 +1,1 @@
+{"op":"intersect","children":[{"op":"subtract","children":[{"op":"torus","majorRadius":40,"minorRadius":10},{"op":"torus","majorRadius":40,"minorRadius":8}]},{"op":"box","size":[50,50,30],"translate":[25,25,0]}]}

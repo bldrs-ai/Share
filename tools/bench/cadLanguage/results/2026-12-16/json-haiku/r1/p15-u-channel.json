@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"intersect","children":[{"op":"fillet","child":{"op":"box","size":[100,40,40],"translate":[0,0,20]},"radius":6,"edges":"parallelX"},{"op":"box","size":[100,40,30],"translate":[0,0,15]}]},{"op":"fillet","child":{"op":"box","size":[102,34,37],"translate":[0,0,21.5]},"radius":3,"edges":"parallelX"}]}

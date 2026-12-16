@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"box","size":[50,50,6],"translate":[0,0,3]},{"op":"cylinder","radius":2.75,"height":10,"translate":[0,0,3]},{"op":"cone","bottomRadius":2.75,"topRadius":6.2,"height":3.45,"translate":[0,0,5.275]}]}

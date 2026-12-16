@@ -1,0 +1,1 @@
+{"op":"shell","child":{"op":"fillet","child":{"op":"box","size":[80,50,30]},"radius":4,"edges":"parallelZ"},"thickness":2,"open":"top"}
