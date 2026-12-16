@@ -2,15 +2,15 @@ import {ToolError} from '../assist'
 import {
   copyOffset,
   dropDeadSelection,
-  editContextFor,
-  editFailure,
   sceneBoxShape,
   sceneExtrusionMatrix,
   sceneMoveMatrix,
 } from '../Components/Edit/editActions'
 import {appliedOps} from '../session/edit/editLog'
+import {editFailure} from '../session/edit/editLogActions'
 import {MAX_POLYGON_POINTS, extrusionError} from '../model/extrusionGeometry'
 import {EditLayer, EditOpKind, makeEditOp} from '../session/edit/editOps'
+import {editContextFor} from '../session/edit/editContext'
 import useStore from '../store/useStore'
 import {assertResolved, resolveRefs} from './refs'
 import {asViewTool} from './viewTools'
@@ -230,7 +230,7 @@ function noContextError(state) {
     return new ToolError('rejected', NOT_EDITABLE_MESSAGE)
   }
   // An editable model whose context isn't in yet: its saved edits wait for
-  // the source's cache write (Edit/editPersistence.js#isRestoreWaiting).
+  // the source's cache write (session/edit/editPersistence.js#isRestoreWaiting).
   return new ToolError('not_ready',
     'Editing is still starting for this model: its saved edits are being restored. Try again in a moment.')
 }
@@ -253,7 +253,8 @@ function editState() {
     // Each cause named, so the assistant tells the user the real one: a
     // message that offered "not editable" as a guess was read back as
     // "STEP is read-only" in prod, when the cause was the new shell never
-    // installing a context (Edit/useModelEditSession.js).
+    // installing a context (since #2624 the model session installs it,
+    // session/edit/modelEditing.js).
     throw noContextError(state)
   }
   return state

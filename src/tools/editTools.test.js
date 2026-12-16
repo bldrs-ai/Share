@@ -1,6 +1,6 @@
 /* eslint-disable no-magic-numbers */
 import {Matrix4} from 'three'
-import {editContextFor} from '../Components/Edit/editActions'
+import {editContextFor} from '../session/edit/editContext'
 import {forEachActiveInstance} from '../model/batchedInstanceTables'
 import {
   IFC_TREE_GLOBAL_IDS,

@@ -30,8 +30,8 @@ import {
  * #editToolsState) and calls the actions (Add box, Duplicate, Delete, Undo,
  * Redo), the only way in on a phone; the keys (app/shortcutKeys.js) call
  * the same functions. The model's edit context, its saved edits and the
- * log's saving are the edit session's (useModelEditSession.js), which
- * CadView mounts for both shells. A model with no context (not editable,
+ * log's saving are its model session's (session/edit/modelEditing.js,
+ * #2624), whichever shell is drawn. A model with no context (not editable,
  * an isolation on, saved edits still to come) gets no button.
  *
  * @property {boolean} [isHidden] whether the button is off for now

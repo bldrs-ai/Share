@@ -11,7 +11,7 @@ jest.mock('postprocessing', () => ({BlendFunction: {SCREEN: 1}}))
 // The fixture's wall (tools.fixture.js makeTree).
 const WALL_ID = 100
 // Any non-null object stands for an installed context: these rules only
-// ask whether there is one (Edit/useModelEditSession.js installs it).
+// ask whether there is one (the model session installs it, session/edit/modelEditing.js).
 const CONTEXT = {backend: {}}
 
 
