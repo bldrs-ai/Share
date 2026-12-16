@@ -64,7 +64,7 @@ export function isVersionsSource(source, isVersionsEnabled) {
 
 /**
  * Where the model lives (§2.1). For a GitHub model it opens Versions (a
- * panel host tenant; ShellMounts#VersionsSync keeps the `v` hash), as
+ * panel host tenant; app/PanelHashes.jsx keeps the `v` hash), as
  * VersionsControl does, and only where that control would show
  * (isVersionsSource). A local file's chip says to save to GitHub to keep
  * versions, and opens the Save dialog on its GitHub tab (Follow-up AJ,

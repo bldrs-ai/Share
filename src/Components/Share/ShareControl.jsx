@@ -13,9 +13,8 @@ import {
   modelContentId,
 } from '../../privacy/analytics'
 import {trackModelActionWhenAuthSettled} from '../../app/modelActionTracking'
-import {ControlButtonWithHashState, TooltipIconButton} from '../Buttons'
+import {ControlButton, TooltipIconButton} from '../Buttons'
 import GatedAction from '../GatedAction'
-import {HASH_PREFIX_SHARE} from './hashState'
 import {ShareOutlined as ShareIcon} from '@mui/icons-material'
 import ShareDialog from './ShareDialog'
 import ShareSaveRows from './ShareSaveRows'
@@ -142,12 +141,11 @@ export default function ShareControl({isSaveOffered = false}) {
   }
 
   return (
-    <ControlButtonWithHashState
+    <ControlButton
       title='Share'
       icon={<ShareIcon className='icon-share'/>}
       isDialogDisplayed={isShareVisible}
       setIsDialogDisplayed={setIsShareVisible}
-      hashPrefix={HASH_PREFIX_SHARE}
       placement='bottom'
     >
       <ShareDialog
@@ -155,7 +153,7 @@ export default function ShareControl({isSaveOffered = false}) {
         setIsDialogDisplayed={setIsShareVisible}
         isSaveOffered={isSaveOffered}
       />
-    </ControlButtonWithHashState>
+    </ControlButton>
   )
 }
 
