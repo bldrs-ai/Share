@@ -268,7 +268,7 @@ What it says [M, except where marked]:
 What this changes [I]: the direction holds, with one rule added. The JS layer
 over SMLib must **behave** like build123d wherever it uses build123d's names
 (sweep placement, `Polygon` alignment, and anything else found), fixed in our
-wrapper rather than explained in a prompt. The parts library is what removes
+wrapper rather than explained in a prompt (#2638). The parts library is what removes
 the thread and gear prompts, the only ones that separated the arms here.
 Kernel choice: on these 20 parts SMLib built everything build123d built once
 the sweep is understood, so nothing here argues for OCCT. Limits: one sample
