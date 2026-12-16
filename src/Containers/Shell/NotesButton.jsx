@@ -20,11 +20,10 @@ export const NotesIcon = PlacemarkIcon
  * a GitHub model).
  *
  * The flag is all it touches. The panel follows through usePanelSync, and
- * the `i` hash through ShellMounts#NotesSync, the one place that writes it
- * in the new shell: a phone's Notes button moves into the More menu
- * (slice 3, #2463), which is mounted only while open, so the hash can't
- * live in the button the way ControlButtonWithHashState keeps it in the
- * old one.
+ * the `i` hash through app/PanelHashes.jsx, the one place that writes it in
+ * either shell: a phone's Notes button moves into the More menu (slice 3,
+ * #2463), which is mounted only while open, so the hash can't live in the
+ * button.
  *
  * Its icon is the placemark (Follow-up J, #2507: the owner reversed
  * Follow-up A's issue icon, #2484). NotesIcon is the one glyph for Notes in

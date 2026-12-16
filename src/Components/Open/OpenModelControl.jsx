@@ -2,10 +2,9 @@ import React, {ReactElement} from 'react'
 import {useNavigate} from 'react-router-dom'
 import useStore from '../../store/useStore'
 import useQuota from '../../hooks/useQuota'
-import {ControlButtonWithHashState} from '../Buttons'
+import {ControlButton} from '../Buttons'
 import OpenModelDialog from './OpenModelDialog'
 import QuotaBadge from './QuotaBadge'
-import {HASH_PREFIX_OPEN_MODEL} from './hashState'
 import {FolderOpen as FolderOpenIcon} from '@mui/icons-material'
 
 
@@ -23,7 +22,7 @@ export default function OpenModelControl() {
   const navigate = useNavigate()
 
   return (
-    <ControlButtonWithHashState
+    <ControlButton
       title='Open Models and Samples'
       icon={
         <QuotaBadge used={used} limit={limit} tier={tier}>
@@ -32,7 +31,6 @@ export default function OpenModelControl() {
       }
       isDialogDisplayed={isOpenModelVisible}
       setIsDialogDisplayed={setIsOpenModelVisible}
-      hashPrefix={HASH_PREFIX_OPEN_MODEL}
       dataTestId='control-button-open'
       placement='bottom'
     >
@@ -41,6 +39,6 @@ export default function OpenModelControl() {
         setIsDialogDisplayed={setIsOpenModelVisible}
         navigate={navigate}
       />
-    </ControlButtonWithHashState>
+    </ControlButton>
   )
 }

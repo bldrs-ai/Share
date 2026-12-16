@@ -1,11 +1,10 @@
 import React, {ReactElement, useEffect, useState} from 'react'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
-import {ControlButtonWithHashState} from '../Buttons'
+import {ControlButton} from '../Buttons'
 import {LogoB} from '../Logo/Logo'
 import AboutDialog from './AboutDialog'
 import OnboardingOverlay from '../Onboarding/OnboardingOverlay'
-import {HASH_PREFIX_ABOUT} from './hashState'
 import PkgJson from '../../../package.json'
 
 
@@ -64,14 +63,13 @@ export default function AboutControl() {
 
   return (
     <>
-      <ControlButtonWithHashState
+      <ControlButton
         title={`About Bldrs\n${PkgJson.version}`}
         icon={<LogoB/>}
         isDialogDisplayed={isAboutVisible}
         // Toggling About shut from the logo button must mark the visit too,
         // same as AboutDialog's own close paths (see handleDialogClose).
         setIsDialogDisplayed={(isDisplayed) => isDisplayed ? setIsAboutVisible(true) : handleDialogClose()}
-        hashPrefix={HASH_PREFIX_ABOUT}
         placement='right'
         dataTestId={testId}
       >
@@ -80,7 +78,7 @@ export default function AboutControl() {
           setIsDialogDisplayed={setIsAboutVisible}
           onClose={handleDialogClose}
         />
-      </ControlButtonWithHashState>
+      </ControlButton>
       {onboardingOverlaySource === 'about' && (
         <OnboardingOverlay
           isVisible={isOnboardingOverlayVisible}

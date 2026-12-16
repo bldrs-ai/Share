@@ -1,6 +1,7 @@
 import React, {ReactElement, useEffect, useRef} from 'react'
 import {Helmet} from 'react-helmet-async'
 import {useNavigate, useParams} from 'react-router-dom'
+import PanelHashes from './app/PanelHashes'
 import CadView from './Containers/CadView'
 import useConnectionsInit from './connections/useConnectionsInit'
 import useGithubLastModified from './connections/useGithubLastModified'
@@ -201,6 +202,9 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
     modelPath &&
     <>
       <PageTitle modelPath={modelPath} modelName={modelName} isUploadedFile={model?.isUploadedFile}/>
+      {/* Which panels are open, in the URL and the notes work on it: one
+          binding for either shell (app/panelHashTable.js). */}
+      <PanelHashes/>
       <CadView
         installPrefix={installPrefix}
         appPrefix={appPrefix}

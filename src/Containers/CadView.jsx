@@ -77,7 +77,6 @@ import {installAssistDevHook} from '../tools/assistHost'
 import {registerModelNavigator} from '../app/openGeneratedModel'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
 import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
-import {noteEditLogKey} from '../session/edit/editLogKey'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
@@ -407,7 +406,6 @@ export default function CadView({
   // TODO(pablo): Removing this setter leads to a very strange stack overflow
   const [searchParams] = useSearchParams()
   const isAssistEnabled = useExistInFeature('assist')
-  const isEditEnabled = useExistInFeature('edit')
   // The engine dev hook installs only when the URL names `engineWorker`
   // itself: the flag is on for everyone since engine-worker.md §7 step 9, and
   // the hook is for Playwright and the console, not every visitor's window.
@@ -1696,9 +1694,6 @@ export default function CadView({
     // leads to undefined refs e.g. in prePickIfcItem.  The id should
     // always be 0.
     loadedModel.modelID = 0
-    // Before the store shows the model: the edit session saves its edits under
-    // this key (session/edit/editLogKey.js says why not under `modelPath`).
-    noteEditLogKey(loadedModel, job.session.modelKey)
     job.set({
       model: loadedModel,
       // A volume (a CT/MR scan, `loader/nrrd.js`) has no elements and no
@@ -3659,9 +3654,9 @@ export default function CadView({
       {<ViewerContainer/>}
       <LiveDisplayLink/>
       <SelectionHashWriter/>
-      {/* The model's edit context and saved edits, for whichever shell
-          draws the controls (Edit/useModelEditSession.js). */}
-      {isEditEnabled && <EditSession/>}
+      {/* `?feature=edit` and the viewer, for the model sessions' editing
+          (Edit/useModelEditSession.js), whichever shell draws the controls. */}
+      <EditSession/>
       {/*
         * Unmounted during isolation, matching its toolbar toggle in
         * ElementsControl. The persisted visibility is left alone, so the

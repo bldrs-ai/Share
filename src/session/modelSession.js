@@ -55,6 +55,7 @@ import {disposeModelRoot} from '../model/disposeRoot'
 import {attachEngineReads} from '../model/engineModelReads'
 import {makeLoadContext} from '../loader/loadContext'
 import {appliedOps} from './edit/editLog'
+import {ModelEditing} from './edit/modelEditing'
 import {ModelState} from './modelState'
 import {loadedModelState, modelLoadingState, modelStateDefaults} from './modelStateFields'
 import {makeRehydratingEngine} from './rehydratingEngine'
@@ -655,6 +656,11 @@ export class ModelSession {
     // ShareViewer#detach), kept by the binder for a next attach of the same
     // root: `reload` and the single viewer's switch back (slices 4, 2d).
     this.viewState = null
+    // The model's editing (#2624): its edit context, made and installed from
+    // this state when the model is ready, its saved edits replayed and its
+    // log saved (session/edit/modelEditing.js). Inert until the host's
+    // `enableEditing` (`?feature=edit`).
+    this.editing = new ModelEditing(this)
   }
 
   /** @return {boolean} whether the view is bound to this session */
@@ -1605,6 +1611,7 @@ export class ModelSession {
     this.releaseLeases()
     this.forgetRehydrate_()
     this.readyListeners.clear()
+    this.editing.stop()
     // The root's content, last: at a switch this runs before the viewer it
     // was shown in is disposed (CadView's [modelPath] effect closes, then
     // rebuilds), and that viewer frees only its own things (layering.md §4.9).
@@ -1804,6 +1811,7 @@ export class ModelSessionHost {
     this.projection = null
     this.reportEvent = null
     this.captureRehydrateFailure = null
+    this.editContextFor = null
     /** @type {ModelSession|null} the session the view is bound to */
     this.active = null
     // The view bound last (`bindView`): a remount binds the next view before
@@ -1821,7 +1829,47 @@ export class ModelSessionHost {
     // `(fn) => void`: run `fn` once the page is idle (a background rest,
     // `whenForegroundSettled_`); tests inject their own.
     this.whenIdle = options.whenIdle ?? whenPageIdle
+    // How many holders have editing on (`enableEditing`): a count, so a
+    // remount's new holder and the old one's late release (React runs the
+    // next mount's effect before or after the last one's cleanup) cannot
+    // turn it off under the new one.
+    this.editingHolds_ = 0
     this.configure(options)
+  }
+
+  /**
+   * Turn editing on for every model session this host holds, until the
+   * returned function is called: the page's `?feature=edit`, which
+   * Components/Edit/EditSession.jsx holds while the flag is on. Each
+   * session then makes, installs and replays its own model's edit context
+   * (`ModelSession#editing`, session/edit/modelEditing.js); turned off, each
+   * takes its context out and keeps its log.
+   *
+   * @return {Function} turns it off again; once
+   */
+  enableEditing() {
+    this.editingHolds_++
+    this.refreshEditing_()
+    let isHeld = true
+    return () => {
+      if (isHeld) {
+        isHeld = false
+        this.editingHolds_--
+        this.refreshEditing_()
+      }
+    }
+  }
+
+  /** @return {boolean} whether editing is on (`enableEditing`) */
+  isEditingOn() {
+    return this.editingHolds_ > 0
+  }
+
+  /** @private */
+  refreshEditing_() {
+    for (const session of this.held.values()) {
+      session.editing.refresh()
+    }
   }
 
   /**
@@ -1888,10 +1936,18 @@ export class ModelSessionHost {
    * @param {Function} [options.captureRehydrateFailure] `(error, {kind,
    *   source}) => void`: a failed rehydrate, to Sentry
    *   (app/reportRehydrateFailure.js)
+   * @param {Function} [options.editContextFor] `(model, rootElement) =>
+   *   context|null`: how a session's editing makes its model's edit context
+   *   (session/edit/editContext.js; `ModelSession#editing`). Injected: the
+   *   batched backend reaches Sentry's React SDK. None, nothing is editable
    * @return {ModelSessionHost} this
    */
-  configure({onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure} = {}) {
-    const given = {onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure}
+  configure({
+    onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure, editContextFor,
+  } = {}) {
+    const given = {
+      onForget, makeReport, engineHost, load, env, projection, reportEvent, captureRehydrateFailure, editContextFor,
+    }
     for (const [key, value] of Object.entries(given)) {
       if (value !== undefined) {
         this[key] = value
@@ -2028,6 +2084,9 @@ export class ModelSessionHost {
     session.foregroundOrder = ++this.foregroundCount_
     session.syncLeases_()
     this.projection?.bind(session)
+    // A scene waiting to be installed and replayed waits for this
+    // (session/edit/modelEditing.js): its state may not change at the bind.
+    session.editing.refresh()
     // A third model on screen: the one that was kept for a swap back
     // (`isKeptForSwap`) is not the previous model any more, so it may rest
     // now. The rest still waits for this model's load (`scheduleRest_`).

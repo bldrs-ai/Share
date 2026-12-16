@@ -1123,7 +1123,14 @@ host.open(modelKey, {path}) / host.close(modelKey) / host.foreground(modelKey)
   inconsistent flag that the applier's fail-stop sets
   ([model-edit.md](../../new/model-edit.md) L1). `store/EditSlice.js`
   becomes a projection of `session.edits`, the way the per-model fields
-  are projected above, so a background session keeps its log. The
+  are projected above, so a background session keeps its log. Since
+  #2624 the session also owns the log's lifecycle: `ModelSession#editing`
+  (`session/edit/modelEditing.js`) makes and installs the edit context
+  when its model is ready, replays the saved log and saves it, from its own
+  state; the log's actions (`session/edit/editLogActions.js`) run over the
+  store in EditSlice and over the session's state in the replay. The
+  context's maker is injected (`ModelSessionHost#configure`'s
+  `editContextFor`): the batched backend reaches Sentry's SDK. The
   `WorkspaceSession` persists that log as `ops/<model-key>.jsonl`
   (workspace-sessions.md §4); the engine never sees it (§4.1).
 - **The drawer's surface** (agreed with the Conversational CAD session,
