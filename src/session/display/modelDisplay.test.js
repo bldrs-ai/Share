@@ -347,5 +347,28 @@ describe('session/display/ModelDisplay', () => {
       await settle()
       expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
     })
+
+    // Codex on #2635: a read waiting for idle time is not one in flight.
+    // Opening the menu after the model is ready (the read scheduled, not
+    // started) cancels the wait and reads at once, so the switch isn't held
+    // disabled until the idle timeout. Break-it: mark the read as reading when
+    // it is scheduled; `readGridNow` then finds it "reading" and waits.
+    it('reads at once when the menu asks after a read was scheduled for idle time', async () => {
+      const cancel = jest.fn()
+      const idle = []
+      host.configure({display: {...displayMachinery, whenIdle: (fn) => (idle.push(fn), cancel)}})
+      const model = gridModel()
+      const a = host.open('A')
+      a.writeState({model, isModelReady: true})
+      await settle()
+      expect(idle).toHaveLength(1)
+      expect(model.engine.gridAxes).not.toHaveBeenCalled()
+
+      a.display.readGridNow()
+      await settle()
+      expect(cancel).toHaveBeenCalledTimes(1)
+      expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
+      expect(a.state.get('gridAxes')).toHaveLength(1)
+    })
   })
 })

@@ -318,17 +318,26 @@ export class ModelDisplay {
       return
     }
     const isNow = this.isGridWanted_
-    if (!isNow && this.session.state.get('isModelReady') !== true) {
+    const isScheduled = grid.cancel !== null
+    if (!isNow && (isScheduled || this.session.state.get('isModelReady') !== true)) {
       return
     }
-    grid.isReading = true
-    const read = () => machinery.readGridAxes(model).then((records) => {
-      if (this.grid_ === grid) {
-        grid.records = records
-        this.queueFlush_()
-      }
-    })
+    // `isReading` is set only once the read has started; until then a read
+    // waiting for idle time is `cancel`, so asking now (the Display menu
+    // opening, readGridNow) cancels it and reads at once rather than leaving
+    // the switch disabled until the idle timeout (Codex on #2635).
+    const read = () => {
+      grid.cancel = null
+      grid.isReading = true
+      return machinery.readGridAxes(model).then((records) => {
+        if (this.grid_ === grid) {
+          grid.records = records
+          this.queueFlush_()
+        }
+      })
+    }
     if (isNow) {
+      grid.cancel?.()
       read()
     } else {
       grid.cancel = machinery.whenIdle(read)
