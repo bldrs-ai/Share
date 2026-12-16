@@ -170,7 +170,7 @@ geom#228 was fixed (2026-12-16).
   without the assistant); assemblies; a preview in the chat before opening.
 
 
-### The language the assistant writes (2026-12-16, to be measured: #2636)
+### The language the assistant writes (2026-12-16, first measured: #2636)
 
 **The requirement.** An AI must be able to drop in and be productive: write a
 part that builds and has the right dimensions, mostly on the first try. Three
@@ -191,7 +191,7 @@ profiles, thread forms, rounding curves, standard sizes): ported to JS they
 make 2D profiles that SMLib extrudes, sweeps along a helix or revolves into
 exact solids. BOSL2 is BSD-2-Clause as far as known; check before porting.
 
-**The candidates** [I; fluency is the unmeasured column]:
+**The candidates** [I; fluency measured below for three of them]:
 
 | Option | Exact solids | Fluency today | Parts library | Fit |
 |---|---|---|---|---|
@@ -201,9 +201,9 @@ exact solids. BOSL2 is BSD-2-Clause as far as known; check before porting.
 | replicad (JS, OCCT) | ✔ | Small corpus | Few | Needs OCCT |
 | KCL (Zoo) | ✔ | New language, little corpus | Small | Ties us to their engine |
 | JSCAD | ✗ | Fair | Some | Mesh only |
-| Our JSON part tree (built) | ✔ | Fine for simple parts, weak for gears and threads | None | Safe to evaluate without a sandbox |
+| Our JSON part tree (built) | ✔ | Fine for simple parts; no sweep, so no thread; gears by hand (measured below) | None | Safe to evaluate without a sandbox |
 
-**Direction, provisional until #2636 measures it** [I]:
+**Direction, provisional; the first measurement below supports it** [I]:
 
 - **Language:** a build123d-shaped JS subset over SMLib, run as code in the
   CAD worker with no DOM or network (`Box`, `Cylinder`, `extrude`, `revolve`,
@@ -221,6 +221,60 @@ exact solids. BOSL2 is BSD-2-Clause as far as known; check before porting.
   tokens. If the JS arm comes close to real build123d, SMLib stays. If it
   falls far behind, that is the evidence for OCCT and build123d, at OCCT's
   size and license cost.
+
+**First measurement (2026-12-16)** [M: `tools/bench/cadLanguage/`, one run
+per model, Sonnet and Haiku as sub-agents writing from the brief alone and
+running nothing; round 2 and 3 get each failure's measurements back]. Passes
+out of 20 after each try:
+
+| Arm | Model | Try 1 | Try 2 | Try 3 | Answer size, all 20 |
+|---|---|---|---|---|---|
+| build123d (Python, OCCT) | Sonnet | 20 | 20 | 20 | 5.4 KB |
+| build123d | Haiku | 18 | 20 | 20 | 5.0 KB |
+| SMLib JS (build123d-shaped) | Sonnet | 17 | 19 | 19 | 5.0 KB |
+| SMLib JS | Haiku | 18 | 18 | 19 | 6.4 KB |
+| JSON part tree (`cad.buildPart`) | Sonnet | 19 | 19 | 19 | 23.3 KB |
+| JSON part tree | Haiku | 17 | 17 | 19 | 14.8 KB |
+
+What it says [M, except where marked]:
+
+- **Simple parts don't separate the languages.** 14 of the 20 prompts
+  (plates, brackets, a pillow block, a dome, a pulley) passed on the first try
+  in every arm. The differences are in the gear, the thread and the spring,
+  plus three slips that feedback fixed: two places that forgot solids are
+  centred, in both languages' convention, and one flange.
+- **The JSON tree cannot express a thread.** It has no sweep: `revolve` makes
+  rings and `extrude` is straight. Sonnet said so when asked again; Haiku
+  stacked 192 revolved sectors. Its gears and springs passed, but only as
+  coordinates worked out by hand (a gear answer is ~5 KB of polygon points
+  against ~0.9 KB of code), which is why its answers are 3 to 4 times the size.
+- **The SMLib arm's thread misses start in our API, not the models.**
+  SMLib's `sweep` does something build123d's doesn't: it moves the profile's
+  bounding-box centre to the path start. Both models wrote the thread
+  build123d's way and got a rod about 7.5 mm across instead of 8. Told only
+  the measurements, neither found the cause in two more tries. The brief left this out and also said `Polygon` is
+  centred, which in SMLib it isn't (now corrected in the brief, after the runs).
+  Every borrowed name that behaves differently is a trap a model cannot see,
+  and build123d needed no documentation at all.
+- **Fed-back measurements fix most failures.** 11 failures on the first try
+  became 4 by the third; the 4 left are all the thread.
+- **Given a target volume, models tune the shape to it.** In round 2 a model
+  turned its helical thread into revolved rings and another narrowed its gear
+  teeth until the volume matched. The bench now probes the shape (material per
+  half-pitch slab for helices, per tube about the axis for the gear). The
+  product's check loop should do the same rather than offer the volume as a
+  target [I].
+
+What this changes [I]: the direction holds, with one rule added. The JS layer
+over SMLib must **behave** like build123d wherever it uses build123d's names
+(sweep placement, `Polygon` alignment, and anything else found), fixed in our
+wrapper rather than explained in a prompt. The parts library is what removes
+the thread and gear prompts, the only ones that separated the arms here.
+Kernel choice: on these 20 parts SMLib built everything build123d built once
+the sweep is understood, so nothing here argues for OCCT. Limits: one sample
+per model, two models, our own prompts and briefs, and writers that could not
+run their code; the product's loop can. A rerun with the corrected brief, and
+with the wrapper fixed, is the next measurement.
 
 ## Direct modeling: editing faces (planned, 2026-12-15)
 

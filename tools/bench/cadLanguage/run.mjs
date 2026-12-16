@@ -34,9 +34,10 @@ for (const ref of refs) {
   if (!existsSync(file)) {
     got = {ok: false, error: 'no answer'}
   } else {
+    const probes = [JSON.stringify({helicalPitch: ref.check.helicalPitch, annuli: ref.check.annuli})]
     const [cmd, args] = arm === 'build123d' ?
-      [env.BUILD123D_PYTHON ?? 'python3', [join(here, 'runOne.py'), file]] :
-      [process.execPath, [join(here, 'runOne.mjs'), arm, file]]
+      [env.BUILD123D_PYTHON ?? 'python3', [join(here, 'runOne.py'), file, ...probes]] :
+      [process.execPath, [join(here, 'runOne.mjs'), arm, file, ...probes]]
     const t0 = Date.now()
     const r = spawnSync(cmd, args, {cwd: repo, env, encoding: 'utf8', timeout: TIMEOUT_MS})
     const line = (r.stdout ?? '').trim().split('\n').filter((l) => l.startsWith('{')).pop()

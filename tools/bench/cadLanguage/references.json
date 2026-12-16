@@ -86,8 +86,33 @@
   "check": {
    "volTol": 0.04,
    "extTol": 0.3,
-   "anyOrientation": false
-  }
+   "anyOrientation": false,
+   "annuli": [
+    [
+     17.5,
+     18.75
+    ],
+    [
+     18.75,
+     20
+    ],
+    [
+     20,
+     21.25
+    ],
+    [
+     21.25,
+     22
+    ]
+   ],
+   "annulusTol": 0.03
+  },
+  "refAnnuli": [
+   846.8380643766739,
+   848.0501594504705,
+   675.0543393741007,
+   267.5616048705864
+  ]
  },
  {
   "id": "p07-threaded-rod",
@@ -101,7 +126,8 @@
   "check": {
    "volTol": 0.04,
    "extTol": 0.3,
-   "anyOrientation": false
+   "anyOrientation": false,
+   "helicalPitch": 1.25
   }
  },
  {
@@ -236,7 +262,8 @@
   "check": {
    "volTol": 0.03,
    "extTol": 0.5,
-   "anyOrientation": false
+   "anyOrientation": false,
+   "helicalPitch": 5
   }
  },
  {

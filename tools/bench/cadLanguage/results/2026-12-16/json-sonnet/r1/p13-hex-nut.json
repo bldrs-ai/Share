@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"extrude","depth":6.5,"profile":{"type":"polygon","points":[[7.5056,0],[3.7528,6.5],[-3.7528,6.5],[-7.5056,0],[-3.7528,-6.5],[3.7528,-6.5]]}},{"op":"cylinder","radius":4,"height":10,"translate":[0,0,3.25]}]}

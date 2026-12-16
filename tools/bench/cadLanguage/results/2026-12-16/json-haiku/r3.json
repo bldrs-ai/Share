@@ -1,0 +1,610 @@
+{
+ "arm": "json",
+ "answersDir": "json-haiku/r3",
+ "results": [
+  {
+   "id": "p01-plate-holes",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 4.667420356973498e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 46766.46021380463,
+    "extents": [
+     100.00000000000001,
+     60,
+     8
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 209
+   }
+  },
+  {
+   "id": "p02-l-bracket",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 2.874452390788514e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 25312.500000000007,
+    "extents": [
+     60,
+     50,
+     40
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 137
+   }
+  },
+  {
+   "id": "p03-enclosure",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -1.1683670255994341e-15,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 21796.106096521024,
+    "extents": [
+     80,
+     50,
+     30.00000000000003
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 227
+   }
+  },
+  {
+   "id": "p04-keyed-shaft",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 0,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 16211.086880996496,
+    "extents": [
+     20,
+     20,
+     85
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 168
+   }
+  },
+  {
+   "id": "p05-flange",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 6.62631988951069e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 131764.6790768632,
+    "extents": [
+     120,
+     120,
+     22
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 226
+   }
+  },
+  {
+   "id": "p06-spur-gear",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": [
+    0.00011073191037936072,
+    -0.0009599676757158404,
+    -0.0015097476181664428,
+    -0.004449661541051716
+   ],
+   "volumeErr": 0.0006456762143108816,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 11753.046801942795,
+    "extents": [
+     43.9782,
+     43.9782,
+     10.000000000000004
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": [
+     846.9318363733242,
+     847.2360587100123,
+     674.0351776930977,
+     266.37104628753167
+    ],
+    "ms": 3756
+   }
+  },
+  {
+   "id": "p07-threaded-rod",
+   "pass": false,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": false,
+   "helicalOk": true,
+   "spread": 1.2152539349163725e-15,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -0.10309192944651677,
+   "why": "volume 1112.9 (want 1240.8, -10.3%)",
+   "measured": {
+    "ok": true,
+    "volume": 1112.8743112295026,
+    "extents": [
+     8,
+     8,
+     30.00000000000001
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": [
+     23.387465461989915,
+     23.387465461989912,
+     23.38746546198992,
+     23.387465461989912,
+     23.38746546198994,
+     23.387465461989933
+    ],
+    "annuli": null,
+    "ms": 21318
+   }
+  },
+  {
+   "id": "p08-cap-screw",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -0.0000011265135086093557,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 971.7725756846319,
+    "extents": [
+     10,
+     10,
+     26
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 164
+   }
+  },
+  {
+   "id": "p09-hole-grid",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -6.9109963589514275e-15,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 96858.40734640954,
+    "extents": [
+     200,
+     100,
+     5.000000000000001
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 667
+   }
+  },
+  {
+   "id": "p10-pipe-elbow",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 0,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 7106.115168784338,
+    "extents": [
+     50,
+     50,
+     20
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 198
+   }
+  },
+  {
+   "id": "p11-fluted-knob",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -0.000033609128706195085,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 8954.135585989357,
+    "extents": [
+     29.733333333333338,
+     30,
+     15.000000000000004
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 418
+   }
+  },
+  {
+   "id": "p12-countersink",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 6.149309578168595e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 14790.192138022056,
+    "extents": [
+     50,
+     50,
+     6
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 173
+   }
+  },
+  {
+   "id": "p13-hex-nut",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -0.000004092289182713992,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 624.6007140266616,
+    "extents": [
+     15.011,
+     13,
+     6.5
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 156
+   }
+  },
+  {
+   "id": "p14-pillow-block",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 6.715454914448863e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 54173.229564303976,
+    "extents": [
+     80,
+     30,
+     50
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 184
+   }
+  },
+  {
+   "id": "p15-u-channel",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 1.0762793138644684e-15,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 27041.150082346252,
+    "extents": [
+     100.00000000000011,
+     40.00000000000001,
+     30
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 206
+   }
+  },
+  {
+   "id": "p16-spring",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": 0.01899672002569794,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 0.000004217318708751079,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 952.1619997823204,
+    "extents": [
+     18.031,
+     18.031,
+     32.0310000000011
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": [
+     75.18322115231523,
+     76.58760301514994,
+     75.36349869272813,
+     76.6233582651801,
+     75.89053061001003,
+     75.21045152334325
+    ],
+    "annuli": null,
+    "ms": 2091
+   }
+  },
+  {
+   "id": "p17-pocket-block",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": 5.459890617840107e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 39978.58999451025,
+    "extents": [
+     60,
+     40,
+     20
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 201
+   }
+  },
+  {
+   "id": "p18-dome",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -1.3763921791098327e-15,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 10572.506476880835,
+    "extents": [
+     60.00000000000001,
+     60,
+     30.000000000000007
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 165
+   }
+  },
+  {
+   "id": "p19-v-pulley",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -0.000013753481666306877,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 33775.29147485414,
+    "extents": [
+     60.00000000000001,
+     60.00000000000001,
+     16
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 184
+   }
+  },
+  {
+   "id": "p20-slotted-plate",
+   "pass": true,
+   "built": true,
+   "valid": true,
+   "oneSolid": true,
+   "extentsOk": true,
+   "volumeOk": true,
+   "helicalOk": true,
+   "spread": null,
+   "annuliOk": true,
+   "annulusErrs": null,
+   "volumeErr": -2.0497037350678313e-16,
+   "why": "",
+   "measured": {
+    "ok": true,
+    "volume": 17748.80313115749,
+    "extents": [
+     80,
+     40,
+     6
+    ],
+    "valid": true,
+    "solids": 1,
+    "slabs": null,
+    "annuli": null,
+    "ms": 192
+   }
+  }
+ ]
+}

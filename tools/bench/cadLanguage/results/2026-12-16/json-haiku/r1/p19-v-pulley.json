@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"cylinder","radius":30,"height":16,"translate":[0,0,8]},{"op":"revolve","points":[[22,5.754],[31,2.656],[31,13.344],[22,10.246]]},{"op":"cylinder","radius":6,"height":20,"translate":[0,0,8]}]}

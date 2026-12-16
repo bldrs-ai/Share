@@ -1,0 +1,5 @@
+const disc = Pos(0, 0, 6).mul(Cylinder(60, 12))
+const hub = Pos(0, 0, 17).mul(Cylinder(30, 10))
+const bore = Pos(0, 0, 11).mul(Cylinder(20, 30))
+const holes = PolarLocations(45, 6).mul(Pos(0, 0, 6).mul(Cylinder(4.5, 14)))
+const part = disc.fuse(hub).cut(bore).cut(holes)
