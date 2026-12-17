@@ -143,14 +143,11 @@ export default function ElementsControl({deselectItems}) {
          />}
 
         {/*
-         * Show all. The isolator's `unHideAllElements` guards on
-         * `tempIsolationModeOn` (no-op during isolation — the
-         * unhide path goes through `resetTempIsolation`'s
-         * hiddenIds-aware branch). Match that guard here so the
-         * button isn't a dead click during isolation; users exit
-         * isolation first, then unhide.
+         * Show all: whenever something is hidden, inside an isolation too.
+         * It removes every rule, the isolation's with them, so the whole
+         * model is drawn (#2546, model-display-controls.md §6.3d).
          */}
-        {hasHidden && !isTempIsolationModeOn &&
+        {hasHidden &&
           <TooltipIconButton
             title='Show all'
             onClick={() => unhideAll(viewer)}
@@ -160,11 +157,10 @@ export default function ElementsControl({deselectItems}) {
           />}
 
         {/*
-         * Hide. Same isolation guard as `hideSelectedElements`
-         * (`if (this.tempIsolationModeOn) return`) — don't surface
-         * a button that no-ops.
+         * Hide, inside an isolation as outside it (#2546): a hide made
+         * inside one survives its end.
          */}
-        {canIsolateOrHide && !isTempIsolationModeOn &&
+        {canIsolateOrHide &&
          <TooltipIconButton
            title='Hide'
            onClick={() => hideSelected(viewer)}

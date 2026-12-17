@@ -40,14 +40,14 @@ describe('viewToolsState', () => {
       expect(onTools({...IDLE, walkMode: 'placing'})).toEqual([TOOL_WALK])
     })
 
-    it('during isolation leaves out hidden elements and cut planes, as ElementsControl does', () => {
+    it('during isolation leaves out cut planes, as ElementsControl does, and keeps hidden elements (#2546)', () => {
       expect(onTools({
         ...IDLE,
         isTempIsolationModeOn: true,
         hiddenElements: {12: true},
         cutPlanes: [{direction: 'x', offset: 0}],
         walkMode: 'walking',
-      })).toEqual([TOOL_ISOLATE, TOOL_WALK])
+      })).toEqual([TOOL_ISOLATE, TOOL_HIDE, TOOL_WALK])
     })
   })
 

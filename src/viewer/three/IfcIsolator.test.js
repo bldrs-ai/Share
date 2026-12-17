@@ -119,23 +119,39 @@ describe('viewer/three/IfcIsolator', () => {
   })
 
   describe('canBePickedInScene', () => {
+    /**
+     * Put element rules on an isolator with no model (#2546): the rule set
+     * is the truth, and `hiddenIds` its derived answer.
+     *
+     * @param {object} iso
+     * @param {object} rules
+     * @param {Array<number>} [rules.hide]
+     * @param {Array<number>|null} [rules.isolate]
+     */
+    function withRules(iso, {hide = [], isolate = null}) {
+      iso._elementRules = {rules: new Map(hide.map((id) => [id, 'hide'])), isolation: isolate ? new Set(isolate) : null}
+      if (isolate) {
+        iso.tempIsolationModeOn = true
+        iso.isolatedIds = isolate
+      }
+      iso._refreshVisibility()
+    }
+
     it('returns true for an element that is not hidden', () => {
       const iso = makeIsolator()
-      iso.hiddenIds = [10, 20]
+      withRules(iso, {hide: [10, 20]})
       expect(iso.canBePickedInScene(30)).toBe(true)
     })
 
     it('returns false for a hidden element', () => {
       const iso = makeIsolator()
-      iso.hiddenIds = [10, 20]
+      withRules(iso, {hide: [10, 20]})
       expect(iso.canBePickedInScene(10)).toBe(false)
     })
 
     it('in temp isolation mode, requires the element to be both non-hidden AND isolated', () => {
       const iso = makeIsolator()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = []
-      iso.isolatedIds = [42]
+      withRules(iso, {isolate: [42]})
 
       expect(iso.canBePickedInScene(42)).toBe(true) // isolated, not hidden
       expect(iso.canBePickedInScene(99)).toBe(false) // not isolated
@@ -143,11 +159,69 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('in temp isolation mode, hidden elements are still rejected even if isolated', () => {
       const iso = makeIsolator()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = [42]
-      iso.isolatedIds = [42]
+      withRules(iso, {hide: [42], isolate: [42]})
 
       expect(iso.canBePickedInScene(42)).toBe(false)
+    })
+
+    // #2546: the isolated element's subtree follows its show rule, and a
+    // part hidden inside it is not.
+    it('in temp isolation mode, a part of the isolated element is pickable unless hidden', () => {
+      const iso = makeIsolator()
+      iso.spatialStructure = {42: [43, 44]}
+      withRules(iso, {hide: [44], isolate: [42]})
+      expect(iso.canBePickedInScene(43)).toBe(true)
+      expect(iso.canBePickedInScene(44)).toBe(false)
+    })
+
+    // A container selected in the tree reaches the isolator as itself plus
+    // every part under it (`Containers/selection.js`). The isolation's show
+    // rules go on the top-most of them only, or each part would carry its
+    // own show, nearer than a hide made later on a container between them
+    // (review of #2604).
+    it('isolating an element with its parts listed leaves a later hide of a container inside it in charge', () => {
+      const iso = makeIsolator()
+      iso.ifcModel = {}
+      iso.initTemporaryIsolationSubset = jest.fn()
+      iso.spatialStructure = {1: [10], 10: [11, 12]}
+      iso.visualElementsIds = [11, 12]
+
+      iso.isolateElementsById([1, 10, 11, 12])
+      expect(iso.canBePickedInScene(11)).toBe(true)
+      // The glasses and the store still name everything isolated.
+      expect(iso.isolatedIds).toEqual([1, 10, 11, 12])
+
+      iso._addElementHideRules([10])
+      expect(iso.canBePickedInScene(11)).toBe(false)
+      expect(iso.canBePickedInScene(12)).toBe(false)
+    })
+
+    // H on that tree selection puts one hide on the container and keeps the
+    // selection; I straight after names the parts too, none of which has a
+    // rule of its own. The container's hide, inside the isolation, hides
+    // them: the isolation would draw nothing at all, and is refused, as
+    // isolating a hidden element always was (review of #2604). Since round
+    // 4 the refusal is decided on what the isolation would draw, so the
+    // second isolation needs an element with geometry outside the hidden
+    // container (20) to go on; isolating the site over a hidden container
+    // and nothing else draws nothing either.
+    it('refuses to isolate a hidden element named with its parts', () => {
+      const iso = makeIsolator()
+      iso.ifcModel = {}
+      iso.initTemporaryIsolationSubset = jest.fn()
+      iso.spatialStructure = {1: [10, 20], 10: [11, 12]}
+      iso.visualElementsIds = [11, 12, 20]
+
+      iso._addElementHideRules([10, 11, 12])
+      iso.isolateElementsById([10, 11, 12])
+      expect(iso.tempIsolationModeOn).toBe(false)
+      expect(iso.initTemporaryIsolationSubset).not.toHaveBeenCalled()
+
+      // With something drawn under the site, it isolates.
+      iso.isolateElementsById([10, 11, 12, 1])
+      expect(iso.tempIsolationModeOn).toBe(true)
+      expect(iso.canBePickedInScene(20)).toBe(true)
+      expect(iso.canBePickedInScene(11)).toBe(false)
     })
   })
 
@@ -868,9 +942,8 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('reset-isolation with hidden ids routes back to the hide-subset state', () => {
       const {scene, pickable, iso, model} = setupIsolatorWithModel()
-      iso.tempIsolationModeOn = true
-      iso.hiddenIds = [100]
-      iso.initTemporaryIsolationSubset([200])
+      iso.hideElementsById([100])
+      iso.isolateElementsById([200])
       // Now reset — should rebuild the hide subset (show 200 + 300,
       // hide 100), not just put the model back.
       iso.resetTempIsolation()
@@ -926,7 +999,7 @@ describe('viewer/three/IfcIsolator', () => {
       // full unhide cascade (which would need a more elaborate store
       // setup to walk through cleanly).
       const unHideSpy = jest.spyOn(iso, 'unHideElementsById').mockImplementation(() => {})
-      iso.hiddenIds = [100] // already hidden
+      iso.hideElementsById([100]) // already hidden
       iso.hideSelectedElements()
       expect(unHideSpy).toHaveBeenCalledWith([100])
       unHideSpy.mockRestore()
@@ -942,13 +1015,15 @@ describe('viewer/three/IfcIsolator', () => {
       // still preserved so the next H press can rebuild it.
       const {iso} = setupIsolatorWithModel()
       iso.viewer.getSelectedIds = () => [100]
-      iso.hiddenIds = []
+      // Earlier tests' store writes (a hide by id prunes the selection) are
+      // not this one's.
+      const useStore = require('../../store/useStore').default
+      useStore.setState.mockClear()
       iso.hideSelectedElements()
       expect(iso.viewer.highlighter.setHighlighted).toHaveBeenCalledWith(null)
       expect(iso.viewer._clearConwaySelectionSubsets).toHaveBeenCalled()
       // And no store-side selection clear happened (toggle relies on
       // the selection persisting).
-      const useStore = require('../../store/useStore').default
       const setStateCalls = useStore.setState.mock.calls.map((c) => c[0])
       const selectionWrite = setStateCalls.find(
         (call) => call && 'selectedElements' in call)
@@ -1462,6 +1537,44 @@ describe('viewer/three/IfcIsolator', () => {
             {nodeId: 3007, occurrencePath: [], solidExpressId: null, instanceIds: [0, 1, 3]},
           ])
         })
+
+        // Review of #2604: a whole product outside an isolation is not drawn
+        // because of the isolation's root, not a hide of its own, so H shows
+        // all of it, its children with it, as its eye does (`unHideProduct`).
+        // Before, H kept only the rows hidden with a product hide
+        // (`_productParts`), which there were none of: just the product's
+        // root-level geometry came back.
+        it('H on a whole product outside an isolation shows all of it, its children too', () => {
+          const {iso, mesh} = setupBatchedIsolator()
+          mesh.occurrencePathToBatchIds = new Map([['10', [0, 1]]])
+          iso.viewer.getInstanceIdsForOccurrencePath = jest.fn((modelId, path) => (path[0] === 10 ? [0, 1] : []))
+          iso.viewer.getRootLevelInstances = jest.fn(() => ({
+            instanceIds: [2, 3], parentExpressIds: [100, 200], instanceOwners: [100, 200],
+          }))
+          const part = (expressID, owner, children = []) => ({
+            expressID, occurrencePath: [], productDefinitionShapeExpressIDs: [owner], children,
+          })
+          const rootElement = {expressID: 0, occurrencePath: [], children: [
+            part(7, 100),
+            part(3007, 200, [{expressID: 10, occurrencePath: [10], children: []}]),
+          ]}
+          const select = (anchor, owner, selectedInstanceIds) => useStoreMock.getState.mockReturnValue({
+            elementTypesMap: [], selectedElements: [String(anchor), String(owner)], selectedAnchorIds: [String(anchor)],
+            selectedInstanceIds, selectedOccurrencePath: null, selectedSolidExpressId: null, rootElement,
+          })
+          select(7, 100, [2])
+          iso.viewer.getSelectedIds = jest.fn(() => [7, 100])
+          iso.isolateSelectedElements()
+          expect(visibility(mesh)).toEqual([false, false, true, false])
+
+          select(3007, 200, [0, 1, 3])
+          iso.viewer.getSelectedIds = jest.fn(() => [3007, 200])
+          iso.hideSelectedElements()
+          expect(visibility(mesh)).toEqual([true, true, true, true])
+          // And H again hides the whole of it.
+          iso.hideSelectedElements()
+          expect(visibility(mesh)).toEqual([false, false, true, false])
+        })
       })
 
       describe('a nested assembly partly in a whole-product selection (codex on #2001)', () => {
@@ -1645,10 +1758,12 @@ describe('viewer/three/IfcIsolator', () => {
         // A hidden child occurrence (instance 6) and a hidden product (200)
         // stay hidden while isolating, as on the batched path.
         iso.hideOccurrence(12, [6], {occurrencePath: [10, 11, 12]})
-        iso.hiddenIds = [200]
+        iso.hideElementsById([200])
         iso.isolateOccurrences([{nodeId: 11, occurrencePath: [10, 11], solidExpressId: null}])
+        // The rules' answer (#2546): the isolated occurrence's instances less
+        // the hidden child's, so nothing is left to exclude.
         expect(root.createSubset).toHaveBeenLastCalledWith(expect.objectContaining({
-          ids: [100], includeInstances: new Set([5, 6]), excludeInstances: new Set([6]),
+          ids: [100], includeInstances: new Set([5]), excludeInstances: new Set(),
         }))
         expect(iso.tempIsolationModeOn).toBe(true)
       })
@@ -1748,8 +1863,7 @@ describe('viewer/three/IfcIsolator', () => {
     it('composes isolation with a product-type hide (both filters must pass)', () => {
       const {iso, mesh} = setupBatchedIsolator()
       // Hide 300 first, the way hideElementsById would.
-      iso.hiddenIds = [300]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 300))
+      iso.hideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       // Isolate 100 + 300: 300 is isolated but still hidden, so it stays masked.
@@ -1775,8 +1889,7 @@ describe('viewer/three/IfcIsolator', () => {
 
     it('unHideAllElements clears a product hide in place', () => {
       const {scene, pickable, iso, mesh} = setupBatchedIsolator()
-      iso.hiddenIds = [200]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 200))
+      iso.hideElementsById([200])
       expect(visibility(mesh)).toEqual([true, true, false, true])
 
       iso.unHideAllElements()
@@ -1858,6 +1971,34 @@ describe('viewer/three/IfcIsolator', () => {
 
         // Un-isolating hands the paste back visible, like everything else.
         expect(visibleAt(mesh, [0, 1, 2, 3, 4])).toEqual([true, true, true, true, true])
+      })
+
+      // Review of #2604: an element created while an isolation is on (a
+      // replayed duplicate or extrusion, model-edit.md §6f) gets a parent id
+      // the tree walk behind `_undrawnIds` never saw. It sits under the root
+      // (model-edit.md §6e), outside every isolated node: not drawn, unless
+      // the user shows it, which adds it to the isolation. Main kept it out
+      // through the isolation's parent whitelist.
+      it('keeps an element created during an isolation out of it, until the user shows it', () => {
+        const {iso, mesh} = setupBatchedIsolator()
+        iso.viewer.getSelectedIds = jest.fn(() => [100])
+        iso.isolateSelectedElements()
+
+        const created = paste(mesh, 900, 40)
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, false])
+        // Its row's eye reads hidden, so a click on it shows it.
+        expect(iso.isRowHidden({elementId: 900})).toBe(true)
+        // A later pass over the rules (a hide inside the isolation) agrees.
+        iso.hideElementsById([200])
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, false])
+
+        // Shown on its own, it is drawn alongside the isolated element.
+        iso.unHideElementsById([900])
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, false, true])
+        expect(iso.isRowHidden({elementId: 900})).toBe(false)
+
+        iso.resetTempIsolation()
+        expect(visibleAt(mesh, [0, 1, 2, 3, created])).toEqual([true, true, false, true, true])
       })
 
       it('keeps a paste of the isolated product shown when it takes an id isolation was hiding', () => {
@@ -2068,8 +2209,7 @@ describe('viewer/three/IfcIsolator', () => {
       // and the restore at rest shows only what motion took away.
       const {iso, mesh} = setupBatchedIsolator()
       const residency = new ResidencyController(mesh)
-      iso.hiddenIds = [300]
-      iso.initHideOperationsSubset(iso.visualElementsIds.filter((e) => e !== 300))
+      iso.hideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       residency.beginMotion()
@@ -2081,8 +2221,7 @@ describe('viewer/three/IfcIsolator', () => {
       expect(visibility(mesh)).toEqual([true, true, true, false])
 
       // And the hide still lifts to the full set, residency's intent intact.
-      iso.hiddenIds = []
-      iso.initHideOperationsSubset(iso.visualElementsIds)
+      iso.unHideElementsById([300])
       expect(visibility(mesh)).toEqual([true, true, true, true])
     })
 
@@ -2304,6 +2443,273 @@ describe('viewer/three/IfcIsolator', () => {
       // Green again — and masked out, so the hide itself ran.
       expectColorAt(mesh, 2, {r: 0, g: 1, b: 0})
       expect(mesh.getVisibleAt(2)).toBe(false)
+    })
+  })
+
+
+  // Review of #2604, round 4. The isolation was two rules, `root: hide` and
+  // `X: show`, in the same space as the user's own, so any `show` the user
+  // had made was nearer than the root's hide and leaked into every later
+  // isolation (P1), and the STEP isolate path kept a show on each listed
+  // occurrence (P2). It is now a mask over the user's rules
+  // (visibilityRules.js). Each sequence is the review's, through the
+  // isolator's public methods, asserting what is drawn.
+  describe('an isolation is a mask over the user\'s rules (review of #2604, round 4)', () => {
+    const useStoreMock = require('../../store/useStore').default
+
+    afterEach(() => {
+      useStoreMock.getState.mockReturnValue({elementTypesMap: []})
+    })
+
+    /**
+     * Site 1 with container 10 (parts 11, 12) and element 20; 11, 12 and 20
+     * have geometry. The subset builds are stubbed: what is drawn is the
+     * rules' answer, which every backend reads.
+     *
+     * @return {IfcIsolator}
+     */
+    function makeTreeIsolator() {
+      const iso = makeIsolator()
+      iso.ifcModel = {}
+      iso.initTemporaryIsolationSubset = jest.fn()
+      iso.initHideOperationsSubset = jest.fn()
+      iso._restoreModelToScene = jest.fn()
+      iso.spatialStructure = {1: [10, 20], 10: [11, 12]}
+      iso.visualElementsIds = [11, 12, 20]
+      return iso
+    }
+
+    /**
+     * @param {IfcIsolator} iso
+     * @return {Array<number>} the elements with geometry that are drawn
+     */
+    function drawn(iso) {
+      return iso.visualElementsIds.filter((id) => !iso._isElementUndrawn(id))
+    }
+
+    // Break-it (each of L, K, I): in visibilityRules#isDrawn, draw a node
+    // with a user `show` outside every isolated node, and 11 is drawn here.
+    it('L: a part shown under a hidden container is not drawn in an isolation of something else', () => {
+      const iso = makeTreeIsolator()
+      iso.hideElementsById([10])
+      iso.unHideElementsById([11])
+      expect(drawn(iso)).toEqual([11, 20])
+      iso.isolateElementsById([20])
+      expect(drawn(iso)).toEqual([20])
+      expect(iso.canBePickedInScene(11)).toBe(false)
+      iso.resetTempIsolation()
+      expect(drawn(iso)).toEqual([11, 20])
+      expect(iso.elementRuleEntries()).toEqual([[10, 'hide'], [11, 'show']])
+    })
+
+    it('K: a row shown during an isolation joins it, and is not drawn in the next one', () => {
+      const iso = makeTreeIsolator()
+      iso.isolateElementsById([20])
+      iso.unHideElementsById([11])
+      expect(drawn(iso)).toEqual([11, 20])
+      // It joined the isolation: its glasses, and the link's `iso=`.
+      expect(iso.isolatedIds).toEqual([20, 11])
+      expect(useStoreMock.setState).toHaveBeenCalledWith({isolatedElements: {20: true, 11: true}})
+      expect(iso.elementRuleEntries()).toEqual([])
+      iso.resetTempIsolation()
+      expect(drawn(iso)).toEqual([11, 12, 20])
+      iso.isolateElementsById([12])
+      expect(drawn(iso)).toEqual([12])
+    })
+
+    // Break-it: skip dropStaleShows in _refreshVisibility, and the rules
+    // keep `11: show`.
+    it('I: a show left with no hide above it goes, so it leaks into no later isolation', () => {
+      const iso = makeTreeIsolator()
+      iso.hideElementsById([10])
+      iso.unHideElementsById([11])
+      iso.unHideElementsById([10])
+      expect(drawn(iso)).toEqual([11, 12, 20])
+      expect(iso.elementRuleEntries()).toEqual([])
+      expect(iso.hiddenIds).toEqual([])
+      iso.isolateElementsById([20])
+      expect(drawn(iso)).toEqual([20])
+    })
+
+    // Break-it: restore the guard over top-most ids, and this is refused.
+    it('P3.1: isolating a hidden container named with a part shown under it draws that part', () => {
+      const iso = makeTreeIsolator()
+      iso.viewer.getSelectedIds.mockReturnValue([10, 11, 12])
+      iso.hideSelectedElements()
+      expect(iso.elementRuleEntries()).toEqual([[10, 'hide']])
+      iso.unHideElementsById([11])
+      iso.isolateElementsById([10, 11, 12])
+      expect(iso.tempIsolationModeOn).toBe(true)
+      expect(drawn(iso)).toEqual([11])
+    })
+
+    // Break-it: let the refusal pass whenever any id named has no hide of
+    // its own, and the isolation goes on drawing nothing.
+    it('P3.2: an isolation that would draw nothing is refused, and the state is unchanged', () => {
+      const iso = makeTreeIsolator()
+      iso.hideElementsById([11])
+      iso.hideElementsById([12])
+      iso.isolateElementsById([10, 11, 12])
+      expect(iso.tempIsolationModeOn).toBe(false)
+      expect(iso.initTemporaryIsolationSubset).not.toHaveBeenCalled()
+      expect(drawn(iso)).toEqual([20])
+      // A link or a kept state still puts it back as sent.
+      iso.isolateElementsById([10, 11, 12], {restoring: true})
+      expect(iso.tempIsolationModeOn).toBe(true)
+      expect(drawn(iso)).toEqual([])
+    })
+
+    // The first round's bug, now by construction rather than by reducing the
+    // isolated list: the isolation keeps every id named, and a hide on a
+    // container between two of them still wins.
+    it('isolating a container with its parts listed keeps them all, and a hide on the container inside wins', () => {
+      const iso = makeTreeIsolator()
+      iso.isolateElementsById([1, 10, 11, 12])
+      iso.hideElementsById([10])
+      expect(drawn(iso)).toEqual([20])
+      expect(iso.isolatedIds).toEqual([1, 10, 11, 12])
+    })
+
+    // Break-it: put back the hidden set as hide rules (hideElementsById), as
+    // before, and 11 is hidden again.
+    it('P3.4: a re-init puts back a show under a hide', () => {
+      const {reapplyHiddenElements} = require('../../Containers/modelPlacement')
+      const sender = makeTreeIsolator()
+      sender.hideElementsById([10])
+      sender.unHideElementsById([11])
+      const hiddenElements = Object.fromEntries(sender.hiddenIds.map((id) => [id, true]))
+      useStoreMock.getState.mockReturnValue({elementTypesMap: [], hiddenElements, selectedElements: []})
+      const rebuilt = makeTreeIsolator()
+      reapplyHiddenElements({isolator: rebuilt})
+      expect(drawn(rebuilt)).toEqual([11, 20])
+      expect(rebuilt.elementRuleEntries()).toEqual([[10, 'hide'], [11, 'show']])
+    })
+
+    describe('STEP occurrences', () => {
+      /**
+       * Assembly row 10 with part rows 11 (instances 0, 1: body rows 11.12
+       * and 11.13) and 14 (instance 2), and row 20 (instance 3).
+       *
+       * @param {object} [state] store state beyond the tree
+       * @return {IfcIsolator}
+       */
+      function makeStepIsolator(state = {}) {
+        const iso = makeTreeIsolator()
+        const byPath = {
+          '10': [0, 1, 2], '10/11': [0, 1], '10/11/12': [0], '10/11/13': [1], '10/14': [2], '20': [3],
+        }
+        iso.viewer.getInstanceIdsForOccurrencePath = jest.fn((modelId, path) => byPath[path.join('/')] ?? [])
+        iso._occurrenceKeyed = true
+        useStoreMock.getState.mockReturnValue({
+          elementTypesMap: [], selectedElements: [], selectedOccurrencePath: null, selectedSolidExpressId: null,
+          rootElement: {expressID: 1, children: [
+            {expressID: 10, occurrencePath: [10], children: [
+              {expressID: 11, occurrencePath: [10, 11], children: [
+                {expressID: 12, occurrencePath: [10, 11, 12], children: []},
+                {expressID: 13, occurrencePath: [10, 11, 13], children: []},
+              ]},
+              {expressID: 14, occurrencePath: [10, 14], children: []},
+            ]},
+            {expressID: 20, occurrencePath: [20], children: []},
+          ]},
+          ...state,
+        })
+        return iso
+      }
+
+      const row = (...path) => ({nodeId: path[path.length - 1], occurrencePath: path, solidExpressId: null})
+      const withIds = (iso, occurrence) => ({
+        ...occurrence, instanceIds: iso.viewer.getInstanceIdsForOccurrencePath(0, occurrence.occurrencePath),
+      })
+
+      /**
+       * @param {IfcIsolator} iso
+       * @return {Array<number>} the instances drawn
+       */
+      function drawnInstances(iso) {
+        const all = [0, 1, 2, 3]
+        const isolated = iso._drawnIsolatedInstanceSet()
+        if (isolated) {
+          return all.filter((id) => isolated.has(id))
+        }
+        const hidden = iso._hiddenInstanceIdSet()
+        return all.filter((id) => !hidden.has(id))
+      }
+
+      // Break-it: in visibilityRules#coveredMembers, count user rules
+      // shallower than the top-most isolated node, and 1 is drawn.
+      it('J: a stale shown occurrence goes, and leaks into no later isolation', () => {
+        const iso = makeStepIsolator()
+        iso.hideOccurrences([withIds(iso, row(10))])
+        iso.unHideOccurrences([row(10, 11)])
+        iso.unHideOccurrences([row(10)])
+        expect(drawnInstances(iso)).toEqual([0, 1, 2, 3])
+        expect(iso.shownOccurrences.size).toBe(0)
+        iso.isolateOccurrences([row(20)])
+        expect(drawnInstances(iso)).toEqual([3])
+      })
+
+      it('L: an occurrence shown under a hidden one is not drawn in an isolation elsewhere', () => {
+        const iso = makeStepIsolator()
+        iso.hideOccurrences([withIds(iso, row(10))])
+        iso.unHideOccurrences([row(10, 11)])
+        expect(drawnInstances(iso)).toEqual([0, 1, 3])
+        iso.isolateOccurrences([row(20)])
+        expect(drawnInstances(iso)).toEqual([3])
+        iso.resetTempIsolation()
+        expect(drawnInstances(iso)).toEqual([0, 1, 3])
+      })
+
+      it('K: a row shown during an isolation joins it, and is not drawn in the next one', () => {
+        const iso = makeStepIsolator()
+        iso.isolateOccurrences([row(20)])
+        expect(iso.isRowHidden({elementId: 14, occurrencePath: [10, 14]})).toBe(true)
+        iso.unHideOccurrences([row(10, 14)])
+        expect(drawnInstances(iso)).toEqual([2, 3])
+        expect(iso.isRowHidden({elementId: 14, occurrencePath: [10, 14]})).toBe(false)
+        expect(iso.isolatedOccurrences.map(({occurrencePath}) => occurrencePath.join('/'))).toEqual(['20', '10/14'])
+        expect(iso.shownOccurrences.size).toBe(0)
+        iso.resetTempIsolation()
+        iso.isolateOccurrences([row(10, 11)])
+        expect(drawnInstances(iso)).toEqual([0, 1])
+      })
+
+      // P2: the IFC equivalent draws nothing of the part.
+      // Break-it: read the user's rules only up to the NEAREST isolated
+      // occurrence, and instance 0 stays drawn.
+      it('G: isolating an assembly and a body below it, then hiding the part between, hides the body', () => {
+        const iso = makeStepIsolator()
+        iso.isolateOccurrences([row(10), row(10, 11, 12)])
+        expect(drawnInstances(iso)).toEqual([0, 1, 2])
+        iso.hideOccurrences([withIds(iso, row(10, 11))])
+        expect(drawnInstances(iso)).toEqual([2])
+        expect(iso.isRowHidden({elementId: 12, occurrencePath: [10, 11, 12]})).toBe(true)
+        expect(iso.isRowHidden({elementId: 11, occurrencePath: [10, 11]})).toBe(true)
+      })
+
+      it('G: hiding the isolated assembly itself hides the body isolated below it', () => {
+        const iso = makeStepIsolator()
+        iso.isolateOccurrences([row(10), row(10, 11, 12)])
+        iso.hideOccurrences([withIds(iso, row(10))])
+        expect(drawnInstances(iso)).toEqual([])
+      })
+
+      // The hide side of P2: H on an assembly named with a body below it put
+      // a hide on both, so showing the assembly left the body hidden; IFC's
+      // H puts one on the top-most only.
+      // Break-it: drop the top-most reduction in hideSelectedElements, and
+      // instance 0 stays hidden.
+      it('H on an assembly named with a body below it hides the assembly only, as IFC does', () => {
+        const iso = makeStepIsolator({
+          selectedElements: ['10', '12'], selectedAnchorIds: ['10', '12'],
+          selectedOccurrenceRows: [row(10), row(10, 11, 12)],
+        })
+        iso.hideSelectedElements()
+        expect([...iso.hiddenOccurrences.keys()]).toEqual(['10#'])
+        expect(drawnInstances(iso)).toEqual([3])
+        iso.unHideOccurrences([row(10)])
+        expect(drawnInstances(iso)).toEqual([0, 1, 2, 3])
+      })
     })
   })
 

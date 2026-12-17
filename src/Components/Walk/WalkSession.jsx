@@ -148,9 +148,9 @@ export function setDoorShown(isolator, walkHidden, id, isShown) {
     return
   }
   if (isolator.tempIsolationModeOn) {
-    // IfcIsolator's own fields: `resetTempIsolation` rebuilds from them.
-    isolator.hiddenIds = isolator.hiddenIds.filter((h) => h !== id)
-    isolator._syncHiddenStore?.()
+    // Only the walk's own hide goes: a Show here would draw a door outside
+    // the isolation (#2546).
+    isolator.removeHideRules([id])
     return
   }
   isolator.unHideElementsById([id])

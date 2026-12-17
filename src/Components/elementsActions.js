@@ -27,8 +27,7 @@ export function toggleIsolation(viewer) {
 
 
 /**
- * Hide the selection. The isolator ignores it during isolation
- * (IfcIsolator#hideSelectedElements), so callers offer it only outside it.
+ * Hide the selection, inside an isolation as outside it (#2546).
  *
  * @param {object} viewer
  */
@@ -39,8 +38,8 @@ export function hideSelected(viewer) {
 
 
 /**
- * Show every hidden element. A no-op during isolation (the isolator's
- * `unHideAllElements` guards on it), so callers offer it only outside it.
+ * Show every hidden element: every hide and show rule goes, and the
+ * isolation with them (#2546, model-display-controls.md §6.3d).
  *
  * @param {object} viewer
  */
