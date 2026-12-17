@@ -28,6 +28,7 @@ import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
 import {useModelSwitch} from '../store/modelSwitch'
 import {currentElementLookup} from './elementLookup'
+import {useEditedTreeFollow} from './editedTreeFollow'
 import {
   expandedIdsForSelection,
   getDescendantExpressIds,
@@ -77,7 +78,7 @@ import {DEFAULT_LOOK} from '../model/looks'
 import {installAssistDevHook} from '../tools/assistHost'
 import {registerModelNavigator} from '../app/openGeneratedModel'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
-import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
+import {createdElementProperties} from '../session/edit/editedTree'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
@@ -3589,25 +3590,7 @@ export default function CadView({
   // mount and cleared on unmount.
   selectItemsInSceneRef.current = selectItemsInScene
   useEffect(() => registerSelectionFunnel((...args) => selectItemsInSceneRef.current(...args)), [])
-  // The tree follows the edit log (create-300 L2, #1917; model-edit.md
-  // §6e): a deleted element's row goes, a created element gets one, and an
-  // undo puts the source's tree back. The element lookup follows by itself
-  // (elementLookup.js); the parent links are rewritten here. A store
-  // subscription, not a selector, so an edit doesn't re-render the whole view. With no edit
-  // context (the flag off, a model that can't be edited) it does nothing.
-  useEffect(() => useStore.subscribe((state, prev) => {
-    const {editContext} = state
-    if (!editContext?.sourceTree || (state.editLog === prev.editLog && editContext === prev.editContext)) {
-      return
-    }
-    const tree = editedSpatialTree(editContext.sourceTree, editContext.backend)
-    if (tree === state.rootElement) {
-      return
-    }
-    linkParents(tree)
-    state.setRootElement(tree)
-    state.setElementTypesMap(groupElementsByTypes(tree))
-  }), [])
+  useEditedTreeFollow()
   // `window.__bldrsAssistTools`, the tool registry's dev hook, under
   // `?feature=assist` only. Follows the URL, not just the mount: CadView
   // stays mounted across navigation, so the hook installs when the flag
