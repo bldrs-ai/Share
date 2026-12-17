@@ -25,11 +25,12 @@ export const TOOL_WALK = 'walk'
  * interface-shell.md §2.3, Slice 4): each is a tool chip on a desktop and
  * one count of the Vision eye's badge on a phone.
  *
- * During isolation the hidden-elements and cut-plane tools are left out,
- * as ElementsControl leaves out their buttons then: the isolator ignores
- * "Show all" during isolation, and the old shell unmounts the cut-plane
- * menu (its clipping would fight the isolation subset), so a chip for
- * either would be a control that does nothing.
+ * During isolation the cut-plane tool is left out, as ElementsControl
+ * leaves out its menu then: the old shell unmounts the cut-plane menu (its
+ * clipping would fight the isolation subset), so its chip would be a
+ * control that does nothing. The hidden-elements tool stays: hides inside an
+ * isolation are allowed, and Show all clears them and the isolation
+ * (#2546).
  *
  * @param {object} state The store's state
  * @return {Array<string>} the TOOL_* that are on
@@ -38,13 +39,12 @@ export function onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkM
   const tools = []
   if (isTempIsolationModeOn) {
     tools.push(TOOL_ISOLATE)
-  } else {
-    if (hasHiddenElements(hiddenElements)) {
-      tools.push(TOOL_HIDE)
-    }
-    if (cutPlanes.length > 0) {
-      tools.push(TOOL_CUT)
-    }
+  }
+  if (hasHiddenElements(hiddenElements)) {
+    tools.push(TOOL_HIDE)
+  }
+  if (!isTempIsolationModeOn && cutPlanes.length > 0) {
+    tools.push(TOOL_CUT)
   }
   if (walkMode !== 'off') {
     tools.push(TOOL_WALK)

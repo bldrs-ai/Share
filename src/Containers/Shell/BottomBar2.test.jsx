@@ -253,7 +253,7 @@ describe('BottomBar2', () => {
       expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
     })
 
-    it('hides the selection, and offers no Hide during isolation', () => {
+    it('hides the selection, inside an isolation too (#2546)', () => {
       renderBar()
       selectOne()
       fireEvent.click(screen.getByTestId('SelectionChip-Button'))
@@ -263,9 +263,9 @@ describe('BottomBar2', () => {
 
       act(() => useStore.setState({isTempIsolationModeOn: true}))
       const hide = screen.getByTestId('SelectionMenu-Hide')
-      expect(hide).toHaveAttribute('aria-disabled', 'true')
+      expect(hide).not.toHaveAttribute('aria-disabled', 'true')
       fireEvent.click(hide)
-      expect(viewer.isolator.hideSelectedElements).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.hideSelectedElements).toHaveBeenCalledTimes(2)
     })
 
     it('Clear leaves isolation first, then deselects', () => {

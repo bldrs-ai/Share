@@ -21,16 +21,33 @@ export default function HideToggleButton({elementId, occurrencePath = null, geom
   // A STEP occurrence row reads its own occurrence's state: the copies of a
   // reused sub-assembly share their row ids, and each hides on its own.
   const isOccurrence = Array.isArray(occurrencePath) && occurrencePath.length > 0
-  const isHidden = useStore((state) => (isOccurrence ?
-    state.hiddenOccurrenceKeys?.[occurrenceKey(occurrencePath, geometryExpressId)] :
-    state.hiddenElements[elementId]))
+  // Whether the row is drawn now, as the isolator's rule set answers it
+  // (model/visibilityRules.js, #2546): hidden by a rule of its own, one above
+  // it, or an isolation it is outside. Asked on every store change, which
+  // every hide, show and isolation makes. The store's maps answer for a
+  // viewer without the isolator's answer.
+  const isHidden = useStore((state) => {
+    const isolator = state.viewer?.isolator
+    if (typeof isolator?.isRowHidden === 'function') {
+      return isolator.isRowHidden({elementId, occurrencePath, geometryExpressId})
+    }
+    return Boolean(isOccurrence ?
+      state.hiddenOccurrenceKeys?.[occurrenceKey(occurrencePath, geometryExpressId)] :
+      state.hiddenElements[elementId])
+  })
   const updateHiddenStatus = useStore((state) => state.updateHiddenStatus)
-  // Likewise for isolation, when it was by occurrence (else by row id).
+  // Likewise for isolation, when it was by occurrence (else by row id). By
+  // id, only the top of what was isolated: isolating a storey isolates the
+  // ids of everything in it, and the rows under it keep their eyes, so a
+  // hide inside the isolation can be made from the tree (#2546).
   const isIsolated = useStore((state) => {
     const byOccurrence = state.isolatedOccurrenceKeys ?? {}
-    return isOccurrence && Object.keys(byOccurrence).length > 0 ?
-      byOccurrence[occurrenceKey(occurrencePath, geometryExpressId)] :
-      state.isolatedElements[elementId]
+    if (isOccurrence && Object.keys(byOccurrence).length > 0) {
+      return Boolean(byOccurrence[occurrenceKey(occurrencePath, geometryExpressId)])
+    }
+    const parent = state.viewer?.isolator?.parentOfElement?.(elementId)
+    return Boolean(state.isolatedElements[elementId]) &&
+      !(parent !== undefined && state.isolatedElements[parent])
   })
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const viewer = useStore((state) => state.viewer)
@@ -70,36 +87,25 @@ export default function HideToggleButton({elementId, occurrencePath = null, geom
     if (isHidden ? viewer.isolator.unHideProduct?.(elementId) : viewer.isolator.hideProduct?.(elementId)) {
       return
     }
-    const toBeHidden = viewer.isolator.flattenChildren(elementId)
-    if (!isHidden) {
-      viewer.isolator.hideElementsById(toBeHidden)
-      if (!Number.isInteger(elementId)) {
-        updateHiddenStatus(elementId, true)
+    // An element row is one hide or show rule on its own id; its subtree
+    // follows it (#2546), and a part hidden on its own eye stays hidden when
+    // the element is shown again. A type group of the element-types tree
+    // (a non-integer id) has no node of its own: its members are each ruled.
+    if (Number.isInteger(elementId)) {
+      if (isHidden) {
+        viewer.isolator.unHideElementsById([elementId])
+      } else {
+        viewer.isolator.hideElementsById([elementId])
       }
-    } else {
-      viewer.isolator.unHideElementsById(toBeHidden)
-      if (!Number.isInteger(elementId)) {
-        updateHiddenStatus(elementId, false)
-      }
+      return
     }
-  }
-
-  // While an isolation is on, every row but the isolated one drew an eye the
-  // click could not reach (pointer events were off): an inert control that
-  // looked live. Draw nothing there instead. Hiding inside an isolation is a
-  // separate feature (#2546). Only what is drawn changes: a row hidden before
-  // the isolation keeps its store state and shows its crossed eye again when
-  // the isolation ends. A spacer of the eye's own box (Styles.jsx's
-  // `.icon-nav-eye`, 12px wide; the icon is 20px tall) stands in, so the
-  // label does not shift or re-wrap as isolation comes and goes.
-  if (isTempIsolationModeOn && !isIsolated) {
-    return (
-      <span
-        aria-hidden='true'
-        data-testid='hide-icon-spacer'
-        style={{display: 'inline-block', width: '12px', height: '20px'}}
-      />
-    )
+    const members = viewer.isolator.flattenChildren(elementId)
+    if (isHidden) {
+      viewer.isolator.unHideElementsById(members)
+    } else {
+      viewer.isolator.hideElementsById(members)
+    }
+    updateHiddenStatus(elementId, !isHidden)
   }
 
   const iconStyle = {
@@ -108,14 +114,15 @@ export default function HideToggleButton({elementId, occurrencePath = null, geom
     height: '20px',
     opacity: 0.3,
   }
-  if (isTempIsolationModeOn) {
-    // The isolated row's glasses: a status mark, not a control.
+
+  if (isTempIsolationModeOn && isIsolated && !isHidden) {
+    // The isolated row's glasses: a status mark, not a control. Every other
+    // row keeps its eye during the isolation, live (#2546): a hide made
+    // inside the isolation holds when it ends. An isolated row hidden by a
+    // rule of its own (H on it) shows its crossed eye, which shows it.
     iconStyle.pointerEvents = 'none'
     iconStyle.opacity = 1
     iconStyle.width = '27px'
-  }
-
-  if (isIsolated) {
     return <GlassesIcon style={iconStyle} className='icon-share icon-nav-glasses'/>
   } else if (!isHidden) {
     return (

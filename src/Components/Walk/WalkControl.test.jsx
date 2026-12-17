@@ -60,12 +60,14 @@ describe('Components/Walk/WalkSession#setDoorShown', () => {
     const iso = {
       hiddenIds: [],
       tempIsolationModeOn: false,
-      _syncHiddenStore: jest.fn(),
     }
     iso.hideElementsById = jest.fn((ids) => {
       iso.hiddenIds = [...iso.hiddenIds, ...ids]
     })
     iso.unHideElementsById = jest.fn((ids) => {
+      iso.hiddenIds = iso.hiddenIds.filter((h) => !ids.includes(h))
+    })
+    iso.removeHideRules = jest.fn((ids) => {
       iso.hiddenIds = iso.hiddenIds.filter((h) => !ids.includes(h))
     })
     return iso
@@ -98,7 +100,9 @@ describe('Components/Walk/WalkSession#setDoorShown', () => {
     iso.tempIsolationModeOn = true
     setDoorShown(iso, walkHidden, DOOR, true)
     expect(iso.hiddenIds).toEqual([])
-    expect(iso._syncHiddenStore).toHaveBeenCalled()
+    // Only the walk's hide goes: a Show would draw the door into the
+    // isolation (#2546).
+    expect(iso.removeHideRules).toHaveBeenCalledWith([DOOR])
     expect(iso.unHideElementsById).not.toHaveBeenCalled()
   })
 

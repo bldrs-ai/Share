@@ -358,17 +358,19 @@ first time STEP occurrence paths needed encoding. Implemented in
   the NavTree labels below the model root, each `encodeURIComponent`-escaped
   (and `~`), with `~k` numbering same-named siblings (`Mesh`, `Mesh~2`) and
   unnamed ones (`~1`). Lists join with `+`.
-- **Hidden is a diff against the loader's defaults, cascading down the tree.**
-  A node is predicted to follow its parent when the parent was moved off its
-  default, and its own default otherwise; `hide` / `show` refs are emitted only
-  where the actual state departs from that. The eye hiding a tooth is one ref
-  (its crown follows), "Show all" on an ADF is one `show` per overlay the
-  loader hid, the default state writes nothing, and decode runs the same walk,
-  so the round trip is exact for any hidden set (a child re-shown under a
-  hidden parent included). The defaults are `IfcIsolator.defaultHiddenIds`,
-  captured in `setModel`; empty for IFC and STEP.
-- **STEP occurrence hides and isolation are listed as they are**, not
-  diffed: they are instance masks keyed by NavTree node, not a tree state. `IfcIsolator` keeps
+- **`hide` and `show` are the user's rules, cascading down the tree.** Since
+  #2546 (§6.3d) the isolator keeps hide and show rules on tree nodes, with
+  the isolation a mask over them, and the link writes them as they are:
+  `hide=` the hide rules, `show=` the show rules, beside `iso=`. A node follows its nearest ruled ancestor, so the eye
+  hiding a tooth is one ref (its crown follows), "Show all" on an ADF is one
+  `show` per overlay the loader hid, and the default state writes nothing.
+  This reads the same as the hidden-set diff it replaced (`diffHidden`, which
+  wrote a ref only where a node departed from what its parent predicted), so
+  every older link opens as before. The loader's defaults
+  (`IfcIsolator#loadHiddenRoots`, ADF's overlays) are hide rules the model
+  starts with; empty for IFC and STEP.
+- **STEP occurrence hides, shows and isolation are listed as they are**:
+  they are rules on NavTree nodes keyed by occurrence path, not by id. `IfcIsolator` keeps
   the path each was resolved from (`hiddenOccurrencePaths`), since instance
   ids are per load.
 - **Writing and reading.** The terms are written by the display term of the
@@ -509,6 +511,143 @@ they changed it, whether signed in, signed out or in a workspace. Because
 it applies to every model, the menu is now offered for every model a viewer
 shows. How each method draws: DESIGN.md §"Render loop & perf monitor",
 "Antialiasing".
+
+### 6.3d Hide inside an isolation — the user's rules, and the isolation as a mask over them (#2546)
+
+Before #2546 hide and isolate didn't compose: the tree's eyes were off while
+an element was isolated (#2545), Hide and Show all were not offered, and the
+isolator ignored both. The owner's rule (2026-12-14) makes them one model:
+**the user's rules sit on tree nodes, `hide` or `show`, and an element is
+drawn as the nearest ruled node at or above it says; with none, it is
+drawn.** `src/model/visibilityRules.js` is the rule as pure functions, used
+by every backend (batched mask, subsets, scene graph, STEP occurrences).
+
+**The isolation is a mask over those rules, not rules of its own.** While
+isolating, an element is drawn only if an isolated node is at or above it,
+and then as the user's nearest rule between it and the *top-most* isolated
+node above it says, that node's own rule included. Rules above the
+isolation don't reach in.
+
+It was first built as two more rules in the same space, `root: hide` and
+`X: show`. Four review rounds each found a bug of one family there: any
+`show` the user had made, for any reason, was nearer than the root's hide,
+so it drew its element inside every later isolation (a part shown under a
+hidden container leaked into an isolation of something else; a row shown
+during one isolation stayed in the next), and a `show` per isolated part
+beat a later hide on a container between them, which a reduction of the
+isolated list to its top-most ids fixed for IFC only. As a mask the
+isolation competes with no rule of the user's, and reading up to the
+top-most isolated node makes the container's hide win by construction
+(review of #2604, round 4).
+
+| Action | What changes |
+|---|---|
+| Hide Y (eye, H, the Hide button, the selection chip) | adds `Y: hide` (replacing a `Y: show`) |
+| Show Y inside the isolation, or with none (eye, H on a hidden selection) | removes `Y: hide`; adds `Y: show` if a hide above Y still hides it |
+| Show Y outside the isolation | Y joins the isolation, and loses a hide of its own; no rule is added |
+| Isolate X | the isolation is X (every id named, a container's parts included) |
+| End isolation | the isolation goes; the user's rules stay |
+| Show all | every rule goes, and the isolation |
+
+**A `show` exists only under a `hide`.** After any change to the rules, a
+`show` whose nearest rule above it is not `hide` is dropped
+(`visibilityRules.js#dropStaleShows`, called by the isolator after every
+element rule change and after every occurrence Show): hide a container, show
+a part, show the container again, and no rule is left.
+
+Consequences, as built:
+
+- **A hide inside an isolation survives its end**, and one made before it
+  still counts inside it: a hidden window under an isolated storey stays
+  hidden. A hide on the isolated element itself hides it (its eye shows
+  crossed).
+- **The eyes stay live during an isolation** (`HideToggleButton`), in the old
+  NavTree and the `shell2` path dropdown tree. A row's eye shows whether the
+  row is drawn now (`IfcIsolator#isRowHidden`), the isolation included; the
+  isolated row keeps its glasses. A row outside the isolation reads hidden,
+  and its eye adds it to the isolation: it gets glasses, the link's `iso=`
+  names it, and it goes when the isolation ends.
+- **A `show` the user made outside the isolation is not drawn during it**:
+  a part shown under a hidden container, then something else isolated,
+  draws only the isolated element; ending the isolation draws the part again.
+- **Hide and Show all are offered during an isolation** in both shells: the
+  old shell's Hide and Show all buttons (`ElementsControl`), the H key, the
+  Vision menu and the selection chip (`shell2`), and the Hide tool chip.
+  Show all ends the isolation too.
+- **Isolating is refused exactly when it would draw nothing**: the isolator
+  builds the state it would make and refuses, leaving the state as it was,
+  if no element with geometry is drawn (IFC and scene-graph by id,
+  `IfcIsolator#_drawsAnyElement`; STEP by instance). A link or a kept view
+  state puts back such an isolation as the sender had it.
+- **Hide puts one rule on the top-most element named**: a container
+  selected in the tree arrives with every part under it
+  (`Containers/selection.js`), and H puts one `hide` on the container, so
+  the link stays short and showing the container brings its parts back. On
+  STEP the same holds for an assembly selected with a part or body below it
+  (`IfcIsolator#topMostOccurrences`). The isolation is not reduced: it keeps
+  every id named, which the store's `isolatedElements`, the glasses and
+  `iso=` read.
+- **A whole STEP product outside an isolation** is not drawn because of the
+  isolation, not a hide of its own, so H on it shows all of it, its child
+  rows too, as its eye does (`unHideProduct`): its rows join the isolation.
+  Only a product hidden by its own rule brings back just the rows hidden
+  with it (review of #2604).
+- **An element created during an isolation** (a replayed duplicate or
+  extrusion, model-edit.md §6f) sits under the root (§6e), outside every
+  isolated node: it is not drawn, and its eye reads hidden, until the user
+  shows it (`IfcIsolator#_isElementUndrawn`, for ids the tree walk never
+  saw; review of #2604).
+- **STEP occurrences follow the same rule**, keyed by occurrence: an
+  occurrence's ancestors are the occurrences shallower than it whose
+  instances hold its own (`visibilityRules.js#coveredMembers` for the
+  instances drawn, `#isDrawn` for a row's eye). The difference that stays
+  is data: an occurrence is a set of instances and a depth, not a tree node.
+- **The store keeps its meaning.** `hiddenElements` holds what the user's
+  rules hide, the isolation left out, so Show all's offer and the tool chip
+  read as before; the eyes ask the isolator.
+- **The link carries the rules** (`hide=`, `show=`, `iso=` in one `#d:`
+  term, §6.3), for IFC ids, STEP occurrence paths and scene-graph name
+  paths, and a cold link, a load and a return put them back through one
+  entry point (`IfcIsolator#applyVisibilityRules`, §6.5). A `show` on a STEP
+  occurrence (`show=o10.11`) is new with #2546; links written before it
+  never had one, and read as before. A `show=` outside the link's isolation
+  with no `hide` above it (which only an earlier build of #2604 wrote) is
+  dropped as any stale show is: the recipient draws the isolation alone.
+  Seam test: `viewer/three/visibilityState.test.js` ("a hide inside an
+  isolation, by link and by return": a container isolated with its parts,
+  a storey hidden inside and a wall shown under it; a row shown into the
+  isolation).
+- **A loader's hides** (ADF's overlays, `IfcIsolator#loadHiddenRoots`) are
+  hide rules the model starts with. Show all takes them away, and that is
+  kept as their absence, never as a `show`: a `show` would sit under a hide
+  the user made later (Show all, then the jaw hidden) and draw the overlay
+  the sender didn't. The link writes a default hide taken away as a `show`
+  only where no hide of the user's is above it, which the reader takes as
+  removing the default (a `show` with no hide above it is dropped); under
+  one, it writes nothing, and the reader's default hide draws the same set,
+  as main's links did. The exception is a node the sender draws under such
+  a hide, which an isolation at or below the hide does (the jaw hidden,
+  then the overlay isolated): there the `show` is written
+  (`IfcIsolator#isElementDrawn`), or the reader's default hide would sit
+  inside the isolation and blank it. Under a hide of the user's the link
+  says what is drawn, not that the default went, so its recipient differs
+  from the sender once that hide or that isolation is taken away. A kept
+  view state lists the defaults taken away apart (`removedDefaultHides`),
+  so its rules are exact and a return after Show all still counts as
+  holding a state. Tests: the ADF round trip in
+  `Residency/visibilityHash.test.js` ("the loader's hides, by link and by
+  return"; review of #2604, rounds 4 and 5).
+- **A re-init of the model** (`modelPlacement.js#reapplyHiddenElements`, a
+  theme change) puts back the rules that draw the store's hidden set
+  (`diffHidden`) through `applyVisibilityRules`, so a part shown under its
+  hidden container stays drawn. A hide nested under another hide draws
+  nothing of its own and comes back as the one above it.
+- **A walk's door** (street-view-walk.md) opened before an isolation and
+  closed during it loses only the walk's own hide (`removeHideRules`), never
+  gains a show rule.
+
+Not changed: the assistant's `view.hide` tool still refuses during an
+isolation (`tools/viewTools.js`).
 
 ### 6.4 The live view link — one rule for camera, cut planes and display
 

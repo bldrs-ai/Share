@@ -108,10 +108,9 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   if (!canIsolateOrHide && !isIsolated) {
     isolateHint = HINT_SELECT_FIRST
   }
+  // Hide and Show all work inside an isolation as outside it (#2546).
   let hideHint = null
-  if (isIsolated) {
-    hideHint = HINT_LEAVE_ISOLATION
-  } else if (!canIsolateOrHide && !hasHidden) {
+  if (!canIsolateOrHide && !hasHidden) {
     hideHint = HINT_SELECT_FIRST
   }
   let cutHint = null
@@ -175,7 +174,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
           <ToolMenuItem
             label='Hide'
             icon={<HideIcon sx={iconSx}/>}
-            isChecked={hasHidden && !isIsolated}
+            isChecked={hasHidden}
             disabledHint={hideHint}
             onClick={() => (hasHidden ? unhideAll(viewer) : hideSelected(viewer))}
             data-testid='VisionMenu-Hide'

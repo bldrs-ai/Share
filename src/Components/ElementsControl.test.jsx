@@ -186,7 +186,7 @@ describe('ElementsControl', () => {
       expect(viewer.isolator.toggleIsolationMode).toHaveBeenCalled()
     })
 
-    it('hides CutPlaneMenu / Hide / Show-all during isolation', async () => {
+    it('hides CutPlaneMenu during isolation, and keeps Hide and Show all (#2546)', async () => {
       const {result} = renderHook(() => useStore((state) => state))
       await act(() => {
         result.current.setSelectedElements(['123'])
@@ -201,11 +201,10 @@ describe('ElementsControl', () => {
       )
       // CutPlaneMenu hidden during isolation (existing behaviour).
       expect(queryByTitle('Section')).not.toBeInTheDocument()
-      // Hide is a no-op during isolation per the isolator guard, so
-      // don't surface it.
-      expect(queryByTitle('Hide')).not.toBeInTheDocument()
-      // Same reasoning for Show all (unHideAllElements is gated).
-      expect(queryByTitle('Show all')).not.toBeInTheDocument()
+      // A hide inside an isolation is allowed, and Show all clears it and
+      // the isolation.
+      expect(queryByTitle('Hide')).toBeInTheDocument()
+      expect(queryByTitle('Show all')).toBeInTheDocument()
       // Isolate + Clear stay visible.
       expect(queryByTitle('Isolate')).toBeInTheDocument()
       expect(queryByTitle('Clear')).toBeInTheDocument()
