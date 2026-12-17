@@ -109,4 +109,23 @@ describe('useHashState', () => {
       expect(window.history.length).toBe(lengthBefore + 1)
     })
   })
+
+  describe('while the hash is not bound', () => {
+    it('leaves a closed state\'s token in the link, and takes it up when bound', () => {
+      window.location.hash = '#test:'
+      const {rerender} = renderHook(({isBound}) => useHashState('test', false, isBound),
+        {initialProps: {isBound: false}, wrapper: Wrapper})
+      expect(window.location.hash).toContain('test:')
+      rerender({isBound: true})
+      expect(window.location.hash).not.toContain('test:')
+    })
+
+    it('writes nothing for an open state until bound', () => {
+      const {rerender} = renderHook(({isBound}) => useHashState('test', true, isBound),
+        {initialProps: {isBound: false}, wrapper: Wrapper})
+      expect(window.location.hash).toBe('')
+      rerender({isBound: true})
+      expect(window.location.hash).toContain('test:')
+    })
+  })
 })

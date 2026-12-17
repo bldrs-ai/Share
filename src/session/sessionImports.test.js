@@ -95,6 +95,10 @@ describe('session import graph', () => {
       'src/session/modelStateFields.js',
       'src/session/edit/editLog.js',
       'src/session/edit/editApply.js',
+      // The model's editing (#2624), with its context maker injected by the
+      // view: session/edit/editContext.js reaches Sentry's React SDK.
+      'src/session/edit/modelEditing.js',
+      'src/session/edit/editPersistence.js',
     ]))
   })
 

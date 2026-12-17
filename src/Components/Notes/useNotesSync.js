@@ -49,24 +49,26 @@ export function issuesToNotes(issueArr) {
 
 
 /**
- * Everything NotesControl does besides drawing its button: fetches the
- * repository's issues as notes while Notes is open, turns their placemark
- * links (and a `#m:` in the URL that matches none of them) into the store's
- * `markers`, which MarkerControl puts down in the scene, scrolls to the
- * note and comment the hash selects, and follows `hashchange` for them.
+ * The notes work that outlives any button: fetches the repository's issues
+ * as notes while Notes is open, turns their placemark links (and a `#m:` in
+ * the URL that matches none of them) into the store's `markers`, which
+ * usePlacemarks puts down in the scene, scrolls to the note and comment the
+ * hash selects, and follows `hashchange` for them.
  *
- * A hook so a shell that draws its own Notes button, or none yet, keeps all
- * of that: the new shell (`?feature=shell2`, design/new/interface-shell.md
- * Slice 1) mounts it without NotesControl, so a placemark link still shows
- * its marker. Moved here unchanged from NotesControl.
+ * A connector, mounted once for the page by app/PanelHashes.jsx, so a
+ * placemark link shows its marker in either shell and whichever Notes button
+ * (or none) is drawn (design/new/interface-shell.md Slice 1; DESIGN.md
+ * §"Controllers are not components"). It was NotesControl's, and then
+ * ShellMounts' as well.
  *
- * @return {{isNotesVisible: boolean, setIsNotesVisible: Function}}
+ * @param {boolean} [isBound] Whether Notes is switched on for this page
+ *   (`isNotesEnabled`, once the viewer is up). While false the hook fetches
+ *   nothing and listens to nothing, as when no NotesControl was mounted.
  */
-export default function useNotesSync() {
+export default function useNotesSync(isBound = true) {
   const accessToken = useStore((state) => state.accessToken)
 
   const isNotesVisible = useStore((state) => state.isNotesVisible)
-  const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
 
   const isCreateNoteVisible = useStore((state) => state.isCreateNoteVisible)
 
@@ -90,14 +92,14 @@ export default function useNotesSync() {
   // runs more than once as a model opens, and since the issues are the page's
   // kept answer (net/github/keptReads.js) the runs now resolve together. Each
   // write toggles `synchSidebar`, so two in one render batch toggled it back
-  // to where it was, and MarkerControl's placement (keyed on that toggle)
+  // to where it was, and usePlacemarks's placement (keyed on that toggle)
   // never put the markers down.
   const notesFetch = useRef(0)
 
 
   // Fetch issues/notes
   useEffect(() => {
-    if (isNotesVisible) {
+    if (isBound && isNotesVisible) {
       if (!model || !repository) {
         return
       }
@@ -149,7 +151,7 @@ export default function useNotesSync() {
       })()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isNotesVisible, model, repository, isCreateNoteVisible, selectedNoteId])
+  }, [isBound, isNotesVisible, model, repository, isCreateNoteVisible, selectedNoteId])
 
   /**
    * Parses a temporary marker if no markers are active
@@ -302,18 +304,15 @@ export default function useNotesSync() {
   // with it the `model` of the render the hook mounted in, across an
   // in-app model switch (open-205, #2019).
   useEffect(
-    () => listenForNoteIds(setSelectedNoteId, setSelectedCommentId),
-    [setSelectedNoteId, setSelectedCommentId])
+    () => isBound ? listenForNoteIds(setSelectedNoteId, setSelectedCommentId) : undefined,
+    [isBound, setSelectedNoteId, setSelectedCommentId])
 
 
   useEffect(() => {
-    if (isNotesVisible === false) {
+    if (isBound && isNotesVisible === false) {
       setSelectedNoteId(null)
     }
-  }, [isNotesVisible, setSelectedNoteId])
-
-
-  return {isNotesVisible, setIsNotesVisible}
+  }, [isBound, isNotesVisible, setSelectedNoteId])
 }
 
 

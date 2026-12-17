@@ -1,30 +1,16 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
-import {HASH_PREFIX_APPS} from '../../Components/Apps/hashState'
-import {HASH_PREFIX_BOT} from '../../Components/Bot/hashState'
-import {HASH_PREFIX_ABOUT} from '../../Components/About/hashState'
-import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
 import {HelpDialog} from '../../Components/Help/HelpControl'
-import {HASH_PREFIX_HELP} from '../../Components/Help/hashState'
 import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
-import MarkerControl from '../../Components/Markers/MarkerControl'
-import {HASH_PREFIX_NAV_TREE} from '../../Components/NavTree/hashState'
-import {HASH_PREFIX_NOTES} from '../../Components/Notes/hashState'
 import OpenModelDialog from '../../Components/Open/OpenModelDialog'
 import {SaveModelDialogHost} from '../../Components/Open/SaveModelControl'
-import {HASH_PREFIX_OPEN_MODEL} from '../../Components/Open/hashState'
-import {HASH_PREFIX_PROPERTIES} from '../../Components/Properties/hashState'
-import {HASH_PREFIX_SEARCH} from '../../Components/Search/hashState'
-import {HASH_PREFIX_VERSIONS} from '../../Components/Versions/hashState'
 import {ShortcutsDialog} from '../../Components/ShortcutsControl'
-import useNotesSync from '../../Components/Notes/useNotesSync'
 import WalkSession from '../../Components/Walk/WalkSession'
 import useRecordOpenedModel from '../../Components/Workspace/useRecordOpenedModel'
 import useExistInFeature from '../../hooks/useExistInFeature'
-import useHashState from '../../hooks/useHashState'
 import {isFirst, setVisited} from '../../privacy/firstTime'
 import useStore from '../../store/useStore'
 import AlertDialogAndSnackbar from '../AlertDialogAndSnackbar'
@@ -53,8 +39,6 @@ export default function ShellMounts() {
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const isVersionsEnabled = useStore((state) => state.isVersionsEnabled)
   const isOpenEnabled = useStore((state) => state.isOpenEnabled)
-  const isSearchEnabled = useStore((state) => state.isSearchEnabled)
-  const isNavTreeEnabled = useStore((state) => state.isNavTreeEnabled)
   const isAppsEnabled = useStore((state) => state.isAppsEnabled)
   const isAssistOn = useExistInFeature('assist')
   return (
@@ -69,13 +53,14 @@ export default function ShellMounts() {
           RootLandscape. */}
       <AlertDialogAndSnackbar/>
       <LoadingBackdrop/>
-      <ViewerLinks/>
-      {/* OperationsGroup mounts NotesControl only while Notes is enabled. */}
-      {isNotesEnabled && <NotesSync/>}
+      {/* The camera's `#c:` link and the viewer's PlaceMark are the page's:
+          CadView mounts them once for either shell (ViewerLinks.jsx). */}
+      {/* The notes fetch and the `i` hash are the page's, once
+          (app/PanelHashes.jsx); here only the host's side of Notes. */}
+      {isNotesEnabled && <NotesPanelSync/>}
       {/* The top bar's Properties button and panel (slice 3). Mounted for
-          as long as Properties is enabled, so the `p` hash is kept whether
-          or not an element is selected; OperationsGroup mounts
-          PropertiesControl only while one is. */}
+          as long as Properties is enabled; the `p` hash is the page's
+          (app/PanelHashes.jsx). */}
       {isPropertiesEnabled && <PropertiesSync/>}
       {/* ControlsGroup mounts VersionsControl while Versions is enabled. */}
       {isVersionsEnabled && <VersionsSync/>}
@@ -89,12 +74,6 @@ export default function ShellMounts() {
           drawn only some of the time, and a sign-in started from the Export
           tab's gate must find it mounted to reopen it on return. */}
       {isOpenEnabled && <SaveModelDialogHost/>}
-      {/* The path dropdown's two hashes (slice 5, #2465). The dropdown is
-          drawn only while open, so they live here, under the old shell's
-          mount conditions: ControlsGroup mounts SearchControl while search
-          is enabled and NavTreeControl while the nav tree is. */}
-      {isSearchEnabled && <SearchHashSync/>}
-      {isNavTreeEnabled && <NavTreeHashSync/>}
       <TreePinSync/>
       <LoadReportSheetSync/>
       {/* The bottom bar's Cut and Display content and its effects:
@@ -104,8 +83,9 @@ export default function ShellMounts() {
       {/* The Bldrs menu's dialogs (slice 6, #2466). The menu is drawn only
           while the Sessions drawer is open, and a phone's drawer closes on a
           pick, but a first visit and a cold `#about:` or `#help:` link open
-          them with the drawer closed, so the dialogs and their hashes are
-          here and the menu only flips their flags. */}
+          them with the drawer closed, so the dialogs are
+          here and the menu only flips their flags (their hashes are the
+          page's, app/PanelHashes.jsx). */}
       <AboutMount/>
       <HelpMount/>
       <ShortcutsMount/>
@@ -118,12 +98,12 @@ export default function ShellMounts() {
           it closed (a link, a drop, the Open dialog) must still be listed,
           and an armed "Add model" capture consumed. */}
       <ModelRecorder/>
-      {/* The chat's hash, `/`, its phone sheet sync and its one BotChat
+      {/* The chat's `/`, its phone sheet sync and its one BotChat
           (slice 7, #2467), only where the assistant is on, as the old
           shell's BottomBar mounts BotControl only then. `?feature=shell2`
           implies `assist` (D10), but this reads `assist` itself. */}
       {isAssistOn && <ChatMounts/>}
-      {/* Apps' hash, its phone sheet sync and every running app's frame
+      {/* Apps' phone sheet sync and every running app's frame
           (slice 8, #2468), only where Apps is enabled, as TopBar and
           OperationsGroup mount AppsControl only then. */}
       {isAppsEnabled && <AppsMounts/>}
@@ -137,10 +117,9 @@ export default function ShellMounts() {
  * 8). The drawer is drawn only while open or pinned, and a phone's is a
  * panel sheet another panel can replace, so what must run with it closed is
  * here, mounted once:
- * - the `apps` hash kept in step with `isAppsVisible`, as AppsControl's
- *   ControlButtonWithHashState does in the old shell; the flag reads
- *   `#apps:` initially (AppsSlice) in either shell, so a link made in one
- *   opens Apps in the other;
+ * - the `apps` hash is not here: app/PanelHashes.jsx keeps it in step with
+ *   `isAppsVisible` in either shell, and the flag reads `#apps:` initially
+ *   (AppsSlice), so a link made in one opens Apps in the other;
  * - where Apps shows: a phone's sheet kept in step with the flag both ways
  *   (usePanelSync, like Notes), and on a desktop out of the host, which
  *   draws it as its own drawer (AppsDrawer, in ShellRoot's Apps slot);
@@ -155,8 +134,6 @@ export default function ShellMounts() {
  */
 export function AppsMounts() {
   const isMobile = useIsMobile()
-  const isAppsVisible = useStore((state) => state.isAppsVisible)
-  useHashState(HASH_PREFIX_APPS, isAppsVisible)
   return (
     <>
       {isMobile ? <PhoneAppsSync/> : <DesktopAppsSync/>}
@@ -199,10 +176,9 @@ function DesktopAppsSync() {
  * Slice 7). The frame is drawn only while the chat is open, and a phone's
  * is a panel sheet another panel can replace, so what must run with it
  * closed is here, mounted once:
- * - the `bot` hash kept in step with `isBotVisible`, as BotControl's
- *   ControlButtonWithHashState does in the old shell; the flag reads `#bot:`
- *   initially (BotSlice) in either shell, so a link made in one opens the
- *   chat in the other;
+ * - the `bot` hash is not here: app/PanelHashes.jsx keeps it in step with
+ *   `isBotVisible` in either shell, and the flag reads `#bot:` initially
+ *   (BotSlice), so a link made in one opens the chat in the other;
  * - `/` (useSlashKey): opens the chat, restored, with its input focused;
  * - where the chat shows: a phone's sheet kept in step with the flag both
  *   ways (usePanelSync, like Notes), and on a desktop out of the host, which
@@ -218,7 +194,6 @@ export function ChatMounts() {
   const isMobile = useIsMobile()
   const isBotVisible = useStore((state) => state.isBotVisible)
   const setIsChatFullScene = useStore((state) => state.setIsChatFullScene)
-  useHashState(HASH_PREFIX_BOT, isBotVisible)
   useSlashKey(openChat)
   useEffect(() => {
     if (!isBotVisible) {
@@ -263,60 +238,25 @@ function DesktopChatSync() {
 
 
 /**
- * CameraControl applies a `#c:` link's camera and keeps the live camera
- * link running; MarkerControl gives the viewer its PlaceMark and puts the
- * store's markers down in the scene. Both draw nothing. Mounted here as
- * OperationsGroup mounts them, MarkerControl only once the model is ready
- * and with the same props.
- *
- * @return {ReactElement}
- */
-function ViewerLinks() {
-  const viewer = useStore((state) => state.viewer)
-  const isModelReady = useStore((state) => state.isModelReady)
-  const model = useStore((state) => state.model)
-  return (
-    <>
-      {(viewer && isModelReady) && (
-        <MarkerControl
-          context={viewer.context ? viewer.context : null}
-          oppositeObjects={[model ? model : null]}
-          postProcessor={viewer ? viewer.postProcessor : null}
-          data-testid='markerControl'
-        />
-      )}
-      <CameraControl/>
-    </>
-  )
-}
-
-
-/**
- * NotesControl's work without its button: the notes fetch that turns a
- * placemark link (`#m:`, with Notes open by `#i:`) into a marker, whether
- * or not the panel is open; the `i` hash kept in step with whether Notes
- * is open, which NotesControl's ControlButtonWithHashState did; and the
- * Notes panel kept in step with the same flag (usePanelSync). The top
- * bar's Notes button (NotesButton) only flips the flag, so this is the one
- * writer of the `i` hash in the new shell (NotesButton says why it isn't
- * the button).
+ * The Notes panel kept in step with `isNotesVisible` (usePanelSync). The
+ * notes fetch and the `i` hash are not here: they run once for either shell
+ * (app/PanelHashes.jsx), and the top bar's Notes button (NotesButton) only
+ * flips the flag.
  *
  * @return {null}
  */
-function NotesSync() {
-  const {isNotesVisible, setIsNotesVisible} = useNotesSync()
-  useHashState(HASH_PREFIX_NOTES, isNotesVisible)
+function NotesPanelSync() {
+  const isNotesVisible = useStore((state) => state.isNotesVisible)
+  const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   usePanelSync(PANEL_NOTES, isNotesVisible, setIsNotesVisible)
   return null
 }
 
 
 /**
- * PropertiesControl's work without its button: the `p` hash kept in step
- * with whether Properties is open (its ControlButtonWithHashState did that),
- * and Properties kept where the shell shows it. The top bar's Properties
- * button only flips `isPropertiesVisible`; this is the `p` hash's one
- * writer in the new shell.
+ * Properties kept where the shell shows it. The top bar's Properties button
+ * only flips `isPropertiesVisible`; the `p` hash follows the flag from
+ * app/PanelHashes.jsx, once for either shell.
  *
  * Where Properties shows depends on the form factor (§2.1, §2.4):
  * - Phone: a sheet in the panel host, kept in step both ways like Notes
@@ -331,8 +271,6 @@ function NotesSync() {
  */
 function PropertiesSync() {
   const isMobile = useIsMobile()
-  const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
-  useHashState(HASH_PREFIX_PROPERTIES, isPropertiesVisible)
   return isMobile ? <PhonePropertiesSync/> : <DesktopPropertiesSync/>
 }
 
@@ -422,17 +360,14 @@ function TreePinSync() {
 
 
 /**
- * VersionsControl's work without its button: the `v` hash kept in step with
- * whether Versions is open, and, where the panel is enabled, the Versions
- * panel kept in step with the same flag. The GitHub source chip
- * (PathCapsule) only flips `isVersionsVisible`.
+ * Where the panel is enabled, the Versions panel kept in step with
+ * `isVersionsVisible`. The GitHub source chip (PathCapsule) only flips the
+ * flag, and the `v` hash follows it from app/PanelHashes.jsx.
  *
  * @return {ReactElement}
  */
 function VersionsSync() {
-  const isVersionsVisible = useStore((state) => state.isVersionsVisible)
   const isPanelEnabled = useStore(isVersionsPanelEnabled)
-  useHashState(HASH_PREFIX_VERSIONS, isVersionsVisible)
   // Split so the panel sync's hooks only run where the host would draw the
   // panel. Without a repo (`#v:` on a local or Drive model) a synced panel
   // is in `openPanels` but not drawn, and on a phone it would replace a
@@ -451,36 +386,7 @@ function VersionsPanelSync() {
 
 
 /**
- * SearchControl's work without its button: the `s` hash kept in step with
- * `isSearchBarVisible`, which its ControlButtonWithHashState did. Under the
- * new shell that flag means the path dropdown is open on its results
- * (Shell/pathDropdownState.js), so a `#s:` link opens it there, and the
- * flag reads `#s:` initially (SearchSlice) whichever shell is mounted.
- *
- * @return {null}
- */
-function SearchHashSync() {
-  const isSearchBarVisible = useStore((state) => state.isSearchBarVisible)
-  useHashState(HASH_PREFIX_SEARCH, isSearchBarVisible)
-  return null
-}
-
-
-/**
- * NavTreeControl's work without its button: the `n` hash kept in step with
- * `isNavTreeVisible`, which means the path dropdown is open on the tree.
- *
- * @return {null}
- */
-function NavTreeHashSync() {
-  const isNavTreeVisible = useStore((state) => state.isNavTreeVisible)
-  useHashState(HASH_PREFIX_NAV_TREE, isNavTreeVisible)
-  return null
-}
-
-
-/**
- * The Open dialog, and the `open` hash kept in step with it. Two controls
+ * The Open dialog (its `open` hash is the page's, app/PanelHashes.jsx). Two controls
  * the new shell already mounts open it, ShareControl's local-file "Open a
  * file" and the load alert's "Open" action, through `isOpenModelVisible`,
  * but only OpenModelControl (the old shell's button) rendered the dialog.
@@ -496,7 +402,6 @@ function OpenDialogMount() {
   const isOpenModelVisible = useStore((state) => state.isOpenModelVisible)
   const setIsOpenModelVisible = useStore((state) => state.setIsOpenModelVisible)
   const navigate = useNavigate()
-  useHashState(HASH_PREFIX_OPEN_MODEL, isOpenModelVisible)
   return (
     <OpenModelDialog
       isDialogDisplayed={isOpenModelVisible}
@@ -508,13 +413,12 @@ function OpenDialogMount() {
 
 
 /**
- * The About dialog, and the `about` hash kept in step with it, as
- * AboutControl's ControlButtonWithHashState did. The store opens About on a
- * first visit and on an `#about:` link (About/hashState.js
- * #isVisibleInitially), the Bldrs menu's About opens it later, and this is
- * the one dialog for all three. (Under `workspace` without `shell2`,
- * LogoMenu draws About and writes no hash; the new shell keeps the prefix,
- * §3.5.)
+ * The About dialog (its `about` hash is the page's, app/PanelHashes.jsx).
+ * The store opens About on a first visit and on an `#about:` link
+ * (About/hashState.js#isVisibleInitially), the Bldrs menu's About opens it
+ * later, and this is the one dialog for all three. (Under `workspace`
+ * without `shell2`, LogoMenu draws About and writes no hash; the new shell
+ * keeps the prefix, §3.5.)
  *
  * The close is LogoMenu's, which is AboutControl's without the onboarding
  * overlay: a first-timer is marked visited so the dialog doesn't force itself
@@ -526,7 +430,6 @@ function AboutMount() {
   const isAboutVisible = useStore((state) => state.isAboutVisible)
   const setIsAboutVisible = useStore((state) => state.setIsAboutVisible)
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
-  useHashState(HASH_PREFIX_ABOUT, isAboutVisible)
   const onAboutClose = () => {
     if (isFirst()) {
       setVisited()
@@ -547,8 +450,7 @@ function AboutMount() {
 /**
  * HelpControl's dialog, opened by the Bldrs menu's Help (D7) and by a
  * `#help:` link (the store reads it, Help/hashState.js). The `help` hash is
- * kept in step with it here; HelpControl itself only ever read it, so in the
- * old shell a link's `#help:` stayed in the URL after the dialog closed.
+ * kept in step with it by app/PanelHashes.jsx, for this shell only.
  *
  * Two parts of HelpControl are left out, on purpose:
  * - The onboarding overlay it shows before the dialog points at the old
@@ -563,7 +465,6 @@ function AboutMount() {
 function HelpMount() {
   const isHelpVisible = useStore((state) => state.isHelpVisible)
   const setIsHelpVisible = useStore((state) => state.setIsHelpVisible)
-  useHashState(HASH_PREFIX_HELP, isHelpVisible)
   return <HelpDialog isDialogDisplayed={isHelpVisible} setIsDialogDisplayed={setIsHelpVisible}/>
 }
 

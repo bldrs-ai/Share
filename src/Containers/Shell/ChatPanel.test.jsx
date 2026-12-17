@@ -7,6 +7,7 @@ import {noteAssistUsage, resetAssistUsage} from '../../Components/Bot/assistUsag
 import {ASSIST_MODEL_CHOICE_KEY, resetAssistModelChoice} from '../../Components/Bot/assistModelChoice'
 import {useIsMobile} from '../../Components/Hooks'
 import ShareMock from '../../ShareMock'
+import PanelHashes from '../../app/PanelHashes'
 import {
   CHAT_VEIL_OPACITY_DEFAULT,
   CHAT_WIDTH_DEFAULT,
@@ -80,7 +81,8 @@ function resizeTo(width) {
  */
 function renderChat({withChip = false, withHost = false} = {}) {
   return render(
-    <ShareMock>
+    <ShareMock initialEntries={['/?feature=assist']}>
+      <PanelHashes/>
       <ChatHostProvider>
         {withChip ? <BldChip height={28}/> : <button id={BLD_CHIP_BUTTON_ID}>chip</button>}
         <ChatPanel/>
@@ -203,6 +205,8 @@ describe('ChatPanel', () => {
     mockLoadRuntime.mockClear()
     window.history.replaceState(null, '', '/')
     resizeTo(DESKTOP_WIDTH)
+    // PanelHashes writes tokens only once the page has a viewer.
+    useStore.setState({viewer: {}})
     resetAssistChat()
     resetAssistUsage()
     localStorage.removeItem(ASSIST_MODEL_CHOICE_KEY)

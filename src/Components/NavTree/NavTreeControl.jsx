@@ -1,7 +1,6 @@
 import React, {ReactElement} from 'react'
 import useStore from '../../store/useStore'
-import {ControlButtonWithHashState} from '../Buttons'
-import {HASH_PREFIX_NAV_TREE} from './hashState'
+import {ControlButton} from '../Buttons'
 import {Segment as ListIcon} from '@mui/icons-material'
 
 
@@ -14,12 +13,11 @@ export default function NavTreeControl() {
   const isNavTreeVisible = useStore((state) => state.isNavTreeVisible)
   const setIsNavTreeVisible = useStore((state) => state.setIsNavTreeVisible)
   return (
-    <ControlButtonWithHashState
+    <ControlButton
       title='Navigation'
       icon={<ListIcon className='icon-share'/>}
       isDialogDisplayed={isNavTreeVisible}
       setIsDialogDisplayed={setIsNavTreeVisible}
-      hashPrefix={HASH_PREFIX_NAV_TREE}
       placement='right'
     />
   )

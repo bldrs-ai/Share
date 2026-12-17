@@ -1,22 +1,34 @@
 /* eslint-disable no-magic-numbers */
 import React from 'react'
 import {__getShareViewerMockSingleton} from '../../../__mocks__/shareViewerTestHarness'
-import {act, render, renderHook, screen} from '@testing-library/react'
+import {act, render, renderHook} from '@testing-library/react'
 import {useNavigate} from 'react-router-dom'
 import useStore from '../../store/useStore'
 import ShareMock from '../../ShareMock'
 import {HASH_DEBOUNCE_WAIT_MS} from '../../utils/debounce'
-import CameraControl, {
+import {
   addCameraUrlParams,
   onHash,
   onLocation,
   parseHashParams,
-} from './CameraControl'
+} from './cameraActions'
+import useCameraLink from './useCameraLink'
 import {HASH_PREFIX_CAMERA, removeCameraUrlParams} from './hashState'
 import {noteUserCameraMove} from './liveCameraLink'
 
 
-describe('CameraControl', () => {
+/**
+ * The connector alone, as CadView mounts it (Containers/ViewerLinks.jsx).
+ *
+ * @return {null}
+ */
+function CameraLink() {
+  useCameraLink()
+  return null
+}
+
+
+describe('cameraActions and the camera link', () => {
   it('parseHashParams, 3 params', () => {
     expect(parseHashParams(`${HASH_PREFIX_CAMERA}:1,2,3`)).toStrictEqual([1, 2, 3])
   })
@@ -40,14 +52,24 @@ describe('CameraControl', () => {
       .toStrictEqual([1e-7, -2.5e-8, 300])
   })
 
-  it('CameraControl', async () => {
+  it('the connector hands the viewer\'s camera controls to the store, and draws nothing', async () => {
     const {result} = renderHook(() => useStore((state) => state))
     const viewer = __getShareViewerMockSingleton()
+    const controls = new LiveControls()
+    jest.spyOn(viewer.context, 'getCameraControls').mockReturnValue(controls)
     await act(() => {
       result.current.setViewer(viewer)
     })
-    render(<ShareMock><CameraControl/></ShareMock>)
-    expect(screen.getByText('Camera')).toBeInTheDocument()
+    const {container} = render(<ShareMock><CameraLink/></ShareMock>)
+    expect(container.textContent).toBe('')
+    expect(useStore.getState().cameraControls).toBe(controls)
+    jest.restoreAllMocks()
+  })
+
+  it('the connector waits for a viewer: no controls, no listeners', async () => {
+    await act(() => useStore.setState({viewer: null, cameraControls: null}))
+    render(<ShareMock><CameraLink/></ShareMock>)
+    expect(useStore.getState().cameraControls).toBeNull()
   })
 
   it('onHash, position', () => {
@@ -82,7 +104,7 @@ describe('CameraControl', () => {
       jest.spyOn(viewer.context, 'getCameraControls').mockReturnValue(controls)
       useStore.setState({viewer, isCameraInUrl: true})
       pushSpy = jest.spyOn(window.history, 'pushState')
-      ;({unmount} = render(<ShareMock><CameraControl/></ShareMock>))
+      ;({unmount} = render(<ShareMock><CameraLink/></ShareMock>))
     })
 
     afterEach(() => {
@@ -291,7 +313,7 @@ describe('CameraControl', () => {
       const viewer = __getShareViewerMockSingleton()
       jest.spyOn(viewer.context, 'getCameraControls').mockReturnValue(controls)
       useStore.setState({viewer, isCameraInUrl: true})
-      render(<ShareMock initialEntries={[MODEL_A]}><Navigator/><CameraControl/></ShareMock>)
+      render(<ShareMock initialEntries={[MODEL_A]}><Navigator/><CameraLink/></ShareMock>)
     })
 
     afterEach(() => {

@@ -1,4 +1,4 @@
-import {onHash} from '../Components/Camera/CameraControl'
+import {onHash} from '../Components/Camera/cameraActions'
 import useStore from '../store/useStore'
 import {robustBoundsFor} from '../model/robustBounds'
 

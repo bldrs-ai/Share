@@ -2,6 +2,7 @@ import React from 'react'
 import {act, cleanup, render, screen, waitFor} from '@testing-library/react'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import ShareMock from '../../ShareMock'
+import PanelHashes from '../../app/PanelHashes'
 import useStore from '../../store/useStore'
 import ShellMounts from './ShellMounts'
 
@@ -25,8 +26,6 @@ jest.mock('../../Components/DebugDock/DebugDock', () => ({__esModule: true, defa
 jest.mock('../../Components/Walk/WalkSession', () => ({__esModule: true, default: () => null}))
 jest.mock('../AlertDialogAndSnackbar', () => ({__esModule: true, default: () => null}))
 jest.mock('../../Components/LoadingBackdrop', () => ({__esModule: true, default: () => null}))
-jest.mock('../../Components/Camera/CameraControl', () => ({__esModule: true, default: () => null}))
-jest.mock('../../Components/Markers/MarkerControl', () => ({__esModule: true, default: () => null}))
 jest.mock('../../Components/Notes/useNotesSync', () => ({
   __esModule: true, default: () => ({isNotesVisible: false, setIsNotesVisible: () => {}}),
 }))
@@ -54,7 +53,8 @@ describe('ShellMounts, the chat', () => {
 
   beforeEach(() => {
     window.history.replaceState(null, '', '/')
-    useStore.setState({isNotesEnabled: false, isAboutVisible: false, isBotVisible: false})
+    // PanelHashes writes tokens only once the page has a viewer.
+    useStore.setState({viewer: {}, isNotesEnabled: false, isAboutVisible: false, isBotVisible: false})
     useAuth0.mockReturnValue({getAccessTokenSilently: jest.fn()})
   })
 
@@ -66,7 +66,7 @@ describe('ShellMounts, the chat', () => {
 
   it('without assist: no / handler, no bot hash, no chat', () => {
     mockFeatures.assist = false
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PanelHashes/><ShellMounts/></ShareMock>)
     const event = pressSlash()
     expect(event.defaultPrevented).toBe(false)
     expect(useStore.getState().isBotVisible).toBe(false)
@@ -77,7 +77,7 @@ describe('ShellMounts, the chat', () => {
 
   it('with assist: / opens the chat and asks for its input, and the bot hash follows', async () => {
     mockFeatures.assist = true
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PanelHashes/><ShellMounts/></ShareMock>)
     expect(screen.getByTestId('MockChatSession')).toBeInTheDocument()
     const before = useStore.getState().chatFocusRequest
     const event = pressSlash()
@@ -91,7 +91,7 @@ describe('ShellMounts, the chat', () => {
 
   it('with assist: a chat that closes leaves full scene', () => {
     mockFeatures.assist = true
-    render(<ShareMock><ShellMounts/></ShareMock>)
+    render(<ShareMock><PanelHashes/><ShellMounts/></ShareMock>)
     act(() => useStore.setState({isBotVisible: true, isChatFullScene: true}))
     expect(useStore.getState().isChatFullScene).toBe(true)
     act(() => useStore.getState().setIsBotVisible(false))

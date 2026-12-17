@@ -7,6 +7,7 @@ import {
   undoEdit,
 } from '../Components/Edit/editActions'
 import {isFeatureEnabled} from '../FeatureFlags'
+import useStore from '../store/useStore'
 import {setKeydownListeners} from './shortcutKeys'
 
 
@@ -96,6 +97,19 @@ describe('app/shortcutKeys', () => {
     window.onkeydown({code: 'Delete'})
     expect(viewer.clipper.deletePlane).not.toHaveBeenCalled()
   })
+
+  // #2612: Delete went to the clipper alone, so the Section menu kept the
+  // plane checked and the `#cp:` link kept its term.
+  it('Delete takes the plane it removed out of the cut-plane store too', () => {
+    useStore.setState({cutPlanes: [{direction: 'x', offset: 0}], isCutPlaneActive: true})
+    viewer.clipper.planes = []
+    viewer.clipper.setInteractionEnabled = jest.fn()
+    viewer.clipper.deletePlane.mockReturnValue({direction: 'x'})
+    dispatchKey('Delete')
+    expect(useStore.getState().cutPlanes).toEqual([])
+    expect(useStore.getState().isCutPlaneActive).toBe(false)
+  })
+
 
   it('Delete and Backspace delete a clip plane', () => {
     dispatchKey('Delete')
