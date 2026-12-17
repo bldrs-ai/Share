@@ -703,6 +703,11 @@ Nothing is rewritten or removed to express off.
   `applyVisibilityRules`): the one input in which a return differs from a
   link (§6.5). Seam test: `visibilityState.test.js` ("a layer switched off,
   by link and by return").
+- **The selection on a return.** Switching a layer off never prunes the
+  selection, so neither does the restore: its prune (what is hidden and
+  not drawn leaves the selection) runs after the hides are put back off
+  and before the isolation is. Seam test: `visibilityState.test.js` ("a
+  return keeps the selection made with a layer off, or before it").
 - **A re-init of the model** (a theme change without one viewer for the
   page) can't put back hides that are off: they are not in the store's
   hidden set. They are lost with the old viewer, and the Hidden chip goes.

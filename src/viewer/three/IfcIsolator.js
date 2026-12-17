@@ -1512,12 +1512,6 @@ export default class IfcIsolator {
     // drawn there now, as the sender's isolation no longer draws it.
     this._dropStaleOccurrenceShows()
     this._syncHiddenStore()
-    if (this.hiddenIds.length > 0) {
-      // As a hide does: what is hidden leaves the selection.
-      const hidden = new Set(this.hiddenIds)
-      const selection = this.statePort.get().selectedElements ?? []
-      this.statePort.set({selectedElements: selection.filter((el) => !hidden.has(Number(el)))})
-    }
     // `restoring`: the sender may have hidden everything inside its
     // isolation, which a Hide inside it allows. Isolating that by hand is
     // refused (it would draw nothing new), but put back it must still be the
@@ -1532,6 +1526,29 @@ export default class IfcIsolator {
     }
     if (off?.hides === true) {
       this.setHidesOn(false)
+    }
+    if (this.hiddenIds.length > 0) {
+      // As a hide does: what is hidden leaves the selection. After the
+      // isolation is on, and only what it leaves undrawn: an element
+      // isolated under a hidden container is drawn, and a link's selection
+      // of it is in the store before this runs (CadView#applyViewTerms), so
+      // pruning by the hides alone dropped it, where a return to a kept
+      // model kept it (review of #2604, round 6). Set only on a change: the
+      // isolation remembers the selection array it was made from
+      // (`_isolatedSelection`).
+      //
+      // A kept state's `off` (#2609): switching a layer off never prunes the
+      // selection, so neither may the restore. After the hides are put back
+      // off, which hide nothing: an element the sender selected while they
+      // were off has a hide rule and stays selected. Before the isolation
+      // is put back off: an element drawn only by it, selected before it
+      // was switched off, stays selected as on the sender.
+      const hidden = new Set(this.hiddenIds)
+      const selection = this.statePort.get().selectedElements ?? []
+      const kept = selection.filter((el) => !(hidden.has(Number(el)) && this._isElementUndrawn(Number(el))))
+      if (kept.length !== selection.length) {
+        this.statePort.set({selectedElements: kept})
+      }
     }
     if (off?.isolation === true) {
       this.setIsolationOn(false)
