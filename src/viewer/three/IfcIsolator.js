@@ -1463,12 +1463,6 @@ export default class IfcIsolator {
     // drawn there now, as the sender's isolation no longer draws it.
     this._dropStaleOccurrenceShows()
     this._syncHiddenStore()
-    if (this.hiddenIds.length > 0) {
-      // As a hide does: what is hidden leaves the selection.
-      const hidden = new Set(this.hiddenIds)
-      const selection = this.statePort.get().selectedElements ?? []
-      this.statePort.set({selectedElements: selection.filter((el) => !hidden.has(Number(el)))})
-    }
     // `restoring`: the sender may have hidden everything inside its
     // isolation, which a Hide inside it allows. Isolating that by hand is
     // refused (it would draw nothing new), but put back it must still be the
@@ -1477,6 +1471,22 @@ export default class IfcIsolator {
       this.isolateOccurrences(isolation.occurrences, {restoring: true})
     } else if (isolation?.ids?.length > 0) {
       this.isolateElementsById(isolation.ids, {restoring: true})
+    }
+    if (this.hiddenIds.length > 0) {
+      // As a hide does: what is hidden leaves the selection. After the
+      // isolation is on, and only what it leaves undrawn: an element
+      // isolated under a hidden container is drawn, and a link's selection
+      // of it is in the store before this runs (CadView#applyViewTerms), so
+      // pruning by the hides alone dropped it, where a return to a kept
+      // model kept it (review of #2604, round 6). Set only on a change: the
+      // isolation remembers the selection array it was made from
+      // (`_isolatedSelection`).
+      const hidden = new Set(this.hiddenIds)
+      const selection = this.statePort.get().selectedElements ?? []
+      const kept = selection.filter((el) => !(hidden.has(Number(el)) && this._isElementUndrawn(Number(el))))
+      if (kept.length !== selection.length) {
+        this.statePort.set({selectedElements: kept})
+      }
     }
     if (!this.tempIsolationModeOn) {
       this._applyRulesToScene()

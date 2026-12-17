@@ -217,6 +217,31 @@ describe('viewer/three/visibilityState: a hide inside an isolation, by link and 
   })
 
 
+  // Review of #2604, round 6. A link's selection is in the store before its
+  // visibility is applied (CadView#applyViewTerms). Break-it: prune the
+  // selection by the user's hides before the isolation is on
+  // (IfcIsolator#applyVisibilityRules), and the wall isolated under its
+  // hidden storey opens drawn with nothing selected.
+  it('IFC: a wall isolated under its hidden storey stays selected by link; one hidden outside it does not', async () => {
+    const sender = await load(() => makeModel())
+    sender.viewer.isolator.hideElementsById([10])
+    sender.viewer.isolator.isolateElementsById([100])
+    expect(visibleProducts(sender.batch)).toEqual([100])
+    const location = {hash: '', pathname: '/', search: ''}
+    writeVisibilityHash(location, sender.viewer)
+    expect(location.hash).toBe('#d:hide=e10,iso=e100')
+
+    const linked = await load(() => makeModel())
+    const port = linked.viewer.isolator.statePort
+    // 100 is drawn by the isolation; 101 is under the hidden storey and
+    // outside the isolation; 200 is only outside the isolation.
+    port.set({selectedElements: [100, 101, 200]})
+    expect(applyVisibilityHash(location, linked.viewer, linked.tree)).toEqual([])
+    expect(visibleProducts(linked.batch)).toEqual([100])
+    expect(port.get().selectedElements).toEqual([100, 200])
+  })
+
+
   // Break-it: have Show on a row outside the isolation add a `show` rule
   // again (visibilityRules.js#show), and the link carries `show=e200` and
   // the next isolation draws it.
