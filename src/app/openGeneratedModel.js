@@ -19,7 +19,7 @@ import debug, {WARN} from '../utils/debug'
  * Local files are unmetered (quotas.md), so there is no quota step.
  *
  * Callers outside React (the assistant's tools) have no router, so
- * CadView registers its `navigate` and app prefix here while it is mounted.
+ * PageConnectors registers its `navigate` and app prefix here while it is mounted.
  */
 
 

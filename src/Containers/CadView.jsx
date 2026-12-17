@@ -17,10 +17,8 @@ import {hasInMemoryUpload} from '../loader/inMemoryUploads'
 import {isVolumeModel} from '../loader/nrrd'
 import {InMemoryUploadGoneError} from '../OPFS/messages'
 import {getBrowser} from '../connections/registry'
-import {installEngineDevHook} from '../app/engineDevHook'
 import modelIdentity from '../routes/modelIdentity'
 import {SEARCH_QUERY_PARAM, readSearchTerms} from '../routes/pageQuery'
-import useExistInFeature from '../hooks/useExistInFeature'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
 import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
 import useStore from '../store/useStore'
@@ -75,8 +73,6 @@ import {loadPreviewGroups, pickPreviewExpressId, previewOccurrencePickOf} from '
 import {streamingBatchRoots, streamingPickOf} from '../model/streamingBatchPick'
 import {USER_CAMERA_EVENT} from '../viewer/three/renderDemand'
 import {DEFAULT_LOOK} from '../model/looks'
-import {installAssistDevHook} from '../tools/assistHost'
-import {registerModelNavigator} from '../app/openGeneratedModel'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
@@ -109,14 +105,11 @@ import useModelSessionHost from './useModelSessionHost'
 import {LoadState, ReturnKind, isRunDropped} from '../session/modelSession'
 import {applyDisplayOverrides} from '../viewer/display/DisplayController'
 import {modelPathFromPathname} from '../workspace/modelPath'
-import {installDebugPanelsShortcut} from '../viewer/debugPanels'
 import {isWebGLUnavailableError} from '../viewer/webglUnavailable'
 import {hasKeptVisibility, restoreKeptVisibility, restorePlanes} from '../viewer/rootAttachment'
 import WebglUnavailable from '../Components/WebglUnavailable'
 import {reportClientCapability} from '../privacy/clientCapabilities'
 
-
-let count = 0
 
 /**
  * Whether a `#c:` permalink pins the camera (see bindRoot). At module scope,
@@ -156,7 +149,6 @@ export default function CadView({
   pathPrefix,
 }) {
   assertDefined(...arguments)
-  debug().log('CadView#init: count: ', count++)
 
   // Begin useStore //
 
@@ -178,7 +170,6 @@ export default function CadView({
   const setIsNotesVisible = useStore((state) => state.setIsNotesVisible)
   const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
   const setIsSearchBarVisible = useStore((state) => state.setIsSearchBarVisible)
-  const setLevelInstance = useStore((state) => state.setLevelInstance)
   const rootElement = useStore((state) => state.rootElement)
   const setSelectedElement = useStore((state) => state.setSelectedElement)
   const setSelectedElements = useStore((state) => state.setSelectedElements)
@@ -188,7 +179,6 @@ export default function CadView({
 
   // AppSlice
   const isOpfsAvailable = useStore((state) => state.isOpfsAvailable)
-  const setAppPrefix = useStore((state) => state.setAppPrefix)
 
   // This render's theme handler, set on every render, and the one listener
   // this CadView registers with the theme for its life (the theme-listener
@@ -355,7 +345,6 @@ export default function CadView({
   // UISlice
   const setAlert = useStore((state) => state.setAlert)
   const setIsCutPlaneActive = useStore((state) => state.setIsCutPlaneActive)
-  const setVh = useStore((state) => state.setVh)
   const vh = useStore((state) => state.vh)
 
   // Begin useState //
@@ -400,12 +389,6 @@ export default function CadView({
   const navigate = useNavigate()
   // TODO(pablo): Removing this setter leads to a very strange stack overflow
   const [searchParams] = useSearchParams()
-  const isAssistEnabled = useExistInFeature('assist')
-  // The engine dev hook installs only when the URL names `engineWorker`
-  // itself: the flag is on for everyone since engine-worker.md §7 step 9, and
-  // the hook is for Playwright and the console, not every visitor's window.
-  const isEngineDevHookAsked = (searchParams.get('feature') ?? '')
-    .split(',').some((f) => f.trim().toLowerCase() === 'engineworker')
 
   // Begin helpers //
   /**
@@ -1692,10 +1675,6 @@ export default function CadView({
       // every load, so the next model gets it back.
       isPropertiesEnabled: !isVolumeModel(loadedModel),
     })
-    // For App API.  TODO(pablo): doublecheck this method still works with this
-    // arg.. expected a url
-    updateLoadedFileInfo(job)
-
     // Read once, for this load: loadModel is also called outside
     // onViewerInternal's watch (an upload), which must not see this load's.
     const isCameraTakenDuringLoad = isCameraTakenDuringLoadRef.current
@@ -1843,7 +1822,7 @@ export default function CadView({
       //
       // `'names'` (Conway extension) fetches the tree with only the
       // Name/LongName/GlobalId handles each load-time consumer here
-      // actually reads (setupLookupAndParentLinks: expressID;
+      // actually reads (TreeUtils#lookupFor: expressID;
       // SearchIndex + reifyName: Name/LongName/GlobalId/type;
       // groupElementsByTypes: Name/LongName/type) instead of the old
       // `true`, which flattened and retained every spatial node's FULL
@@ -2668,9 +2647,6 @@ export default function CadView({
    *   (slice 3b)
    */
   function resetState({keepSelection = false} = {}) {
-    // TODO(pablo): use or remove level code
-    setLevelInstance(null)
-
     if (!keepSelection) {
       resetSelection()
     }
@@ -2690,9 +2666,8 @@ export default function CadView({
 
   /** Deselect active scene elts and remove clip planes. */
   function deselectItems() {
-    if (viewer) {
-      viewer.clipper.deleteAllPlanes()
-    }
+    // resetState takes the planes out of the scene and the store; the hash is
+    // dropped by the navigation below.
     resetState()
     let repoFilePath = modelPath.gitpath ? modelPath.getRepoPath() : modelPath.filepath
     disablePageReloadApprovalCheck()
@@ -3187,45 +3162,7 @@ export default function CadView({
   }
 
 
-  /**
-   * handles updating the stored file meta data for all cases except local files.
-   *
-   * @param {object} job the run whose model it is (see onViewerInternal)
-   */
-  function updateLoadedFileInfo(job) {
-    job.set({
-      loadedFileInfo: {
-        source: 'share', info: {
-          url: 'Foo',
-        },
-      },
-    })
-    /*
-    const githubRegex = /(raw.githubusercontent|github.com)/gi
-    if (modelUrlStr.indexOf('/') === 0) {
-      setLoadedFileInfo({
-        source: 'share', info: {
-          url: `${window.location.protocol}//${window.location.host}${modelUrlStr}`,
-        },
-      })
-    } else if (githubRegex.test(modelUrlStr)) {
-      setLoadedFileInfo({source: 'github', info: {url: modelUrlStr}})
-    }
-    */
-  }
-
-
   // Begin useEffect //
-  useEffect(() => {
-    setAppPrefix(appPrefix)
-  }, [appPrefix, setAppPrefix])
-
-
-  // The debug panels (Perf + Render) behind the backtick key, in prod too
-  // (viewer/debugPanels.js; the dock is Components/DebugDock).
-  useEffect(() => installDebugPanelsShortcut(), [])
-
-
   /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!isViewerLoaded) {
@@ -3407,20 +3344,6 @@ export default function CadView({
   /* eslint-enable */
 
 
-  // NOTE: Do not resize the 3D canvas when drawers open/resize.
-  // Drawers should overlay the viewer without changing its dimensions.
-
-  useEffect(() => {
-    const setViewportHeight = () => {
-      setVh(window.innerHeight)
-    }
-    window.addEventListener('resize', setViewportHeight)
-    return () => {
-      window.removeEventListener('resize', setViewportHeight)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   useEffect(() => () => stopModelEngagementRef.current?.(), [])
 
   // Expose the selection funnel to non-React callers — the Assist view tools
@@ -3432,19 +3355,6 @@ export default function CadView({
   selectItemsInSceneRef.current = selectItemsInScene
   useEffect(() => registerSelectionFunnel((...args) => selectItemsInSceneRef.current(...args)), [])
   useEditedTreeFollow()
-  // `window.__bldrsAssistTools`, the tool registry's dev hook, under
-  // `?feature=assist` only. Follows the URL, not just the mount: CadView
-  // stays mounted across navigation, so the hook installs when the flag
-  // appears and the cleanup uninstalls it when the flag goes.
-  useEffect(() => (isAssistEnabled ? installAssistDevHook() : undefined), [isAssistEnabled])
-  // Lets a tool outside React open a file Share made (the assistant's
-  // `cad.buildPart`, app/openGeneratedModel.js) the way a drop opens one.
-  useEffect(() => registerModelNavigator(navigate, appPrefix), [navigate, appPrefix])
-  // `window.__bldrsEngine` (engine-worker.md §7 step 2): drives engine
-  // sessions directly, for the E2E, before any load goes through them.
-  // Same install-on-flag, uninstall-on-unflag shape as the assist hook.
-  useEffect(() => (isEngineDevHookAsked ? installEngineDevHook() : undefined), [isEngineDevHookAsked])
-
   // LAST of CadView's effects, every commit: where this commit leaves the
   // page (the session shown and the URL's model route), which the next
   // commit's URL effects tell a switch from (store/modelSwitch.js).

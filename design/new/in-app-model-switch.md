@@ -1040,6 +1040,12 @@ queue and the streaming selection still hold per page is 3b's.
 
 ### 4.10 CadView split plan
 
+> **Superseded as the current plan** by bldrs-ai/Share#2642 (twelve themed
+> steps, each with a home and an owner, the order and the constraints on
+> effect order). This section is kept for the history of #2247 and the
+> original responsibilities list. Step 1 (#2643) moved the page-lifetime
+> effects and dev hooks to `app/PageConnectors.jsx`.
+
 `Containers/CadView.jsx` was 3,362 lines on main at `0af98b3e`. #2247 moved
 the session code and four load-end blocks out of it (`loadFailure.js`,
 `modelOpenEvents.js`, `modelPlacement.js`, `useModelSessionHost.js`,

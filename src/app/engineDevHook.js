@@ -4,7 +4,7 @@ import {getEngineHost} from '../engine/EngineHost'
 /**
  * Install `window.__bldrsEngine`, for Playwright and the console to drive
  * engine sessions before any load goes through them (engine-worker.md §7
- * step 2). CadView installs it only when the URL names `?feature=engineWorker`
+ * step 2). Page connectors install it only when the URL names `?feature=engineWorker`
  * (the flag itself is on by default since §7 step 9).
  *
  * Its engines are leases of the page's engine host, the one owner of every
