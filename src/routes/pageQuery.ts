@@ -33,7 +33,7 @@ export const SEARCH_QUERY_PARAM = 'q'
  * whole model's, as every `?q=` link before it. It means something only
  * beside a query, and goes with it: written by SearchBar's Enter in an
  * element's scope, applied by the one restore step
- * (Containers/CadView.jsx#applySearchQuery, through {@link readSearchTerms}).
+ * (Components/Search/searchActions.js#applySearchQuery, through {@link readSearchTerms}).
  */
 export const SEARCH_SCOPE_PARAM = 'in'
 

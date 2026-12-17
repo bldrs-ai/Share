@@ -168,7 +168,7 @@ export function isTreePinned(state) {
  *
  * - A crumb's choice (togglePathScope): the model crumb starts at the
  *   model's root. The element crumb keeps the element it was opened on: a
- *   search's Enter selects its matches under it (CadView#applySearchQuery,
+ *   search's Enter selects its matches under it (Search/searchActions.js#applySearchQuery,
  *   searchSelectionIds), so following the selection would move the scope
  *   to the last match. A link's search scope is taken as this choice.
  * - No choice: a `#s:` or `#n:` link, which carries no scope, or a choice
@@ -229,7 +229,7 @@ export function togglePathScope(state, kind, isMobile) {
  * the old shell's stays exact, as it is on main, until the owner flips it
  * (its SearchBar, and a `?q=` link opened without `shell2`). One answer for
  * the path dropdown's list and filtered tree and for
- * CadView#applySearchQuery's Enter and links, so they cannot disagree.
+ * Search/searchActions.js#applySearchQuery's Enter and links, so they cannot disagree.
  *
  * @param {string} [search] The query string; `window.location.search` when
  *   omitted
@@ -242,7 +242,7 @@ export function isPrefixSearch(search) {
 
 /**
  * The search's results, for the list (§2.2): the same `searchIndex.search`
- * CadView#applySearchQuery selects from, through searchSelectionIds, so the
+ * Search/searchActions.js#applySearchQuery selects from, through searchSelectionIds, so the
  * list holds exactly what a search's Enter in the same scope selects, with
  * the type prettified (§2.2).
  *
@@ -266,7 +266,7 @@ export function isPrefixSearch(search) {
  * @param {boolean} [args.isPrefix] Match keys that start with the query
  *   (SearchIndex#search's `prefix`; the new shell's search, #2532). The
  *   list, the filtered tree and Enter (searchSelectionIds, through
- *   CadView#applySearchQuery) must all pass the same, or Enter selects
+ *   Search/searchActions.js#applySearchQuery) must all pass the same, or Enter selects
  *   something other than what was shown.
  * @return {Array<object>} `{key, id, node, type}` per hit (key and type
  *   read through getters, SearchHit), in the index's
@@ -397,7 +397,7 @@ function typeNamesById(elementTypesMap) {
 
 
 /**
- * What a search's Enter selects (CadView#applySearchQuery, #2519): the ids
+ * What a search's Enter selects (Search/searchActions.js#applySearchQuery, #2519): the ids
  * of the hits the list shows for the same query and scope (searchHits), so
  * the selection and the list come from one rule and cannot drift. The ids
  * alone; searchSelection has the occurrences too, which is what Enter uses.
@@ -430,7 +430,7 @@ export function searchSelectionIds({searchIndex, query, rootElement, scopeKey = 
 
 /**
  * What a search's Enter selects, as the selection funnel takes it
- * (CadView#applySearchQuery): searchSelectionIds' ids, and in an element's
+ * (Search/searchActions.js#applySearchQuery): searchSelectionIds' ids, and in an element's
  * scope on a STEP tree the hits' own occurrences (#2531).
  *
  * The ids can't say which occurrence of a reused part a scoped hit is: a

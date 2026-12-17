@@ -18,7 +18,7 @@ import {isVolumeModel} from '../loader/nrrd'
 import {InMemoryUploadGoneError} from '../OPFS/messages'
 import {getBrowser} from '../connections/registry'
 import modelIdentity from '../routes/modelIdentity'
-import {SEARCH_QUERY_PARAM, readSearchTerms} from '../routes/pageQuery'
+import {SEARCH_QUERY_PARAM} from '../routes/pageQuery'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
 import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
 import useStore from '../store/useStore'
@@ -84,7 +84,8 @@ import {
   readSelectionHash, resolveSelection, selectionCount, selectionFitsLink,
 } from './selectionHash'
 import ShellSwitch from './Shell/ShellSwitch'
-import {isPrefixSearch, searchSelection} from './Shell/pathDropdownState'
+import {applySearchQuery, clearSelection} from '../Components/Search/searchActions'
+import {useSearchQueryFollow} from '../Components/Search/useSearchQueryFollow'
 import ViewerContainer from './ViewerContainer'
 import ViewerLinks from './ViewerLinks'
 import {
@@ -292,10 +293,6 @@ export default function CadView({
   // This render's `selectItemsInScene`, for the funnel registered with
   // `tools/selectionFunnel.js` (see the effect near the end).
   const selectItemsInSceneRef = useRef(null)
-  // Set by selectItemsInScene when the element-path navigation it is about
-  // to make drops the URL's `?q=`; consumed by the [searchParams] effect,
-  // which must not read that as the user taking the query away (#2476).
-  const isQueryDroppedBySelectionRef = useRef(false)
   // open-205 #2043: a double-click during the load, made before the model's
   // index — on a parse-time preview mesh (selectFromPreviewPick: the element
   // id) or on a durable batch still streaming in (selectFromStreamingPick:
@@ -907,7 +904,7 @@ export default function CadView({
   function applyViewTerms({viewState = null, isSelectionUnpainted = false, hasKeptModelState = false} = {}) {
     const {rootElement: rootElt, model: shownModel} = useStore.getState()
     if (rootElt) {
-      applySearchQuery()
+      applySearchQuery(searchActionArgs)
     }
     selectElementBasedOnFilepath(modelPath.srcUrl || modelPath.gitpath || (installPrefix + modelPath.filepath))
     // A pick on the preview (#2043) whose tree came up only now, in onModel —
@@ -2564,81 +2561,6 @@ export default function CadView({
 
 
   /**
-   * Search for the query in the index and select matching items in UI elts.
-   */
-  function onSearchParams() {
-    if (!applySearchQuery()) {
-      resetSelection()
-    }
-  }
-
-
-  /**
-   * Select the URL's search query's matches (`?q=`), if it has one: the
-   * whole model's, or with a scope (`&in=`, the new shell's element crumb,
-   * #2519) only those under that element, as the path dropdown lists them
-   * (Shell/pathDropdownState.js#searchSelection, whose `scopeKey`
-   * defaults to the whole model). Both terms are read here, the one place
-   * a load, a return and a search within the model all reach
-   * (applyViewTerms, onSearchParams), so no path applies one without the
-   * other.
-   *
-   * @return {boolean} whether the URL had a query
-   */
-  function applySearchQuery() {
-    const sp = new URLSearchParams(window.location.search)
-    let query = sp.get(SEARCH_QUERY_PARAM)
-    if (!query) {
-      return false
-    }
-    query = query.trim()
-    if (query === '') {
-      throw new Error('IllegalState: empty search query')
-    }
-    const {scopeKey} = readSearchTerms(sp)
-    const {ids: resultIDs, occurrenceRows} = searchSelection({
-      searchIndex,
-      query,
-      rootElement: useStore.getState().rootElement,
-      scopeKey,
-      // The new shell's search matches by prefix (#2532), and its list and
-      // filtered tree ask the same isPrefixSearch, so Enter and a link
-      // select what they showed. The old shell's stays exact, as before,
-      // until the owner flips it. Read from this URL, as the query is.
-      isPrefix: isPrefixSearch(window.location.search),
-    })
-    // In an element's scope on a STEP tree, the hits' own occurrences: a
-    // reused part's id also names its occurrences outside the scope, which
-    // the list doesn't show and Enter must not select (#2531).
-    selectItemsInScene(resultIDs, false, [], null, null, null, false, {occurrenceRows})
-    setDefaultExpandedElements(resultIDs.map((id) => `${id}`))
-    // The store's, not this render's: a load's end and a return run from a
-    // render before the model's types went up. A Set, not `includes`: a
-    // prefix search's one letter can match most of a model (#2532), and
-    // the list scan made this elements × hits.
-    const resultIdSet = new Set(resultIDs)
-    const types = useStore.getState().elementTypesMap
-      .filter((t) => t.elements.some((e) => resultIdSet.has(e.expressID)))
-      .map((t) => t.name)
-    if (types.length > 0) {
-      setDefaultExpandedTypes(types)
-    }
-    gtagEvent('search', {
-      search_term: query,
-    })
-    return true
-  }
-
-
-  /** Clear current selection. */
-  function resetSelection() {
-    if (selectedElements?.length !== 0) {
-      selectItemsInScene([])
-    }
-  }
-
-
-  /**
    * Reset global state
    *
    * @param {object} [options]
@@ -2648,7 +2570,7 @@ export default function CadView({
    */
   function resetState({keepSelection = false} = {}) {
     if (!keepSelection) {
-      resetSelection()
+      clearSelection(searchActionArgs)
     }
     // Scene and store only. This call once passed `location` first, which
     // landed in the viewer slot, so its guard failed and nothing reset: after
@@ -2857,7 +2779,7 @@ export default function CadView({
         // away (#2476). Last before the navigation, so nothing above that
         // throws into the catch below can leave the flag up unconsumed.
         if (new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM)) {
-          isQueryDroppedBySelectionRef.current = true
+          markQueryDropped()
         }
         navWith(
           navigate,
@@ -3237,35 +3159,14 @@ export default function CadView({
 
 
   // searchParams changes in parent (ShareRoutes) from user and
-  // programmatic navigation, and in SearchBar. Only within a model: a query
-  // that comes or goes with a switch is the incoming model's view-terms
-  // step's to apply (applyViewTerms), over its own index. This effect runs
-  // first in the commit the URL becomes the next model's, with the left
-  // model's session still shown (Share sets `modelPath` after it): a query
-  // gone then cleared the selection the left model was being left with, in
-  // its session, so a return to it showed none (codex on #2445, round 5); a
-  // query arriving searched the left model's index.
-  //
-  // Nor when the query went with the selection funnel's own element link
-  // (selectItemsInScene sets the flag): a row or pick that replaces a search
-  // is the selection, and clearing it here left nothing selected, the path
-  // watcher then skipping the re-select because the viewer, updated by a
-  // later effect, still held the search's ids (#2476). Cleared on every run,
-  // a switch's too, so a flag never outlives the navigation that set it and
-  // swallows a later removal the user makes. The switch check stays the
-  // effect's first statement (viewTermsSeam.test.js).
-  useEffect(() => {
-    if (modelSwitch.isSwitch()) {
-      isQueryDroppedBySelectionRef.current = false
-      return
-    }
-    const isQueryDroppedBySelection = isQueryDroppedBySelectionRef.current
-    isQueryDroppedBySelectionRef.current = false
-    if (isQueryDroppedBySelection && !new URLSearchParams(window.location.search).has(SEARCH_QUERY_PARAM)) {
-      return
-    }
-    onSearchParams()
-  }, [searchParams])
+  // programmatic navigation, and in SearchBar: the connector selects the
+  // URL's query's matches within a model (Components/Search/
+  // useSearchQueryFollow.js; its switch check stays first,
+  // viewTermsSeam.test.js).
+  const searchActionArgs = {
+    searchIndex, selectItemsInScene, selectedElements, setDefaultExpandedElements, setDefaultExpandedTypes,
+  }
+  const {markQueryDropped} = useSearchQueryFollow({searchParams, modelSwitch, actionArgs: searchActionArgs})
 
 
   useEffect(() => {
