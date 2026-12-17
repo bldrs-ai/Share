@@ -6,6 +6,7 @@ import {
   redoEdit,
   undoEdit,
 } from '../Components/Edit/editActions'
+import {removePlaneAtCursor} from '../Components/CutPlane/cutPlaneActions'
 import {noteUserDisplayChange} from '../Components/Share/viewLink'
 import {isFeatureEnabled} from '../FeatureFlags'
 import useStore from '../store/useStore'
@@ -42,7 +43,7 @@ export function setKeydownListeners(viewer, selectItemsInScene) {
       return
     }
     if (event.code === 'Delete' || event.code === 'Backspace') {
-      viewer.clipper.deletePlane()
+      removePlaneAtCursor(viewer)
     } else if (event.code === 'Escape') {
       selectItemsInScene([])
     } else if (event.code === 'KeyH') {

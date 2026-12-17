@@ -174,8 +174,7 @@ them owns state:
    E2E of the user's own action in every shell that draws it.
 
 **These rules bind new and touched code.** Existing code breaks them in
-more places than are listed here: `CutPlaneMenu.jsx` makes its live
-`#cp:` term, `CameraControl.jsx` and `MarkerControl.jsx` install viewer
+more places than are listed here: `CameraControl.jsx` and `MarkerControl.jsx` install viewer
 state from effects, and the #2610 audit files the rest (#2611–#2624).
 Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,
@@ -217,6 +216,12 @@ ready, replay, follow, take it out), the session runs it:
   dependency the session layer may not import is injected through
   `ModelSessionHost#configure` (`Containers/useModelSessionHost.js`); the
   viewer stays with the connector (`Components/Edit/useModelEditSession.js`).
+- **State in the session, viewer-bound work in a connector.** Cut planes
+  (#2612) have no lifecycle class: `cutPlanes` is a per-model session field
+  (`modelStateFields.js#cutPlaneModelState`, the store its projection),
+  `Components/CutPlane/cutPlaneActions.js` changes it, and the clipper
+  belongs to the viewer layer, which the session cannot import, so
+  `useClipperBinding` (mounted once by CadView) binds it to the model.
 
 **Review smells.**
 - A `useEffect` that writes state, in a file named `*Control.jsx`,
