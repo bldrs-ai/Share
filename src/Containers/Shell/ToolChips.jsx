@@ -10,14 +10,13 @@ import {
 } from '@mui/icons-material'
 import useStore from '../../store/useStore'
 import {CAPSULE_CONTROL_CLASS} from './Capsule'
+import {toggleTool, turnToolOff} from './viewToolsActions'
 import {
   TOOL_CUT,
   TOOL_HIDE,
   TOOL_ISOLATE,
   TOOL_WALK,
   isSwitchable,
-  toggleTool,
-  turnToolOff,
   useViewTools,
 } from './viewToolsState'
 import {TOOL_CHIPS_GAP} from './shellLayout'
@@ -52,12 +51,12 @@ const CHIPS = {
  *
  * - Its **body** (icon and name). For Isolate and Hidden a toggle
  *   (`aria-pressed`): a press switches the tool off, keeping it, and the next
- *   switches it on as it was (viewToolsState.js#toggleTool). While off the
+ *   switches it on as it was (viewToolsActions.js#toggleTool). While off the
  *   chip stays, in the Enabled stage (no Active wash) with a muted name.
  *   Cut and Walk have no state that is off but kept, so their body stops the
  *   tool, as their remove does. The Cut chip shows how many planes are up.
  * - Its **×**, which removes the tool as the old shell's own control does
- *   (viewToolsState.js#turnToolOff). For Cut and Walk it repeats the body,
+ *   (viewToolsActions.js#turnToolOff). For Cut and Walk it repeats the body,
  *   so it is a pointer target only (out of the tab order and hidden from
  *   assistive tech), and the body carries the name.
  *

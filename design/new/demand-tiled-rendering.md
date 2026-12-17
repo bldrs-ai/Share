@@ -291,7 +291,7 @@ good target and its first frames are already cheap.
 occlusion fades out over 100 ms from the same camera-controls `update` that
 starts motion here (`viewer/motionAO.js`), and fades back in at rest by the
 same rule. MotionResidency doesn't time a paint while AO still runs (its
-`shouldTime` dep, wired by ResidencyControl to `isAORunning`), so every frame
+`shouldTime` dep, wired to `isAORunning` by `viewer/display/displayMachinery.js#makeMotionDriver`, which the model's display upkeep calls, #2613), so every frame
 Auto times is an AO-free frame. Geometry is cut only for what the frame costs
 once AO is gone, which is the order the owner asked for: a full-screen post
 pass is the cheapest thing to lose while moving. viewer-replacement.md §6e

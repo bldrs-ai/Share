@@ -5,7 +5,7 @@ import {useLocation} from 'react-router-dom'
 import {Box, IconButton, InputAdornment, Stack, TextField, Typography} from '@mui/material'
 import {useAuth0} from '../../Auth0/Auth0Proxy'
 import useStore from '../../store/useStore'
-import {addCameraUrlParams} from '../Camera/CameraControl'
+import {addCameraUrlParams} from '../Camera/cameraActions'
 import {removeCameraUrlParams} from '../Camera/hashState'
 import {addPlanesToHashState, removePlanesFromHashState} from '../CutPlane/hashState'
 import {HASH_PREFIX_DISPLAY, writeModelDisplayHash} from '../Residency/displayHash'
@@ -43,6 +43,7 @@ import {
  */
 export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed, isSaveOffered = false}) {
   const model = useStore((state) => state.model)
+  const isModelReady = useStore((state) => state.isModelReady)
   const viewer = useStore((state) => state.viewer)
   const cameraControls = useStore((state) => state.cameraControls)
   const isCutPlaneActive = useStore((state) => state.isCutPlaneActive)
@@ -77,7 +78,7 @@ export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed, is
   isAuthenticatedRef.current = isAuthenticated
   const location = useLocation()
   // What a `#d:` token would carry right now — the Display menu resolved off
-  // the override stack, same source ResidencyControl writes from.
+  // the override stack, the same source the Display menu shows.
   const appearance = resolvedAppearance(model, Object.values(displayOverrides))
 
   useEffect(() => {
@@ -102,12 +103,15 @@ export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed, is
   // nothing to do with the Display menu, and a model can carry display
   // choices long before one exists.
   useEffect(() => {
-    // Gated on a loaded model, not just an open dialog: ResidencyControl
-    // seeds the override stack from `#d:` when the model loads, so before
-    // that the stack is empty and the resolved appearance is all-defaults.
-    // Writing it would strip an incoming permalink's token before the app
-    // ever read it, and the shared display would be lost on arrival.
-    if (!isDialogDisplayed || !model) {
+    // Gated on a ready model, not just an open dialog: the one restore step
+    // seeds the override stack from `#d:` (displayActions.js
+    // #applyDisplayTerms, #2613) before it raises `isModelReady`, a load's
+    // and a return's alike, whether or not a Display menu is mounted, so
+    // before that the stack can still be empty and the resolved appearance
+    // all-defaults. Writing it would strip an incoming permalink's token
+    // before the app ever read it, and the shared display would be lost on
+    // arrival.
+    if (!isDialogDisplayed || !model || !isModelReady) {
       return
     }
     if (isDisplayInUrl) {
@@ -119,7 +123,7 @@ export default function ShareDialog({isDialogDisplayed, setIsDialogDisplayed, is
     // are what matter, and they only move when the overrides or the model do.
     // Hidden / isolated state is read off the isolator, and moves with these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayOverrides, hiddenElements, isolatedElements, isDialogDisplayed, isDisplayInUrl, model])
+  }, [displayOverrides, hiddenElements, isolatedElements, isDialogDisplayed, isDisplayInUrl, isModelReady, model])
 
   // Track when share dialog is opened
   useEffect(() => {

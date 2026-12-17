@@ -8,6 +8,7 @@ import {activeColorMode} from '../../viewer/display/colorMode'
 import Cookies from 'js-cookie'
 import {getRenderMode, setRenderMode} from '../../privacy/preferences'
 import ResidencyControl from './ResidencyControl'
+import {isDisplayOffered} from './displayState'
 
 
 // As ResidencyControl.test.jsx: undo ShareMock's hoisted three automock, and
@@ -43,19 +44,18 @@ function colorOnlyModel() {
 
 
 // The new shell's host (`isHosted`, Containers/Shell/ViewTools.jsx): no
-// button, the same sections drawn into the Display card's body, whether
-// there is anything to draw said to the shell (design/new/
-// interface-shell.md Slice 4).
+// button, the same sections drawn into the Display card's body (design/new/
+// interface-shell.md Slice 4). Whether there is anything to draw is the
+// store's condition (displayState.js#isDisplayOffered, #2613), which the
+// shell asks itself.
 describe('ResidencyControl, hosted by the new shell', () => {
   let host
-  let onOfferChange
   let onHostClose
 
   beforeEach(() => {
     jest.clearAllMocks()
     host = document.createElement('div')
     document.body.appendChild(host)
-    onOfferChange = jest.fn()
     onHostClose = jest.fn()
     act(() => {
       useStore.getState().resetDisplayOverrides()
@@ -75,26 +75,23 @@ describe('ResidencyControl, hosted by the new shell', () => {
    */
   function renderHosted(hostEl) {
     return render(
-      <ResidencyControl isHosted hostEl={hostEl} onHostClose={onHostClose} onOfferChange={onOfferChange}/>,
+      <ResidencyControl isHosted hostEl={hostEl} onHostClose={onHostClose}/>,
       {wrapper: ShareMock})
   }
 
 
-  it('says it has nothing to offer without a model, and draws nothing', () => {
+  it('draws nothing without a model, which offers nothing', () => {
     renderHosted(host)
-    expect(onOfferChange).toHaveBeenLastCalledWith(false)
+    expect(isDisplayOffered(useStore.getState())).toBe(false)
     expect(host).toBeEmptyDOMElement()
     expect(screen.queryByTestId('control-button-residency')).toBeNull()
   })
 
-  it('offers itself for a model with a choice, with no button and nothing drawn while the card is closed', () => {
+  it('draws a model\'s sections into the card, with no button', () => {
     act(() => useStore.setState({model: colorOnlyModel()}))
-    const {rerender} = renderHosted(null)
-    expect(onOfferChange).toHaveBeenLastCalledWith(true)
+    expect(isDisplayOffered(useStore.getState())).toBe(true)
+    renderHosted(host)
     expect(screen.queryByTestId('control-button-residency')).toBeNull()
-    expect(screen.queryByTestId('color-mode-group')).toBeNull()
-
-    rerender(<ResidencyControl isHosted hostEl={host} onHostClose={onHostClose} onOfferChange={onOfferChange}/>)
     expect(within(host).getByTestId('color-mode-group')).toBeInTheDocument()
   })
 

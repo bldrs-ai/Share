@@ -1,7 +1,6 @@
 import React, {ReactElement} from 'react'
 import useStore from '../../store/useStore'
-import {ControlButtonWithHashState} from '../Buttons'
-import {HASH_PREFIX_PROPERTIES} from './hashState'
+import {ControlButton} from '../Buttons'
 import {FormatListBulleted as PropertiesIcon} from '@mui/icons-material'
 
 
@@ -14,12 +13,11 @@ export default function PropertiesControl() {
   const isPropertiesVisible = useStore((state) => state.isPropertiesVisible)
   const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
   return (
-    <ControlButtonWithHashState
+    <ControlButton
       title='Properties'
       icon={<PropertiesIcon className='icon-share'/>}
       isDialogDisplayed={isPropertiesVisible}
       setIsDialogDisplayed={setIsPropertiesVisible}
-      hashPrefix={HASH_PREFIX_PROPERTIES}
       placement='left'
     />
   )

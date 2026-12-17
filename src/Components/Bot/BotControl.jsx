@@ -1,8 +1,7 @@
 import React, {ReactElement} from 'react'
 import {Box} from '@mui/material'
 import useStore from '../../store/useStore'
-import {ControlButtonWithHashState} from '../Buttons'
-import {HASH_PREFIX_BOT} from './hashState'
+import {ControlButton} from '../Buttons'
 import {AutoAwesome as BotIcon} from '@mui/icons-material'
 
 
@@ -22,12 +21,11 @@ export default function BotControl() {
         },
       }}
     >
-      <ControlButtonWithHashState
+      <ControlButton
         title='AI Assistant'
         icon={<BotIcon className='icon-share'/>}
         isDialogDisplayed={isBotVisible}
         setIsDialogDisplayed={toggleIsBotVisible}
-        hashPrefix={HASH_PREFIX_BOT}
         placement='right'
       />
     </Box>

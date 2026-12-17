@@ -17,9 +17,12 @@ import {useViewHosts} from './viewHosts'
  *   mounts it: its effects bind the clipper to the model and write a dragged
  *   plane into the `#cp:` link, and the old shell lets them go during
  *   isolation (its cleanup unbinds the clipper), so the new shell does too.
- * - ResidencyControl, always, as ElementsControl mounts it: the residency
- *   controller and motion driver, a `#d:` link's display applied on load,
- *   and the grid overlay are its effects, and run with its menu closed.
+ * - ResidencyControl, only while the Display card is open: it only renders
+ *   the Display menu's rows and calls its actions (#2613). The residency
+ *   controller, the motion driver and the grid are the model session's
+ *   (session/display/modelDisplay.js), and a `#d:` link is applied by the
+ *   one restore step (Residency/displayActions.js#applyDisplayTerms), so
+ *   none of it waits for this card.
  * Both draw their rows only into the card body that is open (viewHosts.jsx).
  *
  * The card itself follows the store's `viewCard`: the desktop card
@@ -34,7 +37,7 @@ export default function ViewTools() {
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
   const viewCard = useStore((state) => state.viewCard)
   const setViewCard = useStore((state) => state.setViewCard)
-  const {cutEl, displayEl, setIsDisplayOffered} = useViewHosts()
+  const {cutEl, displayEl} = useViewHosts()
 
   // The Cut card has nothing to show during isolation (CutPlaneMenu is
   // unmounted then, as in the old shell), so isolating closes it.
@@ -48,12 +51,7 @@ export default function ViewTools() {
   return (
     <>
       {!isTempIsolationModeOn && <CutPlaneMenu isHosted hostEl={cutEl}/>}
-      <ResidencyControl
-        isHosted
-        hostEl={displayEl}
-        onHostClose={closeCard}
-        onOfferChange={setIsDisplayOffered}
-      />
+      {displayEl && <ResidencyControl isHosted hostEl={displayEl} onHostClose={closeCard}/>}
       {isMobile ?
         <>
           <PhoneCardSync card={VIEW_CARD_CUT}/>

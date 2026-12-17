@@ -2,6 +2,7 @@ import React from 'react'
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react'
 import AppsRegistry from '../../Components/Apps/AppsRegistry.json'
 import ShareMock from '../../ShareMock'
+import PanelHashes from '../../app/PanelHashes'
 import useStore from '../../store/useStore'
 import {APPS_BUTTON_ID, APP_BAR_BUTTON_ID} from './AppsButton'
 import {MORE_BUTTON_ID} from './MoreMenu'
@@ -19,7 +20,7 @@ import {
 
 
 // Only Apps' always-mounted part runs here (the real AppsMounts, with its
-// hash writer, its phone sheet sync and AppFrames); ShellMounts.test.jsx
+// phone sheet sync and AppFrames); ShellMounts.test.jsx
 // covers the rest, which needs a live viewer.
 jest.mock('./ShellMounts', () => {
   const actual = jest.requireActual('./ShellMounts')
@@ -65,7 +66,7 @@ function availableOpen() {
 
 /** @return {object} the render of the whole shell */
 function renderShell() {
-  return render(<ShareMock><ShellRoot {...props}/></ShareMock>)
+  return render(<ShareMock><PanelHashes/><ShellRoot {...props}/></ShareMock>)
 }
 
 
@@ -93,6 +94,8 @@ describe('AppsDrawer', () => {
     resizeTo(DESKTOP_WIDTH)
     window.history.replaceState(null, '', '/')
     useStore.setState({
+      // PanelHashes writes tokens only once the page has a viewer.
+      viewer: {},
       isAppsEnabled: true,
       isAppsVisible: false,
       isAppsPinned: false,

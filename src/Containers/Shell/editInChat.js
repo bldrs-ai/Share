@@ -27,8 +27,8 @@ export const EDIT_TEMPLATE = Object.freeze({before: 'Edit ', after: ': '})
 /**
  * Offered while the assistant could carry out an edit of the selection: an
  * edit context is installed (`?feature=edit`, a model the backend can edit,
- * no isolation, its saved edits replayed: Edit/useModelEditSession.js) and
- * one element is selected. The caller adds its own conditions (the chat is
+ * no isolation, its saved edits replayed: session/edit/modelEditing.js)
+ * and one element is selected. The caller adds its own conditions (the chat is
  * on, the row is the selection's).
  *
  * @param {object} state the store's

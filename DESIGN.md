@@ -110,7 +110,8 @@ context, and the assistant told users their STEP model was read-only
 (#2606). Taking the logic out of the button fixed it (#2607). But "out of
 the button" is half a rule: if every such fix ends in one more hook in
 CadView, the logic has only moved from many controls into one container.
-It still isn't a model. The other half is the owner.
+It still isn't a model. The other half is the owner: since #2624 the
+model's session makes, installs and replays its edit context itself.
 
 ### Where code goes: pick the owner by lifetime
 
@@ -133,7 +134,7 @@ them owns state:
 |---|---|---|---|
 | **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `src/Components/elementsActions.js`, `src/Components/Edit/editActions.js`, `src/Containers/Shell/editInChat.js` |
 | **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `src/Containers/Shell/viewToolsState.js` |
-| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` |
+| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` (hands `?feature=edit` and the viewer to the sessions' editing), `src/app/PanelHashes.jsx` (the page's panel hashes, one table: `src/app/panelHashTable.js`), `src/Containers/ViewerLinks.jsx` (the camera's `#c:` link, `useCameraLink`, over the plain functions of `Camera/cameraActions.js`; and the viewer's PlaceMark, `usePlacemarks`; mounted once by CadView for either shell, #2614), `src/Components/Residency/useModelDisplaySession.js` (the page's viewer and grid colour to the sessions' display, called once by `Share.jsx`, #2613) |
 
 ### The rules
 
@@ -151,9 +152,10 @@ them owns state:
 3. **Connectors connect; owners decide.** A hook holds no domain
    decisions and no domain state. Wiring-level timing (wait until the
    model is shown, skip a browser back) and a ref for it are fine. Mount it once, at the level of its owner's
-   lifetime: a page owner from `Share.jsx`, a model owner from CadView
-   (until the session runs it itself; #2624 is the first). Never mount it per control or per
-   shell.
+   lifetime: a page owner from `Share.jsx`, a model owner from CadView.
+   Never mount it per control or per shell. Better still, a model owner
+   runs its lifecycle itself, from its own state, and the connector only
+   hands it what is the page's (see "The model-owned pattern" below).
 4. **Actions are plain functions.** A handler is one call:
    `onClick={() => deleteSelected()}`. The decision (what is selected, is
    it allowed, what the user is told) is in the action, so the keys
@@ -171,30 +173,53 @@ them owns state:
    gets a thin test that it calls its action, plus the desktop and mobile
    E2E of the user's own action in every shell that draws it.
 
-**These rules bind new and touched code.** Existing code breaks them in
-more places than are listed here: `CutPlaneMenu.jsx` makes its live
-`#cp:` term, `CameraControl.jsx` and `MarkerControl.jsx` install viewer
-state from effects, and the #2610 audit files the rest (#2611–#2624).
-Each moves to its owner when that issue lands or when the file is next
+**These rules bind new and touched code.** Existing code still breaks
+them in places, and the #2610 audit files those (#2611–#2624). Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,
 and don't cite one as precedent.
 
-**Named interims.** Two of these must not move piecemeal. Keep each one
-as it is until it moves as a whole, with its spec and tests:
+**Named interims.** None are left. The two that had to move as wholes
+have: the edit context (#2624, the model-owned pattern below) and the
+display reader (#2613). `#d:`'s model axes are now read by the restore
+step's term (`Residency/displayActions.js#applyDisplayTerms`,
+model-display-controls.md §6.5), and the residency controller, the motion
+driver and the grid are the model's (`session/display/modelDisplay.js`).
+`modelDisplay.test.js` keeps a load and a return to a kept model giving
+the same display, and `viewTermsSeam.test.js` holds that nothing else
+reads the term.
 
-- **The edit context.** `Components/Edit/useModelEditSession.js` installs
-  it from React. The context and the log are already `ModelSession` fields
-  (`modelStateFields.js`), so the target is the session making and
-  installing its context when its model is ready, with the hook reduced to
-  a connector or gone (#2624).
-- **The display reader.** `#d:`'s model axes (colour, shading, residency,
-  volume, grid) have one reader: `ResidencyControl`'s per-model effect.
-  This is model-display-controls.md §6.5's named exception, and
-  `viewTermsSeam.test.js` holds that nothing else reads them. Don't add a
-  second reader, and don't move this one on its own. #2613 moves the
-  reader, §6.5's text and the seam tests together, and keeps a load and a
-  return to a kept model giving the same display
-  (`ResidencyControl.test.jsx`'s load-versus-return case).
+**The model-owned pattern** (#2624, the edit context; #2612–#2614 follow
+it, and #2613's display: `session/display/modelDisplay.js`, held as
+`ModelSession#display`, its viewer code injected as `configure`'s
+`display`). When per-model state has a lifecycle (make it when the model is
+ready, replay, follow, take it out), the session runs it:
+
+- **A class per feature on the session**, in `src/session/` (for editing,
+  `session/edit/modelEditing.js`, held as `ModelSession#editing`). It
+  imports no React, no store and nothing that reaches Sentry's SDK
+  (`sessionImports.test.js`).
+- **Derived from the session's own state.** It subscribes to
+  `ModelSession#state`, computes what should be installed from the fields
+  (`model`, `isModelReady`, …) and makes it so, writing through
+  `ModelSession#writeState`. A load, a return to a kept model and a dropped
+  scene are all state changes, so there is no per-path hook to forget.
+  It acts a microtask after the write that woke it, never inside the
+  state's listener, where a nested write races the store's projection.
+- **The logic the store also runs is shared, over a port.** The log's
+  actions are `session/edit/editLogActions.js`, run over `{get, set}`:
+  the store's slice (`store/EditSlice.js`) and the session use the same
+  functions.
+- **What is the page's comes in from above.** A feature flag is a switch
+  on the host (`ModelSessionHost#enableEditing`) held by a connector; a
+  dependency the session layer may not import is injected through
+  `ModelSessionHost#configure` (`Containers/useModelSessionHost.js`); the
+  viewer stays with the connector (`Components/Edit/useModelEditSession.js`).
+- **State in the session, viewer-bound work in a connector.** Cut planes
+  (#2612) have no lifecycle class: `cutPlanes` is a per-model session field
+  (`modelStateFields.js#cutPlaneModelState`, the store its projection),
+  `Components/CutPlane/cutPlaneActions.js` changes it, and the clipper
+  belongs to the viewer layer, which the session cannot import, so
+  `useClipperBinding` (mounted once by CadView) binds it to the model.
 
 **Review smells.**
 - A `useEffect` that writes state, in a file named `*Control.jsx`,

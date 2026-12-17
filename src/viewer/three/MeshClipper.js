@@ -303,21 +303,25 @@ export default class MeshClipper {
    * Raycasts the existing plane arrows using the current pointer (the
    * shared context raycaster tracks the live cursor position) and
    * removes the matching plane. No-op when no arrow is under the pointer.
+   *
+   * @return {object|null} the plane data removed, null if none was
    */
   deletePlaneAtCursor() {
     if (this.planes.length === 0) {
-      return
+      return null
     }
     const arrows = this.planes.map((pd) => pd.arrow)
     const hits = this.viewer.context.castRay(arrows)
     if (!hits || hits.length === 0) {
-      return
+      return null
     }
     const hitObject = hits[0].object
     const planeData = this.planes.find((pd) => isSelfOrDescendant(hitObject, pd.arrow))
     if (planeData) {
       this.deletePlane(planeData)
+      return planeData
     }
+    return null
   }
 
 

@@ -250,7 +250,7 @@ const WINDOW_INPUT_EVENTS = ['pointerup', 'wheel', 'keydown', 'keyup', 'touchend
  * MeshClipper#onMouseMove (missed until #2171: the drag showed nothing until
  * the release's settle window). Those are every canvas pointer/mouse move
  * handler in src/ that changes the picture (the others track a position or a
- * flag: context/mouse.js, Camera/CameraControl.jsx).
+ * flag: context/mouse.js, Camera/useCameraLink.js).
  *
  * @param {object} demand the viewer's RenderDemand
  * @param {object} canvas the viewer's canvas

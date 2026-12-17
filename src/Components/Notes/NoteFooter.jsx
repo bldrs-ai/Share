@@ -8,7 +8,7 @@ import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {useIsMobile} from '../Hooks'
-import {PlacemarkHandlers as placemarkHandlers} from '../Markers/MarkerControl'
+import {PlacemarkHandlers as placemarkHandlers} from '../Markers/placemarkHandlers'
 import {MARKER_COLOR_ACTIVE_CSS, MARKER_COLOR_INACTIVE_CSS} from '../Markers/component'
 import {
   AddCommentOutlined as AddCommentOutlinedIcon,

@@ -108,14 +108,16 @@ describe('ViewTools', () => {
   })
 
 
-  it('mounts both owners hosted, with nowhere to draw while no card is open', () => {
+  // #2613: the Display menu only renders and calls actions (the display is
+  // the model session's), so it is mounted only while its card is open.
+  // CutPlaneMenu still has effects that run with its card closed.
+  it('mounts CutPlaneMenu hosted with nowhere to draw while no card is open, and the Display menu not at all', () => {
     renderShell()
-    expect(mockMounts).toEqual({cut: 1, display: 1})
+    expect(mockMounts).toEqual({cut: 1, display: 0})
     expect(mockProps.cut).toEqual(expect.objectContaining({isHosted: true, hostEl: null}))
-    expect(mockProps.display).toEqual(expect.objectContaining({isHosted: true, hostEl: null}))
   })
 
-  it('draws each owner into its open card, without remounting it as cards open, switch and close', () => {
+  it('draws each owner into its open card, CutPlaneMenu kept mounted as cards open, switch and close', () => {
     renderShell()
     act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
     const cutBody = screen.getByTestId('ViewCard-CutBody')
@@ -126,10 +128,12 @@ describe('ViewTools', () => {
 
     act(() => useStore.setState({viewCard: VIEW_CARD_DISPLAY}))
     expect(mockProps.cut.hostEl).toBeNull()
+    expect(mockProps.display).toEqual(expect.objectContaining({isHosted: true}))
     expect(mockProps.display.hostEl).toBe(screen.getByTestId('ViewCard-DisplayBody'))
 
     act(() => useStore.setState({viewCard: VIEW_CARD_CUT}))
     expect(screen.getByTestId('Mock-cut')).toHaveTextContent('1')
+    expect(screen.queryByTestId('Mock-display')).toBeNull()
     act(() => useStore.setState({viewCard: null}))
     expect(mockMounts).toEqual({cut: 1, display: 1})
   })
@@ -152,20 +156,23 @@ describe('ViewTools', () => {
     act(() => useStore.setState({isTempIsolationModeOn: true}))
     expect(screen.queryByTestId('Mock-cut')).toBeNull()
     expect(useStore.getState().viewCard).toBeNull()
-    // Display stays: the old shell keeps its ResidencyControl too.
-    expect(mockMounts.display).toBe(1)
     act(() => useStore.setState({isTempIsolationModeOn: false}))
     expect(mockMounts.cut).toBe(2)
   })
 
-  it('lets the Display owner decide the Vision menu\'s Display row', () => {
+  // The condition is the store's (Residency/displayState.js), so the row is
+  // decided with the Display menu unmounted. Break-it: ask the old
+  // `onOfferChange`, which nothing calls now.
+  it('decides the Vision menu\'s Display row from the store, with no Display menu mounted', () => {
     renderShell()
     // Isolated, there is no ViewCube switch, so only an offer enables it.
     act(() => useStore.setState({isTempIsolationModeOn: true}))
     fireEvent.click(screen.getByTestId('BottomBar2-VisionButton'))
     expect(screen.getByTestId('VisionMenu-Display')).toHaveAttribute('aria-disabled', 'true')
-    act(() => mockProps.display.onOfferChange(true))
+    // A model the session built a residency controller for.
+    act(() => useStore.setState({model: {userData: {}}, residencyController: {instanceCount: 3}}))
     expect(screen.getByTestId('VisionMenu-Display')).not.toHaveAttribute('aria-disabled')
+    expect(mockMounts.display).toBe(0)
   })
 
   // #2535: View cube first, then the Display menu's rows (Grid first there).

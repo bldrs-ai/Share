@@ -26,8 +26,8 @@ export function removeCameraUrlParams() {
 
 /**
  * The `#c:` token last written into the page's URL or applied from it, and
- * the camera-controls it was for: what CameraControl.jsx#onLocation leaves
- * alone when a navigation carries it. Here rather than in CameraControl so
+ * the camera-controls it was for: what cameraActions.js#onLocation leaves
+ * alone when a navigation carries it. Here rather than in cameraActions so
  * removing the token (removeCameraUrlParams, called by the Share dialog and
  * the notes) forgets it in the same step.
  *

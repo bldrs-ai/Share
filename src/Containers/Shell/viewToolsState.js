@@ -1,6 +1,4 @@
-import {resetState as clearCutPlanes} from '../../Components/CutPlane/CutPlaneMenu'
-import {endIsolation, hasHiddenElements, setHidesOn, setIsolationOn, unhideAll} from '../../Components/elementsActions'
-import {toggleWalk} from '../../Components/Walk/WalkControl'
+import {hasHiddenElements} from '../../Components/elementsActions'
 import useStore from '../../store/useStore'
 
 
@@ -84,66 +82,11 @@ export function offTools({isIsolationOff, isHidingOff}) {
 /**
  * @param {string} tool A TOOL_*
  * @return {boolean} whether a press on its chip switches it off and on
- *   (#2609), keeping it. Cut and Walk have no state that is off but kept:
+ *   (#2609, viewToolsActions.js#toggleTool), keeping it. Cut and Walk have no state that is off but kept:
  *   a press on either stops it, as its remove does.
  */
 export function isSwitchable(tool) {
   return tool === TOOL_ISOLATE || tool === TOOL_HIDE
-}
-
-
-/**
- * A press on a tool's chip (#2609, design/new/interface-shell.md Follow-up
- * AM): the isolation and the user's hides switch off, kept, and the next
- * press switches them on as they were; Cut and Walk stop
- * ({@link turnToolOff}).
- *
- * @param {string} tool A TOOL_*
- */
-export function toggleTool(tool) {
-  const {viewer, isIsolationOff, isHidingOff} = useStore.getState()
-  switch (tool) {
-    case TOOL_ISOLATE:
-      setIsolationOn(viewer, isIsolationOff)
-      break
-    case TOOL_HIDE:
-      setHidesOn(viewer, isHidingOff)
-      break
-    default:
-      turnToolOff(tool)
-  }
-}
-
-
-/**
- * Remove a tool, the way the old shell's own control does: end the
- * isolation, drawn or switched off (ElementsControl's Isolate), show every
- * hidden element (Show all, which ends the isolation too, #2546), clear
- * every cut plane (CutPlaneMenu's Clear all, which also takes them out of
- * the `#cp:` link), stop walking (WalkControl). A tool chip's remove, and
- * the Vision menu's. The element actions note the user's display change for
- * the live `#d:` link (elementsActions.js).
- *
- * @param {string} tool A TOOL_*
- */
-export function turnToolOff(tool) {
-  const {viewer, setCutPlaneDirections, setIsCutPlaneActive} = useStore.getState()
-  switch (tool) {
-    case TOOL_ISOLATE:
-      endIsolation(viewer)
-      break
-    case TOOL_HIDE:
-      unhideAll(viewer)
-      break
-    case TOOL_CUT:
-      clearCutPlanes(viewer, setCutPlaneDirections, setIsCutPlaneActive)
-      break
-    case TOOL_WALK:
-      toggleWalk()
-      break
-    default:
-      throw new Error(`Unknown view tool: ${tool}`)
-  }
 }
 
 

@@ -11,15 +11,11 @@ import {
   TuneOutlined as DisplayIcon,
   VisibilityOutlined as VisionIcon,
 } from '@mui/icons-material'
-import {
-  elementToolsState,
-  hasHiddenElements,
-  hideSelected,
-  setHidesOn,
-  setIsolationOn,
-  toggleIsolation,
-} from '../../Components/elementsActions'
+import {elementToolsState, hasHiddenElements} from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
+import {readGridNow} from '../../Components/Residency/displayActions'
+import {hasDisplaySection} from '../../Components/Residency/displayState'
+import useDisplaySections from '../../Components/Residency/useDisplaySections'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
@@ -27,8 +23,8 @@ import BarDropdown from './BarDropdown'
 import ShellIconButton from './ShellIconButton'
 import ToolMenuItem from './ToolMenuItem'
 import {PRESENT_MODE_LABEL, VISION_BUTTON_ID, setPresentMode} from './presentModeState'
-import {TOOL_HIDE, TOOL_ISOLATE, turnToolOff, useViewTools} from './viewToolsState'
-import {useViewHosts} from './viewHosts'
+import {pressHide, pressIsolate, turnToolOff} from './viewToolsActions'
+import {TOOL_HIDE, TOOL_ISOLATE, useViewTools} from './viewToolsState'
 import {VISION_MENU_WIDTH} from './shellLayout'
 
 
@@ -92,7 +88,6 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
 export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
-  const viewer = useStore((state) => state.viewer)
   const selectedElements = useStore((state) => state.selectedElements)
   const isModelReady = useStore((state) => state.isModelReady)
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
@@ -104,7 +99,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const hasWalk = useStore((state) => state.walkController !== null)
   const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
   const setViewCard = useStore((state) => state.setViewCard)
-  const {isDisplayOffered} = useViewHosts()
+  const isDisplayOffered = hasDisplaySection(useDisplaySections())
   const viewTools = useViewTools()
   const onToolCount = viewTools.tools.length
   const offToolCount = viewTools.off.size
@@ -127,20 +122,6 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   let hideHint = null
   if (!canIsolateOrHide && !hasHidden && !isHidingOff) {
     hideHint = HINT_SELECT_FIRST
-  }
-  const onIsolate = () => {
-    if (isIsolated || isIsolationOff) {
-      setIsolationOn(viewer, isIsolationOff)
-    } else {
-      toggleIsolation(viewer)
-    }
-  }
-  const onHide = () => {
-    if (hasHidden || isHidingOff) {
-      setHidesOn(viewer, isHidingOff)
-    } else {
-      hideSelected(viewer)
-    }
   }
   let visionLabel = 'Vision'
   if (isMobile && onToolCount > 0) {
@@ -203,7 +184,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             isChecked={isIsolated}
             disabledHint={isolateHint}
             detail={isIsolationOff ? DETAIL_OFF : undefined}
-            onClick={onIsolate}
+            onClick={() => pressIsolate()}
             data-testid='VisionMenu-Isolate'
           />
           {(isIsolated || isIsolationOff) && (
@@ -220,7 +201,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             isChecked={hasHidden}
             disabledHint={hideHint}
             detail={isHidingOff ? DETAIL_OFF : undefined}
-            onClick={onHide}
+            onClick={() => pressHide()}
             data-testid='VisionMenu-Hide'
           />
           {(hasHidden || isHidingOff) && (
@@ -253,7 +234,11 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             label='Display'
             icon={<DisplayIcon sx={iconSx}/>}
             disabledHint={displayHint}
-            onClick={() => openCard(VIEW_CARD_DISPLAY)}
+            onClick={() => {
+              // The card's grid switch should not wait for the idle read.
+              readGridNow()
+              openCard(VIEW_CARD_DISPLAY)
+            }}
             data-testid='VisionMenu-Display'
           />
           <Divider/>
