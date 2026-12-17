@@ -106,7 +106,17 @@ export function sceneUnitOf(loadedModel) {
  * @param {object} viewer
  */
 export function reapplyHiddenElements(viewer) {
-  const hidden = Object.entries(useStore.getState().hiddenElements ?? {})
+  const {hiddenElements, isHidingOff} = useStore.getState()
+  // Hides switched off (#2609) are not in the store's hidden set, which says
+  // what is drawn, so a rebuilt viewer can't put them back: they are lost
+  // with the old one. Say so, or the Hidden chip would stay, off, with
+  // nothing to switch on. Only without one viewer for the page
+  // (`disableSingleViewer`); a kept model's return carries them
+  // (visibilityState.js).
+  if (isHidingOff === true && viewer.isolator.areHidesOff?.() !== true) {
+    useStore.setState({isHidingOff: false})
+  }
+  const hidden = Object.entries(hiddenElements ?? {})
     .filter(([, value]) => value === true).map(([key]) => Number(key))
   if (hidden.length > 0) {
     viewer.isolator.applyVisibilityRules(diffHidden({childrenOf: viewer.isolator.spatialStructure, hiddenIds: hidden}))

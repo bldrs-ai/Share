@@ -28,6 +28,18 @@
  * As a mask it competes with no rule of the user's. A `show` is kept only
  * while a `hide` above it needs it ({@link dropStaleShows}).
  *
+ * Either layer, the isolation or the user's rules, can be switched off
+ * without being forgotten (#2609, the tool chips): `isolationOff` beside the
+ * isolation, `rulesOff` beside the rules. A layer that is off is left out of
+ * every draw decision ({@link isDrawn}, {@link hasRules},
+ * {@link undrawnInTree}, {@link coveredMembers}) and kept as it is, to be
+ * switched on again. With the isolation off the user's rules are read as
+ * with no isolation; with the rules off, inside an isolation everything
+ * under an isolated node is drawn. Nothing is rewritten to express off, and
+ * {@link nearestRule} and {@link dropStaleShows} read the rules as stored,
+ * so tidying the rules never depends on a switch. Any change to a layer
+ * switches it on: Hide and Show the rules, Isolate the isolation.
+ *
  * Keys are whatever identifies a tree node to the caller: an element id for
  * IFC and the scene-graph formats, an occurrence key for STEP
  * (`occurrencePaths.occurrenceKey`). Nothing here knows three.js or the
@@ -46,12 +58,57 @@ export const SHOW = 'show'
 
 
 /**
- * @return {object} `{rules, isolation}`: a Map of node key → `hide` / `show`,
- *   and the isolated keys (a Set) or null. No rules, no isolation:
+ * @return {object} `{rules, isolation, rulesOff, isolationOff}`: a Map of
+ *   node key → `hide` / `show`, the isolated keys (a Set) or null, and
+ *   whether each is switched off (#2609). No rules, no isolation:
  *   everything drawn
  */
 export function emptyRules() {
-  return {rules: new Map(), isolation: null}
+  return {rules: new Map(), isolation: null, rulesOff: false, isolationOff: false}
+}
+
+
+const NO_RULES = new Map()
+
+
+/**
+ * The state as it is drawn: a layer switched off reads as absent.
+ *
+ * @param {object} state
+ * @return {object} `{rules, isolation}`
+ */
+function asDrawn(state) {
+  if (!state.rulesOff && !state.isolationOff) {
+    return state
+  }
+  return {
+    rules: state.rulesOff ? NO_RULES : state.rules,
+    isolation: state.isolationOff ? null : state.isolation,
+  }
+}
+
+
+/**
+ * Switch the user's rules off, keeping them, or back on as they were.
+ *
+ * @param {object} state
+ * @param {boolean} on
+ * @return {object}
+ */
+export function switchUserRules(state, on) {
+  return {...state, rulesOff: !on}
+}
+
+
+/**
+ * Switch the isolation off, keeping it, or back on as it was.
+ *
+ * @param {object} state
+ * @param {boolean} on
+ * @return {object}
+ */
+export function switchIsolation(state, on) {
+  return {...state, isolationOff: !on}
 }
 
 
@@ -83,6 +140,7 @@ export function nearestRule(state, chain) {
  *   above it, that node included, is `hide`
  */
 export function isDrawn(state, chain) {
+  state = asDrawn(state)
   if (!state.isolation) {
     return nearestRule(state, chain) !== HIDE
   }
@@ -102,6 +160,7 @@ export function isDrawn(state, chain) {
  *   otherwise)
  */
 export function hasRules(state) {
+  state = asDrawn(state)
   return state.rules.size > 0 || state.isolation !== null
 }
 
@@ -116,7 +175,7 @@ export function hasRules(state) {
 export function hide(state, keys) {
   const rules = new Map(state.rules)
   keys.forEach((key) => rules.set(key, HIDE))
-  return {...state, rules}
+  return {...state, rules, rulesOff: false}
 }
 
 
@@ -129,6 +188,10 @@ export function hide(state, keys) {
  * its own: a `show` there would be a rule in the same space as the user's,
  * outliving the isolation and leaking into the next one (review of #2604).
  *
+ * Switches the user's rules on (#2609). An isolation switched off is read
+ * as none, as the user sees it: Y is shown by the rules alone and the kept
+ * isolation is left as it is, neither joined nor switched on.
+ *
  * @param {object} state
  * @param {Array<*>} keys
  * @param {Function} ancestorsOf key → its ancestors, nearest first (every
@@ -136,13 +199,13 @@ export function hide(state, keys) {
  * @return {object} the new state
  */
 export function show(state, keys, ancestorsOf) {
-  const next = {...state, rules: new Map(state.rules)}
+  const next = {...state, rules: new Map(state.rules), rulesOff: false}
   for (const key of keys) {
     const chain = [key, ...ancestorsOf(key)]
     if (next.rules.get(key) === HIDE) {
       next.rules.delete(key)
     }
-    if (next.isolation && !chain.some((node) => next.isolation.has(node))) {
+    if (next.isolation && !next.isolationOff && !chain.some((node) => next.isolation.has(node))) {
       next.isolation = new Set([...next.isolation, key])
       continue
     }
@@ -160,7 +223,8 @@ export function show(state, keys, ancestorsOf) {
  * place, it would be read by a later change, an isolation's or a hide's
  * removal, in a way the user never asked for (review of #2604, cases I and
  * J). One pass is enough: a `show` under a dropped one was nearest to a
- * `show` too.
+ * `show` too. Read on the rules as stored, whatever is switched off: a
+ * switch never makes a show stale (#2609).
  *
  * @param {object} state
  * @param {Function} ancestorsOf as {@link show}
@@ -188,7 +252,7 @@ export function dropStaleShows(state, ancestorsOf) {
  * @return {object}
  */
 export function isolate(state, keys) {
-  return {...state, isolation: new Set(keys)}
+  return {...state, isolation: new Set(keys), isolationOff: false}
 }
 
 
@@ -199,7 +263,7 @@ export function isolate(state, keys) {
  * @return {object}
  */
 export function endIsolation(state) {
-  return {...state, isolation: null}
+  return {...state, isolation: null, isolationOff: false}
 }
 
 
@@ -222,6 +286,7 @@ export function showAll() {
  * @return {Set<*>} the nodes not drawn
  */
 export function undrawnInTree(state, order) {
+  state = asDrawn(state)
   const undrawn = new Set()
   if (!hasRules(state)) {
     return undrawn
@@ -273,6 +338,7 @@ export function undrawnInTree(state, order) {
  *   drawn with no isolation and not drawn while isolating
  */
 export function coveredMembers(state, nodes) {
+  state = asDrawn(state)
   const best = new Map()
   const topIsolated = new Map()
   for (const {key, depth, members} of nodes) {

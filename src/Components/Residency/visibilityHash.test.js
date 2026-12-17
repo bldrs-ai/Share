@@ -314,6 +314,48 @@ describe('Components/Residency/visibilityHash', () => {
         expect(sender.facc.visible).toBe(false)
       })
 
+      // #2609: the loader's hides are rules too, so the hides switched off
+      // draw the overlay, under the user's hidden jaw as well. Break-it: keep
+      // only the `hasHideAbove` test in ruleRefs (drop the drawn check), and the
+      // linked overlay stays hidden.
+      it('(f) the hides switched off: the overlay drawn, and kept off on a return', async () => {
+        for (const build of [() => {}, (isolator) => {
+          isolator.unHideAllElements()
+          isolator.hideElementsById([1])
+        }]) {
+          const sender = await loadAdf()
+          build(sender.viewer.isolator)
+          sender.viewer.isolator.setHidesOn(false)
+          expect(sender.facc.visible).toBe(true)
+          const {location, linked, returned} = await bothWays(sender)
+          expect(location.hash).toBe('#d:show=nUpper%20Jaw/facc')
+          expect(linked.viewer.isolator.areHidesOff()).toBe(false)
+          expect(returned.viewer.isolator.areHidesOff()).toBe(true)
+        }
+      })
+
+      // #2609. The isolation switched off is not in the link, and the rules
+      // are written as the sender draws them: the overlay, back under the
+      // hidden jaw, is not drawn, so no `show` is written for it. Break-it:
+      // read `isElementDrawn` with the isolation on (as if never switched
+      // off), and the recipient, who gets no isolation, draws the overlay
+      // the sender doesn't.
+      it('(g) Show all, hide the jaw, isolate the overlay, then switch the isolation off', async () => {
+        const sender = await loadAdf()
+        sender.viewer.isolator.unHideAllElements()
+        sender.viewer.isolator.hideElementsById([1])
+        sender.viewer.isolator.isolateElementsById([2])
+        sender.viewer.isolator.setIsolationOn(false)
+        expect(sender.facc.visible).toBe(false)
+        const {location, linked, returned} = await bothWays(sender)
+        expect(location.hash).toBe('#d:hide=nUpper%20Jaw')
+        expect(linked.viewer.isolator.isIsolationOff()).toBe(false)
+        // A return keeps it off, and back on it draws the overlay again.
+        expect(returned.viewer.isolator.isIsolationOff()).toBe(true)
+        returned.viewer.isolator.setIsolationOn(true)
+        expect(returned.facc.visible).toBe(true)
+      })
+
       it('a link written before #2546 opens the same', async () => {
         for (const [hash, expected] of [
           ['#d:show=nUpper%20Jaw/facc', [true, true, true]],

@@ -141,7 +141,10 @@ describe('BottomBar2', () => {
     mockIsMobile.mockReturnValue(false)
     resetSelectionPins()
     viewer = {
-      isolator: {toggleIsolationMode: jest.fn(), hideSelectedElements: jest.fn(), unHideAllElements: jest.fn()},
+      isolator: {
+        toggleIsolationMode: jest.fn(), hideSelectedElements: jest.fn(), unHideAllElements: jest.fn(),
+        resetTempIsolation: jest.fn(), setIsolationOn: jest.fn(), setHidesOn: jest.fn(),
+      },
       clipper: {deleteAllPlanes: jest.fn()},
     }
     walkController = {mode: 'off', startPlacing: jest.fn(), exit: jest.fn()}
@@ -568,12 +571,62 @@ describe('BottomBar2', () => {
       expect(screen.queryByTestId('ToolChip-isolate')).toBeNull()
     })
 
-    it('the isolation chip leaves isolation, noting the change', () => {
+    it('the isolation chip\'s remove leaves isolation, noting the change', () => {
       useStore.setState({isTempIsolationModeOn: true})
       renderBar()
       fireEvent.click(screen.getByRole('button', {name: 'Leave isolation'}))
-      expect(viewer.isolator.toggleIsolationMode).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.resetTempIsolation).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.toggleIsolationMode).not.toHaveBeenCalled()
       expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
+    })
+
+    // #2609 (Follow-up AM). Break-it: give the body turnToolOff, and the
+    // press removes the isolation instead of switching it off.
+    it('the isolation chip is a toggle and a remove, two sibling buttons', () => {
+      useStore.setState({isTempIsolationModeOn: true})
+      renderBar()
+      const chip = screen.getByTestId('ToolChip-isolate')
+      const buttons = within(chip).getAllByRole('button')
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Turn isolation off', 'Leave isolation'])
+      expect(buttons[0].contains(buttons[1])).toBe(false)
+      expect(buttons[0]).toHaveAttribute('aria-pressed', 'true')
+      expect(chip).toHaveAttribute('data-off', 'false')
+      fireEvent.click(buttons[0])
+      expect(viewer.isolator.setIsolationOn).toHaveBeenLastCalledWith(false)
+      expect(viewer.isolator.resetTempIsolation).not.toHaveBeenCalled()
+      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
+    })
+
+    it('a chip whose tool is off stays, reads as off, and its press switches it on', () => {
+      useStore.setState({isIsolationOff: true, isHidingOff: true})
+      renderBar()
+      for (const [tool, name] of [['isolate', 'Turn isolation on'], ['hide', 'Turn hiding on']]) {
+        const chip = screen.getByTestId(`ToolChip-${tool}`)
+        expect(chip).toHaveAttribute('data-off', 'true')
+        expect(chip).toHaveAttribute('aria-label', expect.stringMatching(/, off$/))
+        const body = screen.getByTestId(`ToolChip-${tool}-toggle`)
+        expect(body).toHaveAttribute('aria-pressed', 'false')
+        expect(body).toHaveAccessibleName(name)
+      }
+      fireEvent.click(screen.getByTestId('ToolChip-isolate-toggle'))
+      expect(viewer.isolator.setIsolationOn).toHaveBeenLastCalledWith(true)
+      fireEvent.click(screen.getByTestId('ToolChip-hide-toggle'))
+      expect(viewer.isolator.setHidesOn).toHaveBeenLastCalledWith(true)
+      // The remove ends an isolation that is off too.
+      fireEvent.click(screen.getByRole('button', {name: 'Leave isolation'}))
+      expect(viewer.isolator.resetTempIsolation).toHaveBeenCalledTimes(1)
+    })
+
+    it('Walk and Cut have one named control: the body stops, the × repeats it out of the tab order', () => {
+      walkController.mode = 'walking'
+      useStore.setState({walkMode: 'walking', walkController})
+      renderBar()
+      const chip = screen.getByTestId('ToolChip-walk')
+      expect(within(chip).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Stop walking'])
+      expect(screen.getByTestId('ToolChip-walk-toggle')).not.toHaveAttribute('aria-pressed')
+      expect(screen.getByTestId('ToolChip-walk-remove')).toHaveAttribute('tabindex', '-1')
+      fireEvent.click(screen.getByTestId('ToolChip-walk-toggle'))
+      expect(walkController.exit).toHaveBeenCalledTimes(1)
     })
 
     it('the hidden chip shows everything again, noting the change', () => {
@@ -590,6 +643,14 @@ describe('BottomBar2', () => {
       expect(screen.getByTestId('ToolChip-isolate')).toBeInTheDocument()
       act(() => useStore.setState({isTempIsolationModeOn: false}))
       expect(screen.queryByTestId('ToolChip-isolate')).toBeNull()
+    })
+
+    it('a phone counts a tool that is off in the badge, and its name says how many are off', () => {
+      mockIsMobile.mockReturnValue(true)
+      useStore.setState({isIsolationOff: true, walkMode: 'walking'})
+      renderBar()
+      expect(screen.getByTestId('BottomBar2-VisionBadge')).toHaveTextContent('2')
+      expect(screen.getByRole('button', {name: 'Vision, 1 on, 1 off'})).toBeInTheDocument()
     })
 
     it('a phone has no chips; the eye\'s badge counts the tools and its name says so', () => {
@@ -657,10 +718,13 @@ describe('BottomBar2', () => {
       expect(screen.getByTestId('VisionMenu-Isolate')).toHaveAttribute('aria-checked', 'true')
     })
 
-    it('Hide hides a selection, and once something is hidden is a ticked Show all', () => {
+    // #2609: the ticked Hide switches the hides off (it was Show all), and
+    // the row under it removes them, as the chip's × does.
+    it('Hide hides a selection; once something is hidden it switches the hides off, and its remove row is Show all', () => {
       renderBar()
       selectOne()
       openVision()
+      expect(screen.queryByTestId('VisionMenu-Hide-remove')).toBeNull()
       fireEvent.click(screen.getByTestId('VisionMenu-Hide'))
       expect(viewer.isolator.hideSelectedElements).toHaveBeenCalledTimes(1)
 
@@ -668,11 +732,14 @@ describe('BottomBar2', () => {
       const hide = screen.getByTestId('VisionMenu-Hide')
       expect(hide).toHaveAttribute('aria-checked', 'true')
       fireEvent.click(hide)
+      expect(viewer.isolator.setHidesOn).toHaveBeenLastCalledWith(false)
+      expect(viewer.isolator.unHideAllElements).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByTestId('VisionMenu-Hide-remove'))
       expect(viewer.isolator.unHideAllElements).toHaveBeenCalledTimes(1)
-      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(2)
+      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(3)
     })
 
-    it('shows everything again from the ticked Hide even with a selection, and does not hide more', () => {
+    it('switches the hides off from the ticked Hide even with a selection, and does not hide more', () => {
       renderBar()
       selectOne()
       act(() => useStore.setState({hiddenElements: {396: true}}))
@@ -680,8 +747,25 @@ describe('BottomBar2', () => {
       const hide = screen.getByTestId('VisionMenu-Hide')
       expect(hide).toHaveAttribute('aria-checked', 'true')
       fireEvent.click(hide)
-      expect(viewer.isolator.unHideAllElements).toHaveBeenCalledTimes(1)
+      expect(viewer.isolator.setHidesOn).toHaveBeenLastCalledWith(false)
       expect(viewer.isolator.hideSelectedElements).not.toHaveBeenCalled()
+    })
+
+    // Break-it: drop the Off line, or the isolation's remove row, and a
+    // phone can't tell or end an isolation that is off.
+    it('an isolation switched off: its row is unticked, says Off, switches it on, and the row under it ends it', () => {
+      renderBar()
+      act(() => useStore.setState({isIsolationOff: true}))
+      openVision()
+      const isolate = screen.getByTestId('VisionMenu-Isolate')
+      expect(isolate).toHaveAttribute('aria-checked', 'false')
+      expect(isolate).not.toHaveAttribute('aria-disabled')
+      expect(isolate).toHaveTextContent('Off')
+      fireEvent.click(isolate)
+      expect(viewer.isolator.setIsolationOn).toHaveBeenLastCalledWith(true)
+      expect(viewer.isolator.toggleIsolationMode).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByTestId('VisionMenu-Isolate-remove'))
+      expect(viewer.isolator.resetTempIsolation).toHaveBeenCalledTimes(1)
     })
 
     it('Cut and Display open their card and close the menu', () => {

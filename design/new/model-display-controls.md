@@ -546,8 +546,10 @@ top-most isolated node makes the container's hide win by construction
 | Show Y inside the isolation, or with none (eye, H on a hidden selection) | removes `Y: hide`; adds `Y: show` if a hide above Y still hides it |
 | Show Y outside the isolation | Y joins the isolation, and loses a hide of its own; no rule is added |
 | Isolate X | the isolation is X (every id named, a container's parts included) |
-| End isolation | the isolation goes; the user's rules stay |
-| Show all | every rule goes, and the isolation |
+| End isolation | the isolation goes, on or off; the user's rules stay |
+| Show all | every rule goes, and the isolation, on or off |
+| Switch the isolation off (#2609) | the isolation is kept, and not applied until it is switched on |
+| Switch the hides off (#2609) | the user's rules are kept, and not read until they are switched on |
 
 **A `show` exists only under a `hide`.** After any change to the rules, a
 `show` whose nearest rule above it is not `hide` is dropped
@@ -645,6 +647,70 @@ Consequences, as built:
 - **A walk's door** (street-view-walk.md) opened before an isolation and
   closed during it loses only the walk's own hide (`removeHideRules`), never
   gains a show rule.
+
+**A layer switched off (#2609, `shell2`'s tool chips, interface-shell.md
+Follow-up AM).** The isolation and the user's rules can each be switched
+off without being forgotten: a flag beside each (`isolationOff` beside the
+isolation, `rulesOff` beside the rules; `switchIsolation`,
+`switchUserRules`), read in the one draw decision (`isDrawn`, `hasRules`,
+`undrawnInTree`, `coveredMembers`). With the isolation off the mask is not
+applied: the isolation is kept, and the user's rules are read as with no
+isolation. With the user's rules off they are not read: with no isolation
+everything is drawn, and inside one everything under an isolated node is.
+Nothing is rewritten or removed to express off.
+
+- **They compose.** With the isolation off a hide made inside it still
+  hides; with the hides off the isolation still isolates; both off, all is
+  drawn. A hide between two isolated nodes hides what is under it with
+  the hides on, and nothing with them off.
+- **A new action on a layer switches it on first.** Hide, Show, H, an eye:
+  the hides come back on, then the change applies; H decides hide or show
+  from what is drawn when it is pressed. Isolate while an isolation is off
+  replaces it, on, and is refused only if the new isolation would draw
+  nothing as drawn now (`_drawsAnyElement` on the candidate state, so with
+  the hides off a hidden element can be isolated). Ending the isolation and
+  Show all remove a layer on or off.
+- **Show on a row outside an isolation that is off** reads the isolation as
+  none, as the user sees it: the row is shown by the rules alone, and the
+  kept isolation is neither joined nor switched on. Switched back on, the
+  isolation draws as it was, so that row is drawn only if it is inside it.
+- **A `show` stays tied to its `hide`, whatever is off.** `dropStaleShows`
+  reads the rules as stored, so switching a layer off never drops a show,
+  and it still runs after every change while the hides are off.
+- **One refresh.** `IfcIsolator#setIsolationOn` / `#setHidesOn` go through
+  the refresh and scene seams every rule change uses (`_refreshVisibility`,
+  `_applyRulesToScene`, the isolation subset and its leaving), so the
+  batched mask, the subsets, the scene graph and STEP occurrences follow
+  with no per-format branch.
+- **The store keeps its meaning.** `isTempIsolationModeOn` is an isolation
+  drawn, `hiddenElements` what the user's rules hide now (none while they
+  are off); `isIsolationOff` and `isHidingOff` say a layer is held off. The
+  eyes, the selection chip and the Vision menu answer from what is drawn
+  now.
+- **The loader's hides are rules too**, so the hides off draw a model's
+  default-hidden parts (ADF's overlays), and the link says so with a `show`
+  on each.
+- **The link carries what is drawn** (`visibilityRefs`): a layer that is
+  off is left out, and the rules of the one that is on are written as the
+  sender draws them now, so a recipient, who gets no switch, sees the
+  sender's view. A loader's default taken away is written as a `show`
+  where the sender draws it (`IfcIsolator#isElementDrawn` reads the
+  switches): the jaw hidden, the overlay isolated, then the isolation
+  switched off, the overlay is back under the hidden jaw and the link
+  writes the jaw's hide alone (`visibilityHash.test.js`, ADF case (g)). A kept view state keeps the rules
+  exact (`elementRules`, `removedDefaultHides`) and the layer off
+  (`visibilityState.js`'s `off`, the `off` parameter of
+  `applyVisibilityRules`): the one input in which a return differs from a
+  link (§6.5). Seam test: `visibilityState.test.js` ("a layer switched off,
+  by link and by return").
+- **The selection on a return.** Switching a layer off never prunes the
+  selection, so neither does the restore: its prune (what is hidden and
+  not drawn leaves the selection) runs after the hides are put back off
+  and before the isolation is. Seam test: `visibilityState.test.js` ("a
+  return keeps the selection made with a layer off, or before it").
+- **A re-init of the model** (a theme change without one viewer for the
+  page) can't put back hides that are off: they are not in the store's
+  hidden set. They are lost with the old viewer, and the Hidden chip goes.
 
 Not changed: the assistant's `view.hide` tool still refuses during an
 isolation (`tools/viewTools.js`).

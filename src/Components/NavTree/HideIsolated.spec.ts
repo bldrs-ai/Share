@@ -323,21 +323,23 @@ for (const model of [IFC, STEP]) {
         // (phone): the hide stays.
         if (ff.isMobile) {
           await page.getByTestId('BottomBar2-VisionButton').click()
-          await page.getByRole('menu', {name: 'Vision'}).getByTestId('VisionMenu-Isolate').click()
+          await page.getByRole('menu', {name: 'Vision'}).getByTestId('VisionMenu-Isolate-remove').click()
           await page.keyboard.press('Escape')
         } else {
-          await page.getByTestId('ToolChip-isolate').click()
+          await page.getByRole('button', {name: 'Leave isolation'}).click()
         }
         await expect.poll(() => isIsolating(page)).toBe(false)
         await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT - 1)
 
-        // Show all, from the Hide chip or the Vision menu's Hide row.
+        // Show all, from the Hide chip's remove or the Vision menu's row
+        // under Hide (#2609: the chip's body and the Hide row switch the
+        // hides off instead).
         if (ff.isMobile) {
           await page.getByTestId('BottomBar2-VisionButton').click()
-          await page.getByRole('menu', {name: 'Vision'}).getByTestId('VisionMenu-Hide').click()
+          await page.getByRole('menu', {name: 'Vision'}).getByTestId('VisionMenu-Hide-remove').click()
           await page.keyboard.press('Escape')
         } else {
-          await page.getByTestId('ToolChip-hide').click()
+          await page.getByRole('button', {name: 'Show hidden elements'}).click()
         }
         await expect.poll(() => drawnInstances(page)).toBe(LEAF_COUNT)
       })

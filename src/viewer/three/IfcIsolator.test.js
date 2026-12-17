@@ -867,6 +867,25 @@ describe('viewer/three/IfcIsolator', () => {
         iso.hideSelectedElements()
         expect(hasHiddenRow(iso, 367891)).toBe(false)
         expect(scene.children).toContain(model)
+
+        // With the hides switched off (#2609), H on a drawn body hides it
+        // and brings the kept hides back: two bodies gone.
+        iso.hideSelectedElements()
+        useStore.getState.mockReturnValue({
+          elementTypesMap: [],
+          selectedElements: [],
+          selectedInstanceIds: [],
+          selectedOccurrencePath: [368002],
+          selectedSolidExpressId: 368002,
+        })
+        iso.setHidesOn(false)
+        expect(iso.areHidesOff()).toBe(true)
+        expect(scene.children).toContain(model)
+        iso.hideSelectedElements()
+        expect(iso.areHidesOff()).toBe(false)
+        expect(hasHiddenRow(iso, 367891)).toBe(true)
+        expect(hasHiddenRow(iso, 368002)).toBe(true)
+        expect(countTriangles(iso, iso.unhiddenSubset)).toBe(1)
       } finally {
         useStore.getState.mockImplementation(origGetState)
       }
@@ -2585,6 +2604,18 @@ describe('viewer/three/IfcIsolator', () => {
       expect(rebuilt.elementRuleEntries()).toEqual([[10, 'hide'], [11, 'show']])
     })
 
+    // Break-it: drop the `isHidingOff` reset from reapplyHiddenElements, and
+    // the store keeps a Hidden chip, off, over a viewer that holds no hides.
+    it('a re-init over hides switched off (#2609) says they are gone', () => {
+      const {reapplyHiddenElements} = require('../../Containers/modelPlacement')
+      useStoreMock.getState.mockReturnValue({elementTypesMap: [], hiddenElements: {}, isHidingOff: true, selectedElements: []})
+      useStoreMock.setState.mockClear()
+      const rebuilt = makeTreeIsolator()
+      reapplyHiddenElements({isolator: rebuilt})
+      expect(useStoreMock.setState).toHaveBeenCalledWith({isHidingOff: false})
+      expect(drawn(rebuilt)).toEqual([11, 12, 20])
+    })
+
     describe('STEP occurrences', () => {
       /**
        * Assembly row 10 with part rows 11 (instances 0, 1: body rows 11.12
@@ -2884,6 +2915,135 @@ describe('viewer/three/IfcIsolator', () => {
       expect(iso.isolationOutlineEffect.setSelection).toHaveBeenLastCalledWith([crown4])
       iso.resetTempIsolation()
       expect([crown4.visible, crown6.visible, facc.visible]).toEqual([true, true, false])
+    })
+
+
+    // #2609: each layer switched off and on through the one refresh, on
+    // this backend as on the batched one (visibilityState.test.js).
+    describe('a layer switched off (#2609)', () => {
+      /**
+       * Isolate tooth 3, hide crown 4 inside it.
+       *
+       * @return {Promise<object>}
+       */
+      async function isolatedWithHide() {
+        const iso = makeIsolator()
+        const parts = makeSceneGraph()
+        await iso.setModel(parts.root)
+        iso.unHideAllElements()
+        iso.isolateElementsById([3])
+        iso.hideElementsById([4])
+        return {iso, ...parts}
+      }
+
+      // Break-it: leave `tempIsolationModeOn` true in setIsolationOn(false),
+      // and the scene keeps the isolation.
+      it('the isolation off draws everything but the hide, and back on isolates again', async () => {
+        const {iso, crown4, crown6, facc} = await isolatedWithHide()
+        expect([crown4.visible, crown6.visible]).toEqual([false, false])
+        iso.setIsolationOn(false)
+        expect(iso.tempIsolationModeOn).toBe(false)
+        expect(iso.isIsolationOff()).toBe(true)
+        expect([crown4.visible, crown6.visible, facc.visible]).toEqual([false, true, true])
+        expect(useStoreMock.setState).toHaveBeenCalledWith(expect.objectContaining({
+          isTempIsolationModeOn: false, isIsolationOff: true}))
+        iso.setIsolationOn(true)
+        expect(iso.tempIsolationModeOn).toBe(true)
+        expect([crown4.visible, crown6.visible]).toEqual([false, false])
+        expect(iso.isolatedIds).toEqual([3])
+      })
+
+      it('the hides off draw the isolation whole, and the store says nothing is hidden', async () => {
+        const {iso, crown4, crown6} = await isolatedWithHide()
+        iso.setHidesOn(false)
+        expect(iso.areHidesOff()).toBe(true)
+        expect(iso.hiddenIds).toEqual([])
+        expect([crown4.visible, crown6.visible]).toEqual([true, false])
+        expect(useStoreMock.setState).toHaveBeenCalledWith({isHidingOff: true})
+        expect(iso.canBePickedInScene(4)).toBe(true)
+        iso.setHidesOn(true)
+        expect([crown4.visible, crown6.visible]).toEqual([false, false])
+      })
+
+      // Break-it: let visibilityRules#hide keep `rulesOff` AND drop
+      // `_hidesOnForAction` from hideElementsById (either one switches the
+      // hides on), and crown 4 stays drawn.
+      it('a new Hide while the hides are off switches them on first', async () => {
+        const {iso, crown4, crown6} = await isolatedWithHide()
+        iso.setIsolationOn(false)
+        iso.setHidesOn(false)
+        expect([crown4.visible, crown6.visible]).toEqual([true, true])
+        iso.hideElementsById([6])
+        expect(iso.areHidesOff()).toBe(false)
+        expect([crown4.visible, crown6.visible]).toEqual([false, false])
+      })
+
+      it('H on an element drawn with the hides off hides it, the others coming back', async () => {
+        const {iso, crown4, crown6} = await isolatedWithHide()
+        iso.resetTempIsolation()
+        iso.setHidesOn(false)
+        iso.viewer.getSelectedIds.mockReturnValue([4])
+        iso.hideSelectedElements()
+        expect(iso.areHidesOff()).toBe(false)
+        expect([crown4.visible, crown6.visible]).toEqual([false, true])
+      })
+
+      it('Isolate while one is off replaces it, on; ending one that is off removes it', async () => {
+        const {iso, crown4, crown6} = await isolatedWithHide()
+        iso.setIsolationOn(false)
+        iso.isolateElementsById([5])
+        expect(iso.isIsolationOff()).toBe(false)
+        expect([crown4.visible, crown6.visible]).toEqual([false, true])
+        iso.setIsolationOn(false)
+        iso.resetTempIsolation()
+        expect(iso.isIsolationOff()).toBe(false)
+        expect(iso.isolatedIds).toEqual([])
+        iso.setIsolationOn(true)
+        expect(iso.tempIsolationModeOn).toBe(false)
+      })
+
+      it('Show all removes both layers while they are off', async () => {
+        const {iso, crown4, crown6} = await isolatedWithHide()
+        iso.setIsolationOn(false)
+        iso.setHidesOn(false)
+        iso.unHideAllElements()
+        expect([iso.isIsolationOff(), iso.areHidesOff()]).toEqual([false, false])
+        iso.setHidesOn(true)
+        iso.setIsolationOn(true)
+        expect([crown4.visible, crown6.visible]).toEqual([true, true])
+      })
+
+      // Review of #2626. The selection is kept across a switch and CadView's
+      // selection effect does not run again, so the switch repaints what is
+      // still drawn itself. Break-it: clear the paint in setHidesOn(true)
+      // without the repaint, and crown 6 loses its highlight.
+      it('the hides back on keep the paint of a selection made while they were off', async () => {
+        const iso = makeIsolator()
+        const {root} = makeSceneGraph()
+        await iso.setModel(root)
+        iso.hideElementsById([4])
+        iso.setHidesOn(false)
+        useStoreMock.getState.mockReturnValue({elementTypesMap: [], selectedElements: ['6'], selectedInstanceIds: []})
+        iso.viewer.setSelection.mockClear()
+        iso.setHidesOn(true)
+        expect(iso.viewer.setSelection).toHaveBeenLastCalledWith(0, [6], false)
+      })
+
+      // Break-it: repaint whatever is selected in setHidesOn(true), and the
+      // hidden crown's highlight is asked for again.
+      it('the hides back on leave a selection they hide unpainted', async () => {
+        const iso = makeIsolator()
+        const {root} = makeSceneGraph()
+        await iso.setModel(root)
+        iso.hideElementsById([4])
+        iso.setHidesOn(false)
+        useStoreMock.getState.mockReturnValue({elementTypesMap: [], selectedElements: ['4'], selectedInstanceIds: []})
+        iso.viewer.setSelection.mockClear()
+        iso.viewer.highlighter.setHighlighted.mockClear()
+        iso.setHidesOn(true)
+        expect(iso.viewer.setSelection).not.toHaveBeenCalled()
+        expect(iso.viewer.highlighter.setHighlighted).toHaveBeenLastCalledWith(null)
+      })
     })
   })
 })
