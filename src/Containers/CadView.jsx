@@ -25,11 +25,13 @@ import useStore from '../store/useStore'
 import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
 import {useModelSwitch} from '../store/modelSwitch'
+import {currentElementLookup} from './elementLookup'
+import {useEditedTreeFollow} from './editedTreeFollow'
+import {useSelectionProperties} from './useSelectionProperties'
 import {
-  expandedIdsForSelection,
   getDescendantExpressIds,
   getParentPathIdsForElement,
-  setupLookupAndParentLinks,
+  linkParents,
 } from '../utils/TreeUtils'
 import {areDefinedAndNotNull, assertDefined} from '../utils/assert'
 import debug from '../utils/debug'
@@ -72,7 +74,6 @@ import {streamingBatchRoots, streamingPickOf} from '../model/streamingBatchPick'
 import {USER_CAMERA_EVENT} from '../viewer/three/renderDemand'
 import {DEFAULT_LOOK} from '../model/looks'
 import {registerSelectionFunnel} from '../tools/selectionFunnel'
-import {createdElementProperties, editedSpatialTree} from '../session/edit/editedTree'
 import ViewCube from '../Components/ViewCube/ViewCube'
 import {applyVisibilityHash} from '../Components/Residency/visibilityHash'
 import LiveDisplayLink from '../Components/Residency/LiveDisplayLink'
@@ -157,12 +158,9 @@ export default function CadView({
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
   const walkMode = useStore((state) => state.walkMode)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
-  const elementTypesMap = useStore((state) => state.elementTypesMap)
   const preselectedElementIds = useStore((state) => state.preselectedElementIds)
   const searchIndex = useStore((state) => state.searchIndex)
   const selectedElements = useStore((state) => state.selectedElements)
-  const selectedInstanceIds = useStore((state) => state.selectedInstanceIds)
-  const selectedOccurrencePath = useStore((state) => state.selectedOccurrencePath)
   const setSelectedInstanceIds = useStore((state) => state.setSelectedInstanceIds)
   const setSelectedOccurrencePath = useStore((state) => state.setSelectedOccurrencePath)
   const setSelectedSolidExpressId = useStore((state) => state.setSelectedSolidExpressId)
@@ -176,7 +174,6 @@ export default function CadView({
   const setSelectedElement = useStore((state) => state.setSelectedElement)
   const setSelectedElements = useStore((state) => state.setSelectedElements)
   const setSelectedAnchorIds = useStore((state) => state.setSelectedAnchorIds)
-  const selectedAnchorIds = useStore((state) => state.selectedAnchorIds)
   const setViewer = useStore((state) => state.setViewer)
   const viewer = useStore((state) => state.viewer)
 
@@ -339,11 +336,8 @@ export default function CadView({
   const isModelReady = useStore((state) => state.isModelReady)
 
   // NavTreeSlice
-  const expandedTypes = useStore((state) => state.expandedTypes)
   const setDefaultExpandedElements = useStore((state) => state.setDefaultExpandedElements)
   const setDefaultExpandedTypes = useStore((state) => state.setDefaultExpandedTypes)
-  const setExpandedElements = useStore((state) => state.setExpandedElements)
-  const setExpandedTypes = useStore((state) => state.setExpandedTypes)
 
   // RepositorySlice
   const modelPath = useStore((state) => state.modelPath)
@@ -355,7 +349,6 @@ export default function CadView({
 
   // Begin useState //
   // IFC
-  const [elementsById] = useState({})
   const [isViewerLoaded, setIsViewerLoaded] = useState(false)
   // UI elts
   const theme = useTheme()
@@ -833,7 +826,7 @@ export default function CadView({
       binding.bindWindowHandler('onkeydown', window.onkeydown)
     }
     if (rootElt) {
-      setupLookupAndParentLinks(rootElt, elementsById)
+      linkParents(rootElt)
       buildSearchIndex(keptModel, rootElt)
     }
     await binding.attached
@@ -1024,9 +1017,6 @@ export default function CadView({
       reportedLoadFailureRef.current = null
     }
     setIsViewerLoaded(false)
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
-    }
     pendingPreviewPickRef.current = null
     previewPickedRef.current = false
     if (isReturn) {
@@ -1832,7 +1822,7 @@ export default function CadView({
       //
       // `'names'` (Conway extension) fetches the tree with only the
       // Name/LongName/GlobalId handles each load-time consumer here
-      // actually reads (setupLookupAndParentLinks: expressID;
+      // actually reads (TreeUtils#lookupFor: expressID;
       // SearchIndex + reifyName: Name/LongName/GlobalId/type;
       // groupElementsByTypes: Name/LongName/type) instead of the old
       // `true`, which flattened and retained every spatial node's FULL
@@ -1907,7 +1897,7 @@ export default function CadView({
     if (!job.isCurrent() || isStale()) {
       return false
     }
-    setupLookupAndParentLinks(rootElt, elementsById)
+    linkParents(rootElt)
     buildSearchIndex(m, rootElt)
     if (tmpProps && (tmpProps.Name || tmpProps.LongName)) {
       rootElt.Name = tmpProps.Name ?? rootElt.Name
@@ -1938,19 +1928,7 @@ export default function CadView({
    */
   function forgetIndexedTree(job) {
     if (job.isCurrent()) {
-      forgetIndexedTreeState()
-    }
-  }
-
-
-  /**
-   * The writes of forgetIndexedTree: the store's (store/modelState.js) and
-   * the view's element lookup.
-   */
-  function forgetIndexedTreeState() {
-    forgetIndexedTreeInStore()
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
+      forgetIndexedTreeInStore()
     }
   }
 
@@ -2041,7 +2019,7 @@ export default function CadView({
     // selected; their ids join the anchors in the token's order, each once
     // (`resolveSelection`: the last anchor is the active element).
     const {anchors, occurrenceRows} = resolveSelection(
-      refs, viewer, useStore.getState().rootElement, (id) => Boolean(elementsById[id]))
+      refs, viewer, useStore.getState().rootElement, (id) => Boolean(currentElementLookup()[id]))
     if (anchors.length === 0) {
       return
     }
@@ -2059,7 +2037,7 @@ export default function CadView({
     const ids = new Set()
     for (const id of anchors) {
       ids.add(id)
-      getDescendantExpressIds(elementsById[id]).forEach((descendant) => ids.add(descendant))
+      getDescendantExpressIds(currentElementLookup()[id]).forEach((descendant) => ids.add(descendant))
     }
     selectItemsInScene([...ids], false, [], null, null, anchors, false,
       {occurrenceRows: occurrenceRows.length > 0 ? occurrenceRows : null})
@@ -2089,8 +2067,8 @@ export default function CadView({
       return
     }
     pendingPreviewPickRef.current = null
-    if (elementsById[expressId] !== undefined) {
-      elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressId)
+    if (currentElementLookup()[expressId] !== undefined) {
+      elementSelection(viewer, currentElementLookup(), selectItemsInScene, isShiftKeyDown, expressId)
     } else {
       // A product the tree doesn't list: selected by id, as the finished
       // model's own picks fall back to when the tree has no row for them.
@@ -2182,8 +2160,8 @@ export default function CadView({
     }
     if (isRow) {
       selectFromInstancePickRow(pending, false)
-    } else if (elementsById[expressId] !== undefined) {
-      elementSelection(viewer, elementsById, selectItemsInScene, false, expressId)
+    } else if (currentElementLookup()[expressId] !== undefined) {
+      elementSelection(viewer, currentElementLookup(), selectItemsInScene, false, expressId)
     } else {
       selectItemsInScene([expressId], false)
     }
@@ -2371,7 +2349,7 @@ export default function CadView({
       // Conway pick followed by a click on a non-Conway mesh no longer
       // leaves the old single-instance subset stuck on the OutlineEffect.
       if (mesh.expressID !== undefined) {
-        elementSelection(viewer, elementsById, selectItemsInScene, event.shiftKey, mesh.expressID)
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, event.shiftKey, mesh.expressID)
       } else {
         const geom = mesh.geometry
         if (!areDefinedAndNotNull(geom, geom.index)) {
@@ -2381,7 +2359,7 @@ export default function CadView({
         const geoIndex = geom.index.array
         const IdAttrName = 'expressID'
         const eid = geom.attributes[IdAttrName].getX(geoIndex[3 * picked.faceIndex])
-        elementSelection(viewer, elementsById, selectItemsInScene, event.shiftKey, eid)
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, event.shiftKey, eid)
       }
     } catch (e) {
       console.error(e)
@@ -2492,7 +2470,7 @@ export default function CadView({
       // The picked occurrence goes with its row, so the toggle is that
       // occurrence's, not every reuse of the part's (#2531).
       if (transientGeometryId === null) {
-        elementSelection(viewer, elementsById, selectItemsInScene, true, rowId,
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, true, rowId,
           (!rootRow && occurrencePath && occurrencePath.length > 0) ? {occurrencePath, solidExpressId} : null)
       }
       return
@@ -2836,7 +2814,7 @@ export default function CadView({
         const firstId = anchorIds !== null && anchorIds.length > 0 ?
           anchorIds.slice(0, 1) : resultIDs.slice(0, 1)
         // STEP: build the element path from the occurrence path, prepending
-        // the root id (occurrence paths omit the root). The elementsById
+        // the root id (occurrence paths omit the root). The element
         // lookup can't do it: a reused sub-assembly's duplicated subtrees
         // share expressIDs, so the table holds only the last-visited
         // duplicate and the permalink could encode a different occurrence
@@ -2865,7 +2843,7 @@ export default function CadView({
         // `selectElementBasedOnFilepath` applies on load.
         const pathIds = isTreeOccurrencePath ?
           occurrenceElementPathIds(rootElt.expressID, occurrencePath, solidExpressId) :
-          getParentPathIdsForElement(elementsById, parseInt(firstId))
+          getParentPathIdsForElement(currentElementLookup(), parseInt(firstId))
         const repoFilePath = modelPath.gitpath ? modelPath.getRepoPath() : modelPath.filepath
         const enabledFeatures = searchParams.get('feature')
         const elementPath = pathIds.join('/')
@@ -2988,7 +2966,7 @@ export default function CadView({
       // location watcher. It was skipped only by accident before #2479, while
       // the viewer still held the deleted id a later effect would clear.
       // With no tree yet (an early apply) the scalar id is selected as before.
-      if (occurrencePath === null && state.rootElement && !elementsById[targetId]) {
+      if (occurrencePath === null && state.rootElement && !currentElementLookup()[targetId]) {
         return
       }
       // Skip re-selecting when this element is already the active
@@ -3362,158 +3340,7 @@ export default function CadView({
   }, [location, model, rootElement])
 
 
-  useEffect(() => {
-    // Same staleness guard as the Properties panel: this effect awaits
-    // the entity fetch before writing `selectedElement`, so a slow
-    // earlier selection could otherwise resolve last and leave every
-    // consumer (Properties, the TopBar crumb) showing the previous pick.
-    let isStale = false
-    ;(async () => {
-      if (!Array.isArray(selectedElements) || !viewer) {
-        return
-      }
-      // Update The selection on the scene pick/unpick
-      const ids = selectedElements.map((id) => parseInt(id))
-      await viewer.setSelection(0, ids)
-      // While a Conway load runs there is no model for setSelection to
-      // paint, only the preview meshes (open-205 #2043) and the durable
-      // batches streaming in (streamingBatchPick.js); a no-op otherwise.
-      viewer.setPreviewSelection?.(ids, {
-        instanceIds: Array.isArray(selectedInstanceIds) ? selectedInstanceIds : [],
-        occurrencePath: useStore.getState().selectedOccurrencePath ?? null,
-        solidExpressId: useStore.getState().selectedSolidExpressId ?? null,
-        instancesExact: useStore.getState().selectedInstancesExact === true,
-        rootGeometryId: useStore.getState().selectedRootGeometryId ?? null,
-      })
-      // Per-instance highlight (Conway-direct): if the click handler
-      // tagged us with a specific PlacedGeometry's synthetic ID,
-      // restrict the visible highlight to just that instance. The
-      // setSelection call above already rendered the full parent
-      // element; setInstanceSelection replaces that with a one-
-      // instance subset. Empty array = no override (Shift-click or
-      // legacy path).
-      //
-      // `ids.length > 0` guard: setInstanceSelection re-creates the
-      // Conway selection subset from scratch, so calling it when the
-      // parent selection is empty would re-add a cyan overlay tied
-      // to a stale instanceId — the regression spotted during
-      // isolator review. The current hide path preserves selection
-      // state (for H-toggle semantics) and clears the cyan visual
-      // imperatively, so the dep-change path through this effect
-      // doesn't normally hit; this guard still backstops any future
-      // path that drops `selectedElements` without
-      // `selectedInstanceIds`.
-      if (ids.length > 0 &&
-          Array.isArray(selectedInstanceIds) && selectedInstanceIds.length > 0 &&
-          typeof viewer.setInstanceSelection === 'function') {
-        viewer.setInstanceSelection(0, selectedInstanceIds)
-      }
-      // A pick on the preview before the index (#2043): nothing can say what
-      // it is yet — the engine is still parsing, there is no tree to expand —
-      // so Properties waits, and resolvePendingPreviewPick re-runs this once
-      // the tree is up. Keyed on the index, not on selectReadModel: after an
-      // in-app switch `model` is still the previous model, whose answer for
-      // this id would be about something else.
-      if (pendingPreviewPickRef.current !== null && useStore.getState().indexedModel === null) {
-        if (!isStale) {
-          setSelectedElement(null)
-        }
-        return
-      }
-      // If current selection is not empty
-      if (selectedElements.length > 0) {
-        // Properties follow the last *clicked* element. Reading
-        // `selectedElements` here showed a descendant instead: picking
-        // a container adds its whole subtree so the scene highlights,
-        // and the deepest child landed last in that array.
-        const anchors = (selectedAnchorIds && selectedAnchorIds.length > 0) ?
-          selectedAnchorIds : selectedElements
-        const lastId = anchors.slice(-1)[0]
-        // Prefer the model-level `getItemProperties(id)` when present
-        // — for cache-hit GLB it's the closure attached by
-        // `Loader.js#convertToShareModel` from the
-        // BLDRS_element_properties cache (works without a live IFC
-        // parser); for cache-miss IFC it's wit-three's IFCModel
-        // prototype method (delegates to the same ifcManager that
-        // `viewer.getProperties` would hit). `viewer.getProperties`
-        // stays as the fallback for non-IFC models / pre-decoration
-        // ticks where the model-level method isn't attached yet.
-        let props = null
-        // While geometry streams the tree is up but `model` is not this load's
-        // yet (open-205 #2029): read from the model at its index then.
-        const propsModel = selectReadModel(useStore.getState())
-        // An element the edit log created (create-300 L2, #1917): nothing in
-        // the source describes it, so the backend's record is its properties.
-        const createdElement = useStore.getState().editContext?.backend.createdElement(Number(lastId)) ?? null
-        if (createdElement) {
-          props = createdElementProperties(Number(lastId), createdElement)
-        } else if (propsModel && typeof propsModel.getItemProperties === 'function') {
-          props = await propsModel.getItemProperties(Number(lastId))
-        }
-        if (!props && typeof viewer.getProperties === 'function') {
-          props = await viewer.getProperties(0, Number(lastId))
-        }
-        // STEP scene pick on a cache-hit GLB: `lastId` is the geometry's
-        // shared product_definition_shape, which BLDRS_element_properties
-        // never captured (it is seeded from spatial-tree nodes only, and a
-        // shape is not one) — so both lookups above miss and the panel went
-        // blank. The same pick also recorded which occurrence was clicked;
-        // its leaf is the part's tree node, which IS captured — so resolve
-        // the leaf, and only the leaf. Walking on up to an ancestor when the
-        // leaf is missing would put a parent assembly's properties beside a
-        // scene and NavTree that still select the part (codex on #1876);
-        // the empty state is the honest answer then. A live parse answers
-        // the shape id directly, so this only runs on the cached path.
-        const occurrenceLeaf = Array.isArray(selectedOccurrencePath) ?
-          selectedOccurrencePath[selectedOccurrencePath.length - 1] : undefined
-        if (!props && occurrenceLeaf !== undefined && propsModel &&
-            typeof propsModel.getItemProperties === 'function') {
-          props = await propsModel.getItemProperties(Number(occurrenceLeaf))
-        }
-        if (isStale) {
-          return
-        }
-        setSelectedElement(props)
-        // Reveal the selection in the NavTree by opening the path to it, merged
-        // into the current expansion (see `expandedIdsForSelection`). For a STEP
-        // occurrence this keys off the occurrence path rather than `lastId` —
-        // on a scene pick `lastId` is the geometry's shared
-        // product_definition_shape, which isn't a tree node, so the old
-        // parent-path lookup missed and deep/reused nodes never expanded.
-        const pathIds = (selectedOccurrencePath && selectedOccurrencePath.length > 0) ?
-          null : getParentPathIdsForElement(elementsById, parseInt(lastId))
-        const nextExpanded = expandedIdsForSelection({
-          prevExpanded: useStore.getState().expandedElements,
-          occurrencePath: selectedOccurrencePath,
-          rootExpressId: rootElement?.expressID,
-          pathIds,
-        })
-        setExpandedElements(nextExpanded)
-        const types = elementTypesMap.filter(
-          (t) => t.elements.filter(
-            (e) => ids.includes(e.expressID)).length > 0)
-          .map((t) => t.name)
-        if (types.length > 0) {
-          setExpandedTypes([...new Set(types.concat(expandedTypes))])
-        }
-      } else {
-        setSelectedElement(null)
-      }
-    })().catch((e) => {
-      // Captured here, as a handled event, rather than left to reach Sentry
-      // as an unhandled rejection: a property read from a spilled source can
-      // throw NotReadableError when another tab replaced its OPFS entry
-      // (engine/opfsSourceByteStore.js), and index/sentry.js drops unhandled
-      // NotReadableErrors as a picked file gone unreadable (SHARE-1PZ). This
-      // one may be Share's fault, so it stays in Sentry (codex on #2242).
-      if (!isStale) {
-        captureException(e, {tags: {subsystem: 'selection_properties'}})
-      }
-    })
-    return () => {
-      isStale = true
-    }
-  }, [selectedElements, selectedAnchorIds, selectedInstanceIds, selectedOccurrencePath])
+  useSelectionProperties({viewer, pendingPreviewPickRef})
   /* eslint-enable */
 
 
@@ -3527,29 +3354,7 @@ export default function CadView({
   // mount and cleared on unmount.
   selectItemsInSceneRef.current = selectItemsInScene
   useEffect(() => registerSelectionFunnel((...args) => selectItemsInSceneRef.current(...args)), [])
-  // The tree follows the edit log (create-300 L2, #1917; model-edit.md
-  // §6e): a deleted element's row goes, a created element gets one, and an
-  // undo puts the source's tree back. Here, because the element lookup that
-  // selection reads is this view's; and as a store subscription, not a
-  // selector, so an edit doesn't re-render the whole view. With no edit
-  // context (the flag off, a model that can't be edited) it does nothing.
-  useEffect(() => useStore.subscribe((state, prev) => {
-    const {editContext} = state
-    if (!editContext?.sourceTree || (state.editLog === prev.editLog && editContext === prev.editContext)) {
-      return
-    }
-    const tree = editedSpatialTree(editContext.sourceTree, editContext.backend)
-    if (tree === state.rootElement) {
-      return
-    }
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
-    }
-    setupLookupAndParentLinks(tree, elementsById)
-    state.setRootElement(tree)
-    state.setElementTypesMap(groupElementsByTypes(tree))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [])
+  useEditedTreeFollow()
   // LAST of CadView's effects, every commit: where this commit leaves the
   // page (the session shown and the URL's model route), which the next
   // commit's URL effects tell a switch from (store/modelSwitch.js).
@@ -3624,7 +3429,7 @@ export default function CadView({
               } else {
                 // A shift-click on a STEP row toggles that occurrence, not
                 // every node sharing its id (#2531).
-                elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressIdOrIds,
+                elementSelection(viewer, currentElementLookup(), selectItemsInScene, isShiftKeyDown, expressIdOrIds,
                   (occurrencePath && occurrencePath.length > 0) ?
                     {occurrencePath, solidExpressId: isEphemeralSolid ? parseInt(expressIdOrIds, 10) : null} : null)
               }

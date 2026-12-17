@@ -104,49 +104,65 @@ function noRaycast() {
  * to stay visible for three to draw it. Hiding needs no such care, since a
  * hidden object hides its subtree.
  *
+ * The isolator passes its rule set's whole answer instead (`isComplete`,
+ * visibilityRules.js, #2546): every element not drawn, subtrees included,
+ * the isolation's too. Then an element that holds a drawn one stays visible
+ * as its container even when it is not drawn itself, or an element shown
+ * under a hidden parent (a `show` rule under a `hide`) would vanish with it.
+ * A container that is a mesh itself is then drawn too, which three leaves no
+ * way around short of reparenting; it takes no picks.
+ *
  * Objects without an integer `expressID` are left alone.
  *
  * @param {object} model
  * @param {object} opts
  * @param {Array<number>} opts.hiddenIds
- * @param {Array<number>|null} [opts.isolatedIds] null or absent when not isolating
+ * @param {Array<number>|null} [opts.isolatedIds] null or absent when not
+ *   isolating; with `isComplete`, only which meshes are outlined
+ * @param {boolean} [opts.isComplete] `hiddenIds` is every element not
+ *   drawn, subtrees and the isolation's included
  * @return {Array<object>} the isolated elements' shown meshes, for the
  *   isolation outline (empty when not isolating)
  */
-export function applySceneGraphVisibility(model, {hiddenIds, isolatedIds = null}) {
+export function applySceneGraphVisibility(model, {hiddenIds, isolatedIds = null, isComplete = false}) {
   const hidden = new Set(hiddenIds)
   const isolating = Array.isArray(isolatedIds)
   const isolated = new Set(isolating ? isolatedIds : [])
-  // Ancestors of isolated elements stay shown, as containers.
-  const holdsIsolated = new Set()
-  if (isolating) {
-    model.traverse((obj) => {
-      if (isolated.has(obj.expressID)) {
-        for (let p = obj.parent; p; p = p.parent) {
-          holdsIsolated.add(p)
-          if (p === model) {
-            break
-          }
-        }
+  // Ancestors stay shown as containers: of isolated elements, or, for a
+  // complete answer, of every element drawn.
+  const holds = new Set()
+  const holdAbove = (obj) => {
+    for (let p = obj.parent; p && !holds.has(p); p = p.parent) {
+      holds.add(p)
+      if (p === model) {
+        break
       }
-    })
+    }
   }
+  model.traverse((obj) => {
+    if (isComplete ? (Number.isInteger(obj.expressID) && !hidden.has(obj.expressID)) : isolated.has(obj.expressID)) {
+      holdAbove(obj)
+    }
+  })
   const outlined = []
   const visit = (obj, insideIsolated, parentShown) => {
     const id = obj.expressID
     const tracked = Number.isInteger(id)
     const inIsolated = insideIsolated || isolated.has(id)
+    let isOwn = true
     if (tracked) {
-      obj.visible = !hidden.has(id) && (!isolating || inIsolated || holdsIsolated.has(obj))
+      isOwn = isComplete ? !hidden.has(id) : !hidden.has(id) && (!isolating || inIsolated)
+      obj.visible = isComplete ? (isOwn || holds.has(obj)) : (isOwn || (!hidden.has(id) && holds.has(obj)))
     }
     const shown = parentShown && obj.visible
     if (typeof obj.raycast === 'function') {
       if (!ownRaycast.has(obj)) {
         ownRaycast.set(obj, obj.raycast)
       }
-      obj.raycast = shown ? ownRaycast.get(obj) : noRaycast
+      // A container kept visible only for what it holds takes no picks.
+      obj.raycast = shown && (isOwn || !isComplete) ? ownRaycast.get(obj) : noRaycast
     }
-    if (isolating && inIsolated && shown && obj.isMesh) {
+    if (isolating && inIsolated && shown && isOwn && obj.isMesh) {
       outlined.push(obj)
     }
     for (const child of obj.children) {

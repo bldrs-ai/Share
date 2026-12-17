@@ -1,5 +1,4 @@
 import {ShareViewer} from '../ShareViewer'
-import {unsortedArraysAreEqual, arrayRemove} from '../../utils/arrays'
 import {clearBatchedSelection} from '../../model/batchedHighlight'
 import {requestPaint} from './renderDemand'
 import {BatchEditKind, onBatchEdit} from '../../model/batchedEdit'
@@ -19,6 +18,24 @@ import {
   rootLevelInstancesOfProduct,
   selectedOccurrences,
 } from '../../utils/occurrencePaths'
+import {
+  HIDE,
+  SHOW,
+  coveredMembers,
+  dropStaleShows,
+  emptyRules,
+  endIsolation,
+  hasRules,
+  hide as hideRule,
+  isDrawn,
+  isolate as isolateRule,
+  nearestRule,
+  show as showRule,
+  switchIsolation,
+  switchUserRules,
+  undrawnInTree,
+} from '../../model/visibilityRules'
+import {ancestorFirst} from '../../model/visibilityRefs'
 import {MeshLambertMaterial, DoubleSide, Mesh} from 'three'
 import {createMemoryStatePort} from '../../session/statePort'
 import {BlendFunction} from 'postprocessing'
@@ -125,6 +142,75 @@ function pathlessNodeById(rootNode, id) {
 }
 
 
+/**
+ * How deep an occurrence sits, for the nearest-rule test: two steps per
+ * path segment, and one more for a named body below its part's own row. A
+ * top-level product's own geometry (an empty path) and an occurrence with no
+ * path are at the top.
+ *
+ * @param {object|undefined} occurrence `{occurrencePath, solidExpressId}`
+ * @return {number}
+ */
+function occurrenceDepth(occurrence) {
+  const path = occurrence?.occurrencePath
+  if (!Array.isArray(path)) {
+    return 0
+  }
+  const isBody = occurrence.solidExpressId !== null && occurrence.solidExpressId !== undefined
+  return (path.length * 2) + (isBody && path.length > 0 ? 1 : 0)
+}
+
+
+/**
+ * @param {Array<object>} occurrences `{occurrencePath, solidExpressId}`
+ * @param {Function} instancesOf occurrence → the instances it stands for
+ * @return {Array<object>} those none of the others is an ancestor of: an
+ *   occurrence whose path the other's starts with (a named body below its
+ *   part's own row included), and whose instances hold the other's. An entry
+ *   that holds less than its path (`inexact`, split off a product) is no
+ *   ancestor of what it doesn't hold, and a top-level product's own geometry
+ *   (an empty path) of nothing: it covers its root-level instances only.
+ *   Hide puts one rule on an assembly named with a part below it, as it
+ *   does on an IFC container named with its parts (`_topMostIds`), so
+ *   showing the assembly brings the part back (review of #2604, round 4).
+ */
+function topMostOccurrences(occurrences, instancesOf) {
+  const instances = new Map(occurrences.map((occurrence) => [occurrence, new Set(instancesOf(occurrence))]))
+  const isAncestor = (above, below) => {
+    const top = above.occurrencePath
+    const path = below.occurrencePath
+    if (!Array.isArray(top) || top.length === 0 || !Array.isArray(path) || above === below ||
+        (above.solidExpressId ?? null) !== null || path.length < top.length ||
+        !top.every((segment, index) => segment === path[index])) {
+      return false
+    }
+    const isBelow = path.length > top.length || (below.solidExpressId ?? null) !== null
+    return isBelow && [...instances.get(below)].every((id) => instances.get(above).has(id))
+  }
+  return occurrences.filter((occurrence) => !occurrences.some((other) => isAncestor(other, occurrence)))
+}
+
+
+/**
+ * @param {object} occurrence `{nodeId, occurrencePath, solidExpressId,
+ *   inexact?, instanceIds?}` with a path
+ * @return {object} the entry `isolatedOccurrences` keeps for it: what the
+ *   link and a kept state are built from
+ */
+function isolatedOccurrenceEntry({nodeId, occurrencePath, solidExpressId, inexact, instanceIds: held}) {
+  return {
+    nodeId, occurrencePath: [...occurrencePath], solidExpressId: solidExpressId ?? null,
+    ...(inexact === true ? {inexact: true} : {}),
+    // A product's own geometry has no path to resolve, and an inexact
+    // entry's path resolves to more than it holds, so each keeps its
+    // instances. A snapshot (`visibilityState.js`) restores the isolation
+    // from this list.
+    ...((occurrencePath.length === 0 || inexact === true) && Array.isArray(held) ?
+      {instanceIds: [...held]} : {}),
+  }
+}
+
+
 // What a detached isolator reads (createMemoryStatePort): the fields it reads
 // without a guard, at their store defaults.
 const DETACHED_STATE = Object.freeze({
@@ -201,6 +287,13 @@ export default class IfcIsolator {
   // under an assembly occurrence's eye (codex on #2001). A key leaves every
   // set when it is shown.
   _productParts = new Map()
+  // STEP per-occurrence SHOW rules (#2546): an occurrence the user showed
+  // while a hidden ancestor still hid it (a row shown outside an isolation
+  // joins the isolation instead, `_joinOccurrenceIsolation`). Keyed and
+  // shaped as `hiddenOccurrences` / `hiddenOccurrencePaths`; a key is in one
+  // pair or the other, never both.
+  shownOccurrences = new Map()
+  shownOccurrencePaths = new Map()
   // What the loader left hidden (scene-graph overlays, with their subtrees):
   // the baseline the permalink's hidden-state diff is taken against. Empty
   // for IFC and STEP.
@@ -211,6 +304,26 @@ export default class IfcIsolator {
   // isolation is by element id (`isolatedIds`).
   isolatedInstanceIds = null
   isolatedOccurrences = null
+  // Each isolated occurrence's instances, keyed as the hides are: the
+  // isolated occurrences, the mask over the occurrence rules. Empty unless
+  // isolating by occurrence.
+  _isolatedOccurrenceInstances = new Map()
+  // The element rule set (model/visibilityRules.js, #2546): hide and show
+  // rules on element ids (tree nodes; their subtrees follow them), and an
+  // isolation by id. The truth for element visibility. `hiddenIds` is
+  // derived from it (`_refreshVisibility`): every element not drawn by the
+  // user's rules, the isolation left out, which is what the store's
+  // `hiddenElements`, the eyes and picking read.
+  _elementRules = emptyRules()
+  // The ids the loader hid (scene-graph overlays), seeded as hide rules:
+  // what the link's `hide` / `show` are written against (visibilityHash.js).
+  _seededHideIds = new Set()
+  // Derived with `hiddenIds`: element ids not drawn once the isolation by id
+  // counts too (the same set as `hiddenIds` when not isolating by id).
+  _undrawnIds = new Set()
+  // The element ids the walk behind `_undrawnIds` decided. An element made
+  // after it (an edit's new parent, model-edit.md §6e) is not among them.
+  _walkedIds = new Set()
   // The store's `selectedElements` when isolating dropped the selection's
   // paint (batched path), so it stays dropped until the selection changes
   // (`isSelectionPaintSuppressed`).
@@ -323,10 +436,18 @@ export default class IfcIsolator {
       this.hiddenIds = []
       this.hiddenOccurrences.clear()
       this.hiddenOccurrencePaths.clear()
+      this.shownOccurrences.clear()
+      this.shownOccurrencePaths.clear()
       this._productParts.clear()
       this.isolatedIds = []
       this.isolatedInstanceIds = null
       this.isolatedOccurrences = null
+      this._isolatedOccurrenceInstances.clear()
+      this._elementRules = emptyRules()
+      this._seededHideIds = new Set()
+      this._undrawnIds = new Set()
+      this._walkedIds = new Set()
+      this._rowInstances = new Map()
       this._isolatedSelection = null
       this.tempIsolationModeOn = false
       this.revealHiddenElementsMode = false
@@ -341,6 +462,7 @@ export default class IfcIsolator {
     this.defaultHiddenIds = []
     this._occurrenceKeyed = null
     this._hideableOccurrences = new Map()
+    this._rowInstances = new Map()
     // Scene-graph models (ADF, OBJ, third-party GLB, …): elements are the
     // Object3Ds, hidden and isolated through their own `visible`
     // (sceneGraphVisibility.js). Their placeholder per-vertex `expressID`
@@ -354,30 +476,34 @@ export default class IfcIsolator {
       this.collectSpatialElementsId(tree)
       this.hiddenOccurrences.clear()
       this.hiddenOccurrencePaths.clear()
+      this.shownOccurrences.clear()
+      this.shownOccurrencePaths.clear()
       // Its keys are `hiddenOccurrences` keys, so it goes with them.
       this._productParts.clear()
-      // Adopt what the loader left hidden as hidden elements, with their
-      // subtrees as a NavTree eye would hide them, so the eyes tell the truth.
-      // Only once per model path: `CadView#onViewer` reapplies the store's
-      // `hiddenElements` right after this, so on a viewer re-init (a theme
-      // change reloads the model) the user's hides, or a Show All, must
+      // Adopt what the loader left hidden as hide rules on the nodes it hid,
+      // whose subtrees follow them as under a NavTree eye, so the eyes tell
+      // the truth. Only once per model path: `CadView#onViewer` reapplies the
+      // store's `hiddenElements` right after this, so on a viewer re-init (a
+      // theme change reloads the model) the user's hides, or a Show All, must
       // survive rather than be reseeded over. `onViewer` clears the flag, with
       // the hidden state, when a different path loads.
+      const roots = initiallyHiddenIds(ifcModel)
       const seeded = new Set()
-      for (const id of initiallyHiddenIds(ifcModel)) {
+      for (const id of roots) {
         for (const each of this.flattenChildren(id)) {
           seeded.add(each)
         }
       }
       this.defaultHiddenIds = [...seeded]
-      if (this.statePort.get().sceneGraphDefaultsSeeded) {
-        this.hiddenIds = []
-      } else {
-        this.hiddenIds = [...seeded]
+      this._seededHideIds = new Set(roots)
+      this._elementRules = this.statePort.get().sceneGraphDefaultsSeeded ?
+        emptyRules() : hideRule(emptyRules(), roots)
+      this._refreshVisibility()
+      if (!this.statePort.get().sceneGraphDefaultsSeeded) {
         this._syncHiddenStore()
         this.statePort.set({sceneGraphDefaultsSeeded: true})
       }
-      applySceneGraphVisibility(ifcModel, {hiddenIds: this.hiddenIds})
+      applySceneGraphVisibility(ifcModel, {hiddenIds: this.hiddenIds, isComplete: true})
       return
     }
     const ids = new Set()
@@ -583,6 +709,7 @@ export default class IfcIsolator {
    * @param {object} element IFC element
    */
   collectSpatialElementsId(element) {
+    this._parentsOf = null
     if (element.children.length > 0) {
       this.spatialStructure[element.expressID] = element.children.map((e) => e.expressID)
       element.children.forEach((e) => {
@@ -658,7 +785,7 @@ export default class IfcIsolator {
     if (sceneGraph) {
       // Same redundancy as the batched path: visibility is re-derived from
       // `hiddenIds`. Scene-graph models have no per-occurrence hides.
-      applySceneGraphVisibility(this.ifcModel, {hiddenIds: this.hiddenIds})
+      applySceneGraphVisibility(this.ifcModel, {hiddenIds: this.hiddenIds, isComplete: true})
       return
     }
     if (batched) {
@@ -687,17 +814,22 @@ export default class IfcIsolator {
 
 
   /**
-   * Union of every per-occurrence-hidden instance id across `hiddenOccurrences`.
-   * The `excludeInstances` set the hide reveal subtracts. Empty Set when no
-   * occurrence is hidden (IFC, or nothing hidden yet).
+   * The instances the STEP occurrence rules hide, the isolation left out:
+   * each covered by a hidden occurrence and by no nearer shown one
+   * (visibilityRules.js#coveredMembers). The `excludeInstances` set the hide
+   * reveal subtracts. Empty Set when no occurrence is hidden (IFC, or
+   * nothing hidden yet).
    *
    * @return {Set<number>}
    * @private
    */
   _hiddenInstanceIdSet() {
     const set = new Set()
-    for (const instanceIds of this.hiddenOccurrences.values()) {
-      for (const id of instanceIds) {
+    if (this.hiddenOccurrences.size === 0) {
+      return set
+    }
+    for (const [id, rule] of coveredMembers(this._occurrenceRuleState(false), this._occurrenceRuleNodes(false))) {
+      if (rule === HIDE) {
         set.add(id)
       }
     }
@@ -747,7 +879,7 @@ export default class IfcIsolator {
    */
   _restoreModelToScene() {
     if (this._isSceneGraphModel()) {
-      applySceneGraphVisibility(this.ifcModel, {hiddenIds: this.hiddenIds})
+      applySceneGraphVisibility(this.ifcModel, {hiddenIds: this.hiddenIds, isComplete: true})
       return
     }
     if (this._isBatchedModel()) {
@@ -794,16 +926,24 @@ export default class IfcIsolator {
    * @private
    */
   _applyBatchedVisibility(opts = {}) {
-    const hiddenParents = new Set(this.hiddenIds)
-    const hiddenInstances = this._hiddenInstanceIdSet()
     const explicitIsolation = Array.isArray(opts.isolatedIds) || opts.isolatedInstances instanceof Set
+    // The isolator's own state is the rules' answer (#2546): the elements no
+    // rule draws, the isolation by id included (`_undrawnIds`), and, while
+    // isolating by occurrence, the instances drawn, which already leave out
+    // the hides inside the isolation and take in a row shown outside it. A
+    // direct caller's explicit isolation is the old filter: its targets,
+    // less the hides.
+    // An element created after the walk counts too (`_isElementUndrawn`).
+    const explicitHidden = explicitIsolation ? new Set(this.hiddenIds) : null
+    const isParentHidden = explicitHidden ? (parent) => explicitHidden.has(parent) :
+      this._isElementUndrawn.bind(this)
+    const drawnIsolated = explicitIsolation ? null : this._drawnIsolatedInstanceSet()
+    const hiddenInstances = drawnIsolated ? new Set() : this._hiddenInstanceIdSet()
     const isolating = explicitIsolation || this.tempIsolationModeOn
     // Isolating STEP occurrences keeps instances, not whole parents.
-    const isolatedInstances = isolating ?
-      (explicitIsolation ? (opts.isolatedInstances ?? null) : this.isolatedInstanceIds) : null
-    const isolatedParents = isolating && !isolatedInstances ?
-      new Set(explicitIsolation ? opts.isolatedIds : this.isolatedIds) : null
-    const masking = isolating || hiddenParents.size > 0 || hiddenInstances.size > 0
+    const isolatedInstances = explicitIsolation ? (opts.isolatedInstances ?? null) : drawnIsolated
+    const isolatedParents = explicitIsolation && !isolatedInstances ? new Set(opts.isolatedIds) : null
+    const masking = isolating || (explicitHidden ?? this._undrawnIds).size > 0 || hiddenInstances.size > 0
     eachBatch(this.ifcModel, (mesh) => {
       if (!mesh.instanceParents || typeof mesh.setVisibleAt !== 'function') {
         return
@@ -819,11 +959,14 @@ export default class IfcIsolator {
       mask.verdict = (batchId) => {
         const parent = mesh.instanceParents[batchId]
         const occurrenceIds = mesh.instanceOccurrenceIds
-        const isolated = !isolating || (isolatedInstances ?
-          Boolean(occurrenceIds && isolatedInstances.has(occurrenceIds[batchId])) :
-          isolatedParents.has(parent))
+        let isolated = true
+        if (isolatedInstances) {
+          isolated = Boolean(occurrenceIds && isolatedInstances.has(occurrenceIds[batchId]))
+        } else if (isolatedParents) {
+          isolated = isolatedParents.has(parent)
+        }
         return isolated &&
-          !hiddenParents.has(parent) &&
+          !isParentHidden(parent) &&
           !(occurrenceIds && hiddenInstances.has(occurrenceIds[batchId]))
       }
       // Live instances only: three's `setVisibleAt` throws on a deleted one
@@ -941,11 +1084,602 @@ export default class IfcIsolator {
     // id, for everything that reads hidden ids (a copy of a reused
     // sub-assembly marks the id its copies share).
     const hiddenOccurrenceKeys = {}
-    for (const [key, {nodeId}] of this.hiddenOccurrencePaths) {
-      hiddenOccurrenceKeys[key] = true
-      hiddenElements[nodeId] = true
+    const hidesOff = this.areHidesOff()
+    if (!hidesOff) {
+      for (const [key, {nodeId}] of this.hiddenOccurrencePaths) {
+        hiddenOccurrenceKeys[key] = true
+        hiddenElements[nodeId] = true
+      }
     }
+    // With the user's rules off the store says what is drawn (nothing hidden
+    // by them), as the eyes do, and `isHidingOff` keeps the Hidden tool chip
+    // in the bar while there are hides to switch back on (#2609).
+    this._setHidingOffFlag(hidesOff && (this._elementRules.rules.size > 0 || this.hiddenOccurrences.size > 0))
     this.statePort.set({hiddenElements, hiddenOccurrenceKeys})
+  }
+
+
+  /**
+   * The store's `isHidingOff`, written only when it changes: every hide and
+   * show syncs the hidden set, and the flag is false for all of them but a
+   * switch off (#2609).
+   *
+   * @param {boolean} isHidingOff
+   * @private
+   */
+  _setHidingOffFlag(isHidingOff) {
+    if (isHidingOff !== (this.statePort.get().isHidingOff === true)) {
+      this.statePort.set({isHidingOff})
+    }
+  }
+
+
+  /**
+   * Re-derive what the element rules leave drawn (model/visibilityRules.js,
+   * #2546), after any change to a rule, the isolation or the model's tree,
+   * dropping first any show rule no hide above it needs:
+   *
+   *  - `hiddenIds`: the elements the user's element rules hide, the
+   *    isolation left out (the store's `hiddenElements`, through
+   *    `_syncHiddenStore`, and picking);
+   *  - `_undrawnIds`: what is drawn once the isolation by id masks them.
+   *
+   * The STEP occurrence rules' answer, by instance, is worked out where it
+   * is read (`_hiddenInstanceIdSet`, `_drawnIsolatedInstanceSet`): a few
+   * rules over their own instances, where the element walk is the whole
+   * tree. Every backend reads these, so batched, subset and scene-graph
+   * models show the same set.
+   *
+   * @private
+   */
+  _refreshVisibility() {
+    // A show with no hide above it left to answer goes, here, after every
+    // change to the rules (visibilityRules.js#dropStaleShows).
+    this._elementRules = dropStaleShows(this._elementRules, (id) => this._elementAncestors(id))
+    const rules = this._elementRules
+    if (!hasRules(rules)) {
+      this.hiddenIds = []
+      this._undrawnIds = new Set()
+      this._walkedIds = new Set()
+      return
+    }
+    const order = ancestorFirst(this.spatialStructure,
+      [...this.visualElementsIds, ...rules.rules.keys(), ...(rules.isolation ?? [])])
+    this._walkedIds = new Set(order.map(({id}) => id))
+    // The user's rules alone, the isolation left out; switched off (#2609)
+    // they hide nothing, so the store's hidden set is empty.
+    const hidden = undrawnInTree({rules: rules.rules, isolation: null, rulesOff: rules.rulesOff}, order)
+    this.hiddenIds = [...hidden]
+    this._undrawnIds = rules.isolation && !rules.isolationOff ? undrawnInTree(rules, order) : hidden
+  }
+
+
+  /**
+   * Whether no rule draws this element: `_undrawnIds`, or, for an element the
+   * walk behind it never saw, its own rule and the isolation. That is an
+   * element created after the walk (a replayed duplicate or extrusion,
+   * model-edit.md §6f), whose new parent id sits under the root (§6e), so
+   * while isolating it is drawn only once it is isolated itself. Main kept
+   * it out through the isolation's parent whitelist (review of #2604).
+   *
+   * @param {number} id an element id
+   * @return {boolean}
+   * @private
+   */
+  _isElementUndrawn(id) {
+    if (this._walkedIds.has(id)) {
+      return this._undrawnIds.has(id)
+    }
+    return !isDrawn(this._elementRules, [id])
+  }
+
+
+  /**
+   * While isolating by occurrence, the instances drawn: the isolated
+   * occurrences, less the hides inside them, plus any occurrence shown
+   * outside them. Null otherwise.
+   *
+   * @return {Set<number>|null}
+   * @private
+   */
+  _drawnIsolatedInstanceSet() {
+    if (!this._isIsolatingByOccurrence()) {
+      return null
+    }
+    const drawn = new Set()
+    for (const [id, rule] of coveredMembers(this._occurrenceRuleState(true), this._occurrenceRuleNodes(true))) {
+      if (rule === SHOW) {
+        drawn.add(id)
+      }
+    }
+    return drawn
+  }
+
+
+  /**
+   * @param {boolean} withIsolation whether the occurrence isolation counts
+   * @return {object} the occurrence rule set (visibilityRules.js), from the
+   *   hide and show maps, which are its truth
+   * @private
+   */
+  _occurrenceRuleState(withIsolation) {
+    const rules = new Map()
+    for (const key of this.hiddenOccurrences.keys()) {
+      rules.set(key, HIDE)
+    }
+    for (const key of this.shownOccurrences.keys()) {
+      rules.set(key, SHOW)
+    }
+    const isIsolating = withIsolation && this._isIsolatingByOccurrence()
+    return {
+      rules,
+      isolation: isIsolating ? new Set(this._isolatedOccurrenceInstances.keys()) : null,
+      // One switch for the user's rules, element and occurrence alike (#2609).
+      rulesOff: this.areHidesOff(),
+    }
+  }
+
+
+  /**
+   * @return {boolean} whether an isolation by STEP occurrence is drawn now:
+   *   held, and not switched off (#2609)
+   * @private
+   */
+  _isIsolatingByOccurrence() {
+    return this._isolatedOccurrenceInstances.size > 0 && !this._elementRules.isolationOff
+  }
+
+
+  /**
+   * Every occurrence with a rule, as the instances it covers (its own and its
+   * descendants') and its depth in the tree, which is how a nearer rule is
+   * told from a farther one: a descendant's path is longer than its
+   * ancestor's, and a named body is one below the part it is a body of.
+   *
+   * @param {boolean} withIsolation whether to list the isolated occurrences
+   * @return {Array<{key: string, depth: number, members: Array<number>}>}
+   * @private
+   */
+  _occurrenceRuleNodes(withIsolation) {
+    const nodes = []
+    for (const [key, members] of this.hiddenOccurrences) {
+      nodes.push({key, depth: occurrenceDepth(this.hiddenOccurrencePaths.get(key)), members})
+    }
+    for (const [key, members] of this.shownOccurrences) {
+      nodes.push({key, depth: occurrenceDepth(this.shownOccurrencePaths.get(key)), members})
+    }
+    if (withIsolation) {
+      for (const [key, {depth, members}] of this._isolatedOccurrenceInstances) {
+        nodes.push({key, depth, members})
+      }
+    }
+    return nodes
+  }
+
+
+  /**
+   * Whether an occurrence row is drawn, read as an element is
+   * (visibilityRules.js#isDrawn): its ancestors are the occurrences with a
+   * rule or in the isolation whose instances hold the row's, shallower
+   * than it.
+   *
+   * @param {string} key the row's `occurrenceKey`
+   * @param {object} occurrence `{occurrencePath, solidExpressId}`
+   * @param {Array<number>} instanceIds the row's instances
+   * @return {boolean}
+   * @private
+   */
+  _isOccurrenceDrawn(key, occurrence, instanceIds) {
+    const state = this._occurrenceRuleState(true)
+    if (state.rules.size === 0 && state.isolation === null) {
+      return true
+    }
+    const depth = occurrenceDepth(occurrence)
+    const probe = instanceIds?.[0]
+    const ancestors = probe === undefined ? [] : this._occurrenceRuleNodes(true)
+      .filter((node) => node.key !== key && node.depth < depth && node.members.includes(probe))
+      .sort((a, b) => b.depth - a.depth)
+    return isDrawn(state, [key, ...ancestors.map((node) => node.key)])
+  }
+
+
+  /**
+   * The instances a NavTree row stands for, kept per model: the eyes ask on
+   * every store change.
+   *
+   * @param {Array<number>} occurrencePath
+   * @param {number|null} solidExpressId
+   * @return {Array<number>}
+   * @private
+   */
+  _rowInstanceIds(occurrencePath, solidExpressId) {
+    this._rowInstances ??= new Map()
+    const key = occurrenceKey(occurrencePath, solidExpressId)
+    let ids = this._rowInstances.get(key)
+    if (ids === undefined) {
+      ids = typeof this.viewer.getInstanceIdsForOccurrencePath === 'function' ?
+        this._occurrenceInstanceIds({occurrencePath, solidExpressId}) : []
+      this._rowInstances.set(key, ids)
+    }
+    return ids
+  }
+
+
+  /**
+   * Whether a NavTree row is hidden now, by the user's rules or by the
+   * isolation: what its eye shows, so a click on it hides a drawn row and
+   * shows a hidden one, inside an isolation as outside it (#2546).
+   *
+   * @param {object} row
+   * @param {number|string} row.elementId the row's id
+   * @param {Array<number>|null} [row.occurrencePath] a STEP occurrence row's path
+   * @param {number|null} [row.geometryExpressId] a named body's own id
+   * @return {boolean}
+   */
+  isRowHidden({elementId, occurrencePath = null, geometryExpressId = null}) {
+    if (Array.isArray(occurrencePath) && occurrencePath.length > 0) {
+      return !this._isOccurrenceDrawn(occurrenceKey(occurrencePath, geometryExpressId),
+        {occurrencePath, solidExpressId: geometryExpressId}, this._rowInstanceIds(occurrencePath, geometryExpressId))
+    }
+    const id = Number(elementId)
+    if (!Number.isInteger(id)) {
+      return this.statePort.get().hiddenElements?.[elementId] === true
+    }
+    if (this._isElementUndrawn(id) ||
+        (!this.areHidesOff() && this.hiddenOccurrencePaths.get(occurrenceKey([], null, id)))) {
+      return true
+    }
+    // A top-level STEP product's own geometry, under an occurrence isolation.
+    if (this._isIsolatingByOccurrence()) {
+      const own = this.productRootLevelOccurrence(id, this.statePort.get().rootElement)
+      if (own) {
+        return !this._isOccurrenceDrawn(occurrenceKey([], null, id), own, own.instanceIds)
+      }
+    }
+    return false
+  }
+
+
+  /**
+   * @return {Map<number, number>} child → parent, from `spatialStructure`
+   * @private
+   */
+  _elementParents() {
+    // Kept until the tree changes (`collectSpatialElementsId`, `setModel`):
+    // picking asks on every hit.
+    if (this._parentsOf && this._parentsFor === this.spatialStructure) {
+      return this._parentsOf
+    }
+    const parentOf = new Map()
+    for (const [parent, children] of Object.entries(this.spatialStructure)) {
+      for (const child of children) {
+        parentOf.set(child, Number(parent))
+      }
+    }
+    this._parentsOf = parentOf
+    this._parentsFor = this.spatialStructure
+    return parentOf
+  }
+
+
+  /**
+   * @param {number|string} id an element id
+   * @return {number|undefined} its parent in the spatial tree, if it has one
+   */
+  parentOfElement(id) {
+    return this._elementParents().get(Number(id))
+  }
+
+
+  /**
+   * @param {number} id an element id
+   * @return {Array<number>} its ancestors in the spatial tree, nearest first
+   * @private
+   */
+  _elementAncestors(id) {
+    const parentOf = this._elementParents()
+    const out = []
+    const seen = new Set([id])
+    for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
+      out.push(p)
+      seen.add(p)
+    }
+    return out
+  }
+
+
+  /**
+   * @param {Array<number>} ids
+   * @param {Map<number, number>} parentOf from `_elementParents`
+   * @return {Array<number>} the ids none of whose ancestors is among them: a
+   *   selection that names an element and its parts is one rule on the
+   *   element, which its parts follow, and the link stays short
+   * @private
+   */
+  _topMostIds(ids, parentOf) {
+    const set = new Set(ids)
+    return ids.filter((id) => {
+      const seen = new Set()
+      for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
+        if (set.has(p)) {
+          return false
+        }
+        seen.add(p)
+      }
+      return true
+    })
+  }
+
+
+  /**
+   * @return {Array<Array>} the element rules as `[id, 'hide' | 'show']`
+   *   pairs, in the order they were made: what the `#d:` link and a kept
+   *   view state write (visibilityHash.js, visibilityState.js)
+   */
+  elementRuleEntries() {
+    return [...this._elementRules.rules]
+  }
+
+
+  /**
+   * @return {Array<number>} the elements a scene-graph model hides from its
+   *   load (ADF's overlays), as the hide rules it was seeded with: a link
+   *   leaves them out, and writes one the user showed again as a show
+   */
+  loadHiddenRoots() {
+    return [...this._seededHideIds]
+  }
+
+
+  /**
+   * @param {number} id an element id
+   * @return {boolean} whether a hide rule above it hides it, the isolation
+   *   left out: a loader's hide the user took away there changes nothing
+   *   drawn, and a link that wrote it as a `show` would draw the node under
+   *   that hide (visibilityHash.js#ruleRefs)
+   */
+  hasHideAbove(id) {
+    return nearestRule(this._elementRules, this._elementAncestors(Number(id))) === HIDE
+  }
+
+
+  /**
+   * @param {number} id an element id
+   * @return {boolean} whether the rules and the isolation draw it now. A
+   *   loader's hide taken away under a hide of the user's is still drawn
+   *   where an isolation at or below that hide keeps the hide out, and the
+   *   link must then say so (visibilityHash.js#ruleRefs)
+   */
+  isElementDrawn(id) {
+    return !this._isElementUndrawn(Number(id))
+  }
+
+
+  /**
+   * Put a whole visibility state on the model at once, from nothing: the
+   * element rules, the occurrence rules and the isolation. The one way a
+   * `#d:` link (visibilityHash#applyVisibilityHash) and a kept view state
+   * (visibilityState#restoreVisibility) are put back, so a cold link, a load
+   * and a return show the same set (model-display-controls.md §6.5).
+   *
+   * Rules are set as they are given, not through Hide and Show, then a show
+   * no hide above it needs is dropped, as after any change. The isolation
+   * names every row the sender's did, those shown into it included.
+   *
+   * @param {object} spec
+   * @param {Array<number>} [spec.hide] element ids with a hide rule
+   * @param {Array<number>} [spec.show] element ids with a show rule (wins
+   *   over a hide on the same id)
+   * @param {Array<object>} [spec.hiddenOccurrences] `{nodeId, occurrencePath,
+   *   solidExpressId, instanceIds, inexact?}`, as `hideOccurrences` takes
+   * @param {Array<object>} [spec.shownOccurrences] the same, shown
+   * @param {object|null} [spec.isolation] `{ids}` or `{occurrences}`
+   * @param {object|null} [spec.off] `{hides, isolation}`: the layers the user
+   *   switched off (#2609), put back off. Only a kept view state carries this
+   *   (visibilityState.js): a link carries only what is drawn
+   *   (visibilityHash.js#visibilityRefs), so its recipient sees what the
+   *   sender sees, with nothing to switch on. The one input in which a
+   *   return differs from a cold link (model-display-controls.md §6.5).
+   */
+  applyVisibilityRules({hide = [], show = [], hiddenOccurrences = [], shownOccurrences = [], isolation = null,
+    off = null}) {
+    this.unHideAllElements()
+    const rules = hideRule(emptyRules(), hide.map(Number))
+    show.forEach((id) => rules.rules.set(Number(id), SHOW))
+    this._elementRules = rules
+    this._refreshVisibility()
+    if (hiddenOccurrences.length > 0) {
+      // Through the hide, which also records what a product hid with it.
+      this.hideOccurrences(hiddenOccurrences)
+    }
+    for (const occurrence of shownOccurrences) {
+      if (!Array.isArray(occurrence.instanceIds) || occurrence.instanceIds.length === 0) {
+        continue
+      }
+      const key = occurrenceKey(occurrence.occurrencePath, occurrence.solidExpressId, occurrence.nodeId)
+      this.hiddenOccurrences.delete(key)
+      this.hiddenOccurrencePaths.delete(key)
+      this.shownOccurrences.set(key, [...occurrence.instanceIds])
+      this.shownOccurrencePaths.set(key, {
+        nodeId: occurrence.nodeId,
+        occurrencePath: Array.isArray(occurrence.occurrencePath) ? [...occurrence.occurrencePath] : null,
+        solidExpressId: occurrence.solidExpressId ?? null,
+        ...(occurrence.inexact === true ? {inexact: true} : {}),
+      })
+    }
+    // As after any change: a show no hide above needs goes. A link written
+    // before #2546's mask could name a show outside its isolation; it is not
+    // drawn there now, as the sender's isolation no longer draws it.
+    this._dropStaleOccurrenceShows()
+    this._syncHiddenStore()
+    // `restoring`: the sender may have hidden everything inside its
+    // isolation, which a Hide inside it allows. Isolating that by hand is
+    // refused (it would draw nothing new), but put back it must still be the
+    // sender's isolation, so its end brings back what the sender's would.
+    if (isolation?.occurrences?.length > 0) {
+      this.isolateOccurrences(isolation.occurrences, {restoring: true})
+    } else if (isolation?.ids?.length > 0) {
+      this.isolateElementsById(isolation.ids, {restoring: true})
+    }
+    if (!this.tempIsolationModeOn) {
+      this._applyRulesToScene()
+    }
+    if (off?.hides === true) {
+      this.setHidesOn(false)
+    }
+    if (this.hiddenIds.length > 0) {
+      // As a hide does: what is hidden leaves the selection. After the
+      // isolation is on, and only what it leaves undrawn: an element
+      // isolated under a hidden container is drawn, and a link's selection
+      // of it is in the store before this runs (CadView#applyViewTerms), so
+      // pruning by the hides alone dropped it, where a return to a kept
+      // model kept it (review of #2604, round 6). Set only on a change: the
+      // isolation remembers the selection array it was made from
+      // (`_isolatedSelection`).
+      //
+      // A kept state's `off` (#2609): switching a layer off never prunes the
+      // selection, so neither may the restore. After the hides are put back
+      // off, which hide nothing: an element the sender selected while they
+      // were off has a hide rule and stays selected. Before the isolation
+      // is put back off: an element drawn only by it, selected before it
+      // was switched off, stays selected as on the sender.
+      const hidden = new Set(this.hiddenIds)
+      const selection = this.statePort.get().selectedElements ?? []
+      const kept = selection.filter((el) => !(hidden.has(Number(el)) && this._isElementUndrawn(Number(el))))
+      if (kept.length !== selection.length) {
+        this.statePort.set({selectedElements: kept})
+      }
+    }
+    if (off?.isolation === true) {
+      this.setIsolationOn(false)
+    }
+  }
+
+
+  /**
+   * @return {boolean} whether the user's hides and shows are switched off
+   *   (#2609): kept, but nothing they hide is hidden
+   */
+  areHidesOff() {
+    return this._elementRules.rulesOff === true
+  }
+
+
+  /**
+   * @return {boolean} whether an isolation is held but switched off (#2609)
+   */
+  isIsolationOff() {
+    return this._elementRules.isolationOff === true
+  }
+
+
+  /**
+   * Switch the user's hides and shows off, keeping them, or back on as they
+   * were (the Hidden tool chip, #2609; visibilityRules.js#switchUserRules).
+   * Off only while something is hidden by them. Applied through the one
+   * refresh every rule change uses, so every backend follows.
+   *
+   * @param {boolean} on
+   */
+  setHidesOn(on) {
+    if (on !== this.areHidesOff()) {
+      return
+    }
+    if (!on && this.hiddenIds.length === 0 && this.hiddenOccurrencePaths.size === 0) {
+      return
+    }
+    this._elementRules = switchUserRules(this._elementRules, on)
+    this._refreshVisibility()
+    this._syncHiddenStore()
+    this._applyRulesToScene()
+    // As a hide and a show do: the selection's paint off what is hidden, and
+    // back once it is drawn again. A switch keeps the selection, so CadView's
+    // selection effect does not run again and the repaint is made here. On,
+    // the paint comes off first (a selection the hides hide must not keep a
+    // highlight subset), then goes back on when any of it is still drawn: the
+    // user may have selected something else while the hides were off
+    // (`ShareViewer#setSelection` paints only what can be picked).
+    if (on) {
+      this._clearSelectionVisualOnly()
+      const selection = this.statePort.get().selectedElements ?? []
+      if (selection.some((el) => this.canBePickedInScene(Number(el)))) {
+        this._rebuildSelectionVisualFromStore()
+      }
+    } else {
+      this._rebuildSelectionVisualFromStore()
+    }
+    this._resetRevealMode()
+  }
+
+
+  /**
+   * A new Hide or Show while the user's rules are off switches them on
+   * first, so it adds to the hides the user sees come back (#2609).
+   *
+   * @private
+   */
+  _hidesOnForAction() {
+    if (this.areHidesOff()) {
+      this.setHidesOn(true)
+    }
+  }
+
+
+  /**
+   * Switch the isolation off, keeping it, or back on as it was (the Isolate
+   * tool chip, #2609; visibilityRules.js#switchIsolation). The store's
+   * `isTempIsolationModeOn` says whether an isolation is drawn, so while it
+   * is off everything that reads it (the cut planes, the ViewCube, the link)
+   * acts as with none; `isIsolationOff` says one is kept.
+   *
+   * @param {boolean} on
+   */
+  setIsolationOn(on) {
+    if (on ? !this.isIsolationOff() : !this.tempIsolationModeOn) {
+      return
+    }
+    if (this.revealHiddenElementsMode) {
+      this.toggleRevealHiddenElements()
+    }
+    this._elementRules = switchIsolation(this._elementRules, on)
+    this.tempIsolationModeOn = on
+    this._refreshVisibility()
+    if (on) {
+      this.statePort.set({
+        isTempIsolationModeOn: true,
+        isIsolationOff: false,
+        isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true])),
+        isolatedOccurrenceKeys: Object.fromEntries([...this._isolatedOccurrenceInstances.keys()].map((key) => [key, true])),
+      })
+      this.initTemporaryIsolationSubset(this.isolatedInstanceIds ? null : this.isolatedIds, this.isolatedInstanceIds)
+      return
+    }
+    this._isolatedSelection = null
+    this.statePort.set({isTempIsolationModeOn: false, isIsolationOff: true, isolatedElements: {}, isolatedOccurrenceKeys: {}})
+    this._leaveIsolationScene()
+  }
+
+
+  /**
+   * Put the rules' answer on screen after a rule changed: rebuild the
+   * isolation while isolating, the hide reveal while anything is hidden,
+   * else the whole model.
+   *
+   * @private
+   */
+  _applyRulesToScene() {
+    if (this.tempIsolationModeOn) {
+      this.initTemporaryIsolationSubset(this.isolatedInstanceIds ? null : this.isolatedIds, this.isolatedInstanceIds)
+      return
+    }
+    if (this.hiddenIds.length > 0 || this._hiddenInstanceIdSet().size > 0) {
+      const hidden = new Set(this.hiddenIds)
+      this.initHideOperationsSubset(this.visualElementsIds.filter((el) => !hidden.has(el)))
+      return
+    }
+    this._removeSubsetFromScene(this.unhiddenSubset)
+    this.unhiddenSubset = null
+    this._restoreModelToScene()
   }
 
 
@@ -987,9 +1721,9 @@ export default class IfcIsolator {
    *   solidExpressId?}`; entries with no instances are skipped
    */
   hideOccurrences(occurrences) {
-    if (this.tempIsolationModeOn) {
-      return
-    }
+    // Inside an isolation too (#2546): each is a hide rule, which survives
+    // the isolation's end.
+    this._hidesOnForAction()
     let changed = false
     const added = []
     for (const {nodeId, instanceIds, occurrencePath, solidExpressId, inexact} of occurrences) {
@@ -1001,6 +1735,9 @@ export default class IfcIsolator {
         added.push({key, occurrencePath})
       }
       this.hiddenOccurrences.set(key, [...instanceIds])
+      // A node holds one rule: the hide replaces a show it had.
+      this.shownOccurrences.delete(key)
+      this.shownOccurrencePaths.delete(key)
       // An empty path is kept as one: it is a top-level product's own
       // root-level geometry (`splitProductOccurrences`), which the link
       // writes by the product's row id. No path at all (null) is an
@@ -1020,8 +1757,7 @@ export default class IfcIsolator {
     }
     this._recordProductParts(occurrences, added)
     this._syncHiddenStore()
-    const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
-    this.initHideOperationsSubset(toBeShown)
+    this._applyRulesToScene()
     this._clearSelectionVisualOnly()
     this._resetRevealMode()
   }
@@ -1105,44 +1841,171 @@ export default class IfcIsolator {
 
 
   /**
-   * `unHideOccurrence` for several at once. An entry with a path shows that
-   * one occurrence; one without shows every occurrence hidden under its row
-   * id.
+   * `unHideOccurrence` for several at once: Show, per occurrence (#2546).
+   * An entry with a path shows that one occurrence; one without shows every
+   * occurrence hidden under its row id. Each loses its hide rule, and one
+   * still hidden after that by a hidden ancestor gets a show rule, so what
+   * the user showed is drawn; one outside an isolation by occurrence joins
+   * the isolation instead (visibilityRules.js#show).
    *
-   * @param {Array<object>} occurrences `{nodeId, occurrencePath?, solidExpressId?}`
+   * @param {Array<object>} occurrences `{nodeId, occurrencePath?, solidExpressId?, instanceIds?}`
    */
   unHideOccurrences(occurrences) {
-    const keys = new Set()
-    for (const {nodeId, occurrencePath, solidExpressId} of occurrences) {
-      if (Array.isArray(occurrencePath) && occurrencePath.length > 0) {
-        keys.add(occurrenceKey(occurrencePath, solidExpressId, nodeId))
+    this._hidesOnForAction()
+    const targets = new Map()
+    for (const occurrence of occurrences) {
+      const {nodeId, occurrencePath, solidExpressId, instanceIds} = occurrence
+      // A path names one occurrence; so does a product's own geometry when it
+      // comes with its instances (`_wholeProductOccurrences`).
+      if (Array.isArray(occurrencePath) && (occurrencePath.length > 0 || Array.isArray(instanceIds))) {
+        targets.set(occurrenceKey(occurrencePath, solidExpressId, nodeId), occurrence)
       } else {
         for (const [key, entry] of this.hiddenOccurrencePaths) {
           if (entry.nodeId === nodeId) {
-            keys.add(key)
+            targets.set(key, {...entry, instanceIds: this.hiddenOccurrences.get(key)})
           }
         }
       }
     }
-    const hidden = [...keys].filter((key) => this.hiddenOccurrences.has(key))
-    if (this.tempIsolationModeOn || hidden.length === 0) {
+    let changed = false
+    for (const [key, occurrence] of targets) {
+      if (this.hiddenOccurrences.has(key)) {
+        this.hiddenOccurrences.delete(key)
+        this.hiddenOccurrencePaths.delete(key)
+        this._productParts.delete(key)
+        this._productParts.forEach((parts) => parts.delete(key))
+        changed = true
+      }
+      const instanceIds = this._showRuleInstanceIds(occurrence)
+      // Outside the isolation it joins the isolation rather than taking a
+      // show rule, which would outlive it (visibilityRules.js#show).
+      if (instanceIds.length > 0 && this._isOutsideOccurrenceIsolation(key, occurrence, instanceIds)) {
+        this._joinOccurrenceIsolation(key, occurrence, instanceIds)
+        changed = true
+        continue
+      }
+      if (this.shownOccurrences.has(key)) {
+        continue
+      }
+      if (instanceIds.length > 0 && !this._isOccurrenceDrawn(key, occurrence, instanceIds)) {
+        this.shownOccurrences.set(key, instanceIds)
+        this.shownOccurrencePaths.set(key, {
+          nodeId: occurrence.nodeId,
+          occurrencePath: Array.isArray(occurrence.occurrencePath) ? [...occurrence.occurrencePath] : null,
+          solidExpressId: occurrence.solidExpressId ?? null,
+          ...(occurrence.inexact === true ? {inexact: true} : {}),
+        })
+        changed = true
+      }
+    }
+    if (!changed) {
       return
     }
-    for (const key of hidden) {
-      this.hiddenOccurrences.delete(key)
-      this.hiddenOccurrencePaths.delete(key)
-      this._productParts.delete(key)
-      this._productParts.forEach((parts) => parts.delete(key))
-    }
+    this._dropStaleOccurrenceShows()
     this._syncHiddenStore()
-    if (this.hiddenIds.length === 0 && this.hiddenOccurrences.size === 0) {
-      this.unHideAllElements()
-      return
-    }
-    const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
-    this.initHideOperationsSubset(toBeShown)
+    this._applyRulesToScene()
     this._rebuildSelectionVisualFromStore()
     this._resetRevealMode()
+  }
+
+
+  /**
+   * @param {string} key an occurrence's key
+   * @param {object} occurrence `{occurrencePath, solidExpressId}`
+   * @param {Array<number>} instanceIds its instances
+   * @return {boolean} whether an isolation by occurrence is on and no
+   *   isolated occurrence is at or above this one
+   * @private
+   */
+  _isOutsideOccurrenceIsolation(key, occurrence, instanceIds) {
+    // An isolation switched off (#2609) reads as none, as for element ids
+    // (visibilityRules.js#show): the row is shown by the rules alone.
+    if (!this._isIsolatingByOccurrence()) {
+      return false
+    }
+    const depth = occurrenceDepth(occurrence)
+    const probe = instanceIds[0]
+    return ![...this._isolatedOccurrenceInstances].some(([isolatedKey, node]) =>
+      isolatedKey === key || (node.depth < depth && node.members.includes(probe)))
+  }
+
+
+  /**
+   * Add an occurrence to the isolation by occurrence that is on: Show on a
+   * row outside it. Named with the rest for its glasses and the link, and
+   * gone when the isolation ends.
+   *
+   * @param {string} key
+   * @param {object} occurrence `{nodeId, occurrencePath, solidExpressId, inexact?}`
+   * @param {Array<number>} instanceIds its instances
+   * @private
+   */
+  _joinOccurrenceIsolation(key, occurrence, instanceIds) {
+    this._isolatedOccurrenceInstances.set(key, {depth: occurrenceDepth(occurrence), members: [...instanceIds]})
+    this.isolatedIds = [...this.isolatedIds, occurrence.nodeId]
+    this.isolatedInstanceIds = new Set([...(this.isolatedInstanceIds ?? []), ...instanceIds])
+    if (Array.isArray(occurrence.occurrencePath)) {
+      this.isolatedOccurrences = [...(this.isolatedOccurrences ?? []),
+        isolatedOccurrenceEntry({...occurrence, instanceIds})]
+    }
+    this.statePort.set({
+      isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true])),
+      isolatedOccurrenceKeys: Object.fromEntries([...this._isolatedOccurrenceInstances.keys()].map((k) => [k, true])),
+    })
+  }
+
+
+  /**
+   * Drop each occurrence show rule no hide above it needs, as the element
+   * rules do after every change (visibilityRules.js#dropStaleShows). An
+   * occurrence's ancestors are the ruled occurrences shallower than it whose
+   * instances hold its own.
+   *
+   * @private
+   */
+  _dropStaleOccurrenceShows() {
+    if (this.shownOccurrences.size === 0) {
+      return
+    }
+    const nodes = this._occurrenceRuleNodes(false)
+    const byKey = new Map(nodes.map((node) => [node.key, node]))
+    const ancestorsOf = (key) => {
+      const node = byKey.get(key)
+      const probe = node?.members[0]
+      if (probe === undefined) {
+        return []
+      }
+      return nodes
+        .filter((other) => other.key !== key && other.depth < node.depth && other.members.includes(probe))
+        .sort((a, b) => b.depth - a.depth)
+        .map((other) => other.key)
+    }
+    const kept = dropStaleShows(this._occurrenceRuleState(false), ancestorsOf).rules
+    for (const key of [...this.shownOccurrences.keys()]) {
+      if (!kept.has(key)) {
+        this.shownOccurrences.delete(key)
+        this.shownOccurrencePaths.delete(key)
+      }
+    }
+  }
+
+
+  /**
+   * The instances a show rule on an occurrence covers: its path's, resolved
+   * on the model bound now, or those it carries (a product's own geometry,
+   * an entry no path names exactly).
+   *
+   * @param {object} occurrence `{occurrencePath, solidExpressId, inexact?, instanceIds?}`
+   * @return {Array<number>}
+   * @private
+   */
+  _showRuleInstanceIds(occurrence) {
+    const {occurrencePath, inexact, instanceIds} = occurrence
+    if (Array.isArray(occurrencePath) && occurrencePath.length > 0 && inexact !== true &&
+        typeof this.viewer.getInstanceIdsForOccurrencePath === 'function') {
+      return this._occurrenceInstanceIds({occurrencePath, solidExpressId: occurrence.solidExpressId})
+    }
+    return Array.isArray(instanceIds) ? [...instanceIds] : []
   }
 
 
@@ -1183,11 +2046,17 @@ export default class IfcIsolator {
     if (typeof this.viewer._clearPreselectionForAllModels === 'function') {
       this.viewer._clearPreselectionForAllModels()
     }
+    // Under the isolator's own isolation what is drawn is the rules' answer
+    // (#2546): the isolated elements and their subtrees, less the hides
+    // inside them, plus anything shown outside them. A direct caller that
+    // never entered isolation mode gets its targets, less the hides.
+    const ownIsolation = this.tempIsolationModeOn
     if (sceneGraph) {
       // Isolate in place, like the batched path; `includedIds` explicitly for
       // the same reason given there. Outline the isolated meshes.
-      this.setIsolationOutline_(applySceneGraphVisibility(
-        this.ifcModel, {hiddenIds: this.hiddenIds, isolatedIds: includedIds}))
+      this.setIsolationOutline_(applySceneGraphVisibility(this.ifcModel, ownIsolation ?
+        {hiddenIds: [...this._undrawnIds], isolatedIds: includedIds, isComplete: true} :
+        {hiddenIds: this.hiddenIds, isolatedIds: includedIds}))
       return
     }
     if (batched) {
@@ -1219,7 +2088,8 @@ export default class IfcIsolator {
       if (this.tempIsolationModeOn) {
         this._isolatedSelection = isSelectionIsolated ? (this.statePort.get().selectedElements ?? null) : null
       }
-      this._applyBatchedVisibility(isolatedInstances ? {isolatedInstances} : {isolatedIds: includedIds})
+      this._applyBatchedVisibility(ownIsolation ? {} :
+        (isolatedInstances ? {isolatedInstances} : {isolatedIds: includedIds}))
       // No subset Mesh exists to outline. Point the effect at the batch meshes
       // themselves: only the isolated instances are visible on them now, so the
       // outline pass's mask traces exactly the isolated geometry.
@@ -1228,19 +2098,27 @@ export default class IfcIsolator {
       this.setIsolationOutline_(batches)
       return
     }
+    const drawnInstances = ownIsolation && isolatedInstances ? this._drawnIsolatedInstanceSet() : isolatedInstances
+    // Every shown parent, filtered down to the isolated instances, less any
+    // hidden ones: hides hold while isolating, as the batched mask composes
+    // them (an isolated assembly keeps its hidden child hidden).
+    let ids = includedIds
+    if (isolatedInstances) {
+      const hidden = new Set(this.hiddenIds)
+      ids = this.visualElementsIds.filter((id) => !hidden.has(id))
+    } else if (ownIsolation) {
+      ids = this.visualElementsIds.filter((id) => !this._undrawnIds.has(id))
+    }
     this.isolationSubset = this.ifcModel.createSubset({
       modelID: 0,
       scene: this.context.getScene(),
-      // Every shown parent, filtered down to the isolated instances, less any
-      // hidden ones: hides hold while isolating, as the batched mask composes
-      // them (an isolated assembly keeps its hidden child hidden).
-      ids: isolatedInstances ?
-        this.visualElementsIds.filter((id) => !this.hiddenIds.includes(id)) : includedIds,
+      ids,
       applyBVH: true,
       removePrevious: true,
       customID: this.subsetCustomId,
       ...(isolatedInstances ?
-        {includeInstances: isolatedInstances, excludeInstances: this._hiddenInstanceIdSet()} : {}),
+        {includeInstances: drawnInstances, excludeInstances: ownIsolation ? new Set() : this._hiddenInstanceIdSet()} :
+        {}),
     })
     this._addSubsetToScene(this.isolationSubset)
     // OutlineEffect.setSelection takes an array of Object3Ds. The
@@ -1610,7 +2488,12 @@ export default class IfcIsolator {
       return false
     }
     const product = findRootLevelProductNode(this.statePort.get().rootElement, nodeId)
-    this.unHideOccurrences(this._withProductParts([{nodeId: product.expressID, occurrencePath: []}]))
+    // Hidden by its own eye or H: show what was hidden with it. Hidden only by
+    // the isolation (#2546): show the whole product, which joins it.
+    const isOwnHidden = this.hiddenOccurrencePaths.has(occurrenceKey([], null, product.expressID))
+    this.unHideOccurrences(isOwnHidden ?
+      this._withProductParts([{nodeId: product.expressID, occurrencePath: []}]) :
+      this._wholeProductOccurrences(nodeId))
     return true
   }
 
@@ -1724,8 +2607,9 @@ export default class IfcIsolator {
    */
   hideSelectedElements() {
     // No model yet: a selection made on a load's preview, before setModel,
-    // has nothing to hide in (see isolateElementsById).
-    if (this.tempIsolationModeOn || !this.ifcModel) {
+    // has nothing to hide in (see isolateElementsById). Inside an isolation
+    // it hides as outside it (#2546).
+    if (!this.ifcModel) {
       return
     }
     // STEP per-occurrence: hide just the selected occurrences' instances rather
@@ -1739,15 +2623,30 @@ export default class IfcIsolator {
     // occurrence is already hidden, they come back.
     const occurrences = this.splitProductOccurrences(this._selectionOccurrences())
     if (occurrences.length > 0) {
-      const isHidden = ({nodeId, occurrencePath, solidExpressId}) =>
-        this.hiddenOccurrences.has(occurrenceKey(occurrencePath, solidExpressId, nodeId))
-      if (occurrences.every(isHidden)) {
-        // A row split off a product is shown with it only if it was hidden
-        // with it (`_withProductParts`); one the user hid first stays hidden.
+      // Hidden by its own rule, or not drawn at all (outside an isolation):
+      // then H shows it, as its eye would. Asked of what is drawn now, so
+      // with the hides switched off H hides what the user sees, once they
+      // are back on (#2609).
+      const isHidden = (occurrence) => {
+        const key = occurrenceKey(occurrence.occurrencePath, occurrence.solidExpressId, occurrence.nodeId)
+        return (!this.areHidesOff() && this.hiddenOccurrences.has(key)) ||
+          !this._isOccurrenceDrawn(key, occurrence, this._occurrenceInstanceIds(occurrence))
+      }
+      // Asked of what is drawn before the hides are switched back on (#2609).
+      const allHidden = occurrences.every(isHidden)
+      this._hidesOnForAction()
+      if (allHidden) {
+        // A row split off a product hidden by its own rule is shown with it
+        // only if it was hidden with it (`_withProductParts`); one the user
+        // hid first stays hidden. A product hidden only by a rule above it
+        // (the isolation, #2546) has no such record: all of it shows,
+        // its rows too, as under its eye (`unHideProduct`; review of #2604).
+        const isOwnHidden = (nodeId) => this.hiddenOccurrencePaths.has(occurrenceKey([], null, nodeId))
         this.unHideOccurrences(this._withProductParts(
-          occurrences.filter(({fromProduct}) => fromProduct === undefined)))
+          occurrences.filter(({fromProduct}) => fromProduct === undefined || !isOwnHidden(fromProduct))))
       } else {
-        this.hideOccurrences(occurrences
+        // The top-most only, as for element ids (`_addElementHideRules`).
+        this.hideOccurrences(topMostOccurrences(occurrences, (occurrence) => this._occurrenceInstanceIds(occurrence))
           .filter((occurrence) => !isHidden(occurrence))
           .map((occurrence) => ({...occurrence, instanceIds: this._occurrenceInstanceIds(occurrence)})))
       }
@@ -1768,19 +2667,41 @@ export default class IfcIsolator {
     // below) so the hide reads cleanly; the unhide branch
     // (`unHideElementsById` / `unHideAllElements`) rebuilds it from
     // the preserved store state via `_rebuildSelectionVisualFromStore`.
-    const allSelectedHidden = selection.every((id) => this.hiddenIds.includes(id))
+    // Not drawn, by a hide or by the isolation: H shows them. Asked before
+    // the hides are switched back on (#2609), as for occurrences above.
+    const allSelectedHidden = selection.every((id) => this._isElementUndrawn(Number(id)))
+    this._hidesOnForAction()
     if (allSelectedHidden) {
       this.unHideElementsById([...selection])
       return
     }
-
-    const toBeHidden = new Set(selection.concat(this.hiddenIds))
-    this.hiddenIds = [...toBeHidden]
-    // Union writer — preserve any per-occurrence hides' eye keys (see hideElementsById).
-    this._syncHiddenStore()
-    const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
-    this.initHideOperationsSubset(toBeShown)
+    this._addElementHideRules(selection)
+    this._applyRulesToScene()
     this._clearSelectionVisualOnly()
+  }
+
+
+  /**
+   * Hide rules on these elements (visibilityRules.js#hide), the top-most of
+   * them only: a part of an element hidden in the same call follows it. Then
+   * re-derive and publish the hidden set.
+   *
+   * @param {Array<number>} ids
+   * @return {boolean} false when every one already had its hide rule
+   * @private
+   */
+  _addElementHideRules(ids) {
+    const numeric = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
+    const fresh = this._topMostIds(numeric, this._elementParents())
+      .filter((id) => this._elementRules.rules.get(id) !== HIDE)
+    if (fresh.length === 0) {
+      return false
+    }
+    this._elementRules = hideRule(this._elementRules, fresh)
+    this._refreshVisibility()
+    // Union writer: preserves any per-occurrence hides' eye keys.
+    this._syncHiddenStore()
+    return true
   }
 
 
@@ -1855,34 +2776,28 @@ export default class IfcIsolator {
   }
 
   /**
-   * Hides ifc elements by their ids
+   * Hides ifc elements by their ids: a hide rule on each (#2546), whose
+   * subtree follows it. Inside an isolation too.
    *
-   * @param {Array} toBeHiddenElementIds element ids to be hidden
+   * @param {Array|number} toBeHiddenElementIds element ids to be hidden
    */
   hideElementsById(toBeHiddenElementIds) {
+    let ids = null
     if (Array.isArray(toBeHiddenElementIds)) {
-      const noChanges = unsortedArraysAreEqual(toBeHiddenElementIds, this.hiddenIds)
-      if (noChanges) {
-        return
-      }
-      const toBeHidden = new Set(toBeHiddenElementIds.concat(this.hiddenIds))
-      this.hiddenIds = [...toBeHidden]
-      // Publish through the union writer so a concurrent per-occurrence hide's
-      // eye keys aren't clobbered — building hiddenElements from hiddenIds alone
-      // would drop them and desync the NavTree eye from the still-hidden geometry.
-      this._syncHiddenStore()
+      ids = toBeHiddenElementIds
     } else if (Number.isFinite(toBeHiddenElementIds)) {
-      if (this.hiddenIds.includes(toBeHiddenElementIds)) {
-        return
-      }
-      this.hiddenIds.push(toBeHiddenElementIds)
-      this._setHiddenStatus(toBeHiddenElementIds, true)
-    } else {
+      ids = [toBeHiddenElementIds]
+    }
+    if (!ids) {
       return
     }
-    const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
-    this.initHideOperationsSubset(toBeShown)
-    const selection = this.statePort.get().selectedElements.filter((el) => !this.hiddenIds.includes(Number(el)))
+    this._hidesOnForAction()
+    if (!this._addElementHideRules(ids)) {
+      return
+    }
+    this._applyRulesToScene()
+    const hidden = new Set(this.hiddenIds)
+    const selection = (this.statePort.get().selectedElements ?? []).filter((el) => !hidden.has(Number(el)))
     this.statePort.set({selectedElements: selection})
     if (this.revealHiddenElementsMode) {
       this.revealHiddenElementsMode = false
@@ -1891,40 +2806,75 @@ export default class IfcIsolator {
   }
 
   /**
-   * Unhides ifc elements by their ids
+   * Drop these elements' own hide rules and nothing more: no show rule, so
+   * what an isolation or a hide above them leaves out stays out. For a hide
+   * made on the user's behalf and taken back (a door the walker passed,
+   * Walk/WalkSession.jsx#setDoorShown), which must leave the view as it found
+   * it; the user's own Show is `unHideElementsById`.
    *
-   * @param {Array} toBeUnhiddenElementIds element ids to be unhidden
+   * @param {Array<number>} ids
    */
-  unHideElementsById(toBeUnhiddenElementIds) {
-    if (Array.isArray(toBeUnhiddenElementIds)) {
-      const toBeShown = toBeUnhiddenElementIds.filter((el) => this.hiddenIds.includes(el))
-      if (toBeShown.length === 0) {
-        return
-      }
-      const toBeHidden = new Set(this.hiddenIds.filter((el) => !toBeShown.includes(el)))
-      this.hiddenIds = [...toBeHidden]
-      // Union writer — keep any per-occurrence hides' eye keys (see hideElementsById).
-      this._syncHiddenStore()
-    } else if (Number.isFinite(toBeUnhiddenElementIds)) {
-      if (this.hiddenIds.includes(toBeUnhiddenElementIds)) {
-        this.hiddenIds = arrayRemove(this.hiddenIds, toBeUnhiddenElementIds)
-        this._setHiddenStatus(toBeUnhiddenElementIds, false)
-      } else {
-        return
-      }
-    } else {
+  removeHideRules(ids) {
+    const owned = ids.map(Number).filter((id) => this._elementRules.rules.get(id) === HIDE)
+    if (owned.length === 0) {
       return
     }
-    // Only fully restore the model when NOTHING remains hidden — product-type
-    // AND per-occurrence. Checking hiddenIds alone would let unhiding the last
-    // product resurrect a still-hidden occurrence (unHideAllElements clears
-    // hiddenOccurrences). Mirrors the guard in unHideOccurrence.
-    if (this.hiddenIds.length === 0 && this.hiddenOccurrences.size === 0) {
-      this.unHideAllElements()
-    } else {
-      const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes(el))
-      this.initHideOperationsSubset(toBeShown)
+    const rules = new Map(this._elementRules.rules)
+    owned.forEach((id) => rules.delete(id))
+    this._elementRules = {...this._elementRules, rules}
+    this._refreshVisibility()
+    this._syncHiddenStore()
+    this._applyRulesToScene()
+  }
+
+
+  /**
+   * Unhides ifc elements by their ids: Show, per element (#2546). Each
+   * loses its hide rule; one still hidden after that by a hidden ancestor
+   * gets a show rule, so it is drawn; one outside an isolation joins the
+   * isolation instead (visibilityRules.js#show).
+   *
+   * @param {Array|number} toBeUnhiddenElementIds element ids to be unhidden
+   */
+  unHideElementsById(toBeUnhiddenElementIds) {
+    let ids = null
+    if (Array.isArray(toBeUnhiddenElementIds)) {
+      ids = toBeUnhiddenElementIds
+    } else if (Number.isFinite(toBeUnhiddenElementIds)) {
+      ids = [toBeUnhiddenElementIds]
     }
+    if (!ids) {
+      return
+    }
+    this._hidesOnForAction()
+    const numeric = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
+    // Only what is hidden now, by a rule of its own or above it.
+    const targets = numeric
+      .filter((id) => this._elementRules.rules.get(id) === HIDE || this._isElementUndrawn(id))
+    if (targets.length === 0) {
+      return
+    }
+    const ancestorsOf = (id) => this._elementAncestors(id)
+    // Ancestors first: a part shown after its element is drawn by then, and
+    // needs no rule of its own.
+    const depth = new Map(targets.map((id) => [id, ancestorsOf(id).length]))
+    targets.sort((a, b) => depth.get(a) - depth.get(b))
+    const before = this._elementRules.isolation
+    this._elementRules = showRule(this._elementRules, targets, ancestorsOf)
+    // A part of a shown element with a hide rule of its own stays hidden: a
+    // more specific rule is never dropped because one above it was reset
+    // (owner, 2026-12-14).
+    this._refreshVisibility()
+    // A row shown from outside the isolation joined it (visibilityRules.js
+    // #show): its glasses, and the link's `iso=`, name it with the rest, and
+    // it ends with the isolation.
+    const joined = before ? [...this._elementRules.isolation].filter((id) => !before.has(id)) : []
+    if (joined.length > 0) {
+      this.isolatedIds = [...this.isolatedIds, ...joined]
+      this.statePort.set({isolatedElements: Object.fromEntries(this.isolatedIds.map((id) => [id, true]))})
+    }
+    this._syncHiddenStore()
+    this._applyRulesToScene()
     // Rebuild the selection visual (cyan) from the preserved store
     // state. Goes through both `setSelection` (parent-level) and
     // `setInstanceSelection` (per-PlacedGeometry narrowing) to match
@@ -1940,23 +2890,27 @@ export default class IfcIsolator {
   }
 
   /**
-   * Unhides all hidden elements
+   * Show all: every rule goes, the isolation's too (#2546).
    *
    */
   unHideAllElements() {
-    if (this.tempIsolationModeOn) {
-      return
+    if (this.tempIsolationModeOn || this.isIsolationOff()) {
+      this.resetTempIsolation()
     }
     this._removeSubsetFromScene(this.unhiddenSubset)
     this.unhiddenSubset = null
     // Clear the hidden state BEFORE restoring: `_restoreModelToScene` re-derives
     // the batched visibility mask from it, so restoring first would re-apply the
     // hides it is meant to drop. Order is irrelevant on the subset paths.
-    this.hiddenIds = []
+    this._elementRules = emptyRules()
     this.hiddenOccurrences.clear()
     this.hiddenOccurrencePaths.clear()
+    this.shownOccurrences.clear()
+    this.shownOccurrencePaths.clear()
     this._productParts.clear()
+    this._refreshVisibility()
     this._restoreModelToScene()
+    this._setHidingOffFlag(false)
     this.statePort.set({hiddenElements: {}, hiddenOccurrenceKeys: {}})
     // Rebuild the cyan selection visual from the preserved store
     // state. `hideSelectedElements` cleared the visual but kept the
@@ -1994,7 +2948,7 @@ export default class IfcIsolator {
     } else {
       let hidden = this.hiddenIds
       if (this.tempIsolationModeOn && !this.isolatedInstanceIds) {
-        hidden = hidden.concat(this.visualElementsIds.filter((e) => !this.isolatedIds.includes(e)))
+        hidden = [...this._undrawnIds]
       }
       if (hidden.length === 0) {
         for (const m of this._subsetMeshes(this.revealedElementsSubset)) {
@@ -2097,13 +3051,15 @@ export default class IfcIsolator {
    * @return {boolean} true if hidden, otherwise false
    */
   canBePickedInScene(elementId) {
-    // Isolated by instance, only the isolated instances are drawn or hit by a
-    // ray, and none of them carries a tree row's id, so there is nothing
-    // to filter by id beyond what's hidden.
-    if (this.tempIsolationModeOn && !this.isolatedInstanceIds) {
-      return !this.hiddenIds.includes(elementId) && this.isolatedIds.includes(elementId)
+    // The element rules' answer, the isolation by id masking them
+    // (visibilityRules.js#isDrawn). Isolated by instance, only the isolated
+    // instances are drawn or hit by a ray, and none of them carries a tree
+    // row's id, so there is nothing to filter by id beyond the element rules.
+    const id = Number(elementId)
+    if (!hasRules(this._elementRules)) {
+      return true
     }
-    return !this.hiddenIds.includes(elementId)
+    return isDrawn(this._elementRules, [id, ...this._elementAncestors(id)])
   }
 
   /**
@@ -2161,8 +3117,10 @@ export default class IfcIsolator {
    * a permalink's `iso=o…` terms (visibilityHash).
    *
    * @param {Array<object>} occurrences `{nodeId, occurrencePath, solidExpressId}`
+   * @param {object} [options]
+   * @param {boolean} [options.restoring] as for `isolateElementsById`
    */
-  isolateOccurrences(occurrences) {
+  isolateOccurrences(occurrences, {restoring = false} = {}) {
     // No model yet (see isolateElementsById).
     if (!this.ifcModel) {
       return
@@ -2173,30 +3131,42 @@ export default class IfcIsolator {
         instanceIds.add(id)
       }
     }
-    // As for element ids: isolating nothing, or only hidden instances, would
-    // show nothing at all.
-    const hidden = this._hiddenInstanceIdSet()
-    if ([...instanceIds].every((id) => hidden.has(id))) {
+    // The isolation masks the occurrence rules as it does the element rules
+    // (#2546, visibilityRules.js#coveredMembers): every occurrence named, by
+    // the instances it covers, and a hide on one of them or between two of
+    // them still wins. Refused, as for element ids, when that would draw
+    // nothing at all, decided on the state it would make.
+    const previous = this._isolatedOccurrenceInstances
+    const previousRules = this._elementRules
+    // The new isolation is on, replacing one held off (#2609): asked as drawn.
+    this._elementRules = switchIsolation(this._elementRules, true)
+    this._isolatedOccurrenceInstances = new Map()
+    for (const occurrence of occurrences) {
+      const key = occurrenceKey(occurrence.occurrencePath, occurrence.solidExpressId, occurrence.nodeId)
+      const entry = this._isolatedOccurrenceInstances.get(key)
+      const members = this._occurrenceInstanceIds(occurrence)
+      this._isolatedOccurrenceInstances.set(key, {
+        depth: occurrenceDepth(occurrence),
+        members: entry ? [...entry.members, ...members] : [...members],
+      })
+    }
+    if (instanceIds.size === 0 || (!restoring && this._drawnIsolatedInstanceSet().size === 0)) {
+      this._isolatedOccurrenceInstances = previous
+      this._elementRules = previousRules
       return
     }
+    // One isolation at a time: one by occurrence ends one by id.
+    this._elementRules = endIsolation(this._elementRules)
+    this._refreshVisibility()
     this.tempIsolationModeOn = true
-    this.statePort.set({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true, isIsolationOff: false})
     this.isolatedIds = occurrences.map(({nodeId}) => nodeId)
     this.isolatedInstanceIds = instanceIds
     // What the link is built from. An empty path is a top-level product's own
     // root-level geometry, written by its row id (`splitProductOccurrences`).
     this.isolatedOccurrences = occurrences
       .filter(({occurrencePath}) => Array.isArray(occurrencePath))
-      .map(({nodeId, occurrencePath, solidExpressId, inexact, instanceIds: held}) => ({
-        nodeId, occurrencePath: [...occurrencePath], solidExpressId: solidExpressId ?? null,
-        ...(inexact === true ? {inexact: true} : {}),
-        // A product's own geometry has no path to resolve, and an inexact
-        // entry's path resolves to more than it holds, so each keeps its
-        // instances. A snapshot (`visibilityState.js`) restores
-        // the isolation from this list.
-        ...((occurrencePath.length === 0 || inexact === true) && Array.isArray(held) ?
-          {instanceIds: [...held]} : {}),
-      }))
+      .map(isolatedOccurrenceEntry)
     // The rows' ids, for everything that reads isolated ids; and each
     // occurrence's key, for its row's isolation glasses (the copies of a
     // reused sub-assembly share their row ids, and only one may be isolated).
@@ -2209,12 +3179,32 @@ export default class IfcIsolator {
   }
 
   /**
+   * @param {object} state an element rule set
+   * @return {boolean} whether it draws any element with geometry
+   * @private
+   */
+  _drawsAnyElement(state) {
+    if (state.isolation === null || state.isolation.size === 0) {
+      return state.isolation === null
+    }
+    const order = ancestorFirst(this.spatialStructure,
+      [...this.visualElementsIds, ...state.rules.keys(), ...state.isolation])
+    const undrawn = undrawnInTree(state, order)
+    return this.visualElementsIds.some((id) => !undrawn.has(id))
+  }
+
+
+  /**
    * Isolates the given elements. The selection's path, and a permalink's
    * `iso=` term (visibilityHash).
    *
    * @param {Array<number>} ids element ids
+   * @param {object} [options]
+   * @param {boolean} [options.restoring] a link or kept state putting back an
+   *   isolation whose elements were all hidden inside it: kept, not refused
+   *   (`applyVisibilityRules`)
    */
-  isolateElementsById(ids) {
+  isolateElementsById(ids, {restoring = false} = {}) {
     // No model yet: a selection made on a load's preview before setModel (a
     // preview pick, #2043), or the I key while the next model loads into the
     // one viewer for the page (open-t200 slice 2e: the kept viewer is never
@@ -2225,14 +3215,26 @@ export default class IfcIsolator {
     if (!this.ifcModel) {
       return
     }
-    // Isolating nothing, or only hidden elements, would show nothing at all.
-    // (This used to be `selection` equal to `hiddenIds`, which misses both
-    // cases once anything else is hidden, as ADF's overlays are from load.)
-    if (ids.every((id) => this.hiddenIds.includes(id))) {
+    // The isolation masks the user's rules (#2546, visibilityRules.js): it
+    // keeps every id named, and a hide on a container among them, or between
+    // them, still wins. Refused when it would draw no element with geometry
+    // at all, decided on the state it would make: a part shown under its
+    // hidden container, isolated with it, is drawn; parts all hidden on
+    // their own eyes are not (review of #2604, P3.1 and P3.2). `restoring`
+    // puts back what a link or a kept state sent, as sent.
+    const keys = ids.map((id) => (Number.isFinite(Number(id)) ? Number(id) : id))
+    const candidate = isolateRule(this._elementRules, keys)
+    if (!restoring && !this._drawsAnyElement(candidate)) {
       return
     }
+    // One isolation at a time: one by id ends one by occurrence.
+    this._isolatedOccurrenceInstances = new Map()
+    this.isolatedInstanceIds = null
+    this.isolatedOccurrences = null
+    this._elementRules = candidate
+    this._refreshVisibility()
     this.tempIsolationModeOn = true
-    this.statePort.set({isTempIsolationModeOn: true})
+    this.statePort.set({isTempIsolationModeOn: true, isIsolationOff: false})
     this.isolatedIds = [...ids]
     const isolatedIdsObject = Object.fromEntries(
       this.isolatedIds.map((id) => [id, true]))
@@ -2245,25 +3247,47 @@ export default class IfcIsolator {
    *
    */
   resetTempIsolation() {
-    if (!this.tempIsolationModeOn) {
+    // An isolation switched off (#2609) ends too, with nothing on screen to
+    // change: it is not drawn.
+    const wasDrawn = this.tempIsolationModeOn
+    if (!wasDrawn && !this.isIsolationOff()) {
       return
     }
     this.tempIsolationModeOn = false
-    this.statePort.set({isTempIsolationModeOn: false})
+    this.statePort.set({isTempIsolationModeOn: false, isIsolationOff: false})
     this.isolatedIds = []
     this._isolatedSelection = null
     this.isolatedInstanceIds = null
     this.isolatedOccurrences = null
+    // Only the isolation goes (#2546): every hide and show the user made,
+    // inside the isolation or before it, stays. Rows shown into the
+    // isolation from outside it were part of it, and go with it.
+    this._isolatedOccurrenceInstances = new Map()
+    this._elementRules = endIsolation(this._elementRules)
+    this._refreshVisibility()
     this.statePort.set({isolatedElements: {}, isolatedOccurrenceKeys: {}})
+    if (wasDrawn) {
+      this._leaveIsolationScene()
+    }
+  }
+
+
+  /**
+   * Take the isolation's drawing off the scene and put back what the rules
+   * draw without it: its end, or its switch off (#2609).
+   *
+   * @private
+   */
+  _leaveIsolationScene() {
     this._removeSubsetFromScene(this.isolationSubset)
     this.isolationSubset = null
     // Rebuild the hide reveal (which subtracts occurrence-hidden instances) when
     // ANYTHING is still hidden — product-type or per-occurrence. The bare
     // `hiddenIds.length > 0` check would re-add the full model and resurrect a
     // per-occurrence hide that outlived the isolate/reset round-trip.
-    if (this.hiddenIds.length > 0 || this.hiddenOccurrences.size > 0) {
-      const toBeShown = this.visualElementsIds.filter((el) => !this.hiddenIds.includes( el ))
-      this.initHideOperationsSubset(toBeShown, false)
+    if (this.hiddenIds.length > 0 || this._hiddenInstanceIdSet().size > 0) {
+      const hidden = new Set(this.hiddenIds)
+      this.initHideOperationsSubset(this.visualElementsIds.filter((el) => !hidden.has(el)), false)
     } else {
       this._restoreModelToScene()
     }

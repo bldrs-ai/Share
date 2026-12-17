@@ -45,7 +45,7 @@ import {
   subscribePins,
   unpinSelection,
 } from './selectionPins'
-import {HINT_LEAVE_ISOLATION, HINT_MODEL_NOT_READY} from './VisionMenu'
+import {HINT_MODEL_NOT_READY} from './VisionMenu'
 import {
   SELECTION_CHIP_LABEL_MAX_DESKTOP,
   SELECTION_CHIP_LABEL_MAX_PHONE,
@@ -453,12 +453,8 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
 
   // A selection made on a load's preview comes before the model the
   // isolator acts on (elementsActions.js#elementToolsState).
-  let hideHint = null
-  if (isIsolated) {
-    hideHint = HINT_LEAVE_ISOLATION
-  } else if (!canIsolateOrHide) {
-    hideHint = HINT_MODEL_NOT_READY
-  }
+  // Inside an isolation as outside it (#2546).
+  const hideHint = canIsolateOrHide ? null : HINT_MODEL_NOT_READY
   const iconSx = {fontSize: theme.typography.h6.fontSize}
   return (
     <Box sx={{display: 'flex', flex: '0 0 auto'}} data-testid='SelectionChip'>

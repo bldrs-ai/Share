@@ -1,6 +1,7 @@
 import {onHash} from '../Components/Camera/cameraActions'
 import useStore from '../store/useStore'
 import {robustBoundsFor} from '../model/robustBounds'
+import {diffHidden} from '../model/visibilityRefs'
 
 
 /**
@@ -96,13 +97,28 @@ export function sceneUnitOf(loadedModel) {
  * Share#2247). Hidden elements are keyed per model
  * (`claimHiddenElementsForModel`), so a new model starts with none.
  *
+ * Put back as the hide and show rules that draw exactly that set
+ * (`diffHidden`), through the one entry point a link and a kept state use:
+ * as hide rules alone, a part shown under its hidden container was hidden
+ * again (review of #2604, P3.4). A hide nested under another hide draws
+ * nothing of its own, so the hidden set can't tell it from none.
+ *
  * @param {object} viewer
  */
 export function reapplyHiddenElements(viewer) {
-  const hidden = Object.entries(useStore.getState().hiddenElements)
+  const {hiddenElements, isHidingOff} = useStore.getState()
+  // Hides switched off (#2609) are not in the store's hidden set, which says
+  // what is drawn, so a rebuilt viewer can't put them back: they are lost
+  // with the old one. Say so, or the Hidden chip would stay, off, with
+  // nothing to switch on. Only without one viewer for the page
+  // (`disableSingleViewer`); a kept model's return carries them
+  // (visibilityState.js).
+  if (isHidingOff === true && viewer.isolator.areHidesOff?.() !== true) {
+    useStore.setState({isHidingOff: false})
+  }
+  const hidden = Object.entries(hiddenElements ?? {})
     .filter(([, value]) => value === true).map(([key]) => Number(key))
   if (hidden.length > 0) {
-    viewer.isolator.unHideAllElements()
-    viewer.isolator.hideElementsById(hidden)
+    viewer.isolator.applyVisibilityRules(diffHidden({childrenOf: viewer.isolator.spatialStructure, hiddenIds: hidden}))
   }
 }

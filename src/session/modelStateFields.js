@@ -163,7 +163,10 @@ export function isolatorModelState() {
     // The STEP occurrences isolated, by `occurrenceKey` → true: what an
     // occurrence row's isolation glasses read (see `hiddenOccurrenceKeys`).
     isolatedOccurrenceKeys: {},
+    // Whether an isolation is drawn; and whether one is held but switched off
+    // (#2609), which keeps the Isolate tool chip in the bar.
     isTempIsolationModeOn: false,
+    isIsolationOff: false,
   }
 }
 
@@ -208,6 +211,10 @@ export function hiddenModelState() {
   return {
     hiddenElements: {},
     hiddenOccurrenceKeys: {},
+    // The user's hides held but switched off (#2609): `hiddenElements` then
+    // says what is drawn, nothing hidden by them, and this keeps the Hidden
+    // tool chip in the bar.
+    isHidingOff: false,
     hiddenElementsModelPath: null,
     sceneGraphDefaultsSeeded: false,
   }

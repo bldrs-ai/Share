@@ -6,13 +6,21 @@
  * layer since slice 2b of layering.md §7, so the viewer's attach can use it.
  *
  * Undo restores the whole visibility state as it was before the call, rather
- * than reversing just the call's own delta. Hide and isolate don't compose
- * (`hideElementsById`'s UI is off during isolation, and `unHideAllElements`
- * is a no-op then), so "un-hide what this call hid" is only well defined in
- * the state the call ran in, and a snapshot is. Restore runs through the same
- * isolator entry points a `#d:` permalink applies with
- * (visibilityHash#applyVisibilityHash): clear, hide, isolate — so the store,
- * the NavTree eyes and the permalink writer all follow.
+ * than reversing just the call's own delta. The state is a set of rules, a
+ * hide or show on a tree node and the isolation's own two
+ * (model/visibilityRules.js, model-display-controls.md §6.3d, #2546), and
+ * what one call changes is only well defined against the rules it ran over,
+ * so a snapshot keeps them all. Restore runs through the one isolator entry
+ * point a `#d:` permalink applies with (`IfcIsolator#applyVisibilityRules`,
+ * from visibilityHash#applyVisibilityHash), so a return and a cold link show
+ * the same set, and the store, the NavTree eyes and the permalink writer all
+ * follow.
+ *
+ * A layer the user switched off (#2609, model-display-controls.md §6.3d),
+ * the isolation or their hides, is kept off: a return puts the view back as
+ * it was left, with the layer there to switch on. A `#d:` link carries only
+ * what is drawn, so this is the one input in which a return differs from a
+ * cold link (`IfcIsolator#applyVisibilityRules`'s `off`).
  *
  * One thing a snapshot does NOT bring back: a selection that a hide pruned
  * (`hideElementsById` drops hidden ids from `selectedElements`).
@@ -56,7 +64,8 @@ export function captureVisibility(isolator) {
   const productHideParts = typeof isolator.productHidePartsSnapshot === 'function' ?
     isolator.productHidePartsSnapshot() : []
   let isolation = null
-  if (isolator.tempIsolationModeOn) {
+  const isIsolationOff = isolator.isIsolationOff?.() === true
+  if (isolator.tempIsolationModeOn || isIsolationOff) {
     if (isolator.isolatedInstanceIds) {
       // An occurrence isolation's occurrences (`isolatedOccurrences`, what
       // the link is written from). A whole top-level STEP product is there
@@ -74,7 +83,38 @@ export function captureVisibility(isolator) {
       isolation = {ids: [...isolator.isolatedIds]}
     }
   }
-  return {hiddenIds: [...isolator.hiddenIds], hiddenOccurrences, productHideParts, isolation}
+  // The rules themselves, as the isolator keeps them (#2546): the hidden set
+  // alone can't tell a hide under a show from no rule at all. Restored from
+  // nothing (`applyVisibilityRules`), so a loader's hide the user took away
+  // stays away by being absent. It is listed apart, so the snapshot still
+  // counts as holding something (rootAttachment.js#hasKeptVisibility) and a
+  // return doesn't load the model with its default hides back. It used to be
+  // kept as a `show` rule, which under a hide the user made later (Show all
+  // on an ADF, then its jaw hidden) drew the overlay the sender didn't
+  // (review of #2604, round 4).
+  let elementRules = null
+  let removedDefaultHides = []
+  if (typeof isolator.elementRuleEntries === 'function') {
+    elementRules = isolator.elementRuleEntries().map(([id, rule]) => [id, rule])
+    const ruled = new Set(elementRules.map(([id]) => id))
+    removedDefaultHides = (isolator.loadHiddenRoots?.() ?? []).filter((id) => !ruled.has(id))
+  }
+  const shownOccurrences = [...(isolator.shownOccurrencePaths ?? new Map()).entries()].map(
+    ([key, {nodeId, occurrencePath, solidExpressId, inexact}]) => ({
+      nodeId,
+      occurrencePath: occurrencePath ? [...occurrencePath] : null,
+      solidExpressId,
+      ...(hasExactRef({occurrencePath, inexact}) ? {} : {instanceIds: [...(isolator.shownOccurrences.get(key) ?? [])]}),
+      ...(inexact === true ? {inexact: true} : {}),
+    }))
+  // `hiddenIds` is what is drawn hidden now: none while the hides are off,
+  // which the rules above still hold. `off` puts a switched-off layer back
+  // off on a return (#2609); a link never carries it.
+  const off = {hides: isolator.areHidesOff?.() === true, isolation: isIsolationOff}
+  return {
+    hiddenIds: [...isolator.hiddenIds], elementRules, removedDefaultHides, hiddenOccurrences, shownOccurrences,
+    productHideParts, isolation, off,
+  }
 }
 
 
@@ -83,7 +123,28 @@ export function captureVisibility(isolator) {
  * @param {object} snapshot from {@link captureVisibility}
  */
 export function restoreVisibility(isolator, snapshot) {
-  // Isolation first: `unHideAllElements` is a no-op while isolating.
+  if (typeof isolator.applyVisibilityRules === 'function') {
+    const rules = snapshot.elementRules
+    const isolation = snapshot.isolation
+    isolator.applyVisibilityRules({
+      // A snapshot taken without rules (an isolator that kept none) hides
+      // its hidden set, as before.
+      hide: rules ? rules.filter(([, rule]) => rule === 'hide').map(([id]) => id) : snapshot.hiddenIds,
+      show: rules ? rules.filter(([, rule]) => rule === 'show').map(([id]) => id) : [],
+      hiddenOccurrences: snapshot.hiddenOccurrences.map((occurrence) => onBoundModel(isolator, occurrence)),
+      shownOccurrences: (snapshot.shownOccurrences ?? []).map((occurrence) => onBoundModel(isolator, occurrence)),
+      isolation: isolation?.occurrences ?
+        {occurrences: isolation.occurrences.map((occurrence) => onBoundModel(isolator, occurrence))} :
+        isolation,
+      // Kept off as the user left them (#2609); a snapshot from before has none.
+      off: snapshot.off ?? null,
+    })
+    if (snapshot.hiddenOccurrences.length > 0 && typeof isolator.restoreProductHideParts === 'function') {
+      isolator.restoreProductHideParts(snapshot.productHideParts)
+    }
+    return
+  }
+  // An isolator without the rules (a test's stand-in). Isolation first: `unHideAllElements` is a no-op while isolating.
   isolator.resetTempIsolation()
   isolator.unHideAllElements()
   if (snapshot.hiddenIds.length > 0) {
@@ -133,4 +194,7 @@ function onBoundModel(isolator, occurrence) {
 
 
 /** Nothing hidden, nothing isolated: what {@link restoreVisibility} clears to. */
-export const NO_VISIBILITY = Object.freeze({hiddenIds: [], hiddenOccurrences: [], productHideParts: [], isolation: null})
+export const NO_VISIBILITY = Object.freeze({
+  hiddenIds: [], elementRules: [], removedDefaultHides: [], hiddenOccurrences: [], shownOccurrences: [],
+  productHideParts: [], isolation: null, off: null,
+})

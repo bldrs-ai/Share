@@ -8,7 +8,7 @@ import {parseEditRef} from './editRefs'
  *
  * The source's spatial tree is immutable, like the source: the edit context
  * indexes it by GlobalId and must keep seeing every source element. What
- * the NavTree, the element lookup and the type groups show is this
+ * the NavTree, the element lookup (utils/TreeUtils.js#lookupFor, derived per tree) and the type groups show is this
  * projection of it instead:
  *
  * - **A deleted element's node is left out**, unless nodes under it
@@ -27,7 +27,7 @@ import {parseEditRef} from './editRefs'
  * know whether anything changed.
  *
  * Nodes carry a `parent` link that the installer writes
- * (utils/TreeUtils.js#setupLookupAndParentLinks). A clone copies its
+ * (utils/TreeUtils.js#linkParents). A clone copies its
  * source's; the installer must relink the tree it is given, which also
  * repoints shared subtrees at their new parents, and back again when an
  * undo returns the source tree.

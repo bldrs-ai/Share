@@ -245,7 +245,7 @@ export function sceneGraphNamePaths(model) {
  * @return {Array<object>} `{id, parent}` pairs, ancestor-first; `parent` is
  *   undefined at a root
  */
-function ancestorFirst(childrenOf, extraIds) {
+export function ancestorFirst(childrenOf, extraIds) {
   const parentOf = new Map()
   for (const [parent, children] of Object.entries(childrenOf)) {
     for (const child of children) {

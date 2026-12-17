@@ -131,9 +131,12 @@ export function setDoorShown(isolator, walkHidden, id, isShown) {
   if (!isolator) {
     return
   }
+  // With the user's hides switched off (#2609) a hide would switch them back
+  // on: the door stays drawn and is only passable, as during isolation.
+  const hidesOff = isolator.areHidesOff?.() === true
   if (!isShown) {
     const isHidden = isolator.hiddenIds?.includes(id)
-    if (isolator.tempIsolationModeOn || isHidden) {
+    if (isolator.tempIsolationModeOn || hidesOff || isHidden) {
       return
     }
     // hideElementsById drops every hidden id from the selection; keep the
@@ -144,13 +147,22 @@ export function setDoorShown(isolator, walkHidden, id, isShown) {
     useStore.setState({selectedElements: (selection ?? []).filter((s) => Number(s) !== id)})
     return
   }
-  if (!walkHidden.delete(id) || !isolator.hiddenIds?.includes(id)) {
+  if (!walkHidden.delete(id)) {
+    return
+  }
+  if (hidesOff) {
+    // Hidden before the hides went off: only the walk's own hide goes, so
+    // switching them on does not bring the door back.
+    isolator.removeHideRules([id])
+    return
+  }
+  if (!isolator.hiddenIds?.includes(id)) {
     return
   }
   if (isolator.tempIsolationModeOn) {
-    // IfcIsolator's own fields: `resetTempIsolation` rebuilds from them.
-    isolator.hiddenIds = isolator.hiddenIds.filter((h) => h !== id)
-    isolator._syncHiddenStore?.()
+    // Only the walk's own hide goes: a Show here would draw a door outside
+    // the isolation (#2546).
+    isolator.removeHideRules([id])
     return
   }
   isolator.unHideElementsById([id])

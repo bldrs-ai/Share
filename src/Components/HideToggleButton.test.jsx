@@ -60,23 +60,30 @@ describe('HideToggleButton', () => {
     expect(viewer.isolator.unHideElementsById).toHaveBeenCalledWith([3])
   })
 
-  describe('while an isolation is on (#2545)', () => {
+  // #2545 drew no eye on these rows; #2546 put them back, live: a hide made
+  // inside an isolation is a rule that holds when the isolation ends.
+  describe('while an isolation is on (#2546)', () => {
     const isolating = {isTempIsolationModeOn: true, isolatedElements: {3: true}}
 
-    it('a visible row that is not isolated draws no eye, only an inert spacer', () => {
-      act(() => useStore.setState({viewer: viewerWith({}), hiddenElements: {}, ...isolating}))
+    // Break-it: bring back the spacer for rows that are not isolated.
+    it('a row drawn inside the isolation has a live eye, which hides it by its own id', () => {
+      const viewer = viewerWith({hideProduct: jest.fn(() => false), isRowHidden: jest.fn(() => false)})
+      act(() => useStore.setState({viewer, hiddenElements: {}, ...isolating}))
       render(<HideToggleButton elementId={7}/>)
-      expect(screen.queryByTestId('hide-icon')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('unhide-icon')).not.toBeInTheDocument()
-      expect(screen.getByTestId('hide-icon-spacer')).toHaveAttribute('aria-hidden', 'true')
+      expect(screen.queryByTestId('hide-icon-spacer')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('hide-icon'))
+      expect(viewer.isolator.hideElementsById).toHaveBeenCalledWith([7])
+      expect(viewer.isolator.isRowHidden).toHaveBeenCalledWith({elementId: 7, occurrencePath: null, geometryExpressId: null})
     })
 
-    it('a row hidden before the isolation draws no crossed eye either, and has it back after', () => {
-      act(() => useStore.setState({viewer: viewerWith({}), hiddenElements: {7: true}, ...isolating}))
+    // Break-it: read the store's `hiddenElements` (the user's hides alone)
+    // instead of the isolator's answer, and this row reads drawn.
+    it('a row the isolation hides shows a crossed eye, which shows it', () => {
+      const viewer = viewerWith({unHideProduct: jest.fn(() => false), isRowHidden: jest.fn(() => true)})
+      act(() => useStore.setState({viewer, hiddenElements: {}, ...isolating}))
       render(<HideToggleButton elementId={7}/>)
-      expect(screen.queryByTestId('unhide-icon')).not.toBeInTheDocument()
-      act(() => useStore.setState({isTempIsolationModeOn: false, isolatedElements: {}}))
-      expect(screen.getByTestId('unhide-icon')).toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('unhide-icon'))
+      expect(viewer.isolator.unHideElementsById).toHaveBeenCalledWith([7])
     })
 
     it('the isolated row keeps its glasses', () => {
@@ -85,16 +92,35 @@ describe('HideToggleButton', () => {
       // The svg transform drops props; the file it came from names the glasses.
       expect(document.querySelector('svg[data-filename$="Glasses.svg"]')).toBeInTheDocument()
       expect(screen.queryByTestId('hide-icon')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('hide-icon-spacer')).not.toBeInTheDocument()
     })
 
-    it('with isolation off the eye is back and clickable', () => {
-      const viewer = viewerWith({hideProduct: jest.fn(() => false)})
-      act(() => useStore.setState({viewer, hiddenElements: {}, ...isolating, isTempIsolationModeOn: false}))
-      render(<HideToggleButton elementId={7}/>)
-      expect(screen.queryByTestId('hide-icon-spacer')).not.toBeInTheDocument()
+    // Break-it: drop the parent check, and the part gets glasses.
+    it('a part of the isolated element (its id isolated with it) keeps a live eye', () => {
+      const viewer = viewerWith({isRowHidden: jest.fn(() => false), parentOfElement: (id) => (id === 8 ? 3 : undefined)})
+      act(() => useStore.setState({viewer, hiddenElements: {}, isTempIsolationModeOn: true, isolatedElements: {3: true, 8: true}}))
+      render(<HideToggleButton elementId={8}/>)
       fireEvent.click(screen.getByTestId('hide-icon'))
-      expect(viewer.isolator.hideElementsById).toHaveBeenCalledWith([7])
+      expect(viewer.isolator.hideElementsById).toHaveBeenCalledWith([8])
+    })
+
+    // Break-it: drop `!isHidden` from the glasses' condition.
+    it('the isolated row hidden by its own rule shows its crossed eye', () => {
+      const viewer = viewerWith({unHideProduct: jest.fn(() => false), isRowHidden: jest.fn(() => true)})
+      act(() => useStore.setState({viewer, hiddenElements: {3: true}, ...isolating}))
+      render(<HideToggleButton elementId={3}/>)
+      fireEvent.click(screen.getByTestId('unhide-icon'))
+      expect(viewer.isolator.unHideElementsById).toHaveBeenCalledWith([3])
+    })
+
+    it('follows the isolator\'s answer as the state changes', () => {
+      let hidden = false
+      const viewer = viewerWith({isRowHidden: () => hidden})
+      act(() => useStore.setState({viewer, hiddenElements: {}, ...isolating}))
+      render(<HideToggleButton elementId={7}/>)
+      expect(screen.getByTestId('hide-icon')).toBeInTheDocument()
+      hidden = true
+      act(() => useStore.setState({hiddenElements: {7: true}}))
+      expect(screen.getByTestId('unhide-icon')).toBeInTheDocument()
     })
   })
 })

@@ -219,9 +219,11 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
       const menu = await openVision(page)
       const isolate = menu.getByTestId('VisionMenu-Isolate')
       await expect(isolate).toHaveAttribute('aria-checked', 'true')
-      await isolate.click()
+      // The row under it ends the isolation; the row itself would switch it
+      // off and keep it (#2609, ToolChipToggle.spec.ts).
+      await menu.getByTestId('VisionMenu-Isolate-remove').click()
     } else {
-      await page.getByTestId('ToolChip-isolate').click()
+      await page.getByRole('button', {name: 'Leave isolation'}).click()
     }
     await expect.poll(async () => (await barState(page)).isIsolated).toBe(false)
     await expect(page.getByTestId('ToolChip-isolate')).toHaveCount(0)
@@ -240,8 +242,8 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
 
     if (ff.isMobile) {
       await expect(page.getByTestId('BottomBar2-VisionBadge')).toHaveText('1')
-      // Hide again on the same selection shows it (the isolator's toggle).
-      await menu.getByTestId('VisionMenu-Hide').click()
+      // The row under Hide shows every hidden element (Show all).
+      await menu.getByTestId('VisionMenu-Hide-remove').click()
     } else {
       await page.keyboard.press('Escape')
       await page.getByRole('button', {name: 'Show hidden elements'}).click()
@@ -251,7 +253,9 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
   })
 
 
-  test('with something hidden and another element selected, the ticked Hide shows everything again', async ({page}) => {
+  // #2609: the ticked Hide switches the hides off (kept), whatever is
+  // selected, and hides nothing more.
+  test('with something hidden and another element selected, the ticked Hide switches the hides off', async ({page}) => {
     await openLinkCold(page, `${TOGETHER_PATH}${SHELL2}`)
     await waitForModelReady(page)
     await expectShell2(page)
@@ -270,6 +274,7 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
     await hide.click()
     await expect.poll(async () => (await barState(page)).hiddenCount).toBe(0)
     await expect(hide).toHaveAttribute('aria-checked', 'false')
+    await expect(hide).toContainText('Off')
   })
 
 
@@ -294,7 +299,7 @@ describeMobileAndDesktop('BottomBar2 (?feature=shell2)', (ff) => {
       await card.getByTestId('menu-item-clear-all').click()
     } else {
       await expect(page.getByTestId('ToolChip-cut')).toContainText('Cut1')
-      await page.getByTestId('ToolChip-cut').click()
+      await page.getByTestId('ToolChip-cut-toggle').click()
     }
     await expect.poll(async () => (await barState(page)).cutPlanes).toEqual([])
     await expect(page).not.toHaveURL(/[#;]cp:/)

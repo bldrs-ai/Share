@@ -1,19 +1,17 @@
-import useStore from '../../store/useStore'
-import {TOOL_CUT, TOOL_HIDE, TOOL_ISOLATE, TOOL_WALK, onTools, turnToolOff} from './viewToolsState'
+import {
+  TOOL_CUT,
+  TOOL_HIDE,
+  TOOL_ISOLATE,
+  TOOL_WALK,
+  isSwitchable,
+  offTools,
+  onTools,
+} from './viewToolsState'
 
 
-const mockNoteUserDisplayChange = jest.fn()
-jest.mock('../../Components/Share/viewLink', () => ({
-  ...jest.requireActual('../../Components/Share/viewLink'),
-  noteUserDisplayChange: () => mockNoteUserDisplayChange(),
-}))
-const mockClearPlanes = jest.fn()
-jest.mock('../../Components/CutPlane/cutPlaneActions', () => ({
-  clearPlanes: (...args) => mockClearPlanes(...args),
-}))
-
-
-const IDLE = {isTempIsolationModeOn: false, hiddenElements: {}, cutPlanes: [], walkMode: 'off'}
+const IDLE = {
+  isTempIsolationModeOn: false, isIsolationOff: false, hiddenElements: {}, isHidingOff: false, cutPlanes: [], walkMode: 'off',
+}
 
 
 describe('viewToolsState', () => {
@@ -40,62 +38,32 @@ describe('viewToolsState', () => {
       expect(onTools({...IDLE, walkMode: 'placing'})).toEqual([TOOL_WALK])
     })
 
-    it('during isolation leaves out hidden elements and cut planes, as ElementsControl does', () => {
+    it('during isolation leaves out cut planes, as ElementsControl does, and keeps hidden elements (#2546)', () => {
       expect(onTools({
         ...IDLE,
         isTempIsolationModeOn: true,
         hiddenElements: {12: true},
         cutPlanes: [{direction: 'x', offset: 0}],
         walkMode: 'walking',
-      })).toEqual([TOOL_ISOLATE, TOOL_WALK])
-    })
-  })
-
-
-  describe('turnToolOff', () => {
-    let initial
-    let viewer
-    let walkController
-
-    beforeAll(() => {
-      initial = useStore.getState()
+      })).toEqual([TOOL_ISOLATE, TOOL_HIDE, TOOL_WALK])
     })
 
-    beforeEach(() => {
-      jest.clearAllMocks()
-      viewer = {
-        isolator: {toggleIsolationMode: jest.fn(), unHideAllElements: jest.fn(), hideSelectedElements: jest.fn()},
+    // #2609. Break-it: list the isolation only while it is drawn, and the
+    // chip of an isolation switched off leaves the bar.
+    it('keeps an isolation and hides switched off, as off, and offers cut planes again', () => {
+      const state = {
+        ...IDLE,
+        isIsolationOff: true,
+        isHidingOff: true,
+        cutPlanes: [{direction: 'x', offset: 0}],
       }
-      walkController = {mode: 'walking', exit: jest.fn(), startPlacing: jest.fn()}
-      useStore.setState({viewer, walkController})
+      expect(onTools(state)).toEqual([TOOL_ISOLATE, TOOL_HIDE, TOOL_CUT])
+      expect([...offTools(state)]).toEqual([TOOL_ISOLATE, TOOL_HIDE])
+      expect(offTools({...IDLE, isTempIsolationModeOn: true, hiddenElements: {12: true}}).size).toBe(0)
     })
 
-    afterAll(() => {
-      useStore.setState(initial, true)
-    })
-
-    it('leaves isolation and notes the user\'s display change, as ElementsControl\'s Isolate', () => {
-      turnToolOff(TOOL_ISOLATE)
-      expect(viewer.isolator.toggleIsolationMode).toHaveBeenCalledTimes(1)
-      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
-    })
-
-    it('shows every hidden element and notes the change, as Show all', () => {
-      turnToolOff(TOOL_HIDE)
-      expect(viewer.isolator.unHideAllElements).toHaveBeenCalledTimes(1)
-      expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
-    })
-
-    it('clears the cut planes with the Cut menu\'s Clear all action', () => {
-      turnToolOff(TOOL_CUT)
-      expect(mockClearPlanes).toHaveBeenCalledTimes(1)
-      expect(mockNoteUserDisplayChange).not.toHaveBeenCalled()
-    })
-
-    it('stops walking, as the person button does', () => {
-      turnToolOff(TOOL_WALK)
-      expect(walkController.exit).toHaveBeenCalledTimes(1)
-      expect(walkController.startPlacing).not.toHaveBeenCalled()
+    it('switches only the isolation and the hides; Cut and Walk only stop', () => {
+      expect([TOOL_ISOLATE, TOOL_HIDE, TOOL_CUT, TOOL_WALK].map(isSwitchable)).toEqual([true, true, false, false])
     })
   })
 })

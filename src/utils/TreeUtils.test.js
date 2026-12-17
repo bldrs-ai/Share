@@ -2,7 +2,8 @@
 import {
   computeElementPathIds,
   expandedIdsForSelection,
-  setupLookupAndParentLinks,
+  linkParents,
+  lookupFor,
 } from './TreeUtils'
 import {v4 as uuidv4} from 'uuid'
 
@@ -30,10 +31,10 @@ export function makeTestTree() {
 }
 
 
-test('Test setupLookupAndParentLinks', () => {
+test('Test linkParents and lookupFor', () => {
   const tree = makeTestTree()
-  const eltsById = {}
-  setupLookupAndParentLinks(tree, eltsById)
+  linkParents(tree)
+  const eltsById = lookupFor(tree)
   const a = tree
   const b = tree.children[0]
   const c = tree.children[0].children[0]
@@ -46,12 +47,11 @@ test('Test setupLookupAndParentLinks', () => {
 })
 
 
-test('setupLookupAndParentLinks registers the root of a tree with no children (#1909)', () => {
+test('lookupFor registers the root of a tree with no children (#1909)', () => {
   // visitTree only reports children, so a one-node tree (a STEP part with no
   // assembly structure) used to leave the table empty.
   const root = {expressID: 7, type: 'product', children: []}
-  const eltsById = {}
-  setupLookupAndParentLinks(root, eltsById)
+  const eltsById = lookupFor(root)
   expect(eltsById[7]).toBe(root)
   expect(computeElementPathIds(root, (elt) => elt.expressID)).toEqual([7])
 })
@@ -66,8 +66,7 @@ test('Test computeElementPathIds', () => {
   expect(computeElementPathIds(a, getIdCb)).toEqual(['a'])
   expect(computeElementPathIds(b, getIdCb)).toEqual(['b'])
   expect(computeElementPathIds(c, getIdCb)).toEqual(['c'])
-  const eltsById = {}
-  setupLookupAndParentLinks(tree, eltsById)
+  linkParents(tree)
   expect(computeElementPathIds(a, getIdCb)).toEqual(['a'])
   expect(computeElementPathIds(b, getIdCb)).toEqual(['a', 'b'])
   expect(computeElementPathIds(c, getIdCb)).toEqual(['a', 'b', 'c'])
@@ -268,3 +267,47 @@ export const createFakeTree = () => {
 
   return project
 }
+
+
+describe('lookupFor', () => {
+  it('is memoised on the tree object', () => {
+    const tree = makeTestTree()
+    expect(lookupFor(tree)).toBe(lookupFor(tree))
+  })
+
+  it('gives a new tree its own, fresh lookup', () => {
+    const tree = makeTestTree()
+    const first = lookupFor(tree)
+    const next = {...tree, children: []}
+    const second = lookupFor(next)
+    expect(second).not.toBe(first)
+    expect(Object.keys(second)).toEqual(['0'])
+    expect(Object.keys(first).sort()).toEqual(['0', '1', '2'])
+  })
+
+  it('is empty, and not shared with a tree, while no tree is up', () => {
+    expect(lookupFor(null)).toEqual({})
+    expect(lookupFor(undefined)).toBe(lookupFor(null))
+    expect(lookupFor(makeTestTree())).not.toBe(lookupFor(null))
+  })
+
+  it('does not link parents, which stays the installer\'s job', () => {
+    const tree = makeTestTree()
+    lookupFor(tree)
+    expect(tree.children[0].parent).toBeUndefined()
+  })
+
+  it('answers the source tree again after another tree, and relinking restores its parents', () => {
+    const source = makeTestTree()
+    linkParents(source)
+    const clone = {...source, children: [{...source.children[0]}]}
+    linkParents(clone)
+    expect(source.children[0].parent).toBe(source)
+    // the clone's child shares its children with the source's, so installing it
+    // repointed the grandchild at the clone's child
+    expect(source.children[0].children[0].parent).toBe(clone.children[0])
+    linkParents(source)
+    expect(source.children[0].children[0].parent).toBe(source.children[0])
+    expect(lookupFor(source)[2]).toBe(source.children[0].children[0])
+  })
+})

@@ -3,6 +3,7 @@ import {IFC_TREE_GLOBAL_IDS, decoratedIfcModel, decoratedIfcTree} from '../../mo
 import {makeBatchedEditContext} from './batchedEditContext'
 import {applyEditOp, revertEditOp} from './editApply'
 import {EditLayer, EditOpKind, makeEditOp} from './editOps'
+import {linkParents, lookupFor} from '../../utils/TreeUtils'
 import {createdElementProperties, createdNode, editedSpatialTree} from './editedTree'
 
 
@@ -65,6 +66,30 @@ describe('session/edit/editedTree', () => {
       GlobalId: {type: 1, value: op.targets[0].slice(1)},
       children: [],
     })
+  })
+
+  it('has a derived element lookup that follows the edits (lookupFor)', () => {
+    linkParents(source)
+    expect(lookupFor(source)[200]).toBe(source.children[0].children[1])
+    const del = apply(EditOpKind.DELETE, [DOOR])
+    const afterDelete = edited()
+    linkParents(afterDelete)
+    expect(lookupFor(afterDelete)[200]).toBeUndefined()
+    expect(lookupFor(afterDelete)[100]).toBe(source.children[0].children[0])
+    const create = apply(EditOpKind.CREATE, undefined, BOX)
+    const createdId = context.resolver.resolve(create.op.targets[0]).target
+    const afterCreate = edited()
+    linkParents(afterCreate)
+    expect(lookupFor(afterCreate)[createdId]).toBe(afterCreate.children[1])
+    expect(lookupFor(afterCreate)).not.toBe(lookupFor(afterDelete))
+    revertEditOp(create.op, create.undo, context)
+    revertEditOp(del.op, del.undo, context)
+    // undo returns the source tree object: its lookup is the cached one and
+    // sees the door again, once the installer relinks
+    expect(edited()).toBe(source)
+    linkParents(source)
+    expect(lookupFor(source)[200]).toBe(source.children[0].children[1])
+    expect(source.children[0].children[1].parent).toBe(source.children[0])
   })
 
   it('returns to the source tree when every edit is undone', () => {
