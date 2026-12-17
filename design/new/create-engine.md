@@ -107,11 +107,13 @@ measured yet):
 | Language the LLM writes | OpenSCAD: fluent, large corpus, BOSL2 | None; ours to define | build123d-shaped API | CadQuery/build123d, the best known |
 
 What building on SMLib costs: no ready-made language (we define one) and no
-BOSL2-style parts library (gears, threads). OpenSCAD stays a possible later
+BOSL2-style parts library (gears, threads). How to close both gaps: §"The language the
+assistant writes". OpenSCAD stays a possible later
 mesh-only generator for IFC; Manifold a possible fast preview if SMLib's
 builds are too slow while a part is iterated. Neither is planned. conway is
 the reader and viewer, not an authoring kernel: it keeps no editable B-rep,
-and its booleans compute union and intersection as difference (geom#228).
+and its booleans computed union and intersection as difference until
+geom#228 was fixed (2026-12-16).
 
 **As built (#2576).** `cad.buildPart`, offered under `?feature=cad`
 (`src/tools/cadTools.js`):
@@ -167,6 +169,147 @@ and its booleans compute union and intersection as difference (geom#228).
   read of the bytes is not); named parameters (a dimension the user changes
   without the assistant); assemblies; a preview in the chat before opening.
 
+
+### The language the assistant writes (2026-12-16, to be measured: #2636)
+
+**The requirement.** An AI must be able to drop in and be productive: write a
+part that builds and has the right dimensions, mostly on the first try. Three
+things decide that [I]: a vocabulary the model already knows from its
+training, a parts library so it never draws a gear or a thread by hand, and a
+check loop (build, measure, look, fix). `cad.buildPart` has the third
+(volume, box, validity back to the model); the first two are open.
+
+**Why not OpenSCAD and BOSL2, though they have the corpus** [I]. OpenSCAD's
+language describes CSG over meshes: union and difference, extrudes, hull,
+minkowski, polyhedra. It has no edge fillet, shell or face. Its basic subset
+could be interpreted on SMLib, but hull and minkowski have no clean exact
+equivalent. BOSL2's valuable parts (gears, threads, rounded sweeps, textures)
+are vertex-and-face lists computed in OpenSCAD code, so on an exact kernel
+they would still be faceted bodies: the outcome SMLib was chosen to avoid.
+What is worth taking from BOSL2 is its geometry and its tables (involute gear
+profiles, thread forms, rounding curves, standard sizes): ported to JS they
+make 2D profiles that SMLib extrudes, sweeps along a helix or revolves into
+exact solids. BOSL2 is BSD-2-Clause as far as known; check before porting.
+
+**The candidates** [I; fluency is the unmeasured column]:
+
+| Option | Exact solids | Fluency today | Parts library | Fit |
+|---|---|---|---|---|
+| OpenSCAD + BOSL2 | ✗ | Highest corpus | BOSL2 | A later mesh-only generator for IFC, as above |
+| CadQuery / build123d (Python, OCCT) | ✔ | Highest among exact-solid languages; most text-to-CAD work uses CadQuery | cq_warehouse / bd_warehouse: fasteners, threads, gears, bearings, pipes | In the browser needs Pyodide and OCCT (~50+ MB, LGPL): a kernel change |
+| build123d-shaped JS on SMLib | ✔ | Borrowed: SMLib's API already follows build123d | Ours to port | Keeps SMLib; code allows loops and patterns JSON can't |
+| replicad (JS, OCCT) | ✔ | Small corpus | Few | Needs OCCT |
+| KCL (Zoo) | ✔ | New language, little corpus | Small | Ties us to their engine |
+| JSCAD | ✗ | Fair | Some | Mesh only |
+| Our JSON part tree (built) | ✔ | Fine for simple parts, weak for gears and threads | None | Safe to evaluate without a sandbox |
+
+**Direction, provisional until #2636 measures it** [I]:
+
+- **Language:** a build123d-shaped JS subset over SMLib, run as code in the
+  CAD worker with no DOM or network (`Box`, `Cylinder`, `extrude`, `revolve`,
+  booleans, `fillet`/`chamfer`/`shell` with selectors, locations, loops). The
+  JSON tree stays as the fallback and as a `create` op's recipe payload.
+- **Parts library:** port the math, not the code. BOSL2's gear and thread
+  generators and bd_warehouse's fastener and bearing tables become library
+  calls (`spurGear(module, teeth, ...)`, `thread(...)`, `isoScrew('M6', 20)`)
+  that produce exact solids on SMLib, named as build123d's warehouse names
+  them so the model recognises them. Check each license before porting.
+- **The deciding measurement (#2636):** about 20 part prompts with checked
+  references, run on our JSON tree, the build123d-shaped JS and real
+  build123d as the upper bound; scored on first-try validity, dimensions
+  within tolerance, tries to a pass with the measurements fed back, and
+  tokens. If the JS arm comes close to real build123d, SMLib stays. If it
+  falls far behind, that is the evidence for OCCT and build123d, at OCCT's
+  size and license cost.
+
+## Direct modeling: editing faces (planned, 2026-12-15)
+
+**What it is.** CAD solids are edited in one of two ways. *History-based*
+(parametric) modeling replays a recipe: sketch, extrude, fillet, shell. To
+change a part, you change a step and the rest re-runs. *Direct modeling*
+edits the finished boundary (the B-rep) itself: pick faces, push, pull, move
+or delete them, and the kernel heals the solid by extending, trimming and
+re-intersecting the faces around the edit. A working definition that is
+common in the field is four operations [I]:
+
+1. **Face offset:** push or pull a face along its normal (a thicker wall, a
+   taller boss); its neighbours stretch to follow.
+2. **Face move/rotate:** move or turn a face or a set of faces (slide a hole,
+   tilt a flange); the neighbours re-intersect around it.
+3. **Change a fillet's radius without a feature tree:** recognise a blend
+   face as a fillet of radius r between two walls, take it out, round the
+   edge again at the new radius.
+4. **Delete a set of faces:** remove a hole, a pocket, a boss, a fillet or a
+   logo and close the gap with the faces around it ("defeaturing").
+
+**Why it fits us** [I]. Every STEP file a user opens has no history: a
+supplier's part is its surfaces and nothing else, so a history edit can't
+apply to it and a face edit can. The op log is already history-free
+(model-edit.md: `{kind, targets, payload}` over refs to an immutable
+source), so a face edit is one more op kind whose targets are faces. The
+assistant's requests ("make this hole 2 mm bigger", "remove the fillets on
+this bracket", "make this plate 6 mm") map one-to-one onto the four
+operations. And the kernel was picked for this: SMLib keeps an exact B-rep
+with named faces (§"Tier 2: SMLib, not OpenSCAD"); a mesh kernel could do
+none of it.
+
+**What SMLib 0.2.3 offers**, read from its type declarations on 2026-12-15,
+nothing run yet [V for the API, not for behaviour]:
+
+| Need | SMLib | Where |
+|---|---|---|
+| Read a STEP body someone else wrote, in the browser | ✔ `fromStepModel(bytes, {heal})`: bodies, frames, curves, points; invalid bodies repaired | `dist/step_import.d.ts` |
+| Delete faces and heal | ✔ `Part.removeFaces(faces, {partial})` for a hole, boss or pocket; `partial` leaves what the kernel can't close | `dist/shapes.d.ts`, `dist/defeature.d.ts` |
+| Recognise fillets and read their radius | ✔ `ShapeList.fillets(maxRadius)`, `_Blends.isEdgeFillet`, `.radius`, corner patches | `dist/defeature.d.ts` |
+| Change a fillet's radius | Composed: `removeFillets` then `fillet(edges, r)`, if the sharp edge can be found again | (spike, #2630) |
+| Offset one face | ✗ `offset(distance)` is the whole part. A planar face over perpendicular walls can be composed (extrude the face and fuse, or cut) | (spike, #2630) |
+| Move or rotate faces | ✗, except `draft` (tilt faces about a neutral plane) | `dist/shapes.d.ts` |
+| Write the result | ✔ `toStep` (AP214) | §"As built" |
+
+So two of the four (delete, and fillet radius by composition) look
+reachable on SMLib today, and offset and move are not, except for simple
+cases. OCCT, the other kernel in the comparison above, has per-face offset
+and a defeaturing API [I; not read for this section]. The spike (#2630) runs
+all four on real parts on both, and asks ClassCAD whether the C++ kernel's
+local operations can be exposed. The owner then chooses between SMLib
+alone, SMLib plus OCCT for local operations, or waiting for ClassCAD.
+
+**Face refs** (#2631). Refs stop at the element today: `g<GlobalId>` for
+IFC, `o<occurrence path>` for STEP (model-edit.md §5.1), and conway's STEP
+geometry carries no face tag per triangle (none found at conway `20a575f`),
+so a pick names a whole part [V]. A face edit needs `o<path>/f<id>`, where
+`<id>` is the source `ADVANCED_FACE` record: the source never changes, so
+the id is stable across loads. conway tags triangle ranges with their face,
+the viewer gets a face-pick mode, and the assistant and `#sel:` take face
+refs. Faces an edit creates get their identity from the kernel's named
+faces; whether an SMLib face can be matched back to its source record is
+one of the spike's questions, and without it a picked face can't reach the
+kernel.
+
+**How an edit runs** [I]. The op is `{kind: 'faceOffset' | 'faceMove' |
+'filletRadius' | 'deleteFaces', targets: [face refs], payload}`. Applying
+it reads the part's body from the source into the kernel (in the CAD
+worker), runs the operation, and replaces the part's shape with the result:
+in the viewer as new geometry for that element, and on save through the
+splice writer's copy-on-write of the shape records (§B2). The source file
+is never changed; the op log replays from it as every other edit does. A
+kernel refusal is a refusal with the kernel's reason, as `cad.buildPart`
+reports one.
+
+**IFC** [I]. IFC walls, slabs and members are mostly extrusions, rarely
+B-rep. There, a face edit is translated to a parameter edit where the shape
+allows it: pulling an extruded slab's top face changes its depth, moving a
+side face changes the profile. A shape that can't be translated (a mesh,
+a boolean result) is refused with the reason. One verb, one op in both
+formats, as §B2 asks.
+
+**Order** [I]. (1) Face refs and face picking (#2631), which every edit
+needs and which doesn't wait on the kernel question. (2) Face offset, the
+simplest, in both formats (STEP through the kernel, IFC as a depth or
+profile change) and the assistant's first face verb. (3) Delete faces, the
+most useful for imported parts. (4) Move/rotate. (5) Fillet radius last; it
+rests on fillet recognition. The spike (#2630) may reorder 2–4 by what the
+kernel actually does.
 
 ## Part A: CADAM
 

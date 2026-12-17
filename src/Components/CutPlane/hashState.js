@@ -6,7 +6,7 @@ import {
   removeHashParams as utilsRemoveHashParams,
 } from '../../utils/location'
 import {isNumeric} from '../../utils/strings'
-import {getPlanesOffset} from './CutPlaneMenu'
+import {getPlanesOffset} from './cutPlaneActions'
 
 
 /** The prefix to use for the CutPlane state token */

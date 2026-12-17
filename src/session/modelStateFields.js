@@ -226,6 +226,25 @@ export function displayModelState() {
 
 
 /**
+ * The model's cut planes (view-210, store/CutPlanesSlice.js): the menu's axis
+ * planes with their offsets from the model's centre, whose `#cp:` term is the
+ * model's, and whether any is up. Per model since #2612, beside the
+ * selection and the display: a return to a model kept in the background
+ * shows its own planes (the scene's come back through `viewState.planes`),
+ * and the clipper (layer 5) only draws them. The actions are
+ * Components/CutPlane/cutPlaneActions.js.
+ *
+ * @return {object} fresh defaults
+ */
+export function cutPlaneModelState() {
+  return {
+    cutPlanes: [],
+    isCutPlaneActive: false,
+  }
+}
+
+
+/**
  * The log's fields as EditSlice shows them: the log and the booleans derived
  * from it, kept in step on every change so a component can select one
  * without re-deriving it.
@@ -301,6 +320,7 @@ export function modelStateDefaults() {
     ...selectionModelState(),
     ...hiddenModelState(),
     ...displayModelState(),
+    ...cutPlaneModelState(),
   }
 }
 
