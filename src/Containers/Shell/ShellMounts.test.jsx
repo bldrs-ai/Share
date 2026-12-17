@@ -27,13 +27,6 @@ jest.mock('../AlertDialogAndSnackbar', () => ({
 jest.mock('../../Components/LoadingBackdrop', () => ({
   __esModule: true, default: () => <div data-testid='MockLoadingBackdrop'/>,
 }))
-jest.mock('../../Components/Camera/CameraControl', () => ({
-  __esModule: true, default: () => <div data-testid='MockCameraControl'/>,
-}))
-const mockMarkerControl = jest.fn(() => <div data-testid='MockMarkerControl'/>)
-jest.mock('../../Components/Markers/MarkerControl', () => ({
-  __esModule: true, default: (props) => mockMarkerControl(props),
-}))
 const mockUseNotesSync = jest.fn()
 jest.mock('../../Components/Notes/useNotesSync', () => ({
   __esModule: true, default: (isBound) => mockUseNotesSync(isBound),
@@ -163,24 +156,6 @@ describe('ShellMounts', () => {
       render(<ShareMock><PageAndMounts/></ShareMock>)
       expect(useStore.getState().openPanels).toEqual([])
     })
-  })
-
-  it('mounts CameraControl, and MarkerControl with OperationsGroup\'s props once the model is ready', () => {
-    const {getByTestId} = render(<ShareMock><PageAndMounts/></ShareMock>)
-    expect(getByTestId('MockCameraControl')).toBeInTheDocument()
-    expect(getByTestId('MockMarkerControl')).toBeInTheDocument()
-    expect(mockMarkerControl).toHaveBeenLastCalledWith(expect.objectContaining({
-      context,
-      postProcessor,
-      oppositeObjects: [model],
-    }))
-  })
-
-  it('holds MarkerControl back while the model loads', () => {
-    useStore.setState({isModelReady: false})
-    const {getByTestId, queryByTestId} = render(<ShareMock><PageAndMounts/></ShareMock>)
-    expect(queryByTestId('MockMarkerControl')).toBeNull()
-    expect(getByTestId('MockCameraControl')).toBeInTheDocument()
   })
 
   it('runs the notes sync once, through the page\'s PanelHashes, only while Notes is enabled', () => {

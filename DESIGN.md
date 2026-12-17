@@ -134,7 +134,7 @@ them owns state:
 |---|---|---|---|
 | **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `src/Components/elementsActions.js`, `src/Components/Edit/editActions.js`, `src/Containers/Shell/editInChat.js` |
 | **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `src/Containers/Shell/viewToolsState.js` |
-| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` (hands `?feature=edit` and the viewer to the sessions' editing), `src/app/PanelHashes.jsx` (the page's panel hashes, one table: `src/app/panelHashTable.js`) |
+| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` (hands `?feature=edit` and the viewer to the sessions' editing), `src/app/PanelHashes.jsx` (the page's panel hashes, one table: `src/app/panelHashTable.js`), `src/Containers/ViewerLinks.jsx` (the camera's `#c:` link, `useCameraLink`, over the plain functions of `Camera/cameraActions.js`; and the viewer's PlaceMark, `usePlacemarks`; mounted once by CadView for either shell, #2614) |
 
 ### The rules
 
@@ -174,8 +174,8 @@ them owns state:
    E2E of the user's own action in every shell that draws it.
 
 **These rules bind new and touched code.** Existing code breaks them in
-more places than are listed here: `CameraControl.jsx` and `MarkerControl.jsx` install viewer
-state from effects, and the #2610 audit files the rest (#2611–#2624).
+more places than are listed here: `CutPlaneMenu.jsx` makes its live
+`#cp:` term, and the #2610 audit files the rest (#2611–#2624).
 Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,
 and don't cite one as precedent.

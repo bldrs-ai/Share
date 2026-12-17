@@ -2,7 +2,7 @@ import React, {ReactElement} from 'react'
 import {Box} from '@mui/material'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
-import {setCameraFromParams, addCameraUrlParams} from '../Camera/CameraControl'
+import {setCameraFromParams, addCameraUrlParams} from '../Camera/cameraActions'
 import {removeCameraUrlParams} from '../Camera/hashState'
 import {navBackToIssue, setHashParams} from './hashState'
 import {

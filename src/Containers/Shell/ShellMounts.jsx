@@ -1,12 +1,10 @@
 import React, {ReactElement, useEffect} from 'react'
 import {useNavigate} from 'react-router-dom'
 import AboutDialog from '../../Components/About/AboutDialog'
-import CameraControl from '../../Components/Camera/CameraControl'
 import DebugDock from '../../Components/DebugDock/DebugDock'
 import {HelpDialog} from '../../Components/Help/HelpControl'
 import {useIsMobile} from '../../Components/Hooks'
 import LoadingBackdrop from '../../Components/LoadingBackdrop'
-import MarkerControl from '../../Components/Markers/MarkerControl'
 import OpenModelDialog from '../../Components/Open/OpenModelDialog'
 import {SaveModelDialogHost} from '../../Components/Open/SaveModelControl'
 import {ShortcutsDialog} from '../../Components/ShortcutsControl'
@@ -55,7 +53,8 @@ export default function ShellMounts() {
           RootLandscape. */}
       <AlertDialogAndSnackbar/>
       <LoadingBackdrop/>
-      <ViewerLinks/>
+      {/* The camera's `#c:` link and the viewer's PlaceMark are the page's:
+          CadView mounts them once for either shell (ViewerLinks.jsx). */}
       {/* The notes fetch and the `i` hash are the page's, once
           (app/PanelHashes.jsx); here only the host's side of Notes. */}
       {isNotesEnabled && <NotesPanelSync/>}
@@ -235,35 +234,6 @@ function DesktopChatSync() {
     }
   }, [isInHost, closePanel])
   return null
-}
-
-
-/**
- * CameraControl applies a `#c:` link's camera and keeps the live camera
- * link running; MarkerControl gives the viewer its PlaceMark and puts the
- * store's markers down in the scene. Both draw nothing. Mounted here as
- * OperationsGroup mounts them, MarkerControl only once the model is ready
- * and with the same props.
- *
- * @return {ReactElement}
- */
-function ViewerLinks() {
-  const viewer = useStore((state) => state.viewer)
-  const isModelReady = useStore((state) => state.isModelReady)
-  const model = useStore((state) => state.model)
-  return (
-    <>
-      {(viewer && isModelReady) && (
-        <MarkerControl
-          context={viewer.context ? viewer.context : null}
-          oppositeObjects={[model ? model : null]}
-          postProcessor={viewer ? viewer.postProcessor : null}
-          data-testid='markerControl'
-        />
-      )}
-      <CameraControl/>
-    </>
-  )
 }
 
 

@@ -80,7 +80,7 @@ export function feedbackView(state = useStore.getState()) {
 /**
  * @param {object|null} controls camera-controls, the store's
  * @return {?{position: Array<number>, target: Array<number>}} rounded as the
- *   `#c:` link rounds them (CameraControl.jsx cameraUrlParams), or null
+ *   `#c:` link rounds them (Camera/cameraActions.js cameraUrlParams), or null
  */
 function cameraOf(controls) {
   try {

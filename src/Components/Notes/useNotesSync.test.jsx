@@ -90,7 +90,7 @@ describe('useNotesSync, through PanelHashes', () => {
   })
 
   // Fetches in flight together now resolve together (the kept answer): only
-  // the newest writes, so `synchSidebar`, which MarkerControl places markers
+  // the newest writes, so `synchSidebar`, which usePlacemarks places markers
   // on, flips once. Two writes in one batch flipped it back, and no marker
   // was put down.
   it('lets only the newest of overlapping fetches write the notes', async () => {

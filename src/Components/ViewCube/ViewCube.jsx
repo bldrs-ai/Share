@@ -60,7 +60,7 @@ import {noteUserCamera} from '../../viewer/three/renderDemand'
  * viewer): 6 face quads, 12 edge bevels and 8 corner triangles, each a
  * pickable sub-mesh carrying its own view direction.  The main camera and its
  * camera-controls instance are reached through `viewer.context` (ThreeContext,
- * the same seam CameraControl.jsx and MeshClipper use), never the legacy
+ * the same seam useCameraLink.js and MeshClipper use), never the legacy
  * `viewer.IFC.context` it wraps.
  *
  * Every cube-driven camera move (snap, drag, ring buttons, menu) clears the

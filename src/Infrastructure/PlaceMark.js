@@ -31,7 +31,7 @@ export default class PlaceMark extends EventDispatcher {
     super()
     // The viewer this instance draws into. Bound once: a new viewer (theme
     // change, model switch) gets a new PlaceMark, and this one is disposed
-    // (MarkerControl's init effect, #2017). `let` so `dispose` can drop
+    // (usePlacemarks's init effect, #2017). `let` so `dispose` can drop
     // them: a stale holder of a disposed PlaceMark then keeps no viewer
     // reachable.
     let _context = context

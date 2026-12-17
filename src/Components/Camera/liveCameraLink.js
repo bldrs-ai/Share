@@ -8,7 +8,7 @@ import {createLiveTerm} from '../Share/viewLink'
  * address bar is always a link to what they're looking at. Owner's call: a
  * receiver of a link then sees the camera feature at work and keeps sharing
  * with it, rather than having to find it in the Share dialog. It replaced
- * removing `#c:` on the first move (CameraControl's old canvas mouseup and
+ * removing `#c:` on the first move (the old CameraControl's canvas mouseup and
  * wheel handlers, the ViewCube's moves).
  *
  * Why it waits for the user's own move: before that, every camera move is
@@ -73,7 +73,7 @@ export function noteUserCameraMove(controls) {
  * @param {object} options
  * @param {function(object): void} options.write writes the pose of `controls`
  *   into the page's URL without a history entry
- *   (CameraControl.jsx#replaceCameraUrlParams)
+ *   (cameraActions.js#replaceCameraUrlParams)
  * @param {function(): boolean} [options.isEnabled] whether the camera belongs
  *   in the link right now: the Share dialog's "Camera position" switch
  *   (store `isCameraInUrl`). Read when a write is scheduled AND when it

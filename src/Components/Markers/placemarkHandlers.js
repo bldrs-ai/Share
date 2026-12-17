@@ -1,155 +1,18 @@
-import PropTypes from 'prop-types'
-import {memo, useEffect} from 'react'
+import {useEffect} from 'react'
 import {Vector3} from 'three'
 import {assertDefined} from '../../utils/assert'
 import debug from '../../utils/debug'
 import {roundCoord} from '../../utils/math'
 import {setGroupColor} from '../../utils/svg'
-import {
-  getHashParamsFromUrl,
-} from '../../utils/location'
+import {getHashParamsFromUrl} from '../../utils/location'
 import PlaceMark from '../../Infrastructure/PlaceMark'
 import {requestPaint} from '../../viewer/three/renderDemand'
-import {
-  HASH_PREFIX_COMMENT,
-  HASH_PREFIX_NOTES,
-} from '../Notes/hashState'
 import useStore from '../../store/useStore'
 import {MARKER_COLOR_ACTIVE, MARKER_COLOR_INACTIVE} from './component'
 import {
   HASH_PREFIX_PLACE_MARK,
   saveMarkToHash,
 } from './hashState'
-
-
-/**
- * MarkerControl Component
- *
- * Manages the creation, visibility, and selection of markers within the application.
- * Handles setting the URL hash based on selected markers for navigation and linking.
- *
- * @param {object} props The properties passed to the component.
- * @param {object} props.context The application context, typically containing configuration or state.
- * @param {object} props.oppositeObjects An object containing references to objects opposite to the current focus.
- * @param {Function} props.postProcessor A callback function for post-processing marker-related actions.
- * @return {null}
- */
-function MarkerControl({context, oppositeObjects, postProcessor}) {
-  assertDefined(context, oppositeObjects, postProcessor)
-
-  // eslint-disable-next-line new-cap
-  const {createPlaceMark} = PlacemarkHandlers()
-  const placeMark = useStore((state) => state.placeMark)
-  const isNotesVisible = useStore((state) => state.isNotesVisible)
-  const selectedPlaceMarkId = useStore((state) => state.selectedPlaceMarkId)
-  const markers = useStore((state) => state.markers)
-  // eslint-disable-next-line no-unused-vars
-  const {selectedPlaceMarkInNoteId, cameraHash, forceMarkerNoteSync} = useStore((state) => ({
-    selectedPlaceMarkInNoteId: state.selectedPlaceMarkInNoteId,
-    cameraHash: state.cameraHash,
-    forceMarkerNoteSync: state.forceMarkerNoteSync,
-  }))
-
-  useEffect(() => {
-    if (!selectedPlaceMarkId || !markers || markers.length === 0) {
-      return
-    }
-
-    // Find the marker with the matching selectedPlaceMarkId
-    const selectedMarker = markers.find((marker) =>
-      marker.id === selectedPlaceMarkId || marker.commentId === selectedPlaceMarkId,
-    )
-
-    if (selectedMarker) {
-      const {id, commentId, coordinates} = selectedMarker
-
-      // Construct the coordinates hash segment
-      const coordinatesHash = `#${HASH_PREFIX_PLACE_MARK}:${coordinates.join(',')}`
-
-      // Construct the issue/comment hash segment
-      const issueHash = `;${HASH_PREFIX_NOTES}:${id}${commentId ? `;${HASH_PREFIX_COMMENT}:${commentId}` : ''}`
-
-
-      // Combine both segments
-      const hash_ = `${coordinatesHash}${issueHash}${cameraHash ? `;${cameraHash}` : ''}`
-
-      // Set the location hash
-      window.location.hash = hash_
-    } else {
-      // see if we have a temporary marker in the local group map. Read, not
-      // a dependency: a new PlaceMark alone mustn't rewrite the location.
-      const current = useStore.getState().placeMark
-      const temporaryMarker = current ? markerGroupsOf(current).get(selectedPlaceMarkId) : undefined
-
-      if (temporaryMarker) {
-        window.location.hash = `#${selectedPlaceMarkId}`
-      }
-    }
-  }, [cameraHash, selectedPlaceMarkId, markers, forceMarkerNoteSync]) // Add markers as a dependency if it can change
-
-
-  // Toggle visibility of all placemarks based on isNotesVisible
-  useEffect(() => {
-    if (!placeMark) {
-      return
-    }
-
-    placeMark.getPlacemarks().forEach((placemark_) => {
-      placemark_.visible = isNotesVisible
-    })
-    // `visible` and the colours below are no change the render-on-demand
-    // hooks see (viewer/three/renderDemandHooks.js).
-    requestPaint()
-  }, [isNotesVisible, placeMark])
-
-
-  // One PlaceMark per viewer context, released with it. A PlaceMark binds
-  // its context's canvas, camera and scene for life (PlaceMark.js), and the
-  // viewer is re-created in-app: on a theme change (CadView.jsx#onModelPath
-  // registers initViewer as a theme listener) and on every model load. This
-  // effect used to create one PlaceMark and keep it forever, so after the
-  // first re-creation markers were drawn into, and raycast against, the
-  // disposed viewer, which the store's PlaceMark kept reachable (#2017).
-  //
-  // So: a new context gets a new PlaceMark, and the old one is released
-  // when its context changes or this component unmounts (it does while each
-  // model loads: OperationsGroup mounts it only while `isModelReady`). The
-  // store's `markers` are put down on the new one by the placement effect
-  // in PlacemarkHandlers, which runs again for a new `placeMark`.
-  useEffect(() => {
-    if (!context) {
-      debug().error('MarkerControl: context is undefined')
-      return undefined
-    }
-    // Its per-frame upkeep runs in the viewer's own loop (PlaceMark#update,
-    // ThreeContext#onFrame) until it is disposed. On a theme change the
-    // first PlaceMark for the new context is short-lived: it renders while
-    // the store still has the old model and `isModelReady`, and is released
-    // when the reload unmounts this component a moment later. Wasted work
-    // (a pass of marker textures), not a leak.
-    return bindPlaceMark(createPlaceMark, {context, oppositeObjects, postProcessor})
-    // Keyed on the context alone: the model and post-processor are read at
-    // creation, and a model that changes under the same context is handed
-    // over by the effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [context])
-
-
-  // Shift-click and double-click drop a marker on these objects (the model).
-  const oppositeObject = oppositeObjects[0]
-  useEffect(() => {
-    if (placeMark && oppositeObject) {
-      placeMark.setObjects(oppositeObjects)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeMark, oppositeObject])
-
-
-  // End of MarkerControl - no component returned
-  return null
-}
-
-export default memo(MarkerControl)
 
 
 /**
@@ -200,7 +63,7 @@ export function PlacemarkHandlers() {
   }, [selectedPlaceMarkInNoteId])
 
   // Put the store's markers down on the PlaceMark. Every component that calls
-  // this hook runs this effect (MarkerControl, ViewerContainer, NoteFooter,
+  // this hook runs this effect (usePlacemarks, ViewerContainer, NoteFooter,
   // NoteCardCreate), so the PlaceMark's own `placedFor` gate lets the first
   // one place and the rest skip, until the notes code toggles `synchSidebar`
   // for a new set of markers. A new PlaceMark (a new viewer, #2017) has
@@ -277,7 +140,7 @@ export function PlacemarkHandlers() {
 
       // A PlaceMark's first pass follows the store's selection when it names
       // one of these markers. That is the marker the URL shows (the hash
-      // effect in MarkerControl), and for a PlaceMark rebuilt for a new
+      // effect in usePlacemarks), and for a PlaceMark rebuilt for a new
       // viewer it is the one the user had selected on the old one: a click
       // selection lives only in the old sprites and `selectedPlaceMarkId`,
       // never in `markers[].isActive`.
@@ -460,7 +323,7 @@ export function PlacemarkHandlers() {
   }
   /**
    * NoteFooter's and NoteCardCreate's "Add Placemark". A no-op while a model
-   * loads: MarkerControl is unmounted then, so the store has no PlaceMark
+   * loads: the placemark connector has no viewer then, so the store has no PlaceMark
    * (#2017). A PlaceMark built while `isPlaceMarkActivated` is set starts
    * activated (createPlaceMark), so placing carries over a rebind.
    *
@@ -543,7 +406,7 @@ const resetPlaceMarkColors = (groups) => {
 
 
 /**
- * MarkerControl's bookkeeping for one PlaceMark: its markers by id
+ * The placemark connector's bookkeeping for one PlaceMark: its markers by id
  * (`groups`), the `synchSidebar` value it last placed for, and the newest
  * placement pass. These were module-level and so outlived every viewer:
  * the map held the first viewer's sprites, and the `synchSidebar` gate,
@@ -588,11 +451,11 @@ export function markerGroupsOf(placeMark) {
  * here closes over the new PlaceMark alone (the unit test's forced GC fails
  * without this).
  *
- * @param {Function} createPlaceMark PlacemarkHandlers#createPlaceMark
+ * @param {Function} createPlaceMark placemarkHandlers#createPlaceMark
  * @param {object} args Its arguments
  * @return {Function} the effect cleanup
  */
-function bindPlaceMark(createPlaceMark, args) {
+export function bindPlaceMark(createPlaceMark, args) {
   const boundPlaceMark = createPlaceMark(args)
   return () => releasePlaceMark(boundPlaceMark)
 }
@@ -626,12 +489,6 @@ export function releasePlaceMark(placeMark) {
   }
   markerPlacements.delete(placeMark)
   placeMark.dispose()
-}
-
-MarkerControl.propTypes = {
-  context: PropTypes.object.isRequired,
-  oppositeObjects: PropTypes.array.isRequired,
-  postProcessor: PropTypes.object,
 }
 
 

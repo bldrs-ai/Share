@@ -4,7 +4,8 @@ import vm from 'vm'
 import {act, render, waitFor} from '@testing-library/react'
 import {Mesh, BoxGeometry, MeshBasicMaterial, PerspectiveCamera, Scene, Sprite} from 'three'
 import useStore from '../../store/useStore'
-import MarkerControl, {markerGroupsOf} from './MarkerControl'
+import usePlacemarks from './usePlacemarks'
+import {markerGroupsOf} from './placemarkHandlers'
 import {MOCK_MARKERS} from './Marker.fixture'
 
 
@@ -12,11 +13,11 @@ import {MOCK_MARKERS} from './Marker.fixture'
 
 
 // Share#2017: the viewer is re-created in-app (a theme change re-runs
-// CadView's initViewer; every model load does too), and MarkerControl used
+// CadView's initViewer; every model load does too), and the placemark connector used
 // to keep its first PlaceMark for good. That PlaceMark had bound the first
 // viewer's canvas, camera and scene, so later markers went into a disposed
 // scene, the live one showed none, and the store kept the old viewer alive.
-// These render MarkerControl against two stand-in viewer contexts (a real
+// These render the placemark connector against two stand-in viewer contexts (a real
 // three Scene and camera each, and ThreeContext#onFrame's subscribe shape)
 // and swap the context prop, which is what OperationsGroup does when the
 // store's viewer changes.
@@ -94,7 +95,19 @@ const model = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
  * @return {React.ReactElement}
  */
 function markerControlOn(context) {
-  return <MarkerControl context={context} oppositeObjects={[model]} postProcessor={{}}/>
+  return <Placemarks context={context}/>
+}
+
+
+/**
+ * The connector on `context`; a null one is a viewer not yet shown.
+ *
+ * @param {object} props
+ * @return {null}
+ */
+function Placemarks({context}) {
+  usePlacemarks(context ? {context, oppositeObjects: [model], postProcessor: {}} : null)
+  return null
 }
 
 
@@ -107,7 +120,7 @@ function writeNoteMarkers() {
 }
 
 
-describe('MarkerControl: a new viewer gets a new PlaceMark (#2017)', () => {
+describe('the placemark connector: a new viewer gets a new PlaceMark (#2017)', () => {
   const originalImage = global.Image
   const originalGetContext = HTMLCanvasElement.prototype.getContext
   const originalCreateObjectURL = URL.createObjectURL
@@ -281,7 +294,7 @@ describe('MarkerControl: a new viewer gets a new PlaceMark (#2017)', () => {
   })
 
 
-  // The theme change's own path: the new context reaches a MarkerControl
+  // The theme change's own path: the new context reaches the placemark connector
   // that then unmounts for the reload (OperationsGroup) and mounts afresh.
   it('lets the old PlaceMark go across an unmount and a fresh mount too', async () => {
     const second = makeViewer()
@@ -305,7 +318,7 @@ describe('MarkerControl: a new viewer gets a new PlaceMark (#2017)', () => {
 async function placeThenUnmountKeepingOnlyWeakRefs() {
   const first = makeViewer()
   const holder = {context: first.context, setContext: null, renderAgain: null}
-  const {unmount} = render(<SwappableMarkerControl holder={holder}/>)
+  const {unmount} = render(<SwappablePlacemarks holder={holder}/>)
   holder.context = null
   writeNoteMarkers()
   await waitFor(() => expect(markersIn(first.scene)).toHaveLength(MOCK_MARKERS.length))
@@ -340,7 +353,7 @@ async function placeThenUnmountKeepingOnlyWeakRefs() {
 async function rebindKeepingOnlyWeakRefs(second) {
   const first = makeViewer()
   const holder = {context: first.context, setContext: null, renderAgain: null}
-  const {unmount} = render(<SwappableMarkerControl holder={holder}/>)
+  const {unmount} = render(<SwappablePlacemarks holder={holder}/>)
   holder.context = null
   writeNoteMarkers()
   await waitFor(() => expect(markersIn(first.scene)).toHaveLength(MOCK_MARKERS.length))
@@ -361,14 +374,14 @@ async function rebindKeepingOnlyWeakRefs(second) {
 
 
 /**
- * MarkerControl on the context in its state, which `holder.setContext`
+ * the placemark connector on the context in its state, which `holder.setContext`
  * swaps; `holder.renderAgain` re-renders it on the same one.
  *
  * @param {object} props
  * @param {object} props.holder `{context, setContext, renderAgain}`
  * @return {React.ReactElement}
  */
-function SwappableMarkerControl({holder}) {
+function SwappablePlacemarks({holder}) {
   const [context, setContext] = useState(holder.context)
   const [, setRenders] = useState(0)
   holder.setContext = setContext
