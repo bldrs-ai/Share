@@ -1,4 +1,4 @@
-import {hasHiddenElements} from '../../Components/elementsActions'
+import {viewToolsOffered} from '../../Components/elementsActions'
 import useStore from '../../store/useStore'
 
 
@@ -45,14 +45,19 @@ export const TOOL_WALK = 'walk'
  * @return {Array<string>} the TOOL_* that are on, or kept off
  */
 export function onTools({isTempIsolationModeOn, isIsolationOff, hiddenElements, isHidingOff, cutPlanes, walkMode}) {
+  // Only the rules about what is held and where Cut is drawn are read; the
+  // selection and the model decide what can be started, not what is on.
+  const {showCut, canShowAll} = viewToolsOffered({
+    selectedElements: [], isModelReady: false, isTempIsolationModeOn, isIsolationOff, hiddenElements, walkMode,
+  })
   const tools = []
   if (isTempIsolationModeOn || isIsolationOff) {
     tools.push(TOOL_ISOLATE)
   }
-  if (hasHiddenElements(hiddenElements) || isHidingOff) {
+  if (canShowAll || isHidingOff) {
     tools.push(TOOL_HIDE)
   }
-  if (!isTempIsolationModeOn && cutPlanes.length > 0) {
+  if (showCut && cutPlanes.length > 0) {
     tools.push(TOOL_CUT)
   }
   if (walkMode !== 'off') {

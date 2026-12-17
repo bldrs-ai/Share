@@ -11,11 +11,11 @@ import {
   TuneOutlined as DisplayIcon,
   VisibilityOutlined as VisionIcon,
 } from '@mui/icons-material'
-import {elementToolsState, hasHiddenElements} from '../../Components/elementsActions'
 import {useIsMobile} from '../../Components/Hooks'
 import {readGridNow} from '../../Components/Residency/displayActions'
 import {hasDisplaySection} from '../../Components/Residency/displayState'
 import useDisplaySections from '../../Components/Residency/useDisplaySections'
+import useViewToolsOffered from '../../Components/useViewToolsOffered'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
 import {VIEW_CARD_CUT, VIEW_CARD_DISPLAY} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
@@ -26,18 +26,6 @@ import {PRESENT_MODE_LABEL, VISION_BUTTON_ID, setPresentMode} from './presentMod
 import {pressHide, pressIsolate, turnToolOff} from './viewToolsActions'
 import {TOOL_HIDE, TOOL_ISOLATE, useViewTools} from './viewToolsState'
 import {VISION_MENU_WIDTH} from './shellLayout'
-
-
-/** Why Isolate and Hide can't act: they act on the selection */
-export const HINT_SELECT_FIRST = 'Select an element first'
-
-
-/** Why Hide and Cut can't act during isolation (as ElementsControl hides them) */
-export const HINT_LEAVE_ISOLATION = 'Leave isolation first'
-
-
-/** Why Cut and Walk wait */
-export const HINT_MODEL_NOT_READY = 'Once the model has loaded'
 
 
 /** A row's second line while its tool is kept but switched off (#2609) */
@@ -65,8 +53,8 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
  *   isolator calls, each noting the user's display change for the live
  *   `#d:` link) and WalkControl's toggle. Each row is offered when the old
  *   shell offers its button, and otherwise is in the Disabled stage with
- *   the reason: Isolate and Hide need a selection (and the model), Hide
- *   and Cut are not offered during isolation, Walk needs the model (and is
+ *   the reason: Isolate and Hide need a selection (and the model), Cut
+ *   is not offered during isolation, Walk needs the model (and is
  *   left out where the viewer has no walk controller, as WalkControl is).
  * - Isolate and Hide are checkboxes of their tool being on (Follow-up AM,
  *   #2609, as the desktop's tool chips): with none held, a press isolates or
@@ -88,16 +76,12 @@ export const HINT_NOTHING_TO_ADJUST = 'Nothing to adjust for this model'
 export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
-  const selectedElements = useStore((state) => state.selectedElements)
-  const isModelReady = useStore((state) => state.isModelReady)
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
   const isIsolationOff = useStore((state) => state.isIsolationOff)
-  const hiddenElements = useStore((state) => state.hiddenElements)
   const isHidingOff = useStore((state) => state.isHidingOff)
   const cutCount = useStore((state) => state.cutPlanes.length)
   const walkMode = useStore((state) => state.walkMode)
   const hasWalk = useStore((state) => state.walkController !== null)
-  const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
   const setViewCard = useStore((state) => state.setViewCard)
   const isDisplayOffered = hasDisplaySection(useDisplaySections())
   const viewTools = useViewTools()
@@ -106,36 +90,24 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
   const isPresentMode = useStore((state) => state.isPresentMode)
   const [isOpen, setIsOpen] = useState(false)
 
-  const {canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
-  const hasHidden = hasHiddenElements(hiddenElements)
+  // Which rows are offered, and why not: elementsActions.js#viewToolsOffered,
+  // one reading with the old shell's buttons and the selection chip. The
+  // Hide row doubles as Show all and as the switch of held hides.
+  const {canHide, canShowAll, canViewCube, hints} = useViewToolsOffered()
+  const hasHidden = canShowAll
   const close = () => setIsOpen(false)
   const openCard = (card) => {
     close()
     setViewCard(card)
   }
 
-  let isolateHint = null
-  if (!canIsolateOrHide && !isIsolated && !isIsolationOff) {
-    isolateHint = HINT_SELECT_FIRST
-  }
-  // Hide and Show all work inside an isolation as outside it (#2546).
-  let hideHint = null
-  if (!canIsolateOrHide && !hasHidden && !isHidingOff) {
-    hideHint = HINT_SELECT_FIRST
-  }
+  const hideHint = (canHide || canShowAll || isHidingOff) ? null : hints.hide
   let visionLabel = 'Vision'
   if (isMobile && onToolCount > 0) {
     visionLabel = offToolCount > 0 ?
       `Vision, ${onToolCount - offToolCount} on, ${offToolCount} off` : `Vision, ${onToolCount} on`
   }
-  let cutHint = null
-  if (isIsolated) {
-    cutHint = HINT_LEAVE_ISOLATION
-  } else if (!isModelReady) {
-    cutHint = HINT_MODEL_NOT_READY
-  }
-  const walkHint = (!isModelReady && walkMode === 'off') ? HINT_MODEL_NOT_READY : null
-  const displayHint = (!isDisplayOffered && !canToggleViewCube) ? HINT_NOTHING_TO_ADJUST : null
+  const displayHint = (!isDisplayOffered && !canViewCube) ? HINT_NOTHING_TO_ADJUST : null
 
   const iconSx = {fontSize: theme.typography.h6.fontSize}
   return (
@@ -182,7 +154,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
             label='Isolate'
             icon={<IsolateIcon sx={iconSx}/>}
             isChecked={isIsolated}
-            disabledHint={isolateHint}
+            disabledHint={hints.isolate}
             detail={isIsolationOff ? DETAIL_OFF : undefined}
             onClick={() => pressIsolate()}
             data-testid='VisionMenu-Isolate'
@@ -215,7 +187,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
           <ToolMenuItem
             label='Cut'
             icon={<CutIcon sx={iconSx}/>}
-            disabledHint={cutHint}
+            disabledHint={hints.cut}
             detail={cutCount > 0 ? `${cutCount} on` : undefined}
             onClick={() => openCard(VIEW_CARD_CUT)}
             data-testid='VisionMenu-Cut'
@@ -225,7 +197,7 @@ export default function VisionMenu({anchorEl, setAnchorEl, size}) {
               label='Walk'
               icon={<WalkIcon sx={iconSx}/>}
               isChecked={walkMode !== 'off'}
-              disabledHint={walkHint}
+              disabledHint={hints.walk}
               onClick={toggleWalk}
               data-testid='VisionMenu-Walk'
             />

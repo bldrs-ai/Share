@@ -15,7 +15,14 @@ import {
 import {MENTION_MIME, asMention, requestMention} from '../../Components/Bot/chatMentions'
 import {hostedSettingsView} from '../../Components/Bot/assistChatView'
 import {requestNoteMention} from '../../Components/Notes/noteMentions'
-import {clearSelection, elementToolsState, hideSelected, toggleIsolation} from '../../Components/elementsActions'
+import {
+  HINT_MODEL_NOT_READY,
+  clearSelection,
+  elementToolsState,
+  hideSelected,
+  toggleIsolation,
+} from '../../Components/elementsActions'
+import useViewToolsOffered from '../../Components/useViewToolsOffered'
 import {useIsMobile} from '../../Components/Hooks'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import modelIdentity from '../../routes/modelIdentity'
@@ -45,7 +52,6 @@ import {
   subscribePins,
   unpinSelection,
 } from './selectionPins'
-import {HINT_MODEL_NOT_READY} from './VisionMenu'
 import {
   SELECTION_CHIP_LABEL_MAX_DESKTOP,
   SELECTION_CHIP_LABEL_MAX_PHONE,
@@ -358,7 +364,6 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
   useStore((state) => state.selectedElement)
   useStore((state) => state.selectedAnchorIds)
   useStore((state) => state.selectedOccurrencePath)
-  const isModelReady = useStore((state) => state.isModelReady)
   const isIsolated = useStore((state) => state.isTempIsolationModeOn)
   const isPropertiesEnabled = useStore((state) => state.isPropertiesEnabled)
   const setIsPropertiesVisible = useStore((state) => state.setIsPropertiesVisible)
@@ -371,7 +376,9 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
   const [anchorEl, setAnchorEl] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
 
-  const {canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
+  // Which of Isolate and Hide the selection can take, and why not: one
+  // reading with the Vision menu (elementsActions.js#viewToolsOffered).
+  const {hints} = useViewToolsOffered()
   const state = useStore.getState()
   const count = selectionCount(state)
   const close = () => setIsOpen(false)
@@ -451,10 +458,6 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
     pinHint = HINT_NAME_PENDING
   }
 
-  // A selection made on a load's preview comes before the model the
-  // isolator acts on (elementsActions.js#elementToolsState).
-  // Inside an isolation as outside it (#2546).
-  const hideHint = canIsolateOrHide ? null : HINT_MODEL_NOT_READY
   const iconSx = {fontSize: theme.typography.h6.fontSize}
   return (
     <Box sx={{display: 'flex', flex: '0 0 auto'}} data-testid='SelectionChip'>
@@ -550,14 +553,14 @@ function ActiveChip({height, pin, activeKey, modelId, deselectItems}) {
             isChecked={isIsolated}
             // Leaving isolation is always offered; entering it needs the
             // model.
-            disabledHint={(canIsolateOrHide || isIsolated) ? null : HINT_MODEL_NOT_READY}
+            disabledHint={hints.isolate}
             onClick={() => toggleIsolation(viewer)}
             data-testid='SelectionMenu-Isolate'
           />
           <ToolMenuItem
             label='Hide'
             icon={<HideIcon sx={iconSx}/>}
-            disabledHint={hideHint}
+            disabledHint={hints.hide}
             onClick={() => hideSelected(viewer)}
             data-testid='SelectionMenu-Hide'
           />

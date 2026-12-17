@@ -1,4 +1,5 @@
 import {noteUserDisplayChange} from './Share/viewLink'
+import useStore from '../store/useStore'
 
 
 /**
@@ -140,4 +141,99 @@ export function hasHiddenElements(hiddenElements) {
 export function elementToolsState({selectedElements, isModelReady}) {
   const isSelected = (selectedElements?.length ?? 0) > 0
   return {isSelected, canIsolateOrHide: isSelected && isModelReady}
+}
+
+
+/** Why Isolate and Hide can't act: they act on the selection */
+export const HINT_SELECT_FIRST = 'Select an element first'
+
+
+/** Why Cut can't act during isolation (ElementsControl leaves it out then) */
+export const HINT_LEAVE_ISOLATION = 'Leave isolation first'
+
+
+/** Why Isolate, Hide, Cut and Walk wait */
+export const HINT_MODEL_NOT_READY = 'Once the model has loaded'
+
+
+/**
+ * Which view tools are offered now, one reading for every view of them: the
+ * old shell's ElementsControl and CadView's ViewCube mount, and the new
+ * shell's Vision menu, view card, tool chips (Containers/Shell/
+ * viewToolsState.js#onTools) and selection chip. The rules were each
+ * written in several places; a view that decides one itself can drift from
+ * the others (#2616).
+ *
+ * - **Isolation hides Cut and the view cube**: cut-plane clipping would
+ *   fight the isolation subset (which replaces the model's geometry slot);
+ *   the cube would orbit the subset, not the whole model. An isolation
+ *   switched off but kept (`isIsolationOff`, #2609) isn't drawn, so both
+ *   are offered then. Hide and Show all stay live inside an isolation
+ *   (#2546).
+ * - **Isolate and Hide need a selection and the model** (see
+ *   {@link elementToolsState}). Isolate stays offered while an isolation is
+ *   held, drawn or off, the one way out of it (Esc or a deselect can leave
+ *   nothing selected). Show all is offered whenever something is hidden.
+ * - **Walk needs the model**, but a walk already begun can always be ended.
+ * - **The view cube also goes while walking.**
+ *
+ * `showCut` is the old shell's rule for drawing its Cut button (outside
+ * isolation only: CutPlaneMenu has no model gate of its own); `canCut`
+ * adds the model, which is the new shell's row.
+ *
+ * `hints` say why a tool can't act, for the new shell's disabled rows;
+ * null where it can. `hints.hide` is the Hide-the-selection reason: the
+ * Vision menu's Hide row doubles as Show all and as the switch of held
+ * hides, so it is enabled by `canHide || canShowAll || isHidingOff`.
+ *
+ * Whether Display is offered is displayState.js#isDisplayOffered's; the
+ * view card and the Vision menu compose it with `canViewCube`.
+ *
+ * @param {object} state the store's `selectedElements`, `isModelReady`,
+ *   `isTempIsolationModeOn`, `isIsolationOff`, `hiddenElements`,
+ *   `walkMode`
+ * @return {object} `{isSelected, canIsolate, canHide, canShowAll, showCut,
+ *   canCut, canWalk, canViewCube, hints: {isolate, hide, cut, walk}}`
+ */
+export function viewToolsOffered({
+  selectedElements, isModelReady, isTempIsolationModeOn, isIsolationOff, hiddenElements, walkMode,
+}) {
+  const {isSelected, canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
+  const isIsolated = Boolean(isTempIsolationModeOn)
+  const isWalkOff = walkMode === 'off'
+  // Selected but the model not yet there reads as waiting, not as "select".
+  const waitingHint = isSelected ? HINT_MODEL_NOT_READY : HINT_SELECT_FIRST
+  const canIsolate = canIsolateOrHide || isIsolated || Boolean(isIsolationOff)
+  const showCut = !isIsolated
+  let cutHint = null
+  if (isIsolated) {
+    cutHint = HINT_LEAVE_ISOLATION
+  } else if (!isModelReady) {
+    cutHint = HINT_MODEL_NOT_READY
+  }
+  return {
+    isSelected,
+    canIsolate,
+    canHide: canIsolateOrHide,
+    canShowAll: hasHiddenElements(hiddenElements ?? {}),
+    showCut,
+    canCut: showCut && isModelReady,
+    canWalk: isModelReady || !isWalkOff,
+    canViewCube: !isIsolated && isWalkOff,
+    hints: {
+      isolate: canIsolate ? null : waitingHint,
+      hide: canIsolateOrHide ? null : waitingHint,
+      cut: cutHint,
+      walk: (isModelReady || !isWalkOff) ? null : HINT_MODEL_NOT_READY,
+    },
+  }
+}
+
+
+/**
+ * Show or hide the view cube widget (the store's ViewCubeSlice, persisted
+ * to localStorage). Offered only where `viewToolsOffered().canViewCube`.
+ */
+export function toggleViewCube() {
+  useStore.getState().toggleIsViewCubeVisible()
 }

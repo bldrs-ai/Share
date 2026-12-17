@@ -4,6 +4,7 @@ import {VIEW_CARD_CUT} from '../../store/ShellSlice'
 import useStore from '../../store/useStore'
 import {hasDisplaySection} from '../../Components/Residency/displayState'
 import useDisplaySections from '../../Components/Residency/useDisplaySections'
+import {toggleViewCube, viewToolsOffered} from '../../Components/elementsActions'
 import {useHostRef} from './viewHosts'
 
 
@@ -15,8 +16,8 @@ import {useHostRef} from './viewHosts'
  * The ViewCube switch is here per open decision D7 (§7): the old shell's
  * toggle is ElementsControl's view-cube button, which the new shell doesn't
  * mount, while CadView still mounts the widget whenever the store says it
- * is shown. Offered under ElementsControl's conditions: not during
- * isolation or a walk, when CadView doesn't draw the widget.
+ * is shown. Offered under elementsActions.js#viewToolsOffered's `canViewCube`: not
+ * during isolation or a walk, when CadView doesn't draw the widget.
  *
  * @property {string} card VIEW_CARD_CUT or VIEW_CARD_DISPLAY
  * @return {ReactElement}
@@ -26,8 +27,7 @@ export default function ViewCardBody({card}) {
   const cutRef = useHostRef('cut')
   const displayRef = useHostRef('display')
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
-  const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
-  const canToggleViewCube = useStore((state) => !state.isTempIsolationModeOn && state.walkMode === 'off')
+  const canViewCube = useStore((state) => viewToolsOffered(state).canViewCube)
   if (card === VIEW_CARD_CUT) {
     return <Box ref={cutRef} data-testid='ViewCard-CutBody'/>
   }
@@ -35,14 +35,14 @@ export default function ViewCardBody({card}) {
   // owner's order, #2535: View cube, then Grid, then the rest as they were).
   return (
     <>
-      {canToggleViewCube && (
+      {canViewCube && (
         <Box sx={{px: 2, pt: 1}}>
           <FormControlLabel
             control={
               <Switch
                 size='small'
                 checked={isViewCubeVisible}
-                onChange={toggleIsViewCubeVisible}
+                onChange={toggleViewCube}
                 data-testid='ViewCard-ViewCube'
               />
             }
@@ -51,7 +51,7 @@ export default function ViewCardBody({card}) {
         </Box>
       )}
       <Box ref={displayRef} data-testid='ViewCard-DisplayBody'/>
-      {(!isDisplayOffered && !canToggleViewCube) && (
+      {(!isDisplayOffered && !canViewCube) && (
         <Typography variant='body2' color='text.secondary' sx={{p: 2}}>
           Nothing to adjust here now.
         </Typography>

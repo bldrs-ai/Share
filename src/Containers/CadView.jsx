@@ -10,6 +10,7 @@ import {getRenderMode} from '../privacy/preferences'
 import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/cutPlaneActions'
 import useClipperBinding from '../Components/CutPlane/useClipperBinding'
 import {useIsMobile} from '../Components/Hooks'
+import {viewToolsOffered} from '../Components/elementsActions'
 import {load} from '../loader/Loader'
 import {loadFailureInfoOf} from '../loader/loadProgress'
 import {omitUndefined} from '../loader/loadAnalytics'
@@ -163,8 +164,9 @@ export default function CadView({
   const isAuthResolved = useStore((state) => state.isAuthResolved)
   const connections = useStore((state) => state.connections)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
-  const walkMode = useStore((state) => state.walkMode)
-  const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
+  // The widget's own condition, shared with the toggles that offer it
+  // (elementsActions.js#viewToolsOffered).
+  const canViewCube = useStore((state) => viewToolsOffered(state).canViewCube)
   const elementTypesMap = useStore((state) => state.elementTypesMap)
   const preselectedElementIds = useStore((state) => state.preselectedElementIds)
   const searchIndex = useStore((state) => state.searchIndex)
@@ -3669,7 +3671,7 @@ export default function CadView({
       {!viewer && isWebglUnavailable && <WebglUnavailable/>}
       {/* Not while walking (view-250): camera-controls are off then, so
           its snaps and drags would do nothing (codex on #2435). */}
-      {viewer && isViewCubeVisible && !isTempIsolationModeOn && walkMode === 'off' && <ViewCube/>}
+      {viewer && isViewCubeVisible && canViewCube && <ViewCube/>}
       {/* RootLandscape, or the new shell under ?feature=shell2
           (design/new/interface-shell.md §5); same props. */}
       {viewer && (

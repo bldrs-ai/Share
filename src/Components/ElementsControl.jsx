@@ -2,6 +2,7 @@ import React, {ReactElement} from 'react'
 import {ButtonGroup, Stack} from '@mui/material'
 import useExistInFeature from '../hooks/useExistInFeature'
 import useStore from '../store/useStore'
+import useViewToolsOffered from './useViewToolsOffered'
 import {TooltipIconButton} from './Buttons'
 import CutPlaneMenu from './CutPlane/CutPlaneMenu'
 import EditControl from './Edit/EditControl'
@@ -9,10 +10,9 @@ import ResidencyControl from './Residency/ResidencyControl'
 import WalkControl from './Walk/WalkControl'
 import {
   clearSelection,
-  elementToolsState,
-  hasHiddenElements,
   hideSelected,
   toggleIsolation,
+  toggleViewCube,
   unhideAll,
 } from './elementsActions'
 import {
@@ -48,23 +48,14 @@ import {
  */
 export default function ElementsControl({deselectItems}) {
   const viewer = useStore((state) => state.viewer)
-  const selectedElements = useStore((state) => state.selectedElements)
   const isTempIsolationModeOn = useStore((state) => state.isTempIsolationModeOn)
-  const hiddenElements = useStore((state) => state.hiddenElements)
   const isViewCubeVisible = useStore((state) => state.isViewCubeVisible)
-  const toggleIsViewCubeVisible = useStore((state) => state.toggleIsViewCubeVisible)
-  const walkMode = useStore((state) => state.walkMode)
-  const isModelReady = useStore((state) => state.isModelReady)
   const isEditEnabled = useExistInFeature('edit')
-  // What the selection allows: elementsActions.js#elementToolsState says
-  // why Isolate and Hide need the model and Clear only the selection. The
-  // actions themselves are elementsActions.js's, shared with the new shell's
-  // bottom bar (Containers/Shell/), each noting the user's display change
-  // for the live `#d:` link.
-  const {isSelected, canIsolateOrHide} = elementToolsState({selectedElements, isModelReady})
-  // Show the "Show all" button whenever any element is hidden now.
-  const hasHidden = hasHiddenElements(hiddenElements)
-
+  // Which tools are offered: elementsActions.js#viewToolsOffered, one
+  // reading with the new shell's Vision menu and chips. The actions are
+  // elementsActions.js's, shared with that shell, each noting the user's
+  // display change for the live `#d:` link.
+  const {isSelected, canIsolate, canHide, canShowAll, showCut, canViewCube} = useViewToolsOffered()
 
   return (
     <Stack
@@ -80,7 +71,7 @@ export default function ElementsControl({deselectItems}) {
          * planes would interact poorly with the isolation subset
          * (which replaces the model's geometry slot).
          */}
-        {!isTempIsolationModeOn && <CutPlaneMenu/>}
+        {showCut && <CutPlaneMenu/>}
 
         {/*
          * View cube toggle. A viewport navigation aid grouped with the
@@ -89,10 +80,10 @@ export default function ElementsControl({deselectItems}) {
          * Enables/disables the ViewCube widget; state persists via the
          * store's ViewCubeSlice.
          */}
-        {!isTempIsolationModeOn && walkMode === 'off' &&
+        {canViewCube &&
          <TooltipIconButton
            title='View cube'
-           onClick={toggleIsViewCubeVisible}
+           onClick={toggleViewCube}
            icon={<ViewInArOutlinedIcon className='icon-share'/>}
            placement='top'
            variant='control'
@@ -132,7 +123,7 @@ export default function ElementsControl({deselectItems}) {
          * deselecting mid-isolation strands the user with no UI
          * affordance to leave isolation mode.
          */}
-        {(canIsolateOrHide || isTempIsolationModeOn) &&
+        {canIsolate &&
          <TooltipIconButton
            title='Isolate'
            onClick={() => toggleIsolation(viewer)}
@@ -147,7 +138,7 @@ export default function ElementsControl({deselectItems}) {
          * It removes every rule, the isolation's with them, so the whole
          * model is drawn (#2546, model-display-controls.md §6.3d).
          */}
-        {hasHidden &&
+        {canShowAll &&
           <TooltipIconButton
             title='Show all'
             onClick={() => unhideAll(viewer)}
@@ -160,7 +151,7 @@ export default function ElementsControl({deselectItems}) {
          * Hide, inside an isolation as outside it (#2546): a hide made
          * inside one survives its end.
          */}
-        {canIsolateOrHide &&
+        {canHide &&
          <TooltipIconButton
            title='Hide'
            onClick={() => hideSelected(viewer)}
