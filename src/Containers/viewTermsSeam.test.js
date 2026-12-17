@@ -29,6 +29,14 @@ const SOURCE = fs.readFileSync(path.join(__dirname, 'CadView.jsx'), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/(^|[^:])\/\/.*$/gm, '$1')
 
+const SEARCH_DIR = path.join(__dirname, '../Components/Search')
+const stripComments = (text) => text
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/(^|[^:])\/\/.*$/gm, '$1')
+// The search actions (#2645) and the connector that follows the URL's query.
+const SEARCH_ACTIONS = stripComments(fs.readFileSync(path.join(SEARCH_DIR, 'searchActions.js'), 'utf8'))
+const FOLLOW = stripComments(fs.readFileSync(path.join(SEARCH_DIR, 'useSearchQueryFollow.js'), 'utf8'))
+
 // What the step applies, each called by name.
 const TERM_APPLIERS = [
   'applySearchQuery',
@@ -51,6 +59,17 @@ function bodyOf(name) {
   expect([name, start]).not.toEqual([name, -1])
   const end = SOURCE.indexOf('\n  }\n', start)
   return SOURCE.slice(start, end)
+}
+
+
+/**
+ * @param {string} name an exported function of searchActions.js
+ * @return {string} its body, up to its closing brace at column 0
+ */
+function actionBody(name) {
+  const start = SEARCH_ACTIONS.search(new RegExp(`\\nexport function ${name}\\(`))
+  expect([name, start]).not.toEqual([name, -1])
+  return SEARCH_ACTIONS.slice(start, SEARCH_ACTIONS.indexOf('\n}\n', start))
 }
 
 
@@ -93,14 +112,14 @@ describe('CadView: one view-terms step for a load and a return', () => {
  * A search's scope (`&in=`, #2519) is a term of the step's first one, the
  * query's: read where the query is read, in applySearchQuery, which a load
  * and a return reach through applyViewTerms (above) and a search within the
- * model through onSearchParams. Read anywhere else, a cold link, a load and
+ * model through followSearchParams. Read anywhere else, a cold link, a load and
  * a return could select different things for the same URL.
  */
 describe('CadView: a search\'s scope is read with its query', () => {
   // Break-it: drop readSearchTerms from applySearchQuery (the scope then
   // never applies; a link's recipient sees the whole model's matches).
   it('applySearchQuery reads it and selects through the one rule', () => {
-    const body = bodyOf('applySearchQuery')
+    const body = actionBody('applySearchQuery')
     expect(calls(body, 'readSearchTerms')).toBe(true)
     // The rule's ids and, in an element's scope on a STEP tree, its hits'
     // occurrences (#2531: searchSelection, which searchSelectionIds wraps).
@@ -111,17 +130,28 @@ describe('CadView: a search\'s scope is read with its query', () => {
   // STEP tree selects a reused part's twin outside the scope, which a cold
   // link, a load and a return then all show.
   it('hands the rule\'s occurrences to the funnel with its ids', () => {
-    expect(bodyOf('applySearchQuery')).toMatch(/selectItemsInScene\(resultIDs,[^)]*\{occurrenceRows\}\)/)
+    expect(actionBody('applySearchQuery')).toMatch(/selectItemsInScene\(resultIDs,[^)]*\{occurrenceRows\}\)/)
   })
 
   // Break-it: read the scope in resumeSession or onViewerInternal too.
   it('is read nowhere else in CadView', () => {
-    expect(SOURCE.match(/\breadSearchTerms\(/g)).toHaveLength(1)
+    expect(SEARCH_ACTIONS.match(/\breadSearchTerms\(/g)).toHaveLength(1)
+    expect(SOURCE).not.toMatch(/\breadSearchTerms\b/)
     expect(SOURCE).not.toMatch(/\bSEARCH_SCOPE_PARAM\b/)
   })
 
   it('a search within the model reaches the same function', () => {
-    expect(calls(bodyOf('onSearchParams'), 'applySearchQuery')).toBe(true)
+    expect(calls(actionBody('followSearchParams'), 'applySearchQuery')).toBe(true)
+    expect(calls(FOLLOW, 'followSearchParams')).toBe(true)
+  })
+
+  // Break-it: the hook's call moved after `modelSwitch.record()`, or made a
+  // child component (its effect then runs before CadView's: modelSwitch.js).
+  it('the follow connector is a hook called inside CadView before the record', () => {
+    const hook = SOURCE.indexOf('useSearchQueryFollow(')
+    expect(hook).toBeGreaterThan(-1)
+    expect(hook).toBeLessThan(SOURCE.lastIndexOf('useEffect(() => modelSwitch.record())'))
+    expect(SOURCE).not.toMatch(/<UseSearchQueryFollow|<SearchQueryFollow/)
   })
 })
 
@@ -140,12 +170,13 @@ describe('CadView: a search matches as the path dropdown lists', () => {
 
   // Break-it: drop `isPrefix` from applySearchQuery's searchSelection call.
   it('applySearchQuery passes isPrefixSearch\'s answer to the one rule', () => {
-    const body = bodyOf('applySearchQuery')
+    const body = actionBody('applySearchQuery')
     expect(body).toMatch(/searchSelection\(\{[^}]*\bisPrefix: isPrefixSearch\(/)
   })
 
   it('is asked nowhere else in CadView', () => {
-    expect(SOURCE.match(/\bisPrefixSearch\(/g)).toHaveLength(1)
+    expect(SEARCH_ACTIONS.match(/\bisPrefixSearch\(/g)).toHaveLength(1)
+    expect(SOURCE).not.toMatch(/\bisPrefixSearch\b/)
   })
 
   // Break-it: make the list's searchHits call exact again.
@@ -186,8 +217,16 @@ describe('CadView: URL effects leave a switch to the step', () => {
   })
 
   // Break-it: the check dropped from either effect.
-  it.each(['[searchParams]', '[location, model, rootElement]'])('the %s effect returns first on a switch', (deps) => {
-    expect(effectOn(deps)).toMatch(/^useEffect\(\(\) => \{\s*if \(modelSwitch\.isSwitch\(\)\) \{/)
+  it('the [location, model, rootElement] effect returns first on a switch', () => {
+    expect(effectOn('[location, model, rootElement]'))
+      .toMatch(/^useEffect\(\(\) => \{\s*if \(modelSwitch\.isSwitch\(\)\) \{/)
+  })
+
+  // Break-it: the check dropped from the connector's effect, or from the
+  // rule it asks (searchActions.test.js holds the rule's answers).
+  it('the search follow asks the switch before anything, and the rule answers it first', () => {
+    expect(FOLLOW).toMatch(/useEffect\(\(\) => \{\s*const isSwitch = modelSwitch\.isSwitch\(\)/)
+    expect(actionBody('isSearchFollowed')).toMatch(/\)\s*\{\s*if \(isSwitch\) \{\s*return false/)
   })
 
   // Break-it: the bind's camera apply removed (codex on #2445, round 6).

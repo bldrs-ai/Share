@@ -184,7 +184,7 @@ describe('Shell/pathDropdownState', () => {
     it('lists what the index finds, named as the tree names it, with the type prettified', () => {
       const searchIndex = {search: jest.fn(() => [396, 154])}
       const hits = searchHits({searchIndex, query: ' together ', rootElement, elementTypesMap})
-      // The same trimmed query CadView#applySearchQuery searches.
+      // The same trimmed query Search/searchActions.js#applySearchQuery searches.
       expect(searchIndex.search).toHaveBeenCalledWith('together', {prefix: false})
       expect(hits.map((hit) => ({id: hit.id, label: hitLabel(hit, model), type: hit.type}))).toEqual([
         {id: 396, label: 'Together', type: 'Element (generic proxy)'},

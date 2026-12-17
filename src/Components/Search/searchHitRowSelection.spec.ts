@@ -252,7 +252,7 @@ describeMobileAndDesktop('Search: selecting a row after a search', () => {
     expect((await selection(page)).selectedElements).toEqual([])
   })
 
-  // The click's flag (CadView#isQueryDroppedBySelectionRef) is for its own
+  // The click's flag (useSearchQueryFollow#markQueryDropped) is for its own
   // navigation only: each step Back after it shows that URL's state, as a
   // cold link to it does. The last step is the user taking the query away,
   // which clears the selection; a flag left up by the click would swallow it
