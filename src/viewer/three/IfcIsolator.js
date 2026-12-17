@@ -1593,9 +1593,18 @@ export default class IfcIsolator {
     this._syncHiddenStore()
     this._applyRulesToScene()
     // As a hide and a show do: the selection's paint off what is hidden, and
-    // back once it is drawn again.
+    // back once it is drawn again. A switch keeps the selection, so CadView's
+    // selection effect does not run again and the repaint is made here. On,
+    // the paint comes off first (a selection the hides hide must not keep a
+    // highlight subset), then goes back on when any of it is still drawn: the
+    // user may have selected something else while the hides were off
+    // (`ShareViewer#setSelection` paints only what can be picked).
     if (on) {
       this._clearSelectionVisualOnly()
+      const selection = this.statePort.get().selectedElements ?? []
+      if (selection.some((el) => this.canBePickedInScene(Number(el)))) {
+        this._rebuildSelectionVisualFromStore()
+      }
     } else {
       this._rebuildSelectionVisualFromStore()
     }

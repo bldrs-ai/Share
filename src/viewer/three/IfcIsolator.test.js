@@ -3012,6 +3012,38 @@ describe('viewer/three/IfcIsolator', () => {
         iso.setIsolationOn(true)
         expect([crown4.visible, crown6.visible]).toEqual([true, true])
       })
+
+      // Review of #2626. The selection is kept across a switch and CadView's
+      // selection effect does not run again, so the switch repaints what is
+      // still drawn itself. Break-it: clear the paint in setHidesOn(true)
+      // without the repaint, and crown 6 loses its highlight.
+      it('the hides back on keep the paint of a selection made while they were off', async () => {
+        const iso = makeIsolator()
+        const {root} = makeSceneGraph()
+        await iso.setModel(root)
+        iso.hideElementsById([4])
+        iso.setHidesOn(false)
+        useStoreMock.getState.mockReturnValue({elementTypesMap: [], selectedElements: ['6'], selectedInstanceIds: []})
+        iso.viewer.setSelection.mockClear()
+        iso.setHidesOn(true)
+        expect(iso.viewer.setSelection).toHaveBeenLastCalledWith(0, [6], false)
+      })
+
+      // Break-it: repaint whatever is selected in setHidesOn(true), and the
+      // hidden crown's highlight is asked for again.
+      it('the hides back on leave a selection they hide unpainted', async () => {
+        const iso = makeIsolator()
+        const {root} = makeSceneGraph()
+        await iso.setModel(root)
+        iso.hideElementsById([4])
+        iso.setHidesOn(false)
+        useStoreMock.getState.mockReturnValue({elementTypesMap: [], selectedElements: ['4'], selectedInstanceIds: []})
+        iso.viewer.setSelection.mockClear()
+        iso.viewer.highlighter.setHighlighted.mockClear()
+        iso.setHidesOn(true)
+        expect(iso.viewer.setSelection).not.toHaveBeenCalled()
+        expect(iso.viewer.highlighter.setHighlighted).toHaveBeenLastCalledWith(null)
+      })
     })
   })
 })
