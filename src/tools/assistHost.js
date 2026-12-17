@@ -114,7 +114,7 @@ export function maxRequestBytesFor(tier) {
 
 /**
  * Install `window.__bldrsAssistTools`, for Playwright and the console to
- * drive the tools before there's a tray to drive them from. CadView installs
+ * drive the tools before there's a tray to drive them from. PageConnectors installs
  * it only under `?feature=assist`.
  *
  *   list()             tool descriptors (name, description, schema, policy)
