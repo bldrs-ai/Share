@@ -1123,7 +1123,14 @@ host.open(modelKey, {path}) / host.close(modelKey) / host.foreground(modelKey)
   inconsistent flag that the applier's fail-stop sets
   ([model-edit.md](../../new/model-edit.md) L1). `store/EditSlice.js`
   becomes a projection of `session.edits`, the way the per-model fields
-  are projected above, so a background session keeps its log. The
+  are projected above, so a background session keeps its log. Since
+  #2624 the session also owns the log's lifecycle: `ModelSession#editing`
+  (`session/edit/modelEditing.js`) makes and installs the edit context
+  when its model is ready, replays the saved log and saves it, from its own
+  state; the log's actions (`session/edit/editLogActions.js`) run over the
+  store in EditSlice and over the session's state in the replay. The
+  context's maker is injected (`ModelSessionHost#configure`'s
+  `editContextFor`): the batched backend reaches Sentry's SDK. The
   `WorkspaceSession` persists that log as `ops/<model-key>.jsonl`
   (workspace-sessions.md §4); the engine never sees it (§4.1).
 - **The drawer's surface** (agreed with the Conversational CAD session,
@@ -1362,7 +1369,8 @@ disposeModelRoot(root)                   // geometries (their BVHs, a deferred b
     (`RootAttachment#bindModel_`). The residency motion driver is not
     moved: it belongs to `ResidencyControl`, which is remounted per model
     object and follows the store's model, the attached root's at cap 1.
-    3b, which attaches roots that are not the store's model, moves it.
+    3b, which attaches roots that are not the store's model, moves it. (#2613 moved it to the model's
+    `session/display/modelDisplay.js`.)
   - Detach needed nothing new: 2b's steps already let go of everything
     §8 lists. What held A once the viewer outlived it was elsewhere, each
     shown by a heap snapshot's retainer path and each with its fix:
@@ -2562,8 +2570,9 @@ A → B equals a fresh page's B.
     store still showed its model, so `ModelSessionHost#open` makes a new
     session there, as each view's own host did before 3a. And since the
     left session is now closed inside that commit, by CadView's effect,
-    `ResidencyControl` builds its controller only for the model the store
-    shows when its effect runs: its render's model can be the one just
+    `ResidencyControl` (the model's `session/display/modelDisplay.js`
+    since #2613, which never measures a freed scene) built its controller
+    only for the model the store showed when its effect ran: its render's model can be the one just
     freed, and measuring those batches threw out of the commit and took
     the tree down (found on #2442 by the signed-in Drive E2E,
     `GoogleDriveConnect.spec.ts`, which now loads a picked file to ready).

@@ -207,9 +207,12 @@ export default class Clipper {
    * "Delete the plane at the current cursor" — the W keyboard shortcut
    * (`app/shortcutKeys.js`). Raycasts the plane arrows under the pointer
    * and removes the matching plane. No-op before a model is bound.
+   *
+   * @return {object|null} the plane data removed (its `direction` says
+   *   which menu plane it was), null if none was under the pointer
    */
   deletePlane() {
-    this._meshClipper?.deletePlaneAtCursor()
+    return this._meshClipper?.deletePlaneAtCursor() ?? null
   }
 
 

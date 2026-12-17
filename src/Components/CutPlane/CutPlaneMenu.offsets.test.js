@@ -1,7 +1,7 @@
 import {Box3, BatchedMesh, BoxGeometry, BufferGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, Plane, Vector3} from 'three'
 import useStore from '../../store/useStore'
 import * as locationUtils from '../../utils/location'
-import {getModelCenter, getPlaneSceneInfo, getPlanes, getPlanesOffset, writeDraggedPlanes} from './CutPlaneMenu'
+import {getModelCenter, getPlaneSceneInfo, getPlanes, getPlanesOffset, writeDraggedPlanes} from './cutPlaneActions'
 
 
 /* eslint-disable no-magic-numbers */

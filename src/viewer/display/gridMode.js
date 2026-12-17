@@ -22,11 +22,11 @@ import {requestPaint} from '../three/renderDemand'
  * keeps them out of every mesh output. Every IFC load still reads them, off
  * or on, since the read is what says whether the model has a grid and so
  * whether the Display menu offers its switch; it waits until the model is
- * ready and the page is idle (Residency/useGridOverlay.js#useGridAxes), so
+ * ready and the page is idle (session/display/modelDisplay.js, #2613), so
  * it can never hold up the model, and a failed read only costs the grid.
  * The Display menu opening reads at once, so its switch doesn't wait for
  * idle time. The lines themselves are built only while the grid is on
- * (useGridOverlay), so an off grid costs the read alone.
+ * (displayMachinery.js#showGrid), so an off grid costs the read alone.
  *
  * **Where they go.** Their own `LineSegments` at the scene root, beside the
  * model, never under it. Under the model they would be in everything that

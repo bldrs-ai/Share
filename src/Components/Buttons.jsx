@@ -3,7 +3,6 @@ import {IconButton, SvgIcon, ToggleButton, Tooltip} from '@mui/material'
 import useStore from '../store/useStore'
 import {assertDefined} from '../utils/assert'
 import {useIsMobile} from './Hooks'
-import useHashState from '../hooks/useHashState'
 import {Close as CloseIcon} from '@mui/icons-material'
 import ExpandIcon from '../assets/icons/Expand.svg'
 import BackIcon from '../assets/icons/Back.svg'
@@ -159,34 +158,6 @@ export function ControlButton({
       />
       {children}
     </>
-  )
-}
-
-
-/**
- * ControlButtonWithHashState component that accepts a hashPrefix parameter
- * and forwards the rest of the props to the ControlButton component
- *
- * @property {string} hashPrefix The hash prefix for storing state
- * @property {string} props See ControlButton
- * @return {ReactElement}
- */
-export function ControlButtonWithHashState({
-  hashPrefix,
-  isDialogDisplayed,
-  setIsDialogDisplayed,
-  ...props
-}) {
-  assertDefined(hashPrefix, isDialogDisplayed, setIsDialogDisplayed)
-
-  useHashState(hashPrefix, isDialogDisplayed)
-
-  return (
-    <ControlButton
-      isDialogDisplayed={isDialogDisplayed}
-      setIsDialogDisplayed={() => setIsDialogDisplayed(!isDialogDisplayed)}
-      {...props}
-    />
   )
 }
 

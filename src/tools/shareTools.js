@@ -1,4 +1,4 @@
-import {addCameraUrlParams} from '../Components/Camera/CameraControl'
+import {addCameraUrlParams} from '../Components/Camera/cameraActions'
 import {writeModelDisplayHash} from '../Components/Residency/displayHash'
 import {writeVisibilityHash} from '../Components/Residency/visibilityHash'
 import useStore from '../store/useStore'

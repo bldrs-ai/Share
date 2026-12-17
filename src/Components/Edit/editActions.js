@@ -1,11 +1,8 @@
 import {Box3, MathUtils, Matrix4, Vector3} from 'three'
 import {ElementChange, ElementStatus} from '../../model/batchedEditBackend'
 import {modelBatchesOf} from '../../model/batchedModel'
-import {makeBatchedEditContext} from '../../session/edit/batchedEditContext'
-import {EditInconsistentError, RefStatus} from '../../session/edit/editApply'
+import {editFailure} from '../../session/edit/editLogActions'
 import {EditLayer, EditOpKind, makeEditOp} from '../../session/edit/editOps'
-import {globalIdRef} from '../../session/edit/editRefs'
-import {mintGlobalId} from '../../session/edit/globalId'
 import useStore from '../../store/useStore'
 import {getSelectionFunnel} from '../../tools/selectionFunnel'
 
@@ -30,7 +27,13 @@ import {getSelectionFunnel} from '../../tools/selectionFunnel'
  * refused by the slice until the model is reloaded. The alert is an Error
  * with the backend's as its cause, and AlertDialog is what reports it
  * (alertTracking.js#trackAlert: Sentry once, GA's `alert` once). Nothing
- * here captures it as well: one failure, one event.
+ * here captures it as well: one failure, one event. The alert is
+ * `session/edit/editLogActions.js#editFailure`, shared with the session's
+ * replay of saved edits.
+ *
+ * The model's edit context is not made here: its session makes and
+ * installs it (session/edit/modelEditing.js, #2624), and these read it from
+ * the store.
  */
 
 
@@ -42,17 +45,6 @@ const COPY_OFFSET_RATIO = 0.05
 
 const HALF = 0.5
 
-/** What the alert says when the backend throws. A constant: it is counted. */
-export const EDIT_FAILED_MESSAGE =
-  'An edit failed part way and the model may be in a wrong state. Reload the page to continue editing.'
-
-// model root → its `{backend, resolver, refOf}`. One context per built scene
-// for as long as the scene lives: EditSlice keeps a model's log only while
-// it is handed the same backend (EditSlice.js, "Which backend the log
-// belongs to"), so a return to a kept model must get the context it had.
-// Weak, so a model the page has let go takes its backend with it.
-const contexts = new WeakMap()
-
 // Refs put aside by Copy, for Paste, with the backend of the scene they
 // were copied in. Module state: it is the page's clipboard for elements,
 // not part of any model's log. The backend is kept because a ref names an
@@ -62,42 +54,6 @@ const contexts = new WeakMap()
 // across models is not built, so Paste is offered only in the scene the
 // copy was made in.
 let copied = {backend: null, refs: []}
-
-
-/**
- * The edit context for a model, built on first ask.
- *
- * @param {object|null} model the store's model
- * @param {object|null} spatialTree the store's rootElement
- * @return {object|null} `{backend, resolver, refOf}`, or null for a model
- *   that cannot be edited here: not batched (a scene-graph format, a
- *   volume), or with a tree node that has no usable GlobalId
- */
-export function editContextFor(model, spatialTree) {
-  if (!model || !spatialTree) {
-    return null
-  }
-  let context = contexts.get(model)
-  if (context === undefined) {
-    try {
-      context = makeBatchedEditContext(model, {spatialTree})
-    } catch (e) {
-      // Not a decorated batched model. Remembered, so it is asked once.
-      context = null
-    }
-    // A tree with a node that has no usable GlobalId (an artifact cached
-    // before schema 0.27.0, model-edit.md §5.1; a malformed id) cannot say
-    // whether any ref is taken, so every op on this model would be refused.
-    // Asked with a ref nothing can hold: a covering index proves it absent.
-    // Two elements sharing one GlobalId is not this case: the rest of the
-    // model is editable, and `refOf` gives those two no ref.
-    if (context && context.resolver.resolve(globalIdRef(mintGlobalId())).status === RefStatus.UNKNOWN) {
-      context = null
-    }
-    contexts.set(model, context)
-  }
-  return context
-}
 
 
 /**
@@ -239,22 +195,6 @@ function occurrenceSelectionRefs(state, occurrenceRefOf, backend, refOf) {
     }
   }
   return [...new Set(refs.filter((ref) => ref !== null))]
-}
-
-
-/**
- * The alert for a backend throw. One constant message, with the backend's
- * own error as the cause, so Sentry groups them and still has the stack.
- *
- * @param {Error} error what the slice threw
- * @return {Error} the Error to hand `setAlert`
- */
-export function editFailure(error) {
-  const failure = new Error(EDIT_FAILED_MESSAGE, {
-    cause: error instanceof EditInconsistentError ? (error.cause ?? error) : error,
-  })
-  failure.name = 'EditFailedError'
-  return failure
 }
 
 

@@ -28,13 +28,22 @@ import {
  *
  * @param {string} hashPrefix The hash prefix to use for this state
  * @param {boolean} isStateActive Whether the state is currently active
+ * @param {boolean} [isBound] Whether the hash is this hook's to write. While
+ *   false it touches nothing, so a panel that is switched off (or not drawn in
+ *   this shell) leaves a link's token alone rather than stripping it as
+ *   "closed". Binding again counts as a first run, as a remount did when the
+ *   control carrying the hook came and went (app/panelHashTable.js).
  * @return {void}
  */
-export default function useHashState(hashPrefix, isStateActive) {
+export default function useHashState(hashPrefix, isStateActive, isBound = true) {
   const location = useLocation()
   // The state the last run reconciled, undefined before the first run.
   const lastStateRef = useRef(undefined)
   useEffect(() => {
+    if (!isBound) {
+      lastStateRef.current = undefined
+      return
+    }
     const isStateChange = lastStateRef.current !== isStateActive
     lastStateRef.current = isStateActive
     // If state is active by initial value (e.g. About for isFirstTime)
@@ -55,5 +64,5 @@ export default function useHashState(hashPrefix, isStateActive) {
         removeHashParamsInPlace(window.location, hashPrefix)
       }
     }
-  }, [hashPrefix, isStateActive, location])
+  }, [hashPrefix, isStateActive, isBound, location])
 }

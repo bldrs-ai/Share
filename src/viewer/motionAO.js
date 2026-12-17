@@ -31,7 +31,8 @@ export const FADE_IN_MS = 500
  * that starts motion there: camera-controls `update`, which fires inside
  * `controls.update()` before the frame's paint. By `FADE_OUT_MS` in, AO is
  * gone. MotionResidency doesn't time a paint while AO still runs (its
- * `shouldTime` dep, wired by ResidencyControl to `isAORunning`), so every
+ * `shouldTime` dep, wired to `isAORunning` by
+ * display/displayMachinery.js#makeMotionDriver), so every
  * frame Auto measures is an AO-free frame, and geometry is cut only for what
  * the frame costs once AO is gone.
  *

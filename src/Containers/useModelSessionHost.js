@@ -5,8 +5,10 @@ import {reportEngineEviction, reportSessionEvent} from '../app/sessionEvent'
 import {getEngineHost} from '../engine/EngineHost'
 import {load} from '../loader/Loader'
 import {LoadReporter} from '../loader/loadProgress'
+import {editContextFor} from '../session/edit/editContext'
 import {getModelSessionHost} from '../session/modelSession'
 import {storeProjection} from '../store/modelProjection'
+import {displayMachinery} from '../viewer/display/displayMachinery'
 
 
 /**
@@ -19,8 +21,9 @@ import {storeProjection} from '../store/modelProjection'
  * The host is the page's, so a session outlives the view that opened it, and
  * the view hands it what the session layer must not import: the loader, each
  * run's reporter (it reaches Sentry's React SDK), the engine host, the page's
- * recents ledger and the store's projection. The view's `onForget` is the
- * host's from this view's mount on.
+ * recents ledger, the store's projection, the edit context's maker and the
+ * display's viewer-layer code (viewer/display/displayMachinery.js). The
+ * view's `onForget` is the host's from this view's mount on.
  *
  * Leaving on unmount: an in-app open across route families (`/v/p`, `/v/gh`
  * and `/v/local-only` sit under one parent route; `/v/u` and `/v/g` do not,
@@ -62,6 +65,13 @@ export default function useModelSessionHost(onForget) {
     // rehydrate, to Sentry.
     reportEvent: reportSessionEvent,
     captureRehydrateFailure: reportRehydrateFailure,
+    // How a session's editing makes its model's edit context (#2624,
+    // session/edit/modelEditing.js): the batched backend reaches Sentry.
+    editContextFor,
+    // What a session's display drives (#2613, session/display/modelDisplay.js):
+    // the residency appliers, the motion driver and the grid, viewer code the
+    // session layer may not import.
+    display: displayMachinery,
   })
   const isMountedRef = useRef(false)
   useEffect(() => {

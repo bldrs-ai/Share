@@ -5,7 +5,8 @@ import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
 import model from '../../__mocks__/MockModel.js'
 import ShareControl from '../Share/ShareControl'
-import CutPlaneMenu, {applyCutPlaneTerms} from './CutPlaneMenu'
+import {applyCutPlaneTerms} from './cutPlaneActions'
+import CutPlaneMenu from './CutPlaneMenu'
 import {HASH_PREFIX_CUT_PLANE, getPlanesFromHash} from './hashState'
 
 

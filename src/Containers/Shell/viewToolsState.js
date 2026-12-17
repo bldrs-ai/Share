@@ -1,4 +1,4 @@
-import {resetState as clearCutPlanes} from '../../Components/CutPlane/CutPlaneMenu'
+import {clearPlanes} from '../../Components/CutPlane/cutPlaneActions'
 import {hasHiddenElements, toggleIsolation, unhideAll} from '../../Components/elementsActions'
 import {toggleWalk} from '../../Components/Walk/WalkControl'
 import useStore from '../../store/useStore'
@@ -56,7 +56,7 @@ export function onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkM
 /**
  * Turn a tool off, the way the old shell's own control does: leave
  * isolation (ElementsControl's Isolate), show every hidden element (Show
- * all), clear every cut plane (CutPlaneMenu's Clear all, which also takes
+ * all), clear every cut plane (the Cut menu's Clear all (cutPlaneActions.js), which also takes
  * them out of the `#cp:` link), stop walking (WalkControl). The element
  * actions note the user's display change for the live `#d:` link
  * (elementsActions.js).
@@ -64,7 +64,7 @@ export function onTools({isTempIsolationModeOn, hiddenElements, cutPlanes, walkM
  * @param {string} tool A TOOL_*
  */
 export function turnToolOff(tool) {
-  const {viewer, setCutPlaneDirections, setIsCutPlaneActive} = useStore.getState()
+  const {viewer} = useStore.getState()
   switch (tool) {
     case TOOL_ISOLATE:
       toggleIsolation(viewer)
@@ -73,7 +73,7 @@ export function turnToolOff(tool) {
       unhideAll(viewer)
       break
     case TOOL_CUT:
-      clearCutPlanes(viewer, setCutPlaneDirections, setIsCutPlaneActive)
+      clearPlanes()
       break
     case TOOL_WALK:
       toggleWalk()

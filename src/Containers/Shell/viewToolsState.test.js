@@ -7,11 +7,9 @@ jest.mock('../../Components/Share/viewLink', () => ({
   ...jest.requireActual('../../Components/Share/viewLink'),
   noteUserDisplayChange: () => mockNoteUserDisplayChange(),
 }))
-const mockResetState = jest.fn()
-jest.mock('../../Components/CutPlane/CutPlaneMenu', () => ({
-  __esModule: true,
-  default: () => null,
-  resetState: (...args) => mockResetState(...args),
+const mockClearPlanes = jest.fn()
+jest.mock('../../Components/CutPlane/cutPlaneActions', () => ({
+  clearPlanes: (...args) => mockClearPlanes(...args),
 }))
 
 
@@ -88,10 +86,9 @@ describe('viewToolsState', () => {
       expect(mockNoteUserDisplayChange).toHaveBeenCalledTimes(1)
     })
 
-    it('clears the cut planes as CutPlaneMenu\'s Clear all, with the store\'s setters', () => {
+    it('clears the cut planes with the Cut menu\'s Clear all action', () => {
       turnToolOff(TOOL_CUT)
-      const {setCutPlaneDirections, setIsCutPlaneActive} = useStore.getState()
-      expect(mockResetState).toHaveBeenCalledWith(viewer, setCutPlaneDirections, setIsCutPlaneActive)
+      expect(mockClearPlanes).toHaveBeenCalledTimes(1)
       expect(mockNoteUserDisplayChange).not.toHaveBeenCalled()
     })
 

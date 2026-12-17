@@ -1,7 +1,6 @@
 import React, {ReactElement} from 'react'
 import useStore from '../../store/useStore'
-import {ControlButtonWithHashState} from '../Buttons'
-import {HASH_PREFIX_APPS} from './hashState'
+import {ControlButton} from '../Buttons'
 import {WidgetsOutlined as WidgetsIcon} from '@mui/icons-material'
 
 
@@ -15,15 +14,14 @@ export default function AppsControl() {
   const isAppsVisible = useStore((state) => state.isAppsVisible)
   const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
   return (
-    <ControlButtonWithHashState
+    <ControlButton
       title='Apps'
       icon={<WidgetsIcon className='icon-apps'/>}
       isDialogDisplayed={isAppsVisible}
       setIsDialogDisplayed={setIsAppsVisible}
-      hashPrefix={HASH_PREFIX_APPS}
       placement='bottom'
     >
       <></>
-    </ControlButtonWithHashState>
+    </ControlButton>
   )
 }

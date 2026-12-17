@@ -9,15 +9,15 @@ import {
   decoratedStepTree,
 } from '../../model/batchedModel.fixture'
 import {appliedOps} from '../../session/edit/editLog'
+import {EDIT_FAILED_MESSAGE} from '../../session/edit/editLogActions'
+import {editContextFor} from '../../session/edit/editContext'
 import useStore from '../../store/useStore'
 import {registerSelectionFunnel} from '../../tools/selectionFunnel'
 import {
-  EDIT_FAILED_MESSAGE,
   addBox,
   copySelected,
   deleteSelected,
   duplicateSelected,
-  editContextFor,
   editToolsState,
   followElementChanges,
   pasteCopied,
