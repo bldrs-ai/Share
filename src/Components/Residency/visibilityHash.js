@@ -83,17 +83,23 @@ export function visibilityRefs(viewer) {
   const occurrenceRefOf = ({nodeId, occurrencePath, solidExpressId}) => (occurrencePath.length === 0 ?
     elementRef(nodeId) :
     occurrenceRef(occurrenceElementPathIds(0, occurrencePath, solidExpressId).slice(1)))
-  for (const occurrence of isolator.hiddenOccurrencePaths.values()) {
+  // Hides switched off (#2609) are left out: the link carries what is drawn,
+  // so its recipient sees what the sender sees. A return keeps them, off
+  // (visibilityState.js).
+  const hidesOn = isolator.areHidesOff?.() !== true
+  for (const occurrence of hidesOn ? isolator.hiddenOccurrencePaths.values() : []) {
     if (occurrence.occurrencePath) {
       refs.hide.push(occurrenceRefOf(occurrence))
     }
   }
   // An occurrence shown under a hidden one, or outside the isolation (#2546).
-  for (const occurrence of isolator.shownOccurrencePaths?.values() ?? []) {
+  for (const occurrence of hidesOn ? isolator.shownOccurrencePaths?.values() ?? [] : []) {
     if (occurrence.occurrencePath) {
       refs.show.push(occurrenceRefOf(occurrence))
     }
   }
+  // An isolation switched off (#2609) is not drawn, so not written: as for
+  // the hides above.
   if (isolator.tempIsolationModeOn) {
     // STEP occurrences isolate by path, like their hides.
     refs.iso = isolator.isolatedOccurrences ?
@@ -130,7 +136,12 @@ export function visibilityRefs(viewer) {
  */
 function ruleRefs(isolator) {
   const seeded = new Set(isolator.loadHiddenRoots?.() ?? [])
-  const rules = new Map(isolator.elementRuleEntries())
+  // Switched off (#2609), the rules draw nothing, the loader's defaults
+  // included: the link says so, which for a model that hides parts from its
+  // load is a show on each default that is drawn (`isElementDrawn` below
+  // reads the switches as the sender has them, so the recipient, who gets
+  // no switch, draws what the sender draws).
+  const rules = new Map(isolator.areHidesOff?.() === true ? [] : isolator.elementRuleEntries())
   const hide = []
   const show = []
   for (const [id, rule] of rules) {
@@ -216,8 +227,9 @@ export function visibilityRefsAreExact(viewer) {
   if (!isolator) {
     return true
   }
-  const hiddenExact = [...(isolator.hiddenOccurrencePaths?.values() ?? []),
-    ...(isolator.shownOccurrencePaths?.values() ?? [])].every(({inexact}) => inexact !== true)
+  const hiddenExact = isolator.areHidesOff?.() === true ||
+    [...(isolator.hiddenOccurrencePaths?.values() ?? []),
+      ...(isolator.shownOccurrencePaths?.values() ?? [])].every(({inexact}) => inexact !== true)
   const isolatedExact = !isolator.tempIsolationModeOn ||
     (isolator.isolatedOccurrences ?? []).every(({inexact}) => inexact !== true)
   return hiddenExact && isolatedExact
