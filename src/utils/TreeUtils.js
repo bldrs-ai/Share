@@ -88,27 +88,64 @@ export function expandedIdsForSelection({prevExpanded, occurrencePath, rootExpre
 
 
 /**
- * Visits an element tree and sets parent links for each element.
+ * Sets the `parent` link of every element under `rootElt`.
+ *
+ * This is the one mutation of the lookup's tree, so it is separate from
+ * `lookupFor`: an installer calls it every time it puts a tree on screen,
+ * including a tree it has shown before. An edited tree (session/edit/
+ * editedTree.js) shares unchanged subtrees with the source tree and a later
+ * install repoints their `parent` at the clone, so an undo that returns the
+ * source tree must relink it even though its lookup is already cached.
  *
  * @param {object} rootElt Root IFC element.
- * @param {object} elementsById An already existing map of elements by ID.
  */
-export function setupLookupAndParentLinks(rootElt, elementsById) {
-  if (elementsById === undefined || elementsById === null) {
-    throw new Error('Illegal argument: elementsById undefined')
-  }
-  // `visitTree` reports children only, so the root is registered through its
-  // children's `parent`. A tree with NO children (a STEP part with no assembly
-  // structure) therefore never entered the table, and selecting its one row
-  // found nothing to select or to build the element-path URL from (#1909).
-  if (rootElt && rootElt.expressID !== undefined) {
-    elementsById[rootElt.expressID] = rootElt
-  }
+export function linkParents(rootElt) {
   visitTree(rootElt, (elt, parent) => {
-    elementsById[parent.expressID] = parent
-    elementsById[elt.expressID] = elt
     elt.parent = parent
   })
+}
+
+
+const EMPTY_LOOKUP = Object.freeze({})
+const lookupsByTree = new WeakMap()
+
+
+/**
+ * The elements of a tree by expressID, derived from the tree itself.
+ *
+ * Memoised on the tree object, so the lookup follows whichever tree the
+ * session holds as `rootElement`: a load, a return to a kept model and an
+ * edited tree (a new root object) each get a fresh lookup, and a tree that
+ * comes back (undo to the source tree) gets its own again. Nothing is cleared
+ * or refilled by hand. Treat the result as read-only; it is shared by every
+ * caller. A tree must not be mutated after its first lookup, which holds
+ * because trees are replaced, never edited in place (editedTree.js is
+ * copy-on-write).
+ *
+ * @param {object|null} rootElt Root element, or null before a tree is up.
+ * @return {object} elements by expressID; empty for a null root
+ */
+export function lookupFor(rootElt) {
+  if (!rootElt) {
+    return EMPTY_LOOKUP
+  }
+  let lookup = lookupsByTree.get(rootElt)
+  if (lookup === undefined) {
+    lookup = {}
+    // `visitTree` reports children only, so the root is registered directly.
+    // A tree with NO children (a STEP part with no assembly structure)
+    // otherwise never entered the table, and selecting its one row found
+    // nothing to select or to build the element-path URL from (#1909).
+    if (rootElt.expressID !== undefined) {
+      lookup[rootElt.expressID] = rootElt
+    }
+    visitTree(rootElt, (elt, parent) => {
+      lookup[parent.expressID] = parent
+      lookup[elt.expressID] = elt
+    })
+    lookupsByTree.set(rootElt, lookup)
+  }
+  return lookup
 }
 
 

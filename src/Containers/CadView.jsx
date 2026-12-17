@@ -27,11 +27,12 @@ import useStore from '../store/useStore'
 import {forgetIndexedTreeInStore, forgetModelState} from '../store/modelState'
 import {selectReadModel} from '../store/IFCSlice'
 import {useModelSwitch} from '../store/modelSwitch'
+import {currentElementLookup} from './elementLookup'
 import {
   expandedIdsForSelection,
   getDescendantExpressIds,
   getParentPathIdsForElement,
-  setupLookupAndParentLinks,
+  linkParents,
 } from '../utils/TreeUtils'
 import {areDefinedAndNotNull, assertDefined} from '../utils/assert'
 import debug from '../utils/debug'
@@ -366,7 +367,6 @@ export default function CadView({
 
   // Begin useState //
   // IFC
-  const [elementsById] = useState({})
   const [isViewerLoaded, setIsViewerLoaded] = useState(false)
   // UI elts
   const theme = useTheme()
@@ -850,7 +850,7 @@ export default function CadView({
       binding.bindWindowHandler('onkeydown', window.onkeydown)
     }
     if (rootElt) {
-      setupLookupAndParentLinks(rootElt, elementsById)
+      linkParents(rootElt)
       buildSearchIndex(keptModel, rootElt)
     }
     await binding.attached
@@ -1041,9 +1041,6 @@ export default function CadView({
       reportedLoadFailureRef.current = null
     }
     setIsViewerLoaded(false)
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
-    }
     pendingPreviewPickRef.current = null
     previewPickedRef.current = false
     if (isReturn) {
@@ -1928,7 +1925,7 @@ export default function CadView({
     if (!job.isCurrent() || isStale()) {
       return false
     }
-    setupLookupAndParentLinks(rootElt, elementsById)
+    linkParents(rootElt)
     buildSearchIndex(m, rootElt)
     if (tmpProps && (tmpProps.Name || tmpProps.LongName)) {
       rootElt.Name = tmpProps.Name ?? rootElt.Name
@@ -1959,19 +1956,7 @@ export default function CadView({
    */
   function forgetIndexedTree(job) {
     if (job.isCurrent()) {
-      forgetIndexedTreeState()
-    }
-  }
-
-
-  /**
-   * The writes of forgetIndexedTree: the store's (store/modelState.js) and
-   * the view's element lookup.
-   */
-  function forgetIndexedTreeState() {
-    forgetIndexedTreeInStore()
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
+      forgetIndexedTreeInStore()
     }
   }
 
@@ -2062,7 +2047,7 @@ export default function CadView({
     // selected; their ids join the anchors in the token's order, each once
     // (`resolveSelection`: the last anchor is the active element).
     const {anchors, occurrenceRows} = resolveSelection(
-      refs, viewer, useStore.getState().rootElement, (id) => Boolean(elementsById[id]))
+      refs, viewer, useStore.getState().rootElement, (id) => Boolean(currentElementLookup()[id]))
     if (anchors.length === 0) {
       return
     }
@@ -2080,7 +2065,7 @@ export default function CadView({
     const ids = new Set()
     for (const id of anchors) {
       ids.add(id)
-      getDescendantExpressIds(elementsById[id]).forEach((descendant) => ids.add(descendant))
+      getDescendantExpressIds(currentElementLookup()[id]).forEach((descendant) => ids.add(descendant))
     }
     selectItemsInScene([...ids], false, [], null, null, anchors, false,
       {occurrenceRows: occurrenceRows.length > 0 ? occurrenceRows : null})
@@ -2110,8 +2095,8 @@ export default function CadView({
       return
     }
     pendingPreviewPickRef.current = null
-    if (elementsById[expressId] !== undefined) {
-      elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressId)
+    if (currentElementLookup()[expressId] !== undefined) {
+      elementSelection(viewer, currentElementLookup(), selectItemsInScene, isShiftKeyDown, expressId)
     } else {
       // A product the tree doesn't list: selected by id, as the finished
       // model's own picks fall back to when the tree has no row for them.
@@ -2203,8 +2188,8 @@ export default function CadView({
     }
     if (isRow) {
       selectFromInstancePickRow(pending, false)
-    } else if (elementsById[expressId] !== undefined) {
-      elementSelection(viewer, elementsById, selectItemsInScene, false, expressId)
+    } else if (currentElementLookup()[expressId] !== undefined) {
+      elementSelection(viewer, currentElementLookup(), selectItemsInScene, false, expressId)
     } else {
       selectItemsInScene([expressId], false)
     }
@@ -2392,7 +2377,7 @@ export default function CadView({
       // Conway pick followed by a click on a non-Conway mesh no longer
       // leaves the old single-instance subset stuck on the OutlineEffect.
       if (mesh.expressID !== undefined) {
-        elementSelection(viewer, elementsById, selectItemsInScene, event.shiftKey, mesh.expressID)
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, event.shiftKey, mesh.expressID)
       } else {
         const geom = mesh.geometry
         if (!areDefinedAndNotNull(geom, geom.index)) {
@@ -2402,7 +2387,7 @@ export default function CadView({
         const geoIndex = geom.index.array
         const IdAttrName = 'expressID'
         const eid = geom.attributes[IdAttrName].getX(geoIndex[3 * picked.faceIndex])
-        elementSelection(viewer, elementsById, selectItemsInScene, event.shiftKey, eid)
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, event.shiftKey, eid)
       }
     } catch (e) {
       console.error(e)
@@ -2513,7 +2498,7 @@ export default function CadView({
       // The picked occurrence goes with its row, so the toggle is that
       // occurrence's, not every reuse of the part's (#2531).
       if (transientGeometryId === null) {
-        elementSelection(viewer, elementsById, selectItemsInScene, true, rowId,
+        elementSelection(viewer, currentElementLookup(), selectItemsInScene, true, rowId,
           (!rootRow && occurrencePath && occurrencePath.length > 0) ? {occurrencePath, solidExpressId} : null)
       }
       return
@@ -2861,7 +2846,7 @@ export default function CadView({
         const firstId = anchorIds !== null && anchorIds.length > 0 ?
           anchorIds.slice(0, 1) : resultIDs.slice(0, 1)
         // STEP: build the element path from the occurrence path, prepending
-        // the root id (occurrence paths omit the root). The elementsById
+        // the root id (occurrence paths omit the root). The element
         // lookup can't do it: a reused sub-assembly's duplicated subtrees
         // share expressIDs, so the table holds only the last-visited
         // duplicate and the permalink could encode a different occurrence
@@ -2890,7 +2875,7 @@ export default function CadView({
         // `selectElementBasedOnFilepath` applies on load.
         const pathIds = isTreeOccurrencePath ?
           occurrenceElementPathIds(rootElt.expressID, occurrencePath, solidExpressId) :
-          getParentPathIdsForElement(elementsById, parseInt(firstId))
+          getParentPathIdsForElement(currentElementLookup(), parseInt(firstId))
         const repoFilePath = modelPath.gitpath ? modelPath.getRepoPath() : modelPath.filepath
         const enabledFeatures = searchParams.get('feature')
         const elementPath = pathIds.join('/')
@@ -3013,7 +2998,7 @@ export default function CadView({
       // location watcher. It was skipped only by accident before #2479, while
       // the viewer still held the deleted id a later effect would clear.
       // With no tree yet (an early apply) the scalar id is selected as before.
-      if (occurrencePath === null && state.rootElement && !elementsById[targetId]) {
+      if (occurrencePath === null && state.rootElement && !currentElementLookup()[targetId]) {
         return
       }
       // Skip re-selecting when this element is already the active
@@ -3544,7 +3529,7 @@ export default function CadView({
         // product_definition_shape, which isn't a tree node, so the old
         // parent-path lookup missed and deep/reused nodes never expanded.
         const pathIds = (selectedOccurrencePath && selectedOccurrencePath.length > 0) ?
-          null : getParentPathIdsForElement(elementsById, parseInt(lastId))
+          null : getParentPathIdsForElement(currentElementLookup(), parseInt(lastId))
         const nextExpanded = expandedIdsForSelection({
           prevExpanded: useStore.getState().expandedElements,
           occurrencePath: selectedOccurrencePath,
@@ -3606,9 +3591,9 @@ export default function CadView({
   useEffect(() => registerSelectionFunnel((...args) => selectItemsInSceneRef.current(...args)), [])
   // The tree follows the edit log (create-300 L2, #1917; model-edit.md
   // §6e): a deleted element's row goes, a created element gets one, and an
-  // undo puts the source's tree back. Here, because the element lookup that
-  // selection reads is this view's; and as a store subscription, not a
-  // selector, so an edit doesn't re-render the whole view. With no edit
+  // undo puts the source's tree back. The element lookup follows by itself
+  // (elementLookup.js); the parent links are rewritten here. A store
+  // subscription, not a selector, so an edit doesn't re-render the whole view. With no edit
   // context (the flag off, a model that can't be edited) it does nothing.
   useEffect(() => useStore.subscribe((state, prev) => {
     const {editContext} = state
@@ -3619,13 +3604,9 @@ export default function CadView({
     if (tree === state.rootElement) {
       return
     }
-    for (const id of Object.keys(elementsById)) {
-      delete elementsById[id]
-    }
-    setupLookupAndParentLinks(tree, elementsById)
+    linkParents(tree)
     state.setRootElement(tree)
     state.setElementTypesMap(groupElementsByTypes(tree))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [])
   // `window.__bldrsAssistTools`, the tool registry's dev hook, under
   // `?feature=assist` only. Follows the URL, not just the mount: CadView
@@ -3714,7 +3695,7 @@ export default function CadView({
               } else {
                 // A shift-click on a STEP row toggles that occurrence, not
                 // every node sharing its id (#2531).
-                elementSelection(viewer, elementsById, selectItemsInScene, isShiftKeyDown, expressIdOrIds,
+                elementSelection(viewer, currentElementLookup(), selectItemsInScene, isShiftKeyDown, expressIdOrIds,
                   (occurrencePath && occurrencePath.length > 0) ?
                     {occurrencePath, solidExpressId: isEphemeralSolid ? parseInt(expressIdOrIds, 10) : null} : null)
               }

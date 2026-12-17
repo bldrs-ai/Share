@@ -256,6 +256,11 @@ dedupe (`:183-192`).
 `setupLookupAndParentLinks` (`src/utils/TreeUtils.js:96`). A's ids resolve
 in B, and A's tree stays reachable.
 
+*Fixed (#2644):* there is no table to clear. `utils/TreeUtils.js#lookupFor`
+derives it from the store's `rootElement`, memoised per tree object
+(`Containers/elementLookup.js#currentElementLookup`), so each load, return or
+edited tree has its own. Installers still call `linkParents`.
+
 ### 3.5 PlaceMark is bound to the first viewer — possibly reachable (#2017)
 
 `MarkerControl.jsx:100-118` creates the store's `placeMark` once (`if
