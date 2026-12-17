@@ -13,9 +13,9 @@
 //     sets both in place (applyThemeInPlace).
 // Nothing else the viewer draws is the theme's. The render look (model/looks.js:
 // tone map, IBL, AO, the contact shadow) is the profile menu's and is kept
-// across a theme change; the grid overlay's colour is a React prop of the
-// Display menu (Components/Residency/useGridOverlay.js), whose effect redraws
-// it in the same viewer.
+// across a theme change; the grid overlay's colour is the theme's grey, handed
+// to the model's display upkeep by Residency/useModelDisplaySession.js, which
+// redraws it in the same viewer (session/display/modelDisplay.js).
 import {captureException} from '@sentry/react'
 import {MeshLambertMaterial} from 'three'
 

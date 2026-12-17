@@ -77,8 +77,8 @@ export default function ShellMounts() {
       <TreePinSync/>
       <LoadReportSheetSync/>
       {/* The bottom bar's Cut and Display content and its effects:
-          ElementsControl's CutPlaneMenu and ResidencyControl, hosted
-          without their buttons (slice 4). */}
+          ElementsControl's CutPlaneMenu, hosted without its button
+          (slice 4), and the Display menu while its card is open (#2613). */}
       <ViewTools/>
       {/* The Bldrs menu's dialogs (slice 6, #2466). The menu is drawn only
           while the Sessions drawer is open, and a phone's drawer closes on a

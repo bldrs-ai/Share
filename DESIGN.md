@@ -134,7 +134,7 @@ them owns state:
 |---|---|---|---|
 | **Action** | Reads state, decides, calls the owner. Callable from a click, a key, the assistant's tools and a test, with no React | `*Actions.js` beside the feature | `src/Components/elementsActions.js`, `src/Components/Edit/editActions.js`, `src/Containers/Shell/editInChat.js` |
 | **Condition** | A pure function of state: is this offered, and if not, why | `*State.js` | `elementToolsState`, `editToolsState`, `canEditInChat`, `src/Containers/Shell/viewToolsState.js` |
-| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` (hands `?feature=edit` and the viewer to the sessions' editing), `src/app/PanelHashes.jsx` (the page's panel hashes, one table: `src/app/panelHashTable.js`), `src/Containers/ViewerLinks.jsx` (the camera's `#c:` link, `useCameraLink`, over the plain functions of `Camera/cameraActions.js`; and the viewer's PlaceMark, `usePlacemarks`; mounted once by CadView for either shell, #2614) |
+| **Connector** | A `use…` hook that binds an owner to React or the DOM: it subscribes, projects the owner's state into the store, or adds a listener. It makes no domain decisions (only wiring-level timing, such as waiting for a model to be shown) | its own file, mounted once, at the level of its owner's lifetime, by a headless component that renders `null` | `src/Containers/SelectionHashWriter.jsx`, `src/Components/Residency/LiveDisplayLink.jsx`, `src/Components/Edit/EditSession.jsx` (hands `?feature=edit` and the viewer to the sessions' editing), `src/app/PanelHashes.jsx` (the page's panel hashes, one table: `src/app/panelHashTable.js`), `src/Containers/ViewerLinks.jsx` (the camera's `#c:` link, `useCameraLink`, over the plain functions of `Camera/cameraActions.js`; and the viewer's PlaceMark, `usePlacemarks`; mounted once by CadView for either shell, #2614), `src/Components/Residency/useModelDisplaySession.js` (the page's viewer and grid colour to the sessions' display, called once by `Share.jsx`, #2613) |
 
 ### The rules
 
@@ -173,27 +173,25 @@ them owns state:
    gets a thin test that it calls its action, plus the desktop and mobile
    E2E of the user's own action in every shell that draws it.
 
-**These rules bind new and touched code.** Existing code breaks them in
-more places than are listed here: `CutPlaneMenu.jsx` makes its live
-`#cp:` term, and the #2610 audit files the rest (#2611–#2624).
-Each moves to its owner when that issue lands or when the file is next
+**These rules bind new and touched code.** Existing code still breaks
+them in places, and the #2610 audit files those (#2611–#2624). Each moves to its owner when that issue lands or when the file is next
 changed for a reason of its own. Don't copy their pattern into new code,
 and don't cite one as precedent.
 
-**Named interim.** One of these must not move piecemeal. Keep it as it
-is until it moves as a whole, with its spec and tests:
-
-- **The display reader.** `#d:`'s model axes (colour, shading, residency,
-  volume, grid) have one reader: `ResidencyControl`'s per-model effect.
-  This is model-display-controls.md §6.5's named exception, and
-  `viewTermsSeam.test.js` holds that nothing else reads them. Don't add a
-  second reader, and don't move this one on its own. #2613 moves the
-  reader, §6.5's text and the seam tests together, and keeps a load and a
-  return to a kept model giving the same display
-  (`ResidencyControl.test.jsx`'s load-versus-return case).
+**Named interims.** None are left. The two that had to move as wholes
+have: the edit context (#2624, the model-owned pattern below) and the
+display reader (#2613). `#d:`'s model axes are now read by the restore
+step's term (`Residency/displayActions.js#applyDisplayTerms`,
+model-display-controls.md §6.5), and the residency controller, the motion
+driver and the grid are the model's (`session/display/modelDisplay.js`).
+`modelDisplay.test.js` keeps a load and a return to a kept model giving
+the same display, and `viewTermsSeam.test.js` holds that nothing else
+reads the term.
 
 **The model-owned pattern** (#2624, the edit context; #2612–#2614 follow
-it). When per-model state has a lifecycle (make it when the model is
+it, and #2613's display: `session/display/modelDisplay.js`, held as
+`ModelSession#display`, its viewer code injected as `configure`'s
+`display`). When per-model state has a lifecycle (make it when the model is
 ready, replay, follow, take it out), the session runs it:
 
 - **A class per feature on the session**, in `src/session/` (for editing,

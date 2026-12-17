@@ -624,7 +624,8 @@ describeMobileAndDesktop('open-t200 3b: background sessions under workspace', ()
   // Codex on #2445, round 4: the session host binds a kept session's state
   // already ready, synchronously, while B's live `#d:` term is still
   // subscribed (Residency/LiveDisplayLink.jsx). It wrote A's kept display
-  // over the entry's own `#d:` before ResidencyControl read it, so A came
+  // over the entry's own `#d:` before the Display menu read it (the restore
+  // step's applyDisplayTerms since #2613), so A came
   // back in wireframe under a link that said shaded.
   test('a return through an entry with its own `#d:` shows it while B\'s display term is live', async ({page}) => {
     await page.goto(`${BOX_PATH}${REST_ON_LEAVE}`, {waitUntil: 'domcontentloaded'})

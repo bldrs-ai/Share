@@ -414,11 +414,12 @@ is written, `#d:grid=1` once the user turns it on. `grid=0`, which links
 carried while on was the default, still reads, as off. **A link with no
 grid term opens with the grid off**, so a link made while the grid was on
 by default, which never wrote a term for it, now opens without the lines
-its sender saw. The term is read as the store's model changes
-(`ResidencyControl`'s per-model effect, §6.5's named exception for `#d:`'s
-model axes), so a cold link, a load and a return to a kept model get the
-same grid; `ResidencyControl.test.jsx` ("gives a load and a return the same
-grid") and `viewTermsSeam.test.js` hold it.
+its sender saw. The term is read by the one restore step (§6.5,
+`displayActions.js#applyDisplayTerms`), and the lines are drawn by the
+model session's display upkeep (`session/display/modelDisplay.js`), so a
+cold link, a load and a return to a kept model get the same grid, with or
+without a Display menu mounted; `modelDisplay.test.js` ("gives a load and a
+return the same grid") and `viewTermsSeam.test.js` hold it.
 
 - **Where the lines come from.** Conway's `IfcAPI.GetGridAxes` (conway#828),
   through the model's engine (`engine.gridAxes()`, an `Op.GRID_AXES` request
@@ -428,7 +429,7 @@ grid") and `viewTermsSeam.test.js` hold it.
 - **When it is read.** Every IFC load reads its axes once, the grid off or
   on: the read is what says whether the model has a grid, and so whether
   the Display menu offers its switch. The lines themselves are built only
-  while the grid is on (`useGridOverlay`). The read waits until the model is ready (`isModelReady`)
+  while the grid is on (`session/display/modelDisplay.js`, through `viewer/display/displayMachinery.js#showGrid`). The read waits until the model is ready (`isModelReady`)
   and the page is idle (`requestIdleCallback`, at most 2 s; a timeout
   without it). It can never hold up the model, and a slow or failed read
   only means the grid comes later or not at all. Opening the Display menu
@@ -620,13 +621,34 @@ into the hit's entry as `#sel:`, and the hits came back from it. So a
 landing never rewrites the entry it reached and never adds one, and it
 shows what a cold open of that URL shows.
 
-`#d:`'s model axes (colour, shading, residency, volume, and the grid) are
-read by one reader, `ResidencyControl`'s effect on the store's model, which
-every path runs: a load sets a new model, a return sets the kept one back.
-The grid's term flipped with its default in #2535 (`grid=1` written, no
-term is off); `viewTermsSeam.test.js` holds that nothing else reads the
-model axes, and `ResidencyControl.test.jsx` runs `grid=1`, `grid=0` and no
-term through a load and a return and compares the grid drawn.
+**`#d:`'s model axes are a term of the step** (#2613). Colour, shading,
+residency, while moving, volume and the grid are read by the step's display
+term, `Residency/displayActions.js#applyDisplayTerms`, which `applyViewTerms`
+calls before `#sel:` and the hide / isolate terms, a load's and a return's
+alike. The link's axes are merged over the state's, so a kept model's other
+axes stay (precedence, above). What the axes build in the scene (the
+residency controller and its motion driver, the grid's lines) is the model
+session's own upkeep, `session/display/modelDisplay.js`, derived from the
+session's override stack whenever the session is on screen, so a load and a
+return build it the same way. None of it needs a Display menu mounted: the
+menu (`ResidencyControl.jsx`, in either shell) only renders and calls
+`displayActions.js`.
+
+Until #2613 this was the step's named exception: `ResidencyControl`'s
+effect on the store's model read the axes and built the controller, driver
+and grid, so a link's display needed the old shell's button, or the new
+shell's always-mounted host, to be applied at all. It moved as one piece,
+with this section and the seam test.
+
+The step runs before it raises `isModelReady`, and the Share dialog waits
+for that before it writes `#d:` from the stack (`ShareDialog.jsx`), so an
+open dialog never strips a link's token before the step read it. The grid's
+term flipped with its default in #2535 (`grid=1` written, no term is off).
+`viewTermsSeam.test.js` holds that the step applies the display term and
+that nothing else reads the model axes; `modelDisplay.test.js` runs
+`grid=1`, `grid=0` and no term through a load and a real return, compares
+the grid drawn, and holds that a return's link wins over the kept state and
+a return with none keeps it.
 
 
 ## 7. Epic + stories

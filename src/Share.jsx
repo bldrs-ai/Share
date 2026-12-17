@@ -7,6 +7,7 @@ import useConnectionsInit from './connections/useConnectionsInit'
 import useGithubLastModified from './connections/useGithubLastModified'
 import useSignedOutDriveCleanup from './connections/useSignedOutDriveCleanup'
 import useAnonMeterLink from './quota/useAnonMeterLink'
+import useModelDisplaySession from './Components/Residency/useModelDisplaySession'
 import {updateRecentFileModelTitle} from './connections/persistence'
 import WidgetApi from './WidgetApi/WidgetApi'
 import useStore from './store/useStore'
@@ -48,6 +49,9 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
   useSignedOutDriveCleanup()
   // Signing in carries a signed-out visitor's metered remote loads into the account.
   useAnonMeterLink()
+  // The page's viewer, for the model sessions' display upkeep: residency,
+  // motion residency and the grid run with no Display menu mounted (#2613).
+  useModelDisplaySession()
   useGithubLastModified(modelPath, routeParams['branch'])
 
   useEffect(() => {

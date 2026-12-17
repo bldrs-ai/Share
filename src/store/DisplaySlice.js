@@ -1,4 +1,4 @@
-import {displayModelState} from '../session/modelStateFields'
+import {displayModelState, displayUpkeepModelState} from '../session/modelStateFields'
 import {scopeKey} from '../viewer/display/overrideStack'
 
 
@@ -23,6 +23,9 @@ export default function createDisplaySlice(set, get) {
   return {
     // Per model since slice 3b (session/modelStateFields.js#displayModelState).
     ...displayModelState(),
+    // The display upkeep's controller, driver and grid records, which the
+    // model's session writes (session/display/modelDisplay.js, #2613).
+    ...displayUpkeepModelState(),
 
     /**
      * Merge appearance axes into one scope's override. Passing an axis

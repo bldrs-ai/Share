@@ -14,6 +14,7 @@ import {activeShadingMode} from '../../viewer/display/shadingMode'
 import {ResidencyMetric} from '../../model/ResidencyController'
 import {gridOverlayIn} from '../../viewer/display/gridMode'
 import {resolvedAppearance} from '../../viewer/display/DisplayController'
+import {resetDisplayHost, settle, showModel} from './displaySession.fixture'
 
 
 // ShareMock pulls in BaseRoutesMock, whose module-top `jest.mock('three')`
@@ -92,23 +93,38 @@ function residencyModel() {
 
 
 /**
- * Mount the control with a model in the store.
+ * Mount the control with a model shown, as a load shows one: a model session
+ * bound to the store holds it, the restore step applies the link's display
+ * terms, and the model is ready (displaySession.fixture.js). The control
+ * only renders: the controller, the driver and a link's display are the
+ * session's and the step's (#2613).
  *
  * @param {object|null} model
+ * @param {object} [options] see showModel
  * @return {object} testing-library render result
  */
-async function renderWithModel(model) {
-  const {result} = renderHook(() => useStore((state) => state))
-  await act(() => {
-    result.current.setModel(model)
-    // CadView raises it once the model's link terms are applied; the live
-    // view link writes nothing before.
-    result.current.setIsModelReady(true)
-  })
+async function renderWithModel(model, options) {
+  await showModel(model, options)
   // With the live view link's display term, as CadView mounts it: the menu
   // only notes the user's change, and the term writes `#d:` once it settles
   // (Share/viewLink.js).
-  return render(<><ResidencyControl/><LiveDisplayLink/></>, {wrapper: ShareMock})
+  let rendered
+  await act(async () => {
+    rendered = render(<><ResidencyControl/><LiveDisplayLink/></>, {wrapper: ShareMock})
+    await settle()
+  })
+  return rendered
+}
+
+
+/** Close the test's sessions and clear what the store still holds. */
+async function resetPage() {
+  await resetDisplayHost()
+  await act(() => {
+    useStore.getState().setViewer(null)
+    useStore.getState().setIsModelReady(false)
+    useStore.getState().resetDisplayOverrides()
+  })
 }
 
 
@@ -125,11 +141,7 @@ describe('ResidencyControl color section', () => {
   beforeEach(() => mockIsFeatureEnabled.mockReturnValue(false))
   afterEach(async () => {
     mockIsFeatureEnabled.mockReset()
-    const {result} = renderHook(() => useStore((state) => state))
-    await act(() => {
-      result.current.setModel(null)
-      result.current.resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   it('renders nothing when there is no model', async () => {
@@ -180,11 +192,7 @@ describe('ResidencyControl color section', () => {
 describe('ResidencyControl shading section', () => {
   afterEach(async () => {
     mockIsFeatureEnabled.mockReset()
-    const {result} = renderHook(() => useStore((state) => state))
-    await act(() => {
-      result.current.setModel(null)
-      result.current.resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   // The gate itself, not the default: `?feature=` can only turn flags on, so
@@ -234,11 +242,7 @@ describe('ResidencyControl residency section', () => {
   afterEach(async () => {
     mockIsFeatureEnabled.mockReset()
     window.location.hash = ''
-    const {result} = renderHook(() => useStore((state) => state))
-    await act(() => {
-      result.current.setModel(null)
-      result.current.resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   it('writes the priority metric to the #d: token', async () => {
@@ -404,12 +408,7 @@ describe('ResidencyControl while-moving section (motion residency)', () => {
   afterEach(async () => {
     mockIsFeatureEnabled.mockReset()
     window.location.hash = ''
-    const {result} = renderHook(() => useStore((state) => state))
-    await act(() => {
-      result.current.setModel(null)
-      result.current.setViewer(null)
-      result.current.resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   it('is absent with disableMotionResidency on, and the at-rest section keeps its title', async () => {
@@ -446,26 +445,30 @@ describe('ResidencyControl while-moving section (motion residency)', () => {
   })
 
   it('re-ranks the motion distance ordering when the selection changes', async () => {
-    jest.useFakeTimers()
+    // Not the microtasks: the session's display upkeep flushes in one.
+    jest.useFakeTimers({doNotFake: ['queueMicrotask']})
     try {
       // Three instances 10 apart on X; the double's `getMatrixAt` places them.
       const model = residencyModel()
       model.getMatrixAt = (index, matrix) => matrix.makeTranslation(index * 10, 0, 0)
       const {getByTestId, viewer} = await renderWithViewer(true)
-      await act(() => {
+      await act(async () => {
         useStore.getState().setModel(model)
+        await settle()
       })
       fireEvent.click(getByTestId('control-button-residency'))
       fireEvent.click(getByTestId('motion-residency-auto').querySelector('input'))
       fireEvent.click(getByTestId('motion-residency-metric-distance').querySelector('input'))
       // A manual 34%: one of three instances kept while moving.
-      await act(() => {
+      await act(async () => {
         useStore.getState().setDisplayOverride({kind: 'model'},
           {motionResidency: {mode: 'manual', percent: 34, metric: ResidencyMetric.DISTANCE}})
+        await settle()
       })
       const kept = async (expressID) => {
-        await act(() => {
+        await act(async () => {
           useStore.getState().setSelectedElement({expressID})
+          await settle()
         })
         // The prepared ordering is rebuilt in idle time.
         await act(() => {
@@ -486,9 +489,10 @@ describe('ResidencyControl while-moving section (motion residency)', () => {
       expect(await kept(11)).toEqual([0])
       // Let the gesture rest: no frames run in this double, so end it by
       // turning the setting over (a change mid-gesture restores).
-      await act(() => {
+      await act(async () => {
         useStore.getState().setDisplayOverride({kind: 'model'},
           {motionResidency: {mode: 'manual', percent: 33, metric: ResidencyMetric.DISTANCE}})
+        await settle()
       })
       expect(await kept(20)).toEqual([2])
     } finally {
@@ -504,13 +508,15 @@ describe('ResidencyControl while-moving section (motion residency)', () => {
     const model = residencyModel()
     model.getMatrixAt = (index, matrix) => matrix.makeTranslation(index * 10, 0, 0)
     await renderWithViewer(false)
-    await act(() => {
+    await act(async () => {
       useStore.getState().setModel(model)
+      await settle()
     })
     const shownAfter = async (selected) => {
       model.setVisibleAt.mockClear()
-      await act(() => {
+      await act(async () => {
         useStore.getState().setSelectedElement(selected)
+        await settle()
       })
       return model.setVisibleAt.mock.calls.filter(([, visible]) => visible).map(([index]) => index)
     }
@@ -547,10 +553,7 @@ describe('ResidencyControl volume section', () => {
   }
 
   afterEach(async () => {
-    await act(() => {
-      useStore.getState().setModel(null)
-      useStore.getState().resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   it('offers the window and opacity, in HU, and none of the other sections', async () => {
@@ -671,17 +674,7 @@ describe('ResidencyControl grid section', () => {
     await act(() => {
       useStore.getState().setViewer(viewer)
     })
-    // Inside an act: a link's `grid=1` starts the engine read during the
-    // mount, and its reply lands in the microtask right after it.
-    await act(() => {
-      useStore.getState().setModel(model)
-      useStore.getState().setIsModelReady(ready)
-    })
-    let rendered
-    await act(async () => {
-      rendered = render(<><ResidencyControl/><LiveDisplayLink/></>, {wrapper: ShareMock})
-      await Promise.resolve()
-    })
+    const rendered = await renderWithModel(model, {ready})
     return {...rendered, viewer}
   }
 
@@ -697,11 +690,7 @@ describe('ResidencyControl grid section', () => {
   afterEach(async () => {
     mockIsFeatureEnabled.mockReset()
     window.location.hash = ''
-    await act(() => {
-      useStore.getState().setModel(null)
-      useStore.getState().setViewer(null)
-      useStore.getState().resetDisplayOverrides()
-    })
+    await resetPage()
   })
 
   // #2535: off by default. The read still runs (it is what offers the
@@ -730,7 +719,7 @@ describe('ResidencyControl grid section', () => {
     expect(grid.compareDocumentPosition(color) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('takes the grid out of the scene when the model is switched (the control remounts per model)', async () => {
+  it('takes the grid out of the scene when the model is switched (the session builds per model)', async () => {
     window.location.hash = '#d:grid=1'
     const {viewer} = await renderGrid(gridModel())
     await settleFetch()
@@ -738,8 +727,9 @@ describe('ResidencyControl grid section', () => {
     expect(overlay).toBeDefined()
     const dispose = jest.spyOn(overlay.geometry, 'dispose')
     // An in-app switch: the store's model becomes another object.
-    await act(() => {
+    await act(async () => {
       useStore.getState().setModel(gridModel([]))
+      await settle()
     })
     await settleFetch()
     expect(gridOverlayIn(viewer.scene)).toBeUndefined()
@@ -751,8 +741,9 @@ describe('ResidencyControl grid section', () => {
     await renderGrid(model, {ready: false})
     await settleFetch()
     expect(model.engine.gridAxes).not.toHaveBeenCalled()
-    await act(() => {
+    await act(async () => {
       useStore.getState().setIsModelReady(true)
+      await settle()
     })
     await settleFetch()
     expect(model.engine.gridAxes).toHaveBeenCalledTimes(1)
@@ -826,41 +817,9 @@ describe('ResidencyControl grid section', () => {
     expect(resolvedAppearance(model, Object.values(useStore.getState().displayOverrides)).grid).toBe(false)
   })
 
-  // The one restore step for `#d:`'s model axes (CLAUDE.md; model-display-
-  // controls.md §6.5): ResidencyControl reads the link as the store's model
-  // changes, so a load (a new model object) and a return to a kept model
-  // (the store's model set back to the kept object, open-t200 slice 3b) go
-  // through the same read and show the same grid for the same link.
-  describe.each([
-    ['#d:grid=1', 4],
-    ['#d:grid=0', undefined],
-    ['', undefined],
-  ])('the link %p gives a load and a return the same grid', (hash, points) => {
-    it('on a load and on a return to the kept model', async () => {
-      window.location.hash = hash
-      const kept = gridModel()
-      const {viewer} = await renderGrid(kept)
-      await settleFetch()
-      const onLoad = gridOverlayIn(viewer.scene)?.geometry.attributes.position.count
-      expect(onLoad).toBe(points)
-
-      // Away to another model, then back to the kept one, with the link as
-      // the return's URL carries it.
-      await act(() => {
-        useStore.getState().resetDisplayOverrides()
-        useStore.getState().setModel(gridModel([]))
-      })
-      await settleFetch()
-      expect(gridOverlayIn(viewer.scene)).toBeUndefined()
-      window.location.hash = hash
-      await act(() => {
-        useStore.getState().resetDisplayOverrides()
-        useStore.getState().setModel(kept)
-      })
-      await settleFetch()
-      expect(gridOverlayIn(viewer.scene)?.geometry.attributes.position.count).toBe(onLoad)
-    })
-  })
+  // A load and a return to a kept model giving the same grid for the same
+  // link is the restore step's and the session's now (#2613), with no menu
+  // mounted: session/display/modelDisplay.test.js, "a load and a return".
 
   it('a failed read costs the grid and nothing else', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -906,32 +865,7 @@ describe('ResidencyControl grid section', () => {
 })
 
 
-// Found on #2442 by the signed-in Drive E2E: a remount across route families
-// mounts the menu on the store's model, and CadView's effect, in the same
-// commit and before the menu's, closes that model's session and frees its
-// batches (the page's session host, open-t200 slice 3a). Measured there, they
-// threw out of the commit and took the tree down.
-describe('ResidencyControl and a model freed in the commit that mounts it', () => {
-  beforeEach(() => mockIsFeatureEnabled.mockReturnValue(false))
-  afterEach(async () => {
-    mockIsFeatureEnabled.mockReset()
-    await act(() => useStore.getState().setModel(null))
-  })
-
-  it('measures only the model the store shows when its effect runs', async () => {
-    const freed = residencyModel()
-    freed.getMatrixAt = jest.fn(() => {
-      throw new TypeError('Cannot read properties of null (reading \'image\')')
-    })
-    await act(() => useStore.getState().setModel(freed))
-    // Mounted before the menu, so its effect runs first, as CadView's does.
-    const LeaveFirst = () => {
-      React.useEffect(() => {
-        useStore.getState().setModel(null)
-      }, [])
-      return null
-    }
-    expect(() => render(<><LeaveFirst/><ResidencyControl/></>, {wrapper: ShareMock})).not.toThrow()
-    expect(freed.getMatrixAt).not.toHaveBeenCalled()
-  })
-})
+// A model freed before its controller is built (found on #2442 by the
+// signed-in Drive E2E) is the session's display upkeep's to skip now:
+// session/display/modelDisplay.test.js, "never measures a model whose scene
+// was freed".

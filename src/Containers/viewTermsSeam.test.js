@@ -38,6 +38,7 @@ const TERM_APPLIERS = [
   'selectFromSelectionHash',
   'applyVisibilityHash',
   'applyCutPlaneTerms',
+  'applyDisplayTerms',
 ]
 
 
@@ -239,32 +240,38 @@ describe('CadView: a return from rest gets the attach\'s kept view', () => {
 
 
 /**
- * `#d:`'s model axes (colour, shading, residency, volume, and the grid,
- * whose term flipped to `grid=1` with its default in #2535) are the step's
- * named exception (applyViewTerms' doc): ResidencyControl reads them as the
- * store's model changes, one read for a cold link, a load and a return to a
- * kept model, whose store model is set back to the kept object and so
- * remounts it (ResidencyControl.test.jsx, "gives a load and a return the
- * same grid"). Read anywhere else, one path could show a grid another
- * doesn't.
+ * `#d:`'s model axes (colour, shading, residency, while moving, volume, and
+ * the grid, whose term flipped to `grid=1` with its default in #2535) are a
+ * term of the step like any other (#2613): `applyDisplayTerms`
+ * (Residency/displayActions.js), which applyViewTerms calls (the TERM_APPLIERS
+ * above hold that it does, for a load and a return alike). Until #2613 they
+ * were the step's named exception, read by ResidencyControl's effect as the
+ * store's model changed, so a link's display needed the Display menu
+ * mounted. Read anywhere else, one path could show a display another
+ * doesn't, or a shell without the menu mounted could show none
+ * (session/display/modelDisplay.test.js, "a load and a return give the same
+ * display", holds the other half: what the session builds from the read).
  */
-describe('CadView: #d:\'s model axes have one reader, keyed on the model', () => {
-  const RESIDENCY = fs.readFileSync(
-    path.join(__dirname, '../Components/Residency/ResidencyControl.jsx'), 'utf8')
+describe('CadView: #d:\'s model axes are read by the step\'s display term alone', () => {
+  const RESIDENCY_DIR = path.join(__dirname, '../Components/Residency')
+  const ACTIONS = fs.readFileSync(path.join(RESIDENCY_DIR, 'displayActions.js'), 'utf8')
 
   // Break-it: call readModelDisplayHash from resumeSession (a resume-only
-  // patch for the grid).
-  it('CadView never reads them', () => {
+  // patch), or anywhere else in CadView.
+  it('CadView never reads them itself', () => {
     expect(SOURCE).not.toMatch(/\breadModelDisplayHash\(/)
   })
 
-  // Break-it: key the read's effect on anything but the model (it would
-  // miss a return to a kept model, or run on every render).
-  it('ResidencyControl reads them in one effect on [model]', () => {
-    expect(RESIDENCY.match(/\breadModelDisplayHash\(/g)).toHaveLength(1)
-    const at = RESIDENCY.indexOf('readModelDisplayHash(window.location)')
-    const effectEnd = RESIDENCY.indexOf('}, [model])', at)
-    expect(effectEnd).toBeGreaterThan(at)
-    expect(RESIDENCY.lastIndexOf('useEffect(', at)).toBeGreaterThan(RESIDENCY.lastIndexOf('}, [', at))
+  // Break-it: read them again in ResidencyControl, or in any other module
+  // of the Display menu.
+  it('one function reads them: displayActions.js#applyDisplayTerms', () => {
+    const readers = fs.readdirSync(RESIDENCY_DIR)
+      .filter((name) => /\.jsx?$/.test(name) && !/\.test\./.test(name) && name !== 'displayHash.js')
+      .filter((name) => /\breadModelDisplayHash\(/.test(
+        fs.readFileSync(path.join(RESIDENCY_DIR, name), 'utf8')))
+    expect(readers).toEqual(['displayActions.js'])
+    const at = ACTIONS.indexOf('readModelDisplayHash(location)')
+    expect(ACTIONS.lastIndexOf('export function ', at)).toBe(ACTIONS.indexOf('export function applyDisplayTerms('))
+    expect(ACTIONS.match(/\breadModelDisplayHash\(/g)).toHaveLength(1)
   })
 })
