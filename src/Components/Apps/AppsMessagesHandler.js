@@ -1,4 +1,14 @@
+import {openGeneratedModel} from '../../app/openGeneratedModel'
 import useStore from '../../store/useStore'
+
+
+// What an app may hand the viewer to open (`openModel`). Text formats only,
+// and one allowlisted type at a time: the app is trusted to be a registry
+// page, not to send well-formed input.
+const OPENABLE_TYPES = ['obj']
+const OPEN_MODEL_MAX_MIB = 32
+const KIB = 1024
+const OPEN_MODEL_MAX_CHARS = OPEN_MODEL_MAX_MIB * KIB * KIB
 
 
 /** */
@@ -32,6 +42,10 @@ export class IFrameCommunicationChannel {
    * @param {*} event the data received from the iframe
    */
   messageHandler = (event) => {
+    if (event.data?.action === 'openModel') {
+      this.openModel(event.data)
+      return
+    }
     switch (event.data) {
       case 'getLoadedFile':
         this.sendMessage(event.data, useStore.getState().loadedFileInfo)
@@ -41,6 +55,32 @@ export class IFrameCommunicationChannel {
         break
       default:
         break
+    }
+  }
+
+  /**
+   * Open a model the app generated, the way a dropped file opens
+   * (app/openGeneratedModel.js), and tell the app how it went. The reply
+   * carries a fixed reason, never the thrown error's text.
+   *
+   * @param {object} message `{action: 'openModel', name, type, text}`
+   * @return {Promise<void>}
+   */
+  openModel = async ({name, type, text}) => {
+    const reply = (response) => this.port1?.postMessage({action: 'openModel', response})
+    const isValid = OPENABLE_TYPES.includes(type) &&
+      typeof text === 'string' && text.length > 0 && text.length <= OPEN_MODEL_MAX_CHARS &&
+      typeof name === 'string' && name.endsWith(`.${type}`) && !/[\\/]/.test(name)
+    if (!isValid) {
+      reply({ok: false, error: 'unsupported model'})
+      return
+    }
+    try {
+      await openGeneratedModel(new File([text], name, {type: 'text/plain'}), type)
+      reply({ok: true})
+    } catch (e) {
+      console.warn('IFrameCommunicationChannel: openModel failed:', e)
+      reply({ok: false, error: 'the viewer could not open it'})
     }
   }
 

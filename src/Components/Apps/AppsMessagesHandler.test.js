@@ -20,7 +20,11 @@ if (typeof globalThis.MessageChannel === 'undefined') {
 }
 
 
+import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {IFrameCommunicationChannel} from './AppsMessagesHandler'
+
+
+jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
 
 
 /**
@@ -104,6 +108,59 @@ describe('IFrameCommunicationChannel', () => {
       expect(channel.port1).toBeNull()
       expect(channel.channel).toBeNull()
       expect(channel.iframe).toBeNull()
+      warnSpy.mockRestore()
+    })
+  })
+
+  describe('openModel', () => {
+    const OBJ = {action: 'openModel', name: 'piece.obj', type: 'obj', text: 'o piece\nv 0 0 0\n'}
+
+    /**
+     * @param {object} message what the app posts
+     * @return {Promise<object>} the one reply the app gets
+     */
+    async function replyTo(message) {
+      const channel = new IFrameCommunicationChannel(makeIframeStub())
+      const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+      channel.messageHandler({data: message})
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(post).toHaveBeenCalledTimes(1)
+      return post.mock.calls[0][0]
+    }
+
+    beforeEach(() => {
+      openGeneratedModel.mockReset()
+    })
+
+    it('opens the app\'s OBJ as a generated model and says so', async () => {
+      openGeneratedModel.mockResolvedValue('storage-id')
+      expect(await replyTo(OBJ)).toEqual({action: 'openModel', response: {ok: true}})
+      const [file, type] = openGeneratedModel.mock.calls[0]
+      expect(file.name).toBe('piece.obj')
+      expect(file.size).toBe(OBJ.text.length)
+      expect(type).toBe('obj')
+    })
+
+    it.each([
+      ['a type outside the allowlist', {type: 'ifc', name: 'piece.ifc'}],
+      ['a name that does not match the type', {name: 'piece.ifc'}],
+      ['a name with a path in it', {name: '../piece.obj'}],
+      ['no text', {text: ''}],
+      ['text that is not a string', {text: {}}],
+    ])('refuses %s without opening anything', async (_, change) => {
+      expect(await replyTo({...OBJ, ...change})).toEqual({
+        action: 'openModel', response: {ok: false, error: 'unsupported model'},
+      })
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+    })
+
+    it('reports a failed open with a fixed reason, not the error\'s text', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      openGeneratedModel.mockRejectedValue(new Error('private/path/model.obj'))
+      expect(await replyTo(OBJ)).toEqual({
+        action: 'openModel', response: {ok: false, error: 'the viewer could not open it'},
+      })
+      expect(warnSpy).toHaveBeenCalledTimes(1)
       warnSpy.mockRestore()
     })
   })
