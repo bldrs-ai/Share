@@ -4,14 +4,20 @@
     "description": "Events Logger",
     "image": "/icons/LogoBWithDomain.svg",
     "action": "/widgets/event-logger.html",
-    "icon": "/icons/LogoB.svg"
+    "icon": "/icons/LogoB.svg",
+    "permissions": [
+      "openModel"
+    ]
   },
   {
     "appName": "Railing",
     "name": "Railing",
     "description": "Solve the curved handrail piece between a level rail and a flight",
     "image": "/icons/LogoBWithDomain.svg",
-    "action": "/widgets/railing.html",
-    "icon": "/icons/LogoB.svg"
+    "action": "https://bldrs-ai.github.io/aec-tools/railing/",
+    "icon": "/icons/LogoB.svg",
+    "permissions": [
+      "openModel"
+    ]
   }
 ]

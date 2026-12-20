@@ -117,10 +117,11 @@ describe('IFrameCommunicationChannel', () => {
 
     /**
      * @param {object} message what the app posts
+     * @param {Array<string>} [permissions] the app's grants
      * @return {Promise<object>} the one reply the app gets
      */
-    async function replyTo(message) {
-      const channel = new IFrameCommunicationChannel(makeIframeStub())
+    async function replyTo(message, permissions = ['openModel']) {
+      const channel = new IFrameCommunicationChannel(makeIframeStub(), permissions)
       const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
       channel.messageHandler({data: message})
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -139,6 +140,13 @@ describe('IFrameCommunicationChannel', () => {
       expect(file.name).toBe('piece.obj')
       expect(file.size).toBe(OBJ.text.length)
       expect(type).toBe('obj')
+    })
+
+    it('refuses an app its registry entry does not grant openModel', async () => {
+      expect(await replyTo(OBJ, [])).toEqual({
+        action: 'openModel', response: {ok: false, error: 'not permitted'},
+      })
+      expect(openGeneratedModel).not.toHaveBeenCalled()
     })
 
     it.each([

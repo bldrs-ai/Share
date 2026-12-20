@@ -117,18 +117,6 @@ const cadWorkerBuild = esbuild.build({
   return result
 })
 
-// The Railing app's page script (src/apps/railing/widget.js), loaded by
-// public/widgets/railing.html inside the Apps drawer's iframe. Its own small
-// bundle beside that page, so the app shares no code with the main bundle
-// but its tested geometry module.
-const railingAppBuild = esbuild.build({
-  ...config,
-  entryPoints: [path.resolve(repoRoot, 'src', 'apps', 'railing', 'widget.js')],
-  outdir: undefined,
-  outfile: path.join(buildDir, 'widgets', 'railing.js'),
-  format: 'esm',
-})
-
 // Render-worker measurement page (open-205 §9.1; offscreen-rendering.md §5b,
 // tools/spikes/offscreen/README.md), served at /spike/offscreen/: its two
 // bundles and its static index.html. Only when MEASUREMENT_TOOLS is set
@@ -157,7 +145,7 @@ const proBuilds = proModuleBuilds()
 
 // Wait for every build to complete
 Promise.all([
-  mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, railingAppBuild, ...proBuilds, ...spikeBuilds,
+  mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds,
 ])
   .then(([result]) => {
     // Remove development resources from non-development builds
