@@ -185,8 +185,9 @@ BY-NC-SA.
 
 > **Proposed, 2026-12-20.** From a planning chat on voxel support across
 > Bldrs and a bio side-project (`biovox-*`, xenobots and imaging), agreed
-> in outline: share the data, not the renderer. The owner decides where the
-> package lives (§6.4).
+> in outline: share the data, not the renderer. Revised the same day after
+> the planning chat's review on #2655 (left-handed placements, unkeyed
+> instance tracks, index limits). The package is its own repository (§6.4).
 
 Two kinds of voxel model are coming, and they want different renderers:
 
@@ -213,22 +214,32 @@ a renderer inside Share. The cell-index contract works either way.
 {
   dims: [n0, n1, n2],
   axes: ['north', 'east', 'up'],      // or ['x', 'y', 'z']: names, for Properties and readers
-  cells: Uint8Array,                  // n0 × n1 × n2, a material id per cell; 0 is empty
+  cells: Uint8Array | Uint16Array,    // n0 × n1 × n2, a material id per cell; 0 is empty
   materials: [{id, name, color, sourceCode?}],
-  scalars?: [{name, at: 'cell' | 'face', values: Float32Array, index?: Uint32Array, range: [min, max]}],
+  scalars?: [
+    {name, at: 'cell', values: Float32Array, cells?: Uint32Array, range: [min, max]},
+    {name, at: 'face', values: Float32Array, cells: Uint32Array, dirs: Uint8Array, range: [min, max]},
+  ],
   placement: {frame: 'site', matrix},
   frameDefs?: [{id, parent, matrix} | {id, parent: 'wgs84', enu: {lat, lon, height}}],
   placementTrack?: {times: Float64Array, matrices: Float64Array, interpolation: 'step' | 'linear'},
   voxelTrack?: {times: Float64Array, cells: Uint32Array, position, rotation, scale},
+  instanceTrack?: {frames: [{time, materials, position, rotation, scale}]},
 }
 ```
 
 - **Cell index.** `c = (i * n1 + j) * n2 + k`, the first axis slowest: the
   order of VoxCity's HDF5 dataset and of C arrays. Every other part of the
   contract (scalars, the face map, the voxel track, an instanced view)
-  addresses a cell by `c`.
+  addresses a cell by `c`, a `Uint32`, so **a grid holds at most 2³² − 1
+  cells** (4.29 billion; `c` itself and the cell lists are `Uint32Array`).
+  A larger source, such as a city of several kilometres at 1 m, is read as
+  tiles, each its own grid with its own placement into the same frame.
 - **Materials.** `cells` holds an id into `materials`; 0 is empty and drawn
-  by no one, so a grid has at most 255 materials. A source's own codes are
+  by no one. A `Uint8Array` holds up to 255 materials, enough for VoxCity
+  and a xenobot; a `Uint16Array` holds up to 65,535, for a segmentation
+  atlas (the Allen and FreeSurfer label sets run from hundreds to over a
+  thousand structures). A source's own codes are
   remapped into it, each kept in `sourceCode`: VoxCity's signed codes (−3
   building, −2 tree, −1 ground, the land-cover classes, the
   post-processing codes) become ids 1 … n with their names and colours.
@@ -242,6 +253,12 @@ a renderer inside Share. The cell-index contract works either way.
   series needs. `pitch` is a getter, the lengths of the matrix's first
   three columns, never stored. Share's NRRD path already places a volume
   this way (`loader/nrrd.js`, `space directions` and origin to LPS).
+- **A placement may be left-handed.** VoxCity's index axes (north, east,
+  up) are a mirror image of east-north-up, so its matrix has a negative
+  determinant; NIfTI and DICOM index axes often do too. Readers keep the
+  source's own axis order (reordering VoxCity's would mean transposing the
+  whole grid), and the mesher handles the mirror (§6.2), so no face is
+  turned inward and culled.
 - **Frames form a tree.** `placement.frame` names the grid's parent;
   `frameDefs` defines the frames a grid brings: each is a matrix into its
   parent, or, for a frame on Earth, an east-north-up anchor on `wgs84`, the
@@ -251,40 +268,70 @@ a renderer inside Share. The cell-index contract works either way.
   roots are a microscope's stage (objective → stage), DICOM patient space
   (LPS) or a NIfTI scanner or MNI space.
 - **Scalars** are the colour-by-field mode, and the same feature as #2401's
-  simulation results. `at: 'cell'` is a value per cell, `at: 'face'` per
-  cell face (`c × 6 + d`, where `d` 0 to 5 is the face's normal: −, + along
-  the first axis, then the second, then the third); `index`
-  makes either sparse (a VoxCity ground result names only the top ground
-  cells), and NaN is no value. `range` sets the colour map's ends and the
-  legend.
-- **Two kinds of animation, kept apart.** `placementTrack` moves the whole
-  grid: a matrix (16 numbers) per time, and both renderers draw it.
-  `voxelTrack` moves voxels: for each time and each listed cell, a
-  position, an axis-angle rotation (4) and an axis-aligned scale (3), in
-  the grid's index space; only the instanced renderer draws it. (The
-  planning chat called this `frames`; renamed here so it doesn't collide
-  with the coordinate frames above.)
+  simulation results. `at: 'cell'` is a value per cell: dense without
+  `cells`, sparse with it (a VoxCity ground result names only the top
+  ground cells). `at: 'face'` is always sparse, one value per listed face:
+  the cell in `cells` and its face in `dirs`, `d` 0 to 5 being the face's
+  normal (−, + along the first axis, then the second, then the third). Not
+  one combined index `c × 6 + d`: that passes 2³² beyond about 715 million
+  cells, which a city at 1 m reaches. NaN is no value; `range` sets the
+  colour map's ends and the legend.
+- **Animation comes in kinds, kept apart.**
+  - `placementTrack` moves the whole grid: a matrix (16 numbers) per time,
+    and both renderers draw it. `linear` doesn't blend the matrices element
+    by element, which distorts a rotation: each key is decomposed into
+    translation, rotation and scale with shear, the rotation is slerped and
+    the rest lerped. `step` holds each key until the next.
+  - `voxelTrack` moves voxels that have an identity: for each time and each
+    listed cell, a position (3), an axis-angle rotation (4) and an
+    axis-aligned scale (3). Only the instanced renderer draws it. (The
+    planning chat called this `frames`; renamed here so it doesn't collide
+    with the coordinate frames above.)
+  - `instanceTrack` is for sources whose voxels have none. voxcraft-sim's
+    `.history` lists only the surface voxels, with no voxel id, in a count
+    that can change from frame to frame, in world metres. Each frame is its
+    own list: a material, a position, an axis-angle rotation and a scale
+    per instance, drawn as they are. Matching them to cells by nearest rest
+    position at frame 0 was rejected: it breaks when a voxel detaches or the
+    surface set changes.
+  - **Both voxel tracks are in the parent frame,** in its units (the
+    `.history` reader applies voxcraft's rescale factor). In index space a
+    rotation or scale is rigid only when the pitch is the same on every
+    axis and there is no shear, which a DICOM grid doesn't promise.
 
 ### 6.2 The mesher and its face → cell map
 
 The greedy mesher is a pure function: a grid in, and per material a
-geometry of merged quads (positions in index space, with the placement left
-to the renderer) **and an explicit map from each quad back to the cells it
-covers**:
+geometry of merged quads **and an explicit map from each quad back to the
+cells it covers**. Its positions and normals are in the parent frame, the
+placement already applied, with each triangle wound outward there: when
+`det(matrix) < 0` (a left-handed placement, §6.1) the mesher reverses the
+winding and flips the normals. Nothing downstream then needs to know
+about the mirror. A renderer drawing a `placementTrack` sets
+`track(t) · placement⁻¹` on the object, which is right-handed whenever the
+track's keys share the rest placement's handedness.
 
 - one row per quad: the axis and side of its normal, its layer along that
   axis, and the rectangle `[a0, a1) × [b0, b1)` of cells it spans in the
   other two (`Int32Array`, seven numbers a row); triangle `t` of a geometry
   is quad `t >> 1`;
 - **a pick** resolves to one cell from the hit, not the quad: the hit point
-  through the inverse placement, half a cell back along the normal,
-  rounded, is `(i, j, k)`;
+  through the inverse placement into index space, then half a cell back
+  along the quad's axis there (the side its row records), rounded, is
+  `(i, j, k)`. The step is taken in index space, after the inverse, so it
+  stays right under shear and a different pitch per axis;
 - **selecting a surface** is the quad's rectangle, expanded to its cell
   indices: the cells whose face lies on it.
 
 Cell indices are the contract between the renderers. Share's merged view
 selects a surface and gets cells; an instanced view of the same grid keeps
-its own cell → instance map and draws or highlights those voxels. That is
+its own cell → instance map and draws or highlights those voxels. (At
+rest, an instanced view draws each cube at its cell's centre, oriented by
+the placement's linear part with any mirror taken out: three reverses the
+winding for a mirrored object, not for a mirrored instance, and a cube
+looks the same either way.) An `instanceTrack` has no
+cells, so its voxels can be drawn and picked, but not selected by
+surface. That is
 the mixed mode: select by surface, with render access to the voxels behind
 it.
 
@@ -301,8 +348,9 @@ dependency.
 
 ### 6.4 Where the package lives
 
-**Proposed: a repository of its own**, `bldrs-ai/voxgrid` (npm
-`@bldrs-ai/voxgrid`, MIT): the grid type, its validation, the frame tree,
+**A repository of its own**, `bldrs-ai/voxgrid` (npm `@bldrs-ai/voxgrid`,
+MIT; agreed in the planning chat's review on #2655, and both `voxgrid` and
+`@bldrs-ai/voxgrid` were unclaimed on npm on 2026-12-20): the grid type, its validation, the frame tree,
 the colour modes (a palette by material, colour maps by scalar, the legend's
 numbers) and the greedy mesher with its face map. No three.js, no DOM, so it
 runs in a worker, Node and Bun.
