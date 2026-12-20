@@ -348,9 +348,11 @@ dependency.
 
 ### 6.4 Where the package lives
 
-**A repository of its own**, `bldrs-ai/voxgrid` (npm `@bldrs-ai/voxgrid`,
-MIT; agreed in the planning chat's review on #2655, and both `voxgrid` and
-`@bldrs-ai/voxgrid` were unclaimed on npm on 2026-12-20): the grid type, its validation, the frame tree,
+**A repository of its own**,
+[`bldrs-ai/voxgrid`](https://github.com/bldrs-ai/voxgrid) (npm
+`@bldrs-ai/voxgrid`, MIT; agreed in the planning chat's review on #2655 and
+created 2026-12-20, under bldrs-ai for now; `voxgrid` and `@bldrs-ai/voxgrid`
+were both unclaimed on npm that day): the grid type, its validation, the frame tree,
 the colour modes (a palette by material, colour maps by scalar, the legend's
 numbers) and the greedy mesher with its face map. No three.js, no DOM, so it
 runs in a worker, Node and Bun.
@@ -364,4 +366,4 @@ runs in a worker, Node and Bun.
 - **The alternative**, if one repository is too much to start: incubate it
   in Share as `src/voxel/` in the base layer (no three.js import, held by a
   lint zone) and lift it out when biovox needs it. That costs a move later
-  and still leaves biovox waiting on it, so the repository is the proposal.
+  and still leaves biovox waiting on it, so it was not taken.
