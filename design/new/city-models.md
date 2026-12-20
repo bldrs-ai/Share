@@ -1,6 +1,6 @@
 # City models: VoxCity, CityGML and CityJSON
 
-> **Snapshot, 2026-11-30.** How Share opens city models: epics `open-310`
+> **Snapshot, 2026-11-30; §6 added 2026-12-20.** How Share opens city models: epics `open-310`
 > (VoxCity, [#2399](https://github.com/bldrs-ai/Share/issues/2399)) and
 > `open-320` (CityGML and CityJSON,
 > [#2402](https://github.com/bldrs-ai/Share/issues/2402)). Plans, order,
@@ -100,16 +100,17 @@ library compiled to WebAssembly, loaded as its own chunk only when a `.h5`
 opens, in a worker. It reads from a buffer or, for a large file, from the
 OPFS copy without holding it twice.
 
-**Meshing it.** Each class's grid becomes one mesh of its exposed faces,
-merged into the largest rectangles that cover them (greedy meshing), in the
-worker. A 200 × 200 × 60 city is a few hundred thousand triangles; a large
+**Meshing it.** The reader turns the file into the shared voxel grid
+(§6.1), and the grid's mesher (§6.2) turns each class into one mesh of its
+exposed faces, merged into the largest rectangles that cover them (greedy
+meshing), in the worker. A 200 × 200 × 60 city is a few hundred thousand triangles; a large
 one is bounded by surface area rather than volume. Each class is one
 geometry in a `BatchedMesh`, so:
 
 - the NavTree shows one entry per class (Buildings, Trees, Ground by land
   cover, Terrain), and hide, isolate and the display controls work on them;
-- a pick returns the triangle's face, which maps back to a cell
-  `(north, east, up)`; Properties shows its class, the cell, its height
+- a pick resolves to a cell `(north, east, up)` through the mesher's
+  face → cell map (§6.2); Properties shows its class, the cell, its height
   above ground and the model's voxel size and corners;
 - the GLB cache stores the meshed result, so a reopen skips the mesh.
 
@@ -120,7 +121,9 @@ density field.
 
 **Placing it.** The model's frame is east-north-up at the rectangle's
 south-west corner, rotated by `rotation_angle`, with the corners'
-lon/lat on WGS84. It is stamped through
+lon/lat on WGS84: in the grid's terms (§6.1), a frame `site` whose parent
+is `wgs84`, and a placement matrix holding the rotation, `meshsize` on each
+axis and the half-cell offset. It is stamped through
 [`model/appliedCoordination.js`](https://github.com/bldrs-ai/Share/blob/234f44c/src/model/appliedCoordination.js),
 the one module that defines how rendered coordinates map back to world
 coordinates, so the Earth layer reads one stamp whatever the format.
@@ -177,3 +180,190 @@ proxies run) could take a rectangle picked on the Earth layer and return
 the `.h5`. That makes it an app rather than a format (roadmap §8). Some
 of VoxCity's data sources need accounts, and FABDEM terrain is CC
 BY-NC-SA.
+
+## 6. The voxel grid, shared
+
+> **Proposed, 2026-12-20.** From a planning chat on voxel support across
+> Bldrs and a bio side-project (`biovox-*`, xenobots and imaging), agreed
+> in outline: share the data, not the renderer. Revised the same day after
+> the planning chat's review on #2655 (left-handed placements, unkeyed
+> instance tracks, index limits). The package is its own repository (§6.4).
+
+Two kinds of voxel model are coming, and they want different renderers:
+
+- **Large and static: a VoxCity city.** Hundreds of thousands to hundreds of
+  millions of cells. Drawn as merged surfaces in a `BatchedMesh` (§2), whose
+  cost follows the surface, not the volume, and which Share's picking,
+  selection, hiding, editing and GLB cache already go through.
+- **Small and animated: a xenobot.** Thousands of voxels, each moving,
+  turning and scaling frame by frame (voxcraft-sim's `.history`). Drawn as
+  one instance per voxel in an `InstancedMesh`, which merged faces can't do:
+  they assume the cells stay on the grid.
+
+What they share is the data: one grid type, the colour modes, and a pure
+mesher whose output both renderers can address by cell (§6.2). That lives
+in a package with no three.js dependency (§6.4). Merged meshes stay
+Share's path; the instanced renderer starts as biovox's own, drawn into
+Share's view as a Portal guest (Track `apps-t301`,
+[#2405](https://github.com/bldrs-ai/Share/issues/2405)), and could later be
+a renderer inside Share. The cell-index contract works either way.
+
+### 6.1 The grid
+
+```js
+{
+  dims: [n0, n1, n2],
+  axes: ['north', 'east', 'up'],      // or ['x', 'y', 'z']: names, for Properties and readers
+  cells: Uint8Array | Uint16Array,    // n0 × n1 × n2, a material id per cell; 0 is empty
+  materials: [{id, name, color, sourceCode?}],
+  scalars?: [
+    {name, at: 'cell', values: Float32Array, cells?: Uint32Array, range: [min, max]},
+    {name, at: 'face', values: Float32Array, cells: Uint32Array, dirs: Uint8Array, range: [min, max]},
+  ],
+  placement: {frame: 'site', matrix},
+  frameDefs?: [{id, parent, matrix} | {id, parent: 'wgs84', enu: {lat, lon, height}}],
+  placementTrack?: {times: Float64Array, matrices: Float64Array, interpolation: 'step' | 'linear'},
+  voxelTrack?: {times: Float64Array, cells: Uint32Array, position, rotation, scale},
+  instanceTrack?: {frames: [{time, materials, position, rotation, scale}]},
+}
+```
+
+- **Cell index.** `c = (i * n1 + j) * n2 + k`, the first axis slowest: the
+  order of VoxCity's HDF5 dataset and of C arrays. Every other part of the
+  contract (scalars, the face map, the voxel track, an instanced view)
+  addresses a cell by `c`, a `Uint32`, so **a grid holds at most 2³² − 1
+  cells** (4.29 billion; `c` itself and the cell lists are `Uint32Array`).
+  A larger source, such as a city of several kilometres at 1 m, is read as
+  tiles, each its own grid with its own placement into the same frame.
+- **Materials.** `cells` holds an id into `materials`; 0 is empty and drawn
+  by no one. A `Uint8Array` holds up to 255 materials, enough for VoxCity
+  and a xenobot; a `Uint16Array` holds up to 65,535, for a segmentation
+  atlas (the Allen and FreeSurfer label sets run from hundreds to over a
+  thousand structures). A source's own codes are
+  remapped into it, each kept in `sourceCode`: VoxCity's signed codes (−3
+  building, −2 tree, −1 ground, the land-cover classes, the
+  post-processing codes) become ids 1 … n with their names and colours.
+- **Placement is an affine, not a pitch.** `matrix` is a 4 × 4, column-major
+  (three's and Cesium's order, as in `utils/wgs84.js`), mapping a cell's
+  index `(i, j, k)` to its **centre** in the parent frame. That is the
+  imaging convention (DICOM, NRRD, NIfTI map an integer index to a voxel's
+  centre), so VoxCity's matrix carries the half-cell offset
+  `(i + 0.5) × meshsize`. Its scale part is the per-axis pitch; rotation,
+  translation and shear come with it, and shear is what a tilted DICOM
+  series needs. `pitch` is a getter, the lengths of the matrix's first
+  three columns, never stored. Share's NRRD path already places a volume
+  this way (`loader/nrrd.js`, `space directions` and origin to LPS).
+- **A placement may be left-handed.** VoxCity's index axes (north, east,
+  up) are a mirror image of east-north-up, so its matrix has a negative
+  determinant; NIfTI and DICOM index axes often do too. Readers keep the
+  source's own axis order (reordering VoxCity's would mean transposing the
+  whole grid), and the mesher handles the mirror (§6.2), so no face is
+  turned inward and culled.
+- **Frames form a tree.** `placement.frame` names the grid's parent;
+  `frameDefs` defines the frames a grid brings: each is a matrix into its
+  parent, or, for a frame on Earth, an east-north-up anchor on `wgs84`, the
+  one root Share places on the Earth layer (`model/earthFrame.js`). A grid
+  whose root isn't `wgs84` is local: Share shows it on its own, with no
+  Earth. VoxCity's `site` is ENU at the south-west corner; the bio grids'
+  roots are a microscope's stage (objective → stage), DICOM patient space
+  (LPS) or a NIfTI scanner or MNI space.
+- **Scalars** are the colour-by-field mode, and the same feature as #2401's
+  simulation results. `at: 'cell'` is a value per cell: dense without
+  `cells`, sparse with it (a VoxCity ground result names only the top
+  ground cells). `at: 'face'` is always sparse, one value per listed face:
+  the cell in `cells` and its face in `dirs`, `d` 0 to 5 being the face's
+  normal (−, + along the first axis, then the second, then the third). Not
+  one combined index `c × 6 + d`: that passes 2³² beyond about 715 million
+  cells, which a city at 1 m reaches. NaN is no value; `range` sets the
+  colour map's ends and the legend.
+- **Animation comes in kinds, kept apart.**
+  - `placementTrack` moves the whole grid: a matrix (16 numbers) per time,
+    and both renderers draw it. `linear` doesn't blend the matrices element
+    by element, which distorts a rotation: each key is decomposed into
+    translation, rotation and scale with shear, the rotation is slerped and
+    the rest lerped. `step` holds each key until the next.
+  - `voxelTrack` moves voxels that have an identity: for each time and each
+    listed cell, a position (3), an axis-angle rotation (4) and an
+    axis-aligned scale (3). Only the instanced renderer draws it. (The
+    planning chat called this `frames`; renamed here so it doesn't collide
+    with the coordinate frames above.)
+  - `instanceTrack` is for sources whose voxels have none. voxcraft-sim's
+    `.history` lists only the surface voxels, with no voxel id, in a count
+    that can change from frame to frame, in world metres. Each frame is its
+    own list: a material, a position, an axis-angle rotation and a scale
+    per instance, drawn as they are. Matching them to cells by nearest rest
+    position at frame 0 was rejected: it breaks when a voxel detaches or the
+    surface set changes.
+  - **Both voxel tracks are in the parent frame,** in its units (the
+    `.history` reader applies voxcraft's rescale factor). In index space a
+    rotation or scale is rigid only when the pitch is the same on every
+    axis and there is no shear, which a DICOM grid doesn't promise.
+
+### 6.2 The mesher and its face → cell map
+
+The greedy mesher is a pure function: a grid in, and per material a
+geometry of merged quads **and an explicit map from each quad back to the
+cells it covers**. Its positions and normals are in the parent frame, the
+placement already applied, with each triangle wound outward there: when
+`det(matrix) < 0` (a left-handed placement, §6.1) the mesher reverses the
+winding and flips the normals. Nothing downstream then needs to know
+about the mirror. A renderer drawing a `placementTrack` sets
+`track(t) · placement⁻¹` on the object, which is right-handed whenever the
+track's keys share the rest placement's handedness.
+
+- one row per quad: the axis and side of its normal, its layer along that
+  axis, and the rectangle `[a0, a1) × [b0, b1)` of cells it spans in the
+  other two (`Int32Array`, seven numbers a row); triangle `t` of a geometry
+  is quad `t >> 1`;
+- **a pick** resolves to one cell from the hit, not the quad: the hit point
+  through the inverse placement into index space, then half a cell back
+  along the quad's axis there (the side its row records), rounded, is
+  `(i, j, k)`. The step is taken in index space, after the inverse, so it
+  stays right under shear and a different pitch per axis;
+- **selecting a surface** is the quad's rectangle, expanded to its cell
+  indices: the cells whose face lies on it.
+
+Cell indices are the contract between the renderers. Share's merged view
+selects a surface and gets cells; an instanced view of the same grid keeps
+its own cell → instance map and draws or highlights those voxels. (At
+rest, an instanced view draws each cube at its cell's centre, oriented by
+the placement's linear part with any mirror taken out: three reverses the
+winding for a mirrored object, not for a mirrored instance, and a cube
+looks the same either way.) An `instanceTrack` has no
+cells, so its voxels can be drawn and picked, but not selected by
+surface. That is
+the mixed mode: select by surface, with render access to the voxels behind
+it.
+
+### 6.3 What goes where in Share
+
+The VoxCity reader (`loader/`, in the worker) produces the grid with
+h5wasm; the package's mesher runs in the same worker; the model layer
+builds the `BatchedMesh` from its geometries (one per material, an entry
+each in the NavTree) and keeps the face → cell map beside the batch for
+picking, Properties and selection. The package is an npm dependency like
+Conway, imported by those layers (`tools/lint/layers.cjs`). biovox reaches
+Share only through the apps framework, MCP and Portal, never as a
+dependency.
+
+### 6.4 Where the package lives
+
+**A repository of its own**,
+[`bldrs-ai/voxgrid`](https://github.com/bldrs-ai/voxgrid) (npm
+`@bldrs-ai/voxgrid`, MIT; agreed in the planning chat's review on #2655 and
+created 2026-12-20, under bldrs-ai for now; `voxgrid` and `@bldrs-ai/voxgrid`
+were both unclaimed on npm that day): the grid type, its validation, the frame tree,
+the colour modes (a palette by material, colour maps by scalar, the legend's
+numbers) and the greedy mesher with its face map. No three.js, no DOM, so it
+runs in a worker, Node and Bun.
+
+- **Not in Share.** Share is an app, not a library; it publishes no
+  packages, and biovox must not depend on it. biovox-vxa is the first
+  consumer, likely before Share's VoxCity reader is built.
+- **Not in Conway.** Conway is the IFC and STEP engine: WASM, its own
+  release cadence and regression baselines. A voxel grid needs none of it,
+  and biovox would be pulling in an IFC engine.
+- **The alternative**, if one repository is too much to start: incubate it
+  in Share as `src/voxel/` in the base layer (no three.js import, held by a
+  lint zone) and lift it out when biovox needs it. That costs a move later
+  and still leaves biovox waiting on it, so it was not taken.
