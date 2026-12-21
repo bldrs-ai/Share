@@ -13,7 +13,7 @@ import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET, RESIZE_STEP} from './shellL
 
 
 describe('appsState', () => {
-  const state = (over) => ({isAppsEnabled: true, isAppsVisible: false, isAppsPinned: false, ...over})
+  const state = (over) => ({isAppsEnabled: true, isAppsVisible: false, isAppsPinned: false, pinnedAppNames: [], ...over})
 
 
   describe('appsMode', () => {
@@ -26,12 +26,20 @@ describe('appsState', () => {
       // A phone has no column or bar: pinned is a desktop's chrome.
       [{isAppsVisible: true, isAppsPinned: true}, true, APPS_SHEET],
       [{isAppsPinned: true}, true, APPS_CLOSED],
+      // A pinned app gives a closed Apps its bar, and opens floating from it.
+      [{pinnedAppNames: ['Railing']}, false, APPS_COLLAPSED],
+      [{pinnedAppNames: ['Railing'], isAppsVisible: true}, false, APPS_FLOATING],
+      [{pinnedAppNames: ['Railing']}, true, APPS_CLOSED],
+      // A pin for an app this deploy doesn't list names nothing.
+      [{pinnedAppNames: ['Gone']}, false, APPS_CLOSED],
     ])('%j on a phone %s is %s', (over, isMobile, mode) => {
       expect(appsMode(state(over), isMobile)).toBe(mode)
     })
 
     it.each([false, true])('is closed whatever else while Apps is disabled (phone %s)', (isMobile) => {
-      for (const over of [{isAppsVisible: true}, {isAppsPinned: true}, {isAppsVisible: true, isAppsPinned: true}]) {
+      for (const over of [
+        {isAppsVisible: true}, {isAppsPinned: true}, {isAppsVisible: true, isAppsPinned: true}, {pinnedAppNames: ['Railing']},
+      ]) {
         expect(appsMode(state({...over, isAppsEnabled: false}), isMobile)).toBe(APPS_CLOSED)
       }
     })

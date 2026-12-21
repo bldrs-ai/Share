@@ -1,4 +1,5 @@
 import {HASH_PREFIX_ABOUT} from '../Components/About/hashState'
+import {appsHashValue} from '../Components/Apps/appsListState'
 import {HASH_PREFIX_APPS} from '../Components/Apps/hashState'
 import {HASH_PREFIX_BOT} from '../Components/Bot/hashState'
 import {HASH_PREFIX_HELP} from '../Components/Help/hashState'
@@ -37,6 +38,11 @@ import {HASH_PREFIX_VERSIONS} from '../Components/Versions/hashState'
  * @property {Function} isBound `(state, ctx) => boolean`: whether this page
  *   shows the panel at all, so owns its token. Where the answer is no the
  *   token is left exactly as the link had it
+ * @property {Function} [value] `(state) => string`: for a panel whose token
+ *   also says what it is open on (`apps:railing`), that value, '' for none.
+ *   The slice reads it when the page starts, as it reads the flag, and the
+ *   token follows it from then on. Without it the token's value is not this
+ *   table's (hooks/useHashState.js)
  */
 
 
@@ -119,10 +125,13 @@ export const PANEL_HASHES = [
     isBound: (state, ctx) => isWhereBottomBarAndSearchButtonAre(ctx),
   },
   {
+    // `apps:` is the listing, `apps:railing` an open app (AppsSlice reads
+    // it at the page's start; Apps/appsListState.js#findApp).
     id: 'apps',
     prefix: HASH_PREFIX_APPS,
     isOpen: (state) => state.isAppsVisible,
     isBound: (state) => state.isAppsEnabled,
+    value: appsHashValue,
   },
   {
     id: 'bot',

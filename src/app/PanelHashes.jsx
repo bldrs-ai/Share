@@ -48,6 +48,7 @@ export default function PanelHashes() {
 function PanelHash({entry, ctx}) {
   const isOpen = useStore((state) => !!entry.isOpen(state))
   const isBound = useStore((state) => !!entry.isBound(state, ctx))
-  useHashState(entry.prefix, isOpen, isBound)
+  const value = useStore((state) => (entry.value ? entry.value(state) : undefined))
+  useHashState(entry.prefix, isOpen, isBound, value)
   return null
 }

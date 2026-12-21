@@ -26,6 +26,31 @@ describe('store/AppsSlice', () => {
   })
 
 
+  describe('a link to an app', () => {
+    afterEach(() => {
+      window.location.hash = ''
+    })
+
+    it('starts open on the app the link names, and running it', () => {
+      window.location.hash = 'apps:railing'
+      const state = makeStore().getState()
+      expect(state.isAppsVisible).toBe(true)
+      expect(state.selectedApp?.appName).toBe('Railing')
+      expect(state.runningApps).toEqual([state.selectedApp])
+    })
+
+    it.each(['apps:', 'apps:nothing-by-this-name', 'apps:bldrs-ai/aec-tools/railing'])(
+      'starts on the listing for %s',
+      (hash) => {
+        window.location.hash = hash
+        const state = makeStore().getState()
+        expect(state.isAppsVisible).toBe(true)
+        expect(state.selectedApp).toBeNull()
+        expect(state.runningApps).toEqual([])
+      })
+  })
+
+
   // #1993: the workspace Apps bar docks apps opened this session and
   // apps the user pinned.
   describe('running and pinned apps', () => {

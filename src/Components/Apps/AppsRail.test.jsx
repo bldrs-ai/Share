@@ -77,11 +77,21 @@ describe('AppsRail', () => {
   })
 
 
-  it('renders nothing without the workspace flag', () => {
+  it('shows in the plain shell too, for a pinned app only', () => {
+    // A running app alone doesn't change the plain shell's layout.
+    act(() => {
+      store.current.setSelectedApp(exampleApp)
+      store.current.setIsAppsVisible(false)
+    })
+    const {queryByTestId} = render(<ShareMock><AppsRail/></ShareMock>)
+    expect(queryByTestId('AppsRail')).toBeNull()
     act(() => {
       store.current.togglePinnedApp(exampleApp.appName)
     })
-    const {queryByTestId} = render(<ShareMock><AppsRail/></ShareMock>)
+    expect(queryByTestId(`apps-rail-open-${exampleApp.appName}`)).not.toBeNull()
+    act(() => {
+      store.current.togglePinnedApp(exampleApp.appName)
+    })
     expect(queryByTestId('AppsRail')).toBeNull()
   })
 })

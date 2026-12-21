@@ -128,4 +128,48 @@ describe('useHashState', () => {
       expect(window.location.hash).toContain('test:')
     })
   })
+
+
+  describe('with a value it owns', () => {
+    const render = (initialProps) => renderHook(
+      ({isActive, value}) => useHashState('apps', isActive, true, value),
+      {initialProps, wrapper: Wrapper},
+    )
+
+    it('writes the value, follows it, and goes back to the bare token', () => {
+      window.location.hash = 'c:1,2,3'
+      const {rerender} = render({isActive: true, value: ''})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:')
+      rerender({isActive: true, value: 'railing'})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:railing')
+      rerender({isActive: true, value: 'events'})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:events')
+      rerender({isActive: true, value: ''})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:')
+      rerender({isActive: false, value: ''})
+      expect(window.location.hash).toBe('#c:1,2,3')
+    })
+
+    it('a change of value is a history entry of its own; a link\'s own value is left as it is', () => {
+      window.location.hash = 'apps:railing'
+      const before = window.history.length
+      const {rerender} = render({isActive: true, value: 'railing'})
+      expect(window.location.hash).toBe('#apps:railing')
+      expect(window.history.length).toBe(before)
+      rerender({isActive: true, value: 'events'})
+      expect(window.history.length).toBe(before + 1)
+    })
+
+    it('state wins over a link whose value it does not hold', () => {
+      window.location.hash = 'apps:unknown'
+      render({isActive: true, value: ''})
+      expect(window.location.hash).toBe('#apps:')
+    })
+  })
+
+  it('leaves a token\'s value alone when it owns none', () => {
+    window.location.hash = 's:wall'
+    renderHook(() => useHashState('s', true), {wrapper: Wrapper})
+    expect(window.location.hash).toBe('#s:wall')
+  })
 })

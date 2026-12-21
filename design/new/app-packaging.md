@@ -50,12 +50,23 @@ One entry in `AppsRegistry.json` per app, reviewed in this repo:
 
 | Field | Meaning |
 |---|---|
-| `appName` | The app's id. Test ids, the pinned-apps list and the running list key on it. Never shown when the entry has a `name`. |
+| `appName` | The app's key inside Share. Test ids, the pinned-apps list and the running list key on it. Never shown when the entry has a `name`. |
+| `id` | The app's short name in a link (`#apps:railing`): lower-case letters, digits and hyphens, unique in the registry, and never a `/`. Once shared it is not renamed. |
 | `name` | The name shown in the listing, the app's header and its labels. |
 | `description` | One line on what the app does, shown on its row and matched by the search. |
 | `action` | The page the frame loads. The row's source line is derived from it (`appInfo.js#appSource`): "Built in" for Share's own origin, `owner/repo` for a GitHub Pages project site, the host otherwise. |
 | `icon` | A square image, usually on the app's own origin. If it is missing or fails to load, the tile shows the app's initial (`AppIcon.jsx`). |
 | `permissions` | What the app may do, as above. The row names each grant it has words for ("Opens models"). |
+
+## An app's link
+
+`#apps:` says Apps is open; `#apps:<id>` says it is open on an app. The slice reads the token when the page starts (`AppsSlice`, `appsListState.js#findApp`), so the linked app is open and running in either shell, and from then on the token follows the store through the page's panel-hash table (`app/panelHashTable.js`, the entry's `value`): opening an app, Back, Stop and closing Apps each update it. An id is matched whatever its case, the `appName` is accepted too, and a value that names no listed app opens the listing.
+
+The id is a registry field so the link stays short for the apps the drawer lists. An app that is not in the registry cannot be opened by a link today. The form reserved for it is the app's repo path, `#apps:<owner>/<repo>/<app>` (for the toolbench, `bldrs-ai/aec-tools/railing`): an id never holds a `/`, so the two cannot collide. Opening one needs what "What it still lacks" lists first (a manifest to read the entry from, and a decision on what an unreviewed app may do), so today such a link opens the listing.
+
+## Pins
+
+A row's pin keeps an app at hand, per browser (`pinnedApps.js`, localStorage). A pinned app is listed first, in both shells and on a phone, and on a desktop it gives a closed Apps its bar: the old shell's rail (`AppsRail.jsx`) and the new shell's app bar (`AppsDrawer.jsx#AppBar`), each docking pinned apps and then running ones. Unpinning the last app removes the bar. The rules are one set of pure functions (`appsListState.js`: `listedApps`, `dockedApps`, `hasPinnedApps`, `isAppsRailShown`), the user's actions another (`appsActions.js`), and both shells draw the same list (`AppsList.jsx`).
 
 ## Theme
 

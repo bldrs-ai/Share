@@ -10,7 +10,7 @@ import AppIFrame from './AppIFrame'
 import AppIcon from './AppIcon'
 import AppMenu from './AppMenu'
 import {appTitle} from './appInfo'
-import {removeHashParams} from './hashState'
+import {backToApps, closeApps} from './appsActions'
 
 
 const HEADER_ICON_SIZE = 28
@@ -33,17 +33,8 @@ const HEADER_ICON_SIZE = 28
 export default function AppPanel({itemJson}) {
   const theme = useTheme()
   const isMobile = useIsMobile()
-  const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
   const reloads = useStore((state) => state.appReloads[itemJson.appName] ?? 0)
   const title = appTitle(itemJson)
-
-
-  /** Hide panel and remove hash state */
-  function onClose() {
-    setIsAppsVisible(false)
-    removeHashParams()
-  }
 
 
   return (
@@ -59,7 +50,7 @@ export default function AppPanel({itemJson}) {
         }}
         data-testid='AppPanel-Header'
       >
-        <BackButton onClick={() => setSelectedApp(null)}/>
+        <BackButton onClick={backToApps}/>
         <AppIcon app={itemJson} size={HEADER_ICON_SIZE}/>
         <Typography variant='h2' component='h2' noWrap sx={{flex: '1 1 auto', minWidth: 0, pl: 0.75}}>
           {title}
@@ -70,7 +61,7 @@ export default function AppPanel({itemJson}) {
             <IconButton aria-label={label} title={label} {...trigger}><MoreIcon className='icon-share'/></IconButton>
           )}
         />
-        {!isMobile && <CloseButton onCloseClick={onClose}/>}
+        {!isMobile && <CloseButton onCloseClick={closeApps}/>}
       </Stack>
       <Box sx={{flex: '1 1 auto', minHeight: 0}}>
         <AppIFrame key={reloads} itemJson={itemJson}/>

@@ -189,6 +189,23 @@ function mergedHashBody(location, name, params, includeNames) {
 
 
 /**
+ * The hash body (no leading `#`) with the named set written as exactly
+ * `name:value`, whatever it held, and every other set untouched. For a
+ * token whose whole value follows one piece of state (the open app in
+ * `apps:railing`, hooks/useHashState.js), where merging into the set's old
+ * params, as {@link addHashParams} does, would keep the old value.
+ *
+ * @param {Location} location The window.location object, or a `{hash}` double
+ * @param {string} name the set to write
+ * @param {string} [value] its value; '' for the bare token (`name:`)
+ * @return {string} the new hash body
+ */
+export function hashBodyWithSet(location, name, value = '') {
+  return replaceHashSet(location.hash.substring(1), name, `${name}:${value}`)
+}
+
+
+/**
  * Replace (or append) one named set in a hash string, passing every other set
  * through exactly as written. Re-serializing the others through a name→value
  * map changed them: a bare set (`n`) came back as `n:undefined` from one

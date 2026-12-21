@@ -1,4 +1,8 @@
-import {isVisibleInitially as appsIsVisibleInitially} from '../Components/Apps/hashState'
+import {findApp} from '../Components/Apps/appsListState'
+import {
+  appNameInitially,
+  isVisibleInitially as appsIsVisibleInitially,
+} from '../Components/Apps/hashState'
 import {loadPinnedAppNames, savePinnedAppNames} from '../Components/Apps/pinnedApps'
 
 
@@ -13,13 +17,18 @@ const isAppsEnabled = process.env.APPS_IS_ENABLED
  * @return {object} Zustand slice
  */
 export default function createAppsSlice(set, get) {
+  // The app a link names (`#apps:railing`) is open, and so running, from
+  // the page's start, in either shell: both draw the open app from
+  // `selectedApp`, and the token follows it from then on
+  // (app/panelHashTable.js). An unknown name opens the listing.
+  const linkedApp = findApp(appNameInitially())
   return {
     isAppsEnabled: isAppsEnabled,
 
     isAppsVisible: appsIsVisibleInitially(),
     setIsAppsVisible: (is) => set(() => ({isAppsVisible: is})),
 
-    selectedApp: null,
+    selectedApp: linkedApp,
     // Selecting an app also marks it running for the session (#1993), so
     // it docks on the workspace Apps bar until closed from there.
     setSelectedApp: (appInfo) => set((state) => ({
@@ -30,7 +39,7 @@ export default function createAppsSlice(set, get) {
     })),
 
     // Apps opened this session, in the order they were opened.
-    runningApps: [],
+    runningApps: linkedApp ? [linkedApp] : [],
     // Close an app from the Apps bar; if it is the one showing, the drawer
     // goes back to the listing.
     closeRunningApp: (appName) => set((state) => ({

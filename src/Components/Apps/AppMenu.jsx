@@ -5,8 +5,8 @@ import {
   Refresh as ReloadIcon,
   StopCircleOutlined as StopIcon,
 } from '@mui/icons-material'
-import useStore from '../../store/useStore'
 import {appTitle} from './appInfo'
+import {openAppInNewTab, reloadApp, stopApp} from './appsActions'
 
 
 /**
@@ -16,8 +16,8 @@ import {appTitle} from './appInfo'
  * Stop lives here and nowhere in the listing: pinning is how a user keeps
  * or drops an app, and stopping one is the fix for an app that has gone
  * wrong, beside Reload, the other one. Stop ends the app's frame and
- * returns to the listing (AppsSlice#closeRunningApp); Reload replaces the
- * frame's document (AppsSlice#reloadApp). In a tab of its own the app has
+ * returns to the listing (appsActions.js#stopApp); Reload replaces the
+ * frame's document (#reloadApp). In a tab of its own the app has
  * no host, so it runs without the viewer's bridge.
  *
  * The shells draw their own icon buttons, so the trigger is theirs:
@@ -28,8 +28,6 @@ import {appTitle} from './appInfo'
  * @return {ReactElement}
  */
 export default function AppMenu({app, renderTrigger}) {
-  const reloadApp = useStore((state) => state.reloadApp)
-  const closeRunningApp = useStore((state) => state.closeRunningApp)
   const [anchor, setAnchor] = useState(null)
   const title = appTitle(app)
   const close = () => setAnchor(null)
@@ -58,11 +56,11 @@ export default function AppMenu({app, renderTrigger}) {
           <ListItemIcon><ReloadIcon fontSize='small'/></ListItemIcon>
           <ListItemText>Reload</ListItemText>
         </MenuItem>
-        <MenuItem onClick={pick(() => window.open(new URL(app.action, window.location.href).href, '_blank', 'noopener'))}>
+        <MenuItem onClick={pick(() => openAppInNewTab(app))}>
           <ListItemIcon><OpenInNewIcon fontSize='small'/></ListItemIcon>
           <ListItemText>Open in a new tab</ListItemText>
         </MenuItem>
-        <MenuItem onClick={pick(() => closeRunningApp(app.appName))}>
+        <MenuItem onClick={pick(() => stopApp(app.appName))}>
           <ListItemIcon><StopIcon fontSize='small'/></ListItemIcon>
           <ListItemText>Stop</ListItemText>
         </MenuItem>

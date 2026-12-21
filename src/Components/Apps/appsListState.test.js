@@ -1,0 +1,125 @@
+import {
+  appsHashValue,
+  dockedApps,
+  findApp,
+  hasPinnedApps,
+  isAppsRailShown,
+  listedApps,
+} from './appsListState'
+
+
+const A = {appName: 'Alpha', id: 'alpha', description: 'first'}
+const B = {appName: 'Beta', id: 'beta', description: 'second'}
+const C = {appName: 'Gamma', description: 'no id'}
+const REGISTRY = [A, B, C]
+const state = (over) => ({
+  isAppsEnabled: true, isAppsVisible: false, appsQuery: '', pinnedAppNames: [], runningApps: [], selectedApp: null, ...over,
+})
+const names = (rows) => rows.map((row) => row.app.appName)
+
+
+describe('Apps/appsListState', () => {
+  describe('findApp', () => {
+    it('finds a listed app by its id, whatever the case', () => {
+      expect(findApp('beta', REGISTRY)).toBe(B)
+      expect(findApp('BETA', REGISTRY)).toBe(B)
+    })
+
+    it('accepts the appName too, for an app with no id', () => {
+      expect(findApp('gamma', REGISTRY)).toBe(C)
+      expect(findApp('Alpha', REGISTRY)).toBe(A)
+    })
+
+    it('is null for nothing, an unknown name and a repo path', () => {
+      expect(findApp(undefined, REGISTRY)).toBeNull()
+      expect(findApp('', REGISTRY)).toBeNull()
+      expect(findApp('delta', REGISTRY)).toBeNull()
+      expect(findApp('bldrs-ai/aec-tools/beta', REGISTRY)).toBeNull()
+    })
+
+    it('gives every app of the shipped registry an id of its own, with no slash', () => {
+      const AppsRegistry = jest.requireActual('./AppsRegistry.json')
+      const ids = AppsRegistry.map((app) => app.id)
+      expect(new Set(ids).size).toBe(AppsRegistry.length)
+      for (const app of AppsRegistry) {
+        expect(app.id).toMatch(/^[a-z0-9-]+$/)
+        expect(findApp(app.id)).toBe(app)
+      }
+    })
+  })
+
+
+  describe('listedApps', () => {
+    it('lists the registry in order, with nothing pinned or running', () => {
+      expect(listedApps(state(), REGISTRY)).toEqual([
+        {app: A, isPinned: false, isRunning: false},
+        {app: B, isPinned: false, isRunning: false},
+        {app: C, isPinned: false, isRunning: false},
+      ])
+    })
+
+    it('puts pinned apps first, in the order they were pinned', () => {
+      const rows = listedApps(state({pinnedAppNames: ['Gamma', 'Beta']}), REGISTRY)
+      expect(names(rows)).toEqual(['Gamma', 'Beta', 'Alpha'])
+      expect(rows.map((row) => row.isPinned)).toEqual([true, true, false])
+    })
+
+    it('marks running apps and filters by the search', () => {
+      const rows = listedApps(state({appsQuery: 'second', runningApps: [B]}), REGISTRY)
+      expect(rows).toEqual([{app: B, isPinned: false, isRunning: true}])
+    })
+
+    it('ignores a pin for an app the registry no longer lists', () => {
+      expect(names(listedApps(state({pinnedAppNames: ['Gone', 'Beta']}), REGISTRY))).toEqual(['Beta', 'Alpha', 'Gamma'])
+    })
+  })
+
+
+  describe('dockedApps and hasPinnedApps', () => {
+    it('docks pinned apps, then running ones that aren\'t pinned', () => {
+      const docked = dockedApps(state({pinnedAppNames: ['Beta'], runningApps: [A, B]}), REGISTRY)
+      expect(docked).toEqual([{app: B, isPinned: true}, {app: A, isPinned: false}])
+    })
+
+    it('has pinned apps only for pins the registry lists', () => {
+      expect(hasPinnedApps(state(), REGISTRY)).toBe(false)
+      expect(hasPinnedApps(state({pinnedAppNames: ['Gone']}), REGISTRY)).toBe(false)
+      expect(hasPinnedApps(state({pinnedAppNames: ['Gone', 'Alpha']}), REGISTRY)).toBe(true)
+    })
+  })
+
+
+  describe('isAppsRailShown', () => {
+    const PINNED = {pinnedAppNames: ['Railing']}
+    const RUNNING = {runningApps: [{appName: 'Railing'}]}
+    const desktop = {isMobile: false, isWorkspace: false}
+    const workspace = {isMobile: false, isWorkspace: true}
+
+    it('in the plain shell, for a pinned app and not for a running one', () => {
+      expect(isAppsRailShown(state(), desktop)).toBe(false)
+      expect(isAppsRailShown(state(RUNNING), desktop)).toBe(false)
+      expect(isAppsRailShown(state(PINNED), desktop)).toBe(true)
+    })
+
+    it('under the workspace flag, for anything docked', () => {
+      expect(isAppsRailShown(state(), workspace)).toBe(false)
+      expect(isAppsRailShown(state(RUNNING), workspace)).toBe(true)
+      expect(isAppsRailShown(state(PINNED), workspace)).toBe(true)
+    })
+
+    it('never on a phone, with the drawer open, or with Apps disabled', () => {
+      expect(isAppsRailShown(state(PINNED), {isMobile: true, isWorkspace: true})).toBe(false)
+      expect(isAppsRailShown(state({...PINNED, isAppsVisible: true}), workspace)).toBe(false)
+      expect(isAppsRailShown(state({...PINNED, isAppsEnabled: false}), workspace)).toBe(false)
+    })
+  })
+
+
+  describe('appsHashValue', () => {
+    it('is the open app\'s id, its appName without one, and empty for the listing', () => {
+      expect(appsHashValue(state({selectedApp: B}))).toBe('beta')
+      expect(appsHashValue(state({selectedApp: C}))).toBe('Gamma')
+      expect(appsHashValue(state())).toBe('')
+    })
+  })
+})

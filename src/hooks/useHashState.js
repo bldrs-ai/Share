@@ -2,9 +2,12 @@ import {useEffect, useRef} from 'react'
 import {useLocation} from 'react-router-dom'
 import {
   addHashParams,
+  getHashParams,
   hasHashParams,
+  hashBodyWithSet,
   removeHashParams,
   removeHashParamsInPlace,
+  replaceHash,
   replaceHashParams,
 } from '../utils/location'
 
@@ -33,9 +36,16 @@ import {
  *   this shell) leaves a link's token alone rather than stripping it as
  *   "closed". Binding again counts as a first run, as a remount did when the
  *   control carrying the hook came and went (app/panelHashTable.js).
+ * @param {string} [value] For a token that also carries a value which
+ *   follows state (the open app in `apps:railing`): the value, '' for none.
+ *   The token is then kept at exactly `prefix:value` while active, by the
+ *   same two rules: a change of state or value is a new history entry, a
+ *   change of location alone is rewritten in place. Left undefined, the
+ *   token's value is not this hook's: whatever a link or another writer put
+ *   after the prefix (a search's query in `s:`) stays.
  * @return {void}
  */
-export default function useHashState(hashPrefix, isStateActive, isBound = true) {
+export default function useHashState(hashPrefix, isStateActive, isBound = true, value = undefined) {
   const location = useLocation()
   // The state the last run reconciled, undefined before the first run.
   const lastStateRef = useRef(undefined)
@@ -44,8 +54,22 @@ export default function useHashState(hashPrefix, isStateActive, isBound = true) 
       lastStateRef.current = undefined
       return
     }
-    const isStateChange = lastStateRef.current !== isStateActive
-    lastStateRef.current = isStateActive
+    // What the last run reconciled: open or closed, and the value if owned.
+    const stateKey = `${isStateActive}:${value ?? ''}`
+    const isStateChange = lastStateRef.current !== stateKey
+    lastStateRef.current = stateKey
+    if (isStateActive && value !== undefined) {
+      const token = `${hashPrefix}:${value}`
+      if (getHashParams(window.location, hashPrefix) !== token) {
+        const body = hashBodyWithSet(window.location, hashPrefix, value)
+        if (isStateChange) {
+          window.location.hash = body
+        } else {
+          replaceHash(window.location, body)
+        }
+      }
+      return
+    }
     // If state is active by initial value (e.g. About for isFirstTime)
     // or if hashPrefix is present
     const isActiveHash = hasHashParams(window.location, hashPrefix)
@@ -64,5 +88,5 @@ export default function useHashState(hashPrefix, isStateActive, isBound = true) 
         removeHashParamsInPlace(window.location, hashPrefix)
       }
     }
-  }, [hashPrefix, isStateActive, isBound, location])
+  }, [hashPrefix, isStateActive, isBound, value, location])
 }
