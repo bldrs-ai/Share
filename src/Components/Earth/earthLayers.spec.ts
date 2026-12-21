@@ -26,6 +26,12 @@ const MODEL = '/share/v/p/index.ifc'
 const GUEST = 'https://pmy.party/cesium-portal/v10/cesium-guest.html'
 const CREDIT = 'NASA Blue Marble'
 const TEST_TIMEOUT_MS = 60_000
+// What the stand-in guest says, with `host` the page's origin: ready, and a
+// v10 status with its credit.
+const READY_GUEST = `
+  parent.postMessage({type: 'netgl:ready'}, host)
+  parent.postMessage({type: 'cesium:status', guest: 10, tilesLoaded: true,
+    credits: [{text: ${JSON.stringify(CREDIT)}, href: 'https://visibleearth.nasa.gov/'}]}, host)`
 
 
 /**
@@ -34,7 +40,7 @@ const TEST_TIMEOUT_MS = 60_000
  * @param page
  * @param features the `?feature=` list
  */
-async function openLocatedModel(page: Page, features = 'earth') {
+async function openLocatedModel(page: Page, features = 'earth', guestScript = READY_GUEST) {
   test.setTimeout(TEST_TIMEOUT_MS)
   await homepageSetup(page)
   await setIsReturningUser(page.context())
@@ -45,9 +51,7 @@ async function openLocatedModel(page: Page, features = 'earth') {
     contentType: 'text/html',
     body: `<!doctype html><meta charset='utf-8'><script>
       const host = new URL(location.href).searchParams.get('host')
-      parent.postMessage({type: 'netgl:ready'}, host)
-      parent.postMessage({type: 'cesium:status', guest: 10, tilesLoaded: true,
-        credits: [{text: ${JSON.stringify(CREDIT)}, href: 'https://visibleearth.nasa.gov/'}]}, host)
+      ${guestScript}
     </script>`,
   }))
   await page.goto(`${MODEL}?feature=${features}`)
@@ -123,5 +127,32 @@ describeMobileAndDesktop('View 310: Earth layers control', () => {
     await page.goto(MODEL)
     await waitForModelReady(page)
     await expect(page.getByTestId('control-button-layers')).toHaveCount(0)
+  })
+
+  // The kill switch (viewer/earth/earthMode.js): a session reloaded with it
+  // makes no guest page, even with the Earth asked for.
+  test('with ?feature=disableEarth, no guest page and no Layers button', async ({page}) => {
+    const guestAsks: string[] = []
+    page.on('request', (request) => {
+      if (request.url().startsWith(GUEST)) {
+        guestAsks.push(request.url())
+      }
+    })
+    await openLocatedModel(page, 'earth,disableEarth')
+    await expect(page.getByTestId('control-button-layers')).toHaveCount(0)
+    expect(await earthOf(page)).toMatchObject({available: false, isPassOn: null})
+    expect(guestAsks).toHaveLength(0)
+  })
+
+  // A guest that fails (here it says so, as one without WebGL2 does): the
+  // viewer drops the layer and the model shows as it does without the Earth.
+  // The Sentry report it files is checked in earthLayer.test.js.
+  test('a guest page that fails leaves the model without the Earth', async ({page}) => {
+    await openLocatedModel(page, 'earth', `
+      parent.postMessage({type: 'netgl:ready'}, host)
+      parent.postMessage({type: 'cesium:error', message: 'no WebGL2'}, host)`)
+    await expect.poll(() => earthOf(page)).toMatchObject({available: false, isPassOn: null})
+    await expect(page.getByTestId('control-button-layers')).toHaveCount(0)
+    await expect(page.getByTestId('earth-credits')).toHaveCount(0)
   })
 })

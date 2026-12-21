@@ -1,6 +1,6 @@
 /* eslint-disable no-magic-numbers */
 import {Matrix4, PerspectiveCamera} from 'three'
-import {createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
+import {GuestFailure, createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
 
 
 // The receiver is portal-netgl's; here only the messages it hands on matter.
@@ -51,8 +51,27 @@ describe('viewer/earth/cesiumGuestHost', () => {
       mockReceiverOpts.onControl({type: 'cesium:error', message: 'later'})
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError.mock.calls[0][0].message).toMatch(/protocol/)
+      expect(onError.mock.calls[0][0].condition).toBe(GuestFailure.OLD_PROTOCOL)
+      expect(onError.mock.calls[0][0].guestVersion).toBe(guest === undefined ? null : guest)
       expect(onStatus).not.toHaveBeenCalled()
       host.dispose()
+    }
+  })
+
+  it('names a guest that says it failed, and one that never answers', () => {
+    const said = makeHost()
+    mockReceiverOpts.onControl({type: 'cesium:error', message: 'no WebGL2'})
+    expect(said.onError.mock.calls[0][0].condition).toBe(GuestFailure.GUEST_ERROR)
+    said.host.dispose()
+    jest.useFakeTimers()
+    try {
+      const silent = makeHost()
+      jest.advanceTimersByTime(45000)
+      expect(silent.onError).toHaveBeenCalledTimes(1)
+      expect(silent.onError.mock.calls[0][0].condition).toBe(GuestFailure.NO_ANSWER)
+      silent.host.dispose()
+    } finally {
+      jest.useRealTimers()
     }
   })
 
