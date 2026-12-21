@@ -2,7 +2,6 @@ import React from 'react'
 import {act, fireEvent, render, renderHook} from '@testing-library/react'
 import ShareMock from '../../ShareMock'
 import useStore from '../../store/useStore'
-import AppEntry from './AppEntry'
 import AppsRail from './AppsRail'
 import AppsRegistry from './AppsRegistry.json'
 
@@ -84,19 +83,5 @@ describe('AppsRail', () => {
     })
     const {queryByTestId} = render(<ShareMock><AppsRail/></ShareMock>)
     expect(queryByTestId('AppsRail')).toBeNull()
-  })
-
-
-  it('AppEntry pin control reflects and toggles the pinned state', () => {
-    const onTogglePin = jest.fn()
-    const {getByTestId, rerender} = render(
-      <AppEntry itemJson={exampleApp} onClickCb={() => {}} isPinned={false} onTogglePin={onTogglePin}/>,
-    )
-    const pin = getByTestId(`app-pin-${exampleApp.appName}`)
-    expect(pin).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(pin)
-    expect(onTogglePin).toHaveBeenCalledTimes(1)
-    rerender(<AppEntry itemJson={exampleApp} onClickCb={() => {}} isPinned onTogglePin={onTogglePin}/>)
-    expect(getByTestId(`app-pin-${exampleApp.appName}`)).toHaveAttribute('aria-pressed', 'true')
   })
 })

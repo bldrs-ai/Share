@@ -38,6 +38,14 @@ export default function createAppsSlice(set, get) {
       selectedApp: state.selectedApp?.appName === appName ? null : state.selectedApp,
     })),
 
+    // How many times each running app was reloaded from its menu
+    // (AppMenu.jsx). Whatever renders an app's frame keys it on this, so a
+    // bump replaces the iframe and with it the app's document and bridge.
+    appReloads: {},
+    reloadApp: (appName) => set((state) => ({
+      appReloads: {...state.appReloads, [appName]: (state.appReloads[appName] ?? 0) + 1},
+    })),
+
     // Apps the user pinned to the Apps bar, persisted across reloads.
     pinnedAppNames: loadPinnedAppNames(),
     togglePinnedApp: (appName) => set((state) => {

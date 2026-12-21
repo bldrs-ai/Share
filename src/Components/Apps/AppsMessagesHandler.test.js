@@ -22,7 +22,7 @@ if (typeof globalThis.MessageChannel === 'undefined') {
 
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
-import {IFrameCommunicationChannel} from './AppsMessagesHandler'
+import {IFrameCommunicationChannel, THEME_DAY, THEME_NIGHT} from './AppsMessagesHandler'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
@@ -114,6 +114,40 @@ describe('IFrameCommunicationChannel', () => {
     })
   })
 
+  describe('theme', () => {
+    it('sends the theme first, then once per change, and answers getTheme with the current one', () => {
+      const iframe = makeIframeStub()
+      const realChannel = globalThis.MessageChannel
+      const sent = []
+      // A channel whose port1 records from construction on, so the message
+      // posted inside the constructor is seen.
+      globalThis.MessageChannel = class {
+        /** */
+        constructor() {
+          this.port1 = {onmessage: null, postMessage: (message) => sent.push(message), close: () => {}}
+          this.port2 = {}
+        }
+      }
+      try {
+        const channel = new IFrameCommunicationChannel(iframe, [], THEME_NIGHT)
+        expect(sent).toEqual([{action: 'theme', response: {mode: THEME_NIGHT}}])
+        // The same theme again is not a change.
+        channel.setTheme(THEME_NIGHT)
+        expect(sent).toHaveLength(1)
+        channel.setTheme(THEME_DAY)
+        expect(sent[1]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
+        channel.messageHandler({data: 'getTheme'})
+        expect(sent[2]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
+        // A closed channel is not written to.
+        channel.dispose()
+        expect(() => channel.setTheme(THEME_NIGHT)).not.toThrow()
+        expect(sent).toHaveLength(3)
+      } finally {
+        globalThis.MessageChannel = realChannel
+      }
+    })
+  })
+
   describe('openModel', () => {
     const OBJ = {action: 'openModel', name: 'piece.obj', type: 'obj', text: 'o piece\nv 0 0 0\n'}
 
@@ -125,6 +159,8 @@ describe('IFrameCommunicationChannel', () => {
     async function replyTo(message, permissions = ['openModel']) {
       const channel = new IFrameCommunicationChannel(makeIframeStub(), permissions)
       const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+      // The channel's own first message, the theme, is not a reply.
+      post.mockClear()
       channel.messageHandler({data: message})
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(post).toHaveBeenCalledTimes(1)

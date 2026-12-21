@@ -18,10 +18,17 @@ const KIB = 1024
 const OPEN_MODEL_MAX_CHARS = OPEN_MODEL_MAX_MIB * KIB * KIB
 
 
+// Share's theme as an app is told it (`theme`, `getTheme`): the two looks,
+// never "system", which Share has already resolved.
+export const THEME_DAY = 'day'
+export const THEME_NIGHT = 'night'
+
+
 /** */
 export class IFrameCommunicationChannel {
   channel = null
   permissions = []
+  themeMode = THEME_DAY
   port1 = null
   iframe = null
 
@@ -30,9 +37,11 @@ export class IFrameCommunicationChannel {
    *
    * @param {object} iframe the iframe html element
    * @param {Array<string>} [permissions] the app's grants, from its registry entry
+   * @param {string} [themeMode] Share's theme now, THEME_DAY or THEME_NIGHT
    */
-  constructor(iframe, permissions = []) {
+  constructor(iframe, permissions = [], themeMode = THEME_DAY) {
     this.permissions = permissions
+    this.themeMode = themeMode
     /* Step 1 : Message channel is created */
     this.channel = new MessageChannel()
     this.port1 = this.channel.port1
@@ -47,6 +56,23 @@ export class IFrameCommunicationChannel {
     // whatever origin it is served from, with no per-message origin check.
     iframe.contentWindow.postMessage('init', iframe.src, [this.channel.port2])
     this.iframe = iframe
+    // Unasked, so an app that follows the theme paints in it from its first
+    // frame. Queued on the port until the app starts it, so it can't be
+    // missed by an app that sets its handler late.
+    this.sendMessage('theme', {mode: this.themeMode})
+  }
+
+  /**
+   * Share's theme changed: tell the app, once per change.
+   *
+   * @param {string} themeMode THEME_DAY or THEME_NIGHT
+   */
+  setTheme(themeMode) {
+    if (themeMode === this.themeMode || !this.port1) {
+      return
+    }
+    this.themeMode = themeMode
+    this.sendMessage('theme', {mode: themeMode})
   }
 
   /**
@@ -65,6 +91,9 @@ export class IFrameCommunicationChannel {
         break
       case 'getSelectedElements':
         this.sendMessage(event.data, useStore.getState().selectedElements)
+        break
+      case 'getTheme':
+        this.sendMessage(event.data, {mode: this.themeMode})
         break
       default:
         break

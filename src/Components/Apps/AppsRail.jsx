@@ -4,6 +4,8 @@ import {useTheme} from '@mui/material/styles'
 import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {ROW_PITCH} from '../../Containers/layoutConstants'
+import AppIcon from './AppIcon'
+import {appTitle} from './appInfo'
 import useAppsRail from './useAppsRail'
 import {Close as CloseIcon} from '@mui/icons-material'
 
@@ -12,6 +14,7 @@ import {Close as CloseIcon} from '@mui/icons-material'
 // corner, shown on hover / keyboard focus so it doesn't crowd the icons.
 const CLOSE_BADGE_SIZE = 18
 const CLOSE_BADGE_INSET = 2
+const RAIL_ICON_SIZE = 27
 
 
 /**
@@ -65,9 +68,9 @@ export default function AppsRail() {
           data-testid={`apps-rail-${app.appName}`}
         >
           <TooltipIconButton
-            title={app.appName}
+            title={appTitle(app)}
             placement='left'
-            icon={<img src={app.icon} alt='' width={27} height={27}/>}
+            icon={<AppIcon app={app} size={RAIL_ICON_SIZE}/>}
             onClick={() => {
               setSelectedApp(app)
               setIsAppsVisible(true)
@@ -77,7 +80,7 @@ export default function AppsRail() {
           {!isPinned &&
            <IconButton
              className='apps-rail-close'
-             aria-label={`Close ${app.appName}`}
+             aria-label={`Close ${appTitle(app)}`}
              onClick={() => closeRunningApp(app.appName)}
              sx={{
                position: 'absolute',

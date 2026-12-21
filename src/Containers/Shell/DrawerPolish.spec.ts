@@ -21,7 +21,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
  *   bars and the panel slot follow; a phone has no handle.
  * - The Events Logger is a compact row in the Apps drawer, and opens in a
  *   shell-styled frame: a panel header's height, the app's frame inset and
- *   without the browser's iframe border.
+ *   without the browser's iframe border, edge to edge under one header.
  *
  * Every test checks the new shell is mounted first, so none of them passes
  * on a build where the flag does nothing.
@@ -30,6 +30,7 @@ import {homepageSetup, setIsReturningUser} from '../../tests/e2e/utils'
 const SHELL2 = '?feature=shell2'
 const TEST_TIMEOUT_MS = 90_000
 const APP = 'ExampleApp'
+const APP_TITLE = 'Events Logger'
 // MUI's dark palette's text.primary (#fff), which the night theme keeps.
 const NIGHT_TEXT_PRIMARY = 'rgb(255, 255, 255)'
 // The day theme's text.primary, which the page's body has whatever the
@@ -288,30 +289,29 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
   }
 
 
-  test('the Events Logger is a compact row, and opens in a shell-styled frame', async ({page}) => {
+  test('the Events Logger is a compact row, and opens edge to edge under one header', async ({page}) => {
     await openHome(page)
     const apps = await openApps(page, ff.isMobile)
-    const row = apps.getByTestId(`AppsDrawer-Available-${APP}`)
+    const row = apps.getByTestId(`AppsDrawer-App-${APP}`)
     await expect(row).toBeVisible()
-    await expect(row.getByText(APP, {exact: true})).toBeVisible()
+    await expect(row.getByText(APP_TITLE, {exact: true})).toBeVisible()
     expect((await row.boundingBox())?.height ?? Infinity).toBeLessThan(OLD_CARD_IMAGE_HEIGHT)
     await expect(row.locator('img[src*="LogoBWithDomain"]')).toHaveCount(0)
-    // The pin shows on hover on a desktop (always on a phone).
-    await row.hover()
-    await expect(row.getByRole('button', {name: `Pin ${APP} to the Apps bar`})).toHaveCSS('opacity', '1')
+    await expect(row.getByRole('button', {name: `Pin ${APP_TITLE} to the Apps bar`})).toBeVisible()
 
-    await row.getByRole('button', {name: APP, exact: true}).click()
-    const header = apps.getByTestId('AppsDrawer-AppHeader')
-    await expect(header).toBeVisible()
-    // A panel header's height (the drawer's own floating header, a
-    // phone's sheet header), set off from the app by the edge hairline,
+    await row.getByRole('button', {name: APP_TITLE, exact: true}).click()
+    // One header: on a desktop the drawer's own becomes the app's, with no
+    // second band under it; a phone's sheet keeps its header and the app's
+    // is a row under it. Either is set off from the app by the hairline,
     // its title in the header's medium weight.
-    const panelHeader = ff.isMobile ? page.getByTestId('PanelHeader-apps') : apps.getByTestId('ShellAppsDrawer-Header')
-    const panelHeaderHeight = (await panelHeader.boundingBox())?.height ?? 0
-    const headerHeight = (await header.boundingBox())?.height ?? 0
-    expect(Math.abs(headerHeight - HAIRLINE - panelHeaderHeight)).toBeLessThanOrEqual(BOX_TOLERANCE)
-    await expect(header).toHaveCSS('border-bottom-width', `${HAIRLINE}px`)
-    await expect(header.getByRole('heading', {name: APP})).toHaveCSS('font-weight', '500')
+    const header = ff.isMobile ? apps.getByTestId('AppsDrawer-AppHeader') : apps.getByTestId('ShellAppsDrawer-Header')
+    await expect(header).toBeVisible()
+    if (!ff.isMobile) {
+      await expect(apps.getByTestId('AppsDrawer-AppHeader')).toHaveCount(0)
+    } else {
+      await expect(header).toHaveCSS('border-bottom-width', `${HAIRLINE}px`)
+    }
+    await expect(header.getByRole('heading', {name: APP_TITLE})).toHaveCSS('font-weight', '500')
 
     const frame = page.getByTestId(`AppFrame-${APP}`)
     const iframe = frame.locator('iframe')
@@ -319,11 +319,15 @@ describeMobileAndDesktop('Sessions and Apps drawers polish (?feature=shell2)', (
     await expect(page.frameLocator(`[data-testid="AppFrame-${APP}"] iframe`).getByRole('heading', {name: 'Event Logger'}))
       .toBeVisible()
     await expect(iframe).toHaveCSS('border-top-width', '0px')
-    // Inset from the drawer's sides, not against them.
+    await expect(frame).toHaveCSS('border-top-width', '0px')
+    // Against the drawer's sides (inside its own 1px border), and straight
+    // under the header: no card around the app.
     const appsBox = await apps.boundingBox()
     const frameBox = await frame.boundingBox()
-    expect((frameBox?.x ?? 0) - (appsBox?.x ?? 0)).toBeGreaterThanOrEqual(BAR_INSET)
+    const headerBox = await header.boundingBox()
+    expect((frameBox?.x ?? 0) - (appsBox?.x ?? 0)).toBeLessThanOrEqual(HAIRLINE + BOX_TOLERANCE)
     expect(((appsBox?.x ?? 0) + (appsBox?.width ?? 0)) - ((frameBox?.x ?? 0) + (frameBox?.width ?? 0)))
-      .toBeGreaterThanOrEqual(BAR_INSET)
+      .toBeLessThanOrEqual(HAIRLINE + BOX_TOLERANCE)
+    expect(Math.abs((frameBox?.y ?? 0) - ((headerBox?.y ?? 0) + (headerBox?.height ?? 0)))).toBeLessThanOrEqual(BOX_TOLERANCE)
   })
 })
