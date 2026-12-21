@@ -1,5 +1,5 @@
 import React, {ReactElement, useEffect, useRef, useState} from 'react'
-import {Box, InputBase, Paper, Stack, Typography} from '@mui/material'
+import {Box, Paper, Stack, Typography} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import {
   ArrowBack as ArrowBackIcon,
@@ -7,16 +7,15 @@ import {
   MoreVert as MoreIcon,
   PushPin as PinnedIcon,
   PushPinOutlined as PinIcon,
-  Search as SearchIcon,
   ViewSidebar as CollapseIcon,
 } from '@mui/icons-material'
 import AppIcon from '../../Components/Apps/AppIcon'
 import AppMenu from '../../Components/Apps/AppMenu'
-import AppRow, {APP_ROW_COMPACT} from '../../Components/Apps/AppRow'
-import AppsRegistry from '../../Components/Apps/AppsRegistry.json'
+import {APP_ROW_COMPACT} from '../../Components/Apps/AppRow'
+import AppsList from '../../Components/Apps/AppsList'
 import {appTitle} from '../../Components/Apps/appInfo'
 import {TITLE_APPS} from '../../Components/Apps/component'
-import {matchesAppQuery} from '../../Components/Apps/appsQuery'
+import {backToApps, openApp} from '../../Components/Apps/appsActions'
 import useAppsRail from '../../Components/Apps/useAppsRail'
 import {useIsMobile} from '../../Components/Hooks'
 import {PANEL_COLUMN_APPS} from '../../store/ShellSlice'
@@ -87,6 +86,23 @@ export default function AppsDrawer() {
 
 
 /**
+ * Give focus back to the Apps button as the floating drawer closes. The top
+ * bar's is not drawn yet and takes focus as it returns
+ * (topBarButtons.js#useFocusOnReturn); with an app pinned there is none,
+ * and the app bar that replaces the drawer holds the button instead, so
+ * that one is focused once it is drawn.
+ */
+function focusAppsButton() {
+  document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true})
+  requestAnimationFrame(() => {
+    if (!document.activeElement || document.activeElement === document.body) {
+      document.getElementById(APP_BAR_BUTTON_ID)?.focus({preventScroll: true})
+    }
+  })
+}
+
+
+/**
  * The floating drawer or the pinned column.
  *
  * Escape: the floating drawer is on the shell's Escape ladder (§3.4): a
@@ -122,7 +138,7 @@ function DrawerPaper({isPinned}) {
       event.preventDefault()
       event.stopPropagation()
       setIsAppsVisible(false)
-      document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true})
+      focusAppsButton()
     }
     paper.addEventListener('keydown', onKeyDown)
     return () => paper.removeEventListener('keydown', onKeyDown)
@@ -139,7 +155,7 @@ function DrawerPaper({isPinned}) {
   const onCloseOrCollapse = () => {
     setIsAppsVisible(false)
     if (!isPinned) {
-      document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true})
+      focusAppsButton()
     }
   }
   return (
@@ -293,18 +309,16 @@ export function AppsDrawerBody() {
       sx={{flex: '1 1 auto', minHeight: 0, height: '100%', display: 'flex', flexDirection: 'column'}}
       data-testid='AppsDrawer-Body'
     >
-      {selectedApp ? <AppView app={selectedApp}/> : <AppsList/>}
+      {selectedApp ? <AppView app={selectedApp}/> : <AppsListBody/>}
     </Box>
   )
 }
 
 
 /**
- * The apps: the search, then one row per registry app (AppRow.jsx, the row
- * the old shell's listing draws too, here compact). A running app says so
- * on its row; there is no separate Running list and no Stop here, so a row
- * ends in one control, its pin, which docks the app on the app bar across
- * reloads (#1993).
+ * The apps: the list both shells share (Components/Apps/AppsList.jsx: the
+ * search, then a row per app, pinned first, each ending in its pin), here
+ * compact and with this shell's icon button.
  *
  * Focus moves in as it shows (§3.4): to the search on a desktop; on a phone
  * to the list itself, since a focused field would bring up the keyboard over
@@ -312,15 +326,9 @@ export function AppsDrawerBody() {
  *
  * @return {ReactElement}
  */
-function AppsList() {
+function AppsListBody() {
   const isMobile = useIsMobile()
   const theme = useTheme()
-  const query = useStore((state) => state.appsQuery)
-  const setQuery = useStore((state) => state.setAppsQuery)
-  const runningApps = useStore((state) => state.runningApps)
-  const pinnedAppNames = useStore((state) => state.pinnedAppNames)
-  const togglePinnedApp = useStore((state) => state.togglePinnedApp)
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
   const searchRef = useRef(null)
   const listRef = useRef(null)
 
@@ -330,8 +338,6 @@ function AppsList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const apps = AppsRegistry.filter((app) => matchesAppQuery(app, query))
-  const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   const text = panelText(isMobile)
   const bodySx = {fontSize: text.textSize, lineHeight: `${text.lineHeight}px`}
   return (
@@ -347,56 +353,19 @@ function AppsList() {
       }}
       data-testid='AppsDrawer-List'
     >
-      <InputBase
-        inputRef={searchRef}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder='Search apps'
-        startAdornment={<SearchIcon sx={{mr: 0.75, fontSize: 18, color: theme.palette.action.active}}/>}
-        inputProps={{'aria-label': 'Search apps', 'data-testid': 'AppsDrawer-Search'}}
-        sx={{
-          'display': 'flex',
-          'height': isMobile ? TOUCH_TARGET : SEARCH_HEIGHT_DESKTOP,
-          'mb': 0.5,
-          'px': 1,
-          'boxSizing': 'border-box',
-          'backgroundColor': theme.palette.background.paper,
-          'border': `1px solid ${theme.palette.secondary.workspaceBorder}`,
-          'borderRadius': `${theme.shape.borderRadius}px`,
-          ...bodySx,
-          '& input': {p: 0, height: '100%'},
-          '&.Mui-focused': {outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: '-1px'},
-        }}
+      <AppsList
+        testIdPrefix='AppsDrawer'
+        density={APP_ROW_COMPACT}
+        searchRef={searchRef}
+        searchHeight={isMobile ? TOUCH_TARGET : SEARCH_HEIGHT_DESKTOP}
+        searchSx={{mb: 0.5, px: 1, border: `1px solid ${theme.palette.secondary.workspaceBorder}`, ...bodySx}}
+        noMatchSx={{py: 0.5, ...bodySx}}
+        renderPin={({children, ...button}) => (
+          <ShellIconButton size={isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP} sx={ROW_BUTTON_SX} {...button}>
+            {children}
+          </ShellIconButton>
+        )}
       />
-      {apps.map((app) => {
-        const isPinned = pinnedAppNames.includes(app.appName)
-        return (
-          <AppRow
-            key={app.appName}
-            app={app}
-            isRunning={runningApps.some((running) => running.appName === app.appName)}
-            onOpen={() => setSelectedApp(app)}
-            density={APP_ROW_COMPACT}
-            actions={
-              <ShellIconButton
-                label={isPinned ? `Unpin ${appTitle(app)}` : `Pin ${appTitle(app)} to the Apps bar`}
-                isPressed={isPinned}
-                onClick={() => togglePinnedApp(app.appName)}
-                size={buttonSize}
-                sx={ROW_BUTTON_SX}
-                data-testid={`app-pin-${app.appName}`}
-              >
-                {isPinned ? <PinnedIcon fontSize='small'/> : <PinIcon fontSize='small'/>}
-              </ShellIconButton>
-            }
-            data-testid={`AppsDrawer-App-${app.appName}`}
-          />
-        )
-      })}
-      {apps.length === 0 &&
-       <Typography color='text.secondary' sx={{px: 1, py: 0.5, ...bodySx}} data-testid='AppsDrawer-NoMatch'>
-         No apps match.
-       </Typography>}
     </Box>
   )
 }
@@ -415,7 +384,6 @@ function AppsList() {
  * @return {ReactElement}
  */
 function AppHeader({app, buttonSize}) {
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
   const backRef = useRef(null)
 
   // As it shows only.
@@ -425,7 +393,7 @@ function AppHeader({app, buttonSize}) {
 
   return (
     <>
-      <ShellIconButton ref={backRef} label='Back to apps' onClick={() => setSelectedApp(null)} size={buttonSize}>
+      <ShellIconButton ref={backRef} label='Back to apps' onClick={backToApps} size={buttonSize}>
         <ArrowBackIcon fontSize='small'/>
       </ShellIconButton>
       <AppIcon app={app} size={APP_ICON_SIZE_HEADER}/>
@@ -495,11 +463,13 @@ function AppView({app}) {
 
 
 /**
- * The pinned drawer collapsed (§2.7): a 46px bar on the right edge holding
- * the Apps button (which opens the column again), the docked apps (pinned
- * apps, then running ones; useAppsRail, which the old shell's Apps rail and
- * the ViewCube's inset share), and Unpin, which closes Apps. Picking a
- * docked app opens the column on it.
+ * The app bar (§2.7): a 46px bar on the right edge, shown with Apps closed
+ * while the drawer is pinned or the user has an app pinned (appsState.js
+ * #appsMode). It holds the Apps button (which opens the drawer again), the
+ * docked apps (pinned apps, then running ones;
+ * Components/Apps/appsListState.js#dockedApps, which the old shell's Apps
+ * rail shares), and, for a pinned drawer, Unpin, which closes Apps. Picking
+ * a docked app opens the drawer on it.
  *
  * Collapsing moves focus here: the button that collapsed the column is
  * gone, so the bar's Apps button takes focus as the bar shows, if nothing
@@ -510,22 +480,30 @@ function AppView({app}) {
 function AppBar() {
   const theme = useTheme()
   const {docked} = useAppsRail()
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
-  const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
+  const isAppsPinned = useStore((state) => state.isAppsPinned)
   const setIsAppsPinned = useStore((state) => state.setIsAppsPinned)
   const buttonRef = useRef(null)
 
+  // Only for a collapse: a bar that is here for a pinned app is drawn with
+  // the page, which must not start with focus on it (a floating drawer
+  // closing onto it gives it focus itself, #focusAppsButton).
   useEffect(() => {
-    if (!document.activeElement || document.activeElement === document.body) {
+    if (isAppsPinned && (!document.activeElement || document.activeElement === document.body)) {
       buttonRef.current?.focus()
     }
+    // As it shows only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const size = TOP_BAR_HEIGHT_DESKTOP - (2 * BAR_INSET)
   const onUnpin = () => {
     setIsAppsPinned(false)
-    // The top bar's Apps button is back once this bar is gone.
-    requestAnimationFrame(() => document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true}))
+    // The top bar's Apps button is back once this bar is gone. With an app
+    // pinned the bar stays and only this button goes, so the bar's own Apps
+    // button takes focus instead.
+    requestAnimationFrame(() => (
+      document.getElementById(APPS_BUTTON_ID) ?? document.getElementById(APP_BAR_BUTTON_ID)
+    )?.focus({preventScroll: true}))
   }
   return (
     <Paper
@@ -552,10 +530,7 @@ function AppBar() {
         <ShellIconButton
           key={app.appName}
           label={appTitle(app)}
-          onClick={() => {
-            setSelectedApp(app)
-            setIsAppsVisible(true)
-          }}
+          onClick={() => openApp(app)}
           size={size}
           data-testid={`AppBar-${app.appName}`}
         >
@@ -563,9 +538,12 @@ function AppBar() {
         </ShellIconButton>
       ))}
       <Box sx={{flex: '1 1 auto'}}/>
-      <ShellIconButton label={`Unpin ${TITLE_APPS}`} isPressed onClick={onUnpin} size={size} data-testid='AppBar-Unpin'>
-        <PinnedIcon sx={{fontSize: theme.typography.body1.fontSize}}/>
-      </ShellIconButton>
+      {/* Unpin is the drawer's pin. A bar that is here for a pinned app
+          alone has none: each app is unpinned from its row. */}
+      {isAppsPinned &&
+       <ShellIconButton label={`Unpin ${TITLE_APPS}`} isPressed onClick={onUnpin} size={size} data-testid='AppBar-Unpin'>
+         <PinnedIcon sx={{fontSize: theme.typography.body1.fontSize}}/>
+       </ShellIconButton>}
     </Paper>
   )
 }

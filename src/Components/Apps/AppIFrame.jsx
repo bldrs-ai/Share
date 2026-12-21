@@ -13,6 +13,10 @@ import {appTitle} from './appInfo'
  * shown in (design/new/app-packaging.md §"Theme"). Following it is the
  * app's choice: the message is information, not a style applied from here.
  *
+ * The app is also handed the state it last reported, and what it reports
+ * rides the `apps` link (§"An app's link"), so a copied link reopens the
+ * app where it was.
+ *
  * The frame has no border of its own: what holds it (AppPanel, the new
  * shell's AppFrames) draws the edge.
  *
@@ -41,9 +45,10 @@ export default function AppIFrame({itemJson}) {
       if (channelRef.current) {
         channelRef.current.dispose()
       }
-      channelRef.current = new IFrameCommunicationChannel(elt, itemJson.permissions, themeModeRef.current)
+      channelRef.current = new IFrameCommunicationChannel(
+        elt, itemJson.permissions, themeModeRef.current, itemJson.appName)
     })
-  }, [itemJson.permissions])
+  }, [itemJson.permissions, itemJson.appName])
 
   useEffect(() => {
     channelRef.current?.setTheme(themeMode)

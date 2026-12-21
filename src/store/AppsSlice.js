@@ -1,4 +1,9 @@
-import {isVisibleInitially as appsIsVisibleInitially} from '../Components/Apps/hashState'
+import {APP_STATE_MAX_CHARS} from '../Components/Apps/appsLink'
+import {findApp} from '../Components/Apps/appsListState'
+import {
+  appsLinkInitially,
+  isVisibleInitially as appsIsVisibleInitially,
+} from '../Components/Apps/hashState'
 import {loadPinnedAppNames, savePinnedAppNames} from '../Components/Apps/pinnedApps'
 
 
@@ -13,13 +18,19 @@ const isAppsEnabled = process.env.APPS_IS_ENABLED
  * @return {object} Zustand slice
  */
 export default function createAppsSlice(set, get) {
+  // What a link says is open (`#apps:railing~<state>,events`) is open from
+  // the page's start, in either shell: both draw the open app from
+  // `selectedApp` and the running ones from `runningApps`, and the token
+  // follows them from then on (app/panelHashTable.js). An unknown name is
+  // dropped, so a link to one opens the listing.
+  const linked = linkedApps(appsLinkInitially())
   return {
     isAppsEnabled: isAppsEnabled,
 
     isAppsVisible: appsIsVisibleInitially(),
     setIsAppsVisible: (is) => set(() => ({isAppsVisible: is})),
 
-    selectedApp: null,
+    selectedApp: linked.selectedApp,
     // Selecting an app also marks it running for the session (#1993), so
     // it docks on the workspace Apps bar until closed from there.
     setSelectedApp: (appInfo) => set((state) => ({
@@ -30,13 +41,26 @@ export default function createAppsSlice(set, get) {
     })),
 
     // Apps opened this session, in the order they were opened.
-    runningApps: [],
+    runningApps: linked.runningApps,
     // Close an app from the Apps bar; if it is the one showing, the drawer
     // goes back to the listing.
     closeRunningApp: (appName) => set((state) => ({
       runningApps: state.runningApps.filter((app) => app.appName !== appName),
       selectedApp: state.selectedApp?.appName === appName ? null : state.selectedApp,
+      appStates: withoutKey(state.appStates, appName),
     })),
+    // Each running app's own state, as the short text it last reported over
+    // the bridge (AppsMessagesHandler.js `setState`), by app name. Share
+    // never reads into it: it rides the link beside the app's name and is
+    // handed back when the app's page starts, so a copied link reopens the
+    // app where it was. Gone when the app is stopped.
+    appStates: linked.appStates,
+    setAppState: (appName, appState) => set((state) => {
+      if ((state.appStates[appName] ?? '') === appState) {
+        return state
+      }
+      return {appStates: appState ? {...state.appStates, [appName]: appState} : withoutKey(state.appStates, appName)}
+    }),
 
     // How many times each running app was reloaded from its menu
     // (AppMenu.jsx). Whatever renders an app's frame keys it on this, so a
@@ -56,4 +80,44 @@ export default function createAppsSlice(set, get) {
       return {pinnedAppNames}
     }),
   }
+}
+
+
+/**
+ * @param {Array<object>} entries appsLink.js entries, the open app first
+ * @return {object} `{selectedApp, runningApps, appStates}` for the slice
+ */
+function linkedApps(entries) {
+  const runningApps = []
+  const appStates = {}
+  let selectedApp = null
+  entries.forEach(({name, state}, index) => {
+    const app = findApp(name)
+    if (!app || runningApps.includes(app)) {
+      return
+    }
+    runningApps.push(app)
+    if (index === 0) {
+      selectedApp = app
+    }
+    if (state && state.length <= APP_STATE_MAX_CHARS) {
+      appStates[app.appName] = state
+    }
+  })
+  return {selectedApp, runningApps, appStates}
+}
+
+
+/**
+ * @param {object} obj
+ * @param {string} key
+ * @return {object} `obj` without `key`, itself when it has none
+ */
+function withoutKey(obj, key) {
+  if (!(key in obj)) {
+    return obj
+  }
+  const rest = {...obj}
+  delete rest[key]
+  return rest
 }

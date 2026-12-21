@@ -16,7 +16,8 @@ describe('topBarButtons', () => {
   })
 
   describe('isTopBarAppsButtonShown', () => {
-    const apps = (isAppsVisible, isAppsPinned, isAppsEnabled = true) => ({isAppsEnabled, isAppsVisible, isAppsPinned})
+    const apps = (isAppsVisible, isAppsPinned, isAppsEnabled = true, pinnedAppNames = []) => (
+      {isAppsEnabled, isAppsVisible, isAppsPinned, pinnedAppNames})
 
     it('on a desktop, while Apps is closed and not pinned', () => {
       expect(isTopBarAppsButtonShown(apps(false, false), false)).toBe(true)
@@ -29,6 +30,10 @@ describe('topBarButtons', () => {
 
     it('not while the pinned drawer is collapsed: the app bar holds it', () => {
       expect(isTopBarAppsButtonShown(apps(false, true), false)).toBe(false)
+    })
+
+    it('not while an app is pinned and Apps is closed: its app bar holds it', () => {
+      expect(isTopBarAppsButtonShown(apps(false, false, true, ['Railing']), false)).toBe(false)
     })
 
     it('never while Apps is disabled, nor on a phone (More holds Apps)', () => {

@@ -1,6 +1,7 @@
 [
   {
     "appName": "ExampleApp",
+    "id": "events",
     "name": "Events Logger",
     "description": "Try the messages an app and the viewer exchange",
     "action": "/widgets/event-logger.html",
@@ -11,6 +12,7 @@
   },
   {
     "appName": "Railing",
+    "id": "railing",
     "name": "Railing",
     "description": "Solve the curved handrail piece between a level rail and a flight",
     "action": "https://bldrs-ai.github.io/aec-tools/railing/",

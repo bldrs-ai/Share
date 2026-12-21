@@ -234,6 +234,20 @@ describe('AppsDrawer', () => {
       await waitFor(() => expect(document.activeElement).toBe(topBarApps()))
     })
 
+    it('a pinned app keeps the bar when the drawer is unpinned, and the bar\'s Apps button takes focus', async () => {
+      useStore.setState({isAppsPinned: true, pinnedAppNames: [APP.appName]})
+      renderShell()
+      const bar = screen.getByTestId('AppBar')
+      const unpin = within(bar).getByRole('button', {name: 'Unpin Apps'})
+      unpin.focus()
+      fireEvent.click(unpin)
+      // Still the bar, for the pinned app, now without the drawer's Unpin.
+      expect(screen.getByTestId('AppBar')).toBe(bar)
+      expect(within(bar).queryByRole('button', {name: 'Unpin Apps'})).toBeNull()
+      expect(within(screen.getByTestId('TopBar2')).queryByRole('button', {name: 'Apps'})).toBeNull()
+      await waitFor(() => expect(document.activeElement?.id).toBe(APP_BAR_BUTTON_ID))
+    })
+
     it('docks pinned and running apps on the app bar, and opens the column on one picked there', () => {
       useStore.setState({isAppsPinned: true, runningApps: [APP]})
       renderShell()
