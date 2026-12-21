@@ -24,9 +24,9 @@ export default function AppIFrame({itemJson}) {
       if (channelRef.current) {
         channelRef.current.dispose()
       }
-      channelRef.current = new IFrameCommunicationChannel(elt)
+      channelRef.current = new IFrameCommunicationChannel(elt, itemJson.permissions)
     })
-  }, [])
+  }, [itemJson.permissions])
 
   useEffect(() => {
     return () => {
