@@ -44,6 +44,27 @@ If Share ever turns an embedder policy on, every app outside its origin needs a 
 - **Permissions.** A registry entry lists what its app may do (`permissions` in `AppsRegistry.json`), and the host refuses anything else. `openModel`, which replaces the open model, is the first and only one. Its reply is the load's outcome, not the navigation's: `{ok: true}` only once the new model is on screen, and a fixed reason when the load fails or does not finish in a minute (`openedModelOutcome.js`). The two older reads (`getLoadedFile`, `getSelectedElements`) are open to every registry app; they should move behind permissions before an unreviewed app is listed.
 - **The app's own manifest is not trusted.** aec-tools apps carry an `app.json` with the permissions they want. Share grants from its own registry entry only.
 
+## What a registry entry says
+
+One entry in `AppsRegistry.json` per app, reviewed in this repo:
+
+| Field | Meaning |
+|---|---|
+| `appName` | The app's id. Test ids, the pinned-apps list and the running list key on it. Never shown when the entry has a `name`. |
+| `name` | The name shown in the listing, the app's header and its labels. |
+| `description` | One line on what the app does, shown on its row and matched by the search. |
+| `action` | The page the frame loads. The row's source line is derived from it (`appInfo.js#appSource`): "Built in" for Share's own origin, `owner/repo` for a GitHub Pages project site, the host otherwise. |
+| `icon` | A square image, usually on the app's own origin. If it is missing or fails to load, the tile shows the app's initial (`AppIcon.jsx`). |
+| `permissions` | What the app may do, as above. The row names each grant it has words for ("Opens models"). |
+
+## Theme
+
+The host tells an app Share's theme, `day` or `night`, on the port: `{action: 'theme', response: {mode}}` as the channel opens and again on each change, and the same shape in reply to `getTheme`. "System" is never sent; Share has resolved it. The message is information: the host styles nothing inside the frame, so an app may follow it, keep its own look, or let its user override it. The toolbench kit (bldrs-ai/aec-tools, `kit/`) follows it by default, with a stored override and an author's lock winning over it. The in-repo Events Logger follows it by hand.
+
+## For app authors
+
+The author-facing guide, with the bridge's messages, the kit's styles and how to run and publish an app, is [apps/README.md in bldrs-ai/aec-tools](https://github.com/bldrs-ai/aec-tools/blob/main/apps/README.md). This file stays the record of Share's side: where an app's code lives, what the host enforces and why.
+
 ## What it still lacks
 
 - A version number on the bridge, so a change to it can't break an outside app silently.

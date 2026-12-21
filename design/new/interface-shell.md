@@ -1487,6 +1487,8 @@ The owner, 2026-12-08, on a proposal to hold the prompt: "yes, very much agree w
 
 ### Follow-up AA: Apps drawer lists as in the mock (#2584)
 
+> Superseded by Follow-up AN (#2660): the listing below is no longer what the drawer draws.
+
 As built, under `?feature=shell2` only (the old shell's Apps card is untouched). All in `AppsDrawer.jsx`'s listing; the iframe handling, the `apps` hash, Escape and resize are unchanged.
 
 - **Running always shows.** Its label is there with nothing running, with the line "No apps running." (`AppsDrawer-NoRunning`). With apps running but none matching the search, the line reads "No running apps match."
@@ -1498,6 +1500,22 @@ As built, under `?feature=shell2` only (the old shell's Apps card is untouched).
 **Link recipient:** nothing in a link changes; the `apps` hash and the shared search text behave as before.
 
 **Tests:** unit `AppsDrawer.test.jsx` (one-line row and its accessible description; add button order; Running always there and its empty line; search after the lists and "No apps match."; pin hidden, hover/focus rule and phone; label size and row heights). E2E on desktop and phone `AppsDrawer.spec.ts` ("the listing" test). Updated: `AppsDrawer.spec.ts` and `DrawerPolish.spec.ts` open the app from its row's button, and the pin is checked by opacity.
+
+### Follow-up AN: Apps drawer in rows, one app header, the theme passed to apps (#2660)
+
+As built, in both shells. It replaces Follow-up AA's listing (the Running section, the one-line rows, the add button, the search after the lists and the hover-only pin are gone) and the old shell's image cards (`AppEntry.jsx`, removed).
+
+- **One row for both shells** (`Components/Apps/AppRow.jsx`): the app's icon tile (`AppIcon.jsx`, the initial when the icon is missing), its display name (`appInfo.js#appTitle`; `appName` is the id and stays out of the UI), its description, and a line with its source and grants (`appMeta`). The old shell draws it comfortable (`AppsListing.jsx`), the new shell compact (`AppsDrawer.jsx#AppsList`). The row's open button is named by the title and described by the lines under it. Test ids: `AppsListing-App-<id>` (old), `AppsDrawer-App-<id>` (new), `app-pin-<id>` (both).
+- **Pin, not Stop** (owner, 2026-12-21). A row ends in its pin, always shown, and nothing else. A running app is marked "Running" on its row. Stop is in the open app's menu (`AppMenu.jsx`: Reload, Open in a new tab, Stop), for an app that has gone wrong. Reload bumps `AppsSlice#appReloads`, which keys the frame, so the iframe is replaced. The workspace Apps bar's close badge is unchanged.
+- **Search first.** Above the rows, placeholder "Search apps", matching the display name, the id and the description (`appsQuery.js`). The old shell now has it too, on the same `appsQuery`.
+- **One header.** New shell, desktop: the drawer's header band is the open app's (Back, icon, name, menu, then the drawer's Pin and Close in their usual places); there is no second band. A phone's sheet keeps the panel host's header and the app's is a row under it (`AppsDrawer-AppHeader`). Old shell: `AppPanel.jsx` draws its own header and no longer uses the SideDrawer `Panel`, which pads its body and drops the title on a phone.
+- **Edge to edge.** The slot has no inset and the frame no border or card: the hairline under the header is the one edge between Share and the app. The frame is laid over the drawer from outside it, so under the floating drawer it rounds its own bottom corners (`AppFrames.jsx`).
+- **Height.** The floating drawer is as tall as its list while it lists the apps (a `max-height` between the bars), and fills the space between the bars for an open app. Pinned, it is the full column either way.
+- **Theme.** `AppIFrame.jsx` passes Share's resolved theme to the app's channel as it opens and on each change (`design/new/app-packaging.md` §"Theme").
+
+**Link recipient:** nothing in a link changes. The `apps` hash opens the same drawer; which app is open is still not in the link.
+
+**Tests:** unit `appInfo.test.js`, `AppsListing.test.jsx` (old shell rows, icon fallback, panel header, menu), `AppsDrawer.test.jsx` (rows, pin only, search first, height, one header, menu, phone header), `AppsMessagesHandler.test.js` (theme push, change, `getTheme`). E2E on desktop and phone: `AppsListing.spec.ts` (old shell: rows, header and frame, theme), `AppsDrawer.spec.ts` ("the listing" test, and Stop from the menu in the keep-running tests), `DrawerPolish.spec.ts` (edge to edge under one header).
 
 ### Follow-up AB: Versions fits the panel, Notes threads stay inside it (#2585, #2586)
 
