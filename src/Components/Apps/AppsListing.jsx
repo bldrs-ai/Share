@@ -1,5 +1,5 @@
 import React, {ReactElement} from 'react'
-import {Grid} from '@mui/material'
+import {Grid, Typography} from '@mui/material'
 import useStore from '../../store/useStore'
 import AppEntry from './AppEntry'
 import useApps from './appsList'
@@ -16,6 +16,7 @@ export default function AppsListing({query = ''}) {
   const setSelectedApp = useStore((state) => state.setSelectedApp)
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
   const togglePinnedApp = useStore((state) => state.togglePinnedApp)
+  const isLoadingToolbench = useStore((state) => state.toolbenchStatus === 'loading')
   return (
     <Grid container spacing={1}>
       {apps.filter((itemJson) => matchesAppQuery(itemJson, query)).map((itemJson) => (
@@ -28,6 +29,13 @@ export default function AppsListing({query = ''}) {
           />
         </Grid>
       ))}
+      {isLoadingToolbench && (
+        <Grid size={12}>
+          <Typography variant='caption' role='status' data-testid='AppsListing-Loading'>
+            Loading more apps...
+          </Typography>
+        </Grid>
+      )}
     </Grid>
   )
 }

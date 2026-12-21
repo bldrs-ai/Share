@@ -303,6 +303,7 @@ function AppsList() {
   const query = useStore((state) => state.appsQuery)
   const setQuery = useStore((state) => state.setAppsQuery)
   const runningApps = useStore((state) => state.runningApps)
+  const isLoadingToolbench = useStore((state) => state.toolbenchStatus === 'loading')
   const setSelectedApp = useStore((state) => state.setSelectedApp)
   const closeRunningApp = useStore((state) => state.closeRunningApp)
   const searchRef = useRef(null)
@@ -380,7 +381,8 @@ function AppsList() {
         </EmptyLine>}
       <SectionLabel>Available</SectionLabel>
       {available.map((app) => <AvailableApp key={app.appName} app={app} rowHeight={rowHeight} buttonSize={buttonSize}/>)}
-      {available.length === 0 && <EmptyLine sx={bodySx} testId='AppsDrawer-NoMatch'>No apps match.</EmptyLine>}
+      {isLoadingToolbench && <EmptyLine sx={bodySx} testId='AppsDrawer-LoadingToolbench'>Loading more apps...</EmptyLine>}
+      {available.length === 0 && !isLoadingToolbench && <EmptyLine sx={bodySx} testId='AppsDrawer-NoMatch'>No apps match.</EmptyLine>}
       {/* After the lists, as the mocks draw it. */}
       <InputBase
         inputRef={searchRef}

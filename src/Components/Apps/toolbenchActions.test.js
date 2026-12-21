@@ -1,5 +1,5 @@
 import {TOOLBENCH_SOURCES} from './toolbenches'
-import {fetchToolbenchEntries, loadToolbenchApps} from './toolbenchActions'
+import {ensureToolbenchApps, fetchToolbenchEntries, loadToolbenchApps} from './toolbenchActions'
 
 
 const SOURCE = {id: 'bio-tools', base: 'https://bldrs-ai.github.io/bio-tools/'}
@@ -69,13 +69,56 @@ describe('Apps/toolbenchActions', () => {
       expect(setApps.mock.calls[0][0].map((e) => e.appName)).toEqual(['Xenobot', 'ExampleApp (aec)'])
     })
 
-    it('does not set once cancelled', async () => {
+    it('sets nothing and says so when every source failed', async () => {
       const setApps = jest.fn()
-      await loadToolbenchApps({
-        setApps, sources: [SOURCE], fetchFn: jest.fn().mockResolvedValue(jsonResponse([XENOBOT])),
-        signal: {isCancelled: () => true},
-      })
+      const isOk = await loadToolbenchApps({setApps, sources: [SOURCE], fetchFn: jest.fn().mockRejectedValue(new Error('offline'))})
+      expect(isOk).toBe(false)
       expect(setApps).not.toHaveBeenCalled()
+    })
+
+    it('treats a toolbench that answers with no apps as loaded', async () => {
+      const setApps = jest.fn()
+      expect(await loadToolbenchApps({setApps, sources: [SOURCE], fetchFn: jest.fn().mockResolvedValue(jsonResponse([]))})).toBe(true)
+      expect(setApps).toHaveBeenCalledWith([])
+    })
+  })
+
+  describe('ensureToolbenchApps', () => {
+    /** @return {object} deps over a tiny in-memory status */
+    function makeDeps() {
+      const deps = {status: 'idle', apps: null}
+      deps.getStatus = () => deps.status
+      deps.setStatus = (s) => {
+        deps.status = s
+      }
+      deps.setApps = (apps) => {
+        deps.apps = apps
+      }
+      deps.sources = [SOURCE]
+      return deps
+    }
+
+    it('fetches once however often it is asked, in flight or after', async () => {
+      const deps = makeDeps()
+      deps.fetchFn = jest.fn().mockResolvedValue(jsonResponse([XENOBOT]))
+      const first = ensureToolbenchApps(deps)
+      expect(deps.status).toBe('loading')
+      await Promise.all([first, ensureToolbenchApps(deps), ensureToolbenchApps(deps)])
+      await ensureToolbenchApps(deps)
+      expect(deps.fetchFn).toHaveBeenCalledTimes(1)
+      expect(deps.status).toBe('loaded')
+      expect(deps.apps.map((a) => a.appName)).toEqual(['Xenobot'])
+    })
+
+    it('asks again after a failure, once per ask, and not by itself', async () => {
+      const deps = makeDeps()
+      deps.fetchFn = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(jsonResponse([XENOBOT]))
+      await ensureToolbenchApps(deps)
+      expect(deps.status).toBe('failed')
+      expect(deps.fetchFn).toHaveBeenCalledTimes(1)
+      await ensureToolbenchApps(deps)
+      expect(deps.status).toBe('loaded')
+      expect(deps.fetchFn).toHaveBeenCalledTimes(2)
     })
   })
 })

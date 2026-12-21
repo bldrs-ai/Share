@@ -3,15 +3,19 @@ import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {
   homepageSetup,
   setIsReturningUser,
-  visitHomepageWaitForModel,
+  waitForModel,
 } from '../../tests/e2e/utils'
-import {visitWithWorkspace} from '../../tests/e2e/workspace'
+import {HOME_MODEL, WORKSPACE_FLAG, visitWithWorkspace} from '../../tests/e2e/workspace'
 
 
 /**
  * Toolbench apps (design/tracks/apps-t300.md §"Toolbench sources"): Share
  * lists the apps a toolbench publishes in `<base>apps.json` and runs each in
  * a sandboxed frame, in both shells. bio-tools' Xenobot is the first.
+ *
+ * Lazy: the toolbench is a third-party host, so apps.json is requested only
+ * once the Apps UI opens (or a cold `#apps:<name>` link or a pinned
+ * toolbench app needs it), never on a plain page load.
  *
  * Nothing leaves the machine: the toolbench's apps.json and the app's page
  * are answered by `page.route`, at the real URLs, so the frame is genuinely
@@ -30,6 +34,12 @@ const APP_DESCRIPTION = 'Xenobot viewer (test)'
 const APP_URL = `${TOOLBENCH}/bio-tools/xenobot/index.html`
 const SANDBOX = 'allow-scripts allow-same-origin allow-downloads'
 const SHELL2 = '?feature=shell2'
+
+// The service worker (MSW) is blocked in every describe below: a request the
+// page makes after the worker controls it is re-issued from the worker,
+// where `page.route` can't answer it, and the toolbench is fetched lazily,
+// so after. The home model needs no MSW.
+const HOME = '/share/v/p/index.ifc'
 
 const APPS_JSON = [{
   id: 'xenobot',
@@ -62,14 +72,22 @@ const APP_HTML = `<!doctype html>
  *
  * @param page
  * @param appsJson What apps.json answers
+ * @return How many times apps.json was requested, as `hits.appsJson`
  */
 async function mockToolbench(page: Page, appsJson: unknown = APPS_JSON) {
-  await page.route(`${TOOLBENCH}/bio-tools/apps.json`, (route) => route.fulfill({
-    contentType: 'application/json',
-    headers: {'access-control-allow-origin': '*'},
-    body: JSON.stringify(appsJson),
-  }))
+  const hits = {appsJson: 0}
+  await page.route(`${TOOLBENCH}/bio-tools/apps.json`, (route) => {
+    // The count is what makes "nothing is fetched until Apps opens" able
+    // to fail: a fetch on page load makes it 1 before any click.
+    hits.appsJson++
+    return route.fulfill({
+      contentType: 'application/json',
+      headers: {'access-control-allow-origin': '*'},
+      body: JSON.stringify(appsJson),
+    })
+  })
   await page.route(APP_URL, (route) => route.fulfill({contentType: 'text/html', body: APP_HTML}))
+  return hits
 }
 
 
@@ -89,11 +107,43 @@ async function expectSandboxedAppRunning(page: Page, testId: string | null) {
 }
 
 
+/**
+ * Land on the home model with the new shell on, optionally with a hash.
+ *
+ * @param page
+ * @param hash e.g. `#apps:Xenobot`
+ */
+async function visitShell2(page: Page, hash = '') {
+  await page.goto(`${HOME}${SHELL2}${hash}`, {waitUntil: 'domcontentloaded'})
+  await waitForModel(page, {pauseRenderer: true})
+  await expect(page.getByTestId('ShellRoot')).toBeVisible()
+}
+
+
 describeMobileAndDesktop('Toolbench apps, old shell (?feature=workspace)', () => {
+  test.use({serviceWorkers: 'block'})
+
+  let hits: {appsJson: number}
+
   test.beforeEach(async ({page, context}) => {
     await homepageSetup(page)
     await setIsReturningUser(context)
-    await mockToolbench(page)
+    hits = await mockToolbench(page)
+  })
+
+  test('apps.json is requested only once Apps opens', async ({page}) => {
+    await visitWithWorkspace(page)
+    expect(hits.appsJson).toBe(0)
+    await page.getByTestId('control-button-apps').click()
+    await expect(page.getByText(APP_DESCRIPTION)).toBeVisible()
+    expect(hits.appsJson).toBe(1)
+  })
+
+  test('a cold #apps: link to the toolbench app opens it', async ({page}) => {
+    await page.goto(`${HOME_MODEL}${WORKSPACE_FLAG}#apps:${APP}`, {waitUntil: 'domcontentloaded'})
+    await expect(page.getByTestId('AppPanel')).toBeVisible()
+    await expectSandboxedAppRunning(page, null)
+    expect(hits.appsJson).toBe(1)
   })
 
   test('the toolbench app is listed and runs sandboxed', async ({page}) => {
@@ -117,18 +167,24 @@ describeMobileAndDesktop('Toolbench apps, old shell (?feature=workspace)', () =>
 
 
 describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => {
+  test.use({serviceWorkers: 'block'})
+
+  let hits: {appsJson: number}
+
   test.beforeEach(async ({page, context}) => {
     await homepageSetup(page)
     await setIsReturningUser(context)
-    await mockToolbench(page)
+    hits = await mockToolbench(page)
   })
 
   /**
    * @param page
+   * @param isVisiting Land on the page first (false: already there)
    */
-  async function openApps(page: Page) {
-    await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
-    await expect(page.getByTestId('ShellRoot')).toBeVisible()
+  async function openApps(page: Page, isVisiting = true) {
+    if (isVisiting) {
+      await visitShell2(page)
+    }
     if (ff.isMobile) {
       await page.getByRole('button', {name: 'More'}).click()
       await page.getByRole('menuitem', {name: 'Apps'}).click()
@@ -136,6 +192,20 @@ describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => 
       await page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true}).click()
     }
   }
+
+  test('apps.json is requested only once the drawer opens', async ({page}) => {
+    await visitShell2(page)
+    expect(hits.appsJson).toBe(0)
+    await openApps(page, false)
+    await expect(page.getByTestId(`AppsDrawer-Available-${APP}`)).toBeVisible()
+    expect(hits.appsJson).toBe(1)
+  })
+
+  test('a cold #apps: link to the toolbench app opens it', async ({page}) => {
+    await visitShell2(page, `#apps:${APP}`)
+    await expectSandboxedAppRunning(page, `AppFrame-${APP}`)
+    expect(hits.appsJson).toBe(1)
+  })
 
   test('the toolbench app is listed and runs sandboxed', async ({page}) => {
     await openApps(page)

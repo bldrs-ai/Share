@@ -39,9 +39,14 @@ export default function createAppsSlice(set, get) {
     })),
 
     // Apps listed by the toolbench sources (Components/Apps/toolbenches.js),
-    // fetched once per page by useToolbenchApps; [] until then and when
-    // every source is unreachable. The built-ins stay in AppsRegistry.json.
+    // fetched lazily, once per page, when there is a reason to show them
+    // (toolbenchTriggers.js, useToolbenchApps); [] until then and when every
+    // source is unreachable. The built-ins stay in AppsRegistry.json.
     toolbenchApps: [],
+    // 'idle' until a trigger, then 'loading', then 'loaded' or 'failed' (a
+    // failed load is retried by the next drawer open).
+    toolbenchStatus: 'idle',
+    setToolbenchStatus: (toolbenchStatus) => set(() => ({toolbenchStatus})),
     setToolbenchApps: (toolbenchApps) => set(() => ({toolbenchApps})),
 
     // Apps the user pinned to the Apps bar, persisted across reloads.

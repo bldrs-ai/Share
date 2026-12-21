@@ -22,6 +22,20 @@ export const TOOLBENCH_FETCH_TIMEOUT_MS = 8000
  * @return {Promise<Array<object>>} the source's entries, [] on any failure
  */
 export async function fetchToolbenchEntries(source, fetchFn = globalThis.fetch) {
+  return (await fetchToolbenchResult(source, fetchFn)).entries
+}
+
+
+/**
+ * fetchToolbenchEntries, saying whether the source answered, so the loader
+ * can tell an empty toolbench from an unreachable one (only the latter is
+ * worth retrying on the next drawer open).
+ *
+ * @param {{id: string, base: string}} source
+ * @param {Function} fetchFn
+ * @return {Promise<{entries: Array<object>, isFailed: boolean}>}
+ */
+async function fetchToolbenchResult(source, fetchFn) {
   // An AbortController, not AbortSignal.timeout: jsdom (the unit tests) has
   // no AbortSignal.timeout.
   const controller = new AbortController()
@@ -34,16 +48,16 @@ export async function fetchToolbenchEntries(source, fetchFn = globalThis.fetch) 
     })
     if (!response.ok) {
       console.warn(`Toolbench ${source.id}: apps.json answered ${response.status}`)
-      return []
+      return {entries: [], isFailed: true}
     }
     const {entries, rejected} = manifestsToEntries(source, await response.json())
     if (rejected > 0) {
       console.warn(`Toolbench ${source.id}: skipped ${rejected} invalid app manifest(s)`)
     }
-    return entries
+    return {entries, isFailed: false}
   } catch (e) {
     console.warn(`Toolbench ${source.id}: apps.json unavailable:`, e?.message ?? e)
-    return []
+    return {entries: [], isFailed: true}
   } finally {
     clearTimeout(timer)
   }
@@ -60,20 +74,47 @@ export async function fetchToolbenchEntries(source, fetchFn = globalThis.fetch) 
  * @param {Array<object>} [deps.sources]
  * @param {Function} [deps.fetchFn]
  * @param {Array<object>} [deps.builtIns] Entries listed ahead of them
- * @param {{isCancelled: Function}} [deps.signal] Skips the set once the
- *   caller has gone (an unmount)
- * @return {Promise<void>}
+ * @return {Promise<boolean>} false when every source failed (nothing is set)
  */
 export async function loadToolbenchApps({
   setApps,
   sources = TOOLBENCH_SOURCES,
   fetchFn = globalThis.fetch,
   builtIns = AppsRegistry,
-  signal = {isCancelled: () => false},
 }) {
-  const perSource = await Promise.all(sources.map((source) => fetchToolbenchEntries(source, fetchFn)))
-  if (signal.isCancelled()) {
+  const results = await Promise.all(sources.map((source) => fetchToolbenchResult(source, fetchFn)))
+  if (sources.length > 0 && results.every((result) => result.isFailed)) {
+    return false
+  }
+  setApps(namespaceCollisions(builtIns, results.flatMap((result) => result.entries)))
+  return true
+}
+
+
+/**
+ * The page's one toolbench load, started by whichever trigger comes first
+ * (toolbenchTriggers.js) and shared by the rest: while it is loading or has
+ * finished, asking again does nothing, so repeated drawer opens, a hash and
+ * a pin make one request per source between them. A load that failed
+ * everywhere is asked again by the next trigger (the next drawer open), not
+ * in a loop.
+ *
+ * @param {object} deps
+ * @param {Function} deps.getStatus The store's `toolbenchStatus`
+ * @param {Function} deps.setStatus The store's `setToolbenchStatus`
+ * @param {Function} deps.setApps The store's `setToolbenchApps`
+ * @param {Array<object>} [deps.sources]
+ * @param {Function} [deps.fetchFn]
+ * @return {Promise<void>}
+ */
+export async function ensureToolbenchApps({getStatus, setStatus, setApps, sources, fetchFn}) {
+  const status = getStatus()
+  if (status === 'loading' || status === 'loaded') {
     return
   }
-  setApps(namespaceCollisions(builtIns, perSource.flat()))
+  // Synchronously, before the first await: a second trigger in the same
+  // tick must see 'loading'.
+  setStatus('loading')
+  const isOk = await loadToolbenchApps({setApps, sources, fetchFn})
+  setStatus(isOk ? 'loaded' : 'failed')
 }
