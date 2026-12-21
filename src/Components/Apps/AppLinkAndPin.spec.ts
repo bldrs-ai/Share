@@ -163,6 +163,14 @@ for (const shell of SHELLS) {
     })
 
 
+    test('a link with another panel open too shows the one opened last', async ({page}) => {
+      // The link's order is the order its author opened the panels in.
+      await openLinkCold(page, `${home}#i:;apps:${APP_ID}`)
+      await expect(appDocument(page).getByRole('heading', {name: 'Event Logger'})).toBeVisible()
+      await expect(page).toHaveURL(APP_LINK)
+    })
+
+
     if (ff.isMobile) {
       test('a phone has no Apps bar for a pinned app', async ({page}) => {
         await shell.openApps(page, ff)

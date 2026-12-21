@@ -498,8 +498,12 @@ function AppBar() {
   const size = TOP_BAR_HEIGHT_DESKTOP - (2 * BAR_INSET)
   const onUnpin = () => {
     setIsAppsPinned(false)
-    // The top bar's Apps button is back once this bar is gone.
-    requestAnimationFrame(() => document.getElementById(APPS_BUTTON_ID)?.focus({preventScroll: true}))
+    // The top bar's Apps button is back once this bar is gone. With an app
+    // pinned the bar stays and only this button goes, so the bar's own Apps
+    // button takes focus instead.
+    requestAnimationFrame(() => (
+      document.getElementById(APPS_BUTTON_ID) ?? document.getElementById(APP_BAR_BUTTON_ID)
+    )?.focus({preventScroll: true}))
   }
   return (
     <Paper
