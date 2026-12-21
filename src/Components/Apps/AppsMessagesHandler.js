@@ -1,4 +1,5 @@
 import {openGeneratedModel} from '../../app/openGeneratedModel'
+import {whenOpenedModelSettles} from './openedModelOutcome'
 import useStore from '../../store/useStore'
 
 
@@ -92,8 +93,14 @@ export class IFrameCommunicationChannel {
       return
     }
     try {
-      await openGeneratedModel(new File([text], name, {type: 'text/plain'}), type)
-      reply({ok: true})
+      const storageId = await openGeneratedModel(new File([text], name, {type: 'text/plain'}), type)
+      // Stored and routed to is not opened: the reply waits for the load.
+      const outcome = await whenOpenedModelSettles(storageId)
+      if (outcome === 'opened') {
+        reply({ok: true})
+      } else {
+        reply({ok: false, error: outcome === 'failed' ? 'the viewer could not open it' : 'the open did not finish'})
+      }
     } catch (e) {
       console.warn('IFrameCommunicationChannel: openModel failed:', e)
       reply({ok: false, error: 'the viewer could not open it'})

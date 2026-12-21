@@ -41,7 +41,7 @@ If Share ever turns an embedder policy on, every app outside its origin needs a 
 ## What the bridge has
 
 - **Origin.** The host posts the port to the frame with the registry entry's URL as the target origin (`AppsMessagesHandler.js`), so only a page of that origin can receive it. Every message on the port then comes from that app, and no per-message origin check is needed. The app accepts the port from whatever page embeds it: all it sends back is what the user asked to show.
-- **Permissions.** A registry entry lists what its app may do (`permissions` in `AppsRegistry.json`), and the host refuses anything else. `openModel`, which replaces the open model, is the first and only one. The two older reads (`getLoadedFile`, `getSelectedElements`) are open to every registry app; they should move behind permissions before an unreviewed app is listed.
+- **Permissions.** A registry entry lists what its app may do (`permissions` in `AppsRegistry.json`), and the host refuses anything else. `openModel`, which replaces the open model, is the first and only one. Its reply is the load's outcome, not the navigation's: `{ok: true}` only once the new model is on screen, and a fixed reason when the load fails or does not finish in a minute (`openedModelOutcome.js`). The two older reads (`getLoadedFile`, `getSelectedElements`) are open to every registry app; they should move behind permissions before an unreviewed app is listed.
 - **The app's own manifest is not trusted.** aec-tools apps carry an `app.json` with the permissions they want. Share grants from its own registry entry only.
 
 ## What it still lacks

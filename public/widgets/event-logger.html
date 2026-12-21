@@ -20,6 +20,7 @@
   </form>
   <button id="loadfile" type="">loadfile</button>
   <button id="openmodel" type="button">Open a sample model</button>
+  <button id="openbroken" type="button">Open a broken model</button>
   <h2>Message received is shown here:</h2>
   <div id="message-from-parent"></div>
 
@@ -81,6 +82,11 @@
       ].join('\n')
       document.querySelector("#openmodel").addEventListener("click", function () {
         port2.postMessage({action: 'openModel', name: 'pyramid.obj', type: 'obj', text: SAMPLE_OBJ});
+      });
+      // Well-formed enough to pass the host's checks, with nothing to draw:
+      // the host must report the failed load, not the navigation.
+      document.querySelector("#openbroken").addEventListener("click", function () {
+        port2.postMessage({action: 'openModel', name: 'broken.obj', type: 'obj', text: 'o piece\n'});
       });
       msgHandlers['openModel'] = (response) => {
         $messageContainer.textContent = response.ok ? 'Model opened' : 'Model not opened: ' + response.error

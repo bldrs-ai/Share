@@ -53,4 +53,11 @@ describeMobileAndDesktop('An app opens a model it made', () => {
     const PYRAMID_HEIGHT = 80
     await expect.poll(() => page.evaluate(modelHeight)).toBe(PYRAMID_HEIGHT)
   })
+
+  // The reply is the load's outcome, not the navigation's (codex on #2656).
+  test('a model the viewer cannot open is reported to the app as not opened', async ({page}) => {
+    const app = page.frameLocator('iframe[src="/widgets/event-logger.html"]')
+    await app.getByRole('button', {name: 'Open a broken model'}).click()
+    await expect(app.locator('#message-from-parent')).toHaveText('Model not opened: the viewer could not open it')
+  })
 })

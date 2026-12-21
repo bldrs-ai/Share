@@ -21,10 +21,12 @@ if (typeof globalThis.MessageChannel === 'undefined') {
 
 
 import {openGeneratedModel} from '../../app/openGeneratedModel'
+import {whenOpenedModelSettles} from './openedModelOutcome'
 import {IFrameCommunicationChannel} from './AppsMessagesHandler'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
+jest.mock('./openedModelOutcome', () => ({whenOpenedModelSettles: jest.fn()}))
 
 
 /**
@@ -131,6 +133,8 @@ describe('IFrameCommunicationChannel', () => {
 
     beforeEach(() => {
       openGeneratedModel.mockReset()
+      whenOpenedModelSettles.mockReset()
+      whenOpenedModelSettles.mockResolvedValue('opened')
     })
 
     it('opens the app\'s OBJ as a generated model and says so', async () => {
@@ -140,6 +144,18 @@ describe('IFrameCommunicationChannel', () => {
       expect(file.name).toBe('piece.obj')
       expect(file.size).toBe(OBJ.text.length)
       expect(type).toBe('obj')
+      expect(whenOpenedModelSettles).toHaveBeenCalledWith('storage-id')
+    })
+
+    // Stored and routed to is not opened (codex on #2656): the reply is the
+    // load's outcome, not the navigation's.
+    it.each([
+      ['failed', 'the viewer could not open it'],
+      ['timeout', 'the open did not finish'],
+    ])('says the model did not open when its load ends as %s', async (outcome, error) => {
+      openGeneratedModel.mockResolvedValue('storage-id')
+      whenOpenedModelSettles.mockResolvedValue(outcome)
+      expect(await replyTo(OBJ)).toEqual({action: 'openModel', response: {ok: false, error}})
     })
 
     it('refuses an app its registry entry does not grant openModel', async () => {
