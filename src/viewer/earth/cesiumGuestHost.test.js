@@ -1,5 +1,6 @@
 /* eslint-disable no-magic-numbers */
 import {Matrix4, PerspectiveCamera} from 'three'
+import {redactBreadcrumb, sentrySafeMessageOf} from '../../privacy/sentryRedaction'
 import {GuestFailure, createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
 
 
@@ -73,6 +74,25 @@ describe('viewer/earth/cesiumGuestHost', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('keeps the guest\'s text out of Sentry\'s console breadcrumb of the failure', () => {
+    const {host, onError} = makeHost()
+    mockReceiverOpts.onControl({type: 'cesium:error', message: 'tiles failed at 47.3769, 8.5417'})
+    const err = onError.mock.calls[0][0]
+    // The console keeps the guest's words; Sentry gets the condition.
+    expect(err.message).toMatch(/47\.3769/)
+    expect(sentrySafeMessageOf(err)).toBe('Earth guest page failed: guest-error')
+    // As the console integration records earthLayer.js's warn of it.
+    const crumb = redactBreadcrumb({
+      category: 'console',
+      level: 'warning',
+      message: `Earth layer: ${err}`,
+      data: {arguments: ['Earth layer:', err]},
+    })
+    expect(JSON.stringify(crumb)).not.toMatch(/47\.3769|8\.5417|tiles failed/)
+    expect(crumb.message).toContain('Earth guest page failed: guest-error')
+    host.dispose()
   })
 
   it('sends no views and asks for no paints while paused, even as the guest loads tiles', () => {

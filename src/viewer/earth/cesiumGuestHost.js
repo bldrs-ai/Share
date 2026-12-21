@@ -18,6 +18,7 @@ import {
 } from '@pablo-mayrgundter/portal-netgl/core'
 import {MathUtils} from 'three'
 import {geodeticToEcef} from '../../utils/wgs84'
+import {withSentrySafeMessage} from '../../privacy/sentryRedaction'
 import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestView'
 
 
@@ -144,6 +145,12 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
     if (!failed) {
       err.condition = condition
       Object.assign(err, fields)
+      // The message can hold the guest's own text (free text from another
+      // origin), and the layer logs the error before it reports it, which
+      // Sentry keeps as a console breadcrumb: the condition is what Sentry
+      // may record of it (sentryRedaction.js#redactBreadcrumb). The console
+      // keeps the whole message.
+      withSentrySafeMessage(err, `Earth guest page failed: ${condition}`)
       failed = true
       rejectReady(err)
       onError(err)

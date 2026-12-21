@@ -205,7 +205,10 @@ Every event carries the tags `earth_guest_failure` (the condition) and
 `earth_tiles` (the tier). It is sent once per page per condition, since a
 guest that's down fails for every located model a session opens. It never
 carries the guest's own message (free text from another origin), nor
-anything about the model: not its place, name or path. Nothing goes to GA.
+anything about the model: not its place, name or path. That includes the
+console breadcrumb of the layer's warning: the host marks each failure with a
+Sentry-safe message (`withSentrySafeMessage`), so the breadcrumb says only
+the condition while the console keeps the guest's words. Nothing goes to GA.
 The report is what tells someone to look at the guest's deploy, and the
 rollback above is what to reach for while they do.
 
