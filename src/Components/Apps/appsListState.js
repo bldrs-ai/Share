@@ -1,4 +1,5 @@
 import AppsRegistry from './AppsRegistry.json'
+import {formatAppsLink} from './appsLink'
 import {matchesAppQuery} from './appsQuery'
 
 
@@ -131,15 +132,44 @@ export function isAppsRailShown(state, {isMobile, isWorkspace}) {
 
 
 /**
- * What the `apps` link carries beside "Apps is open": the open app's name
- * id (`#apps:railing`), or nothing while the listing shows (`#apps:`).
+ * What the `apps` link carries beside "Apps is open": the open app, the
+ * other running apps, and each one's state (appsLink.js has the grammar):
+ * `#apps:railing~<state>,events`, or nothing for the listing with nothing
+ * running (`#apps:`).
+ *
+ * @param {object} state Store state: `selectedApp`, `runningApps`,
+ *   `appStates`
+ * @return {string} '' for no app
+ */
+export function appsHashValue(state) {
+  const open = state.selectedApp
+  const others = state.runningApps.filter((app) => app.appName !== open?.appName)
+  const entry = (app) => ({name: appLinkName(app), state: state.appStates[app.appName] ?? ''})
+  return formatAppsLink([open ? entry(open) : {name: '', state: ''}, ...others.map(entry)])
+}
+
+
+/**
+ * The part of the `apps` link whose change is a step the user took, so a
+ * history entry: which app Apps is open on. The rest of the value (an app's
+ * state as it is typed into, an app stopped from its menu) is rewritten in
+ * place, or Back would have to walk every keystroke
+ * (hooks/useHashState.js `stepKey`).
  *
  * @param {object} state Store state: `selectedApp`
  * @return {string} '' for no app
  */
-export function appsHashValue(state) {
-  const app = state.selectedApp
-  return app ? (app.id ?? app.appName) : ''
+export function appsHashStep(state) {
+  return state.selectedApp ? appLinkName(state.selectedApp) : ''
+}
+
+
+/**
+ * @param {object} app A registry entry
+ * @return {string} the name a link carries for it
+ */
+function appLinkName(app) {
+  return app.id ?? app.appName
 }
 
 

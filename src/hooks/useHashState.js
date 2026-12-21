@@ -43,9 +43,14 @@ import {
  *   change of location alone is rewritten in place. Left undefined, the
  *   token's value is not this hook's: whatever a link or another writer put
  *   after the prefix (a search's query in `s:`) stays.
+ * @param {string} [stepKey] With `value`: the part of it whose change is a
+ *   step the user took (which app is open), so a new history entry. A change
+ *   to the value that leaves this alone (an app's state as its fields are
+ *   typed into) is rewritten in place, like a change of location. Left
+ *   undefined, every change of value is a step.
  * @return {void}
  */
-export default function useHashState(hashPrefix, isStateActive, isBound = true, value = undefined) {
+export default function useHashState(hashPrefix, isStateActive, isBound = true, value = undefined, stepKey = undefined) {
   const location = useLocation()
   // The state the last run reconciled, undefined before the first run.
   const lastStateRef = useRef(undefined)
@@ -55,7 +60,7 @@ export default function useHashState(hashPrefix, isStateActive, isBound = true, 
       return
     }
     // What the last run reconciled: open or closed, and the value if owned.
-    const stateKey = `${isStateActive}:${value ?? ''}`
+    const stateKey = `${isStateActive}:${stepKey ?? value ?? ''}`
     const isStateChange = lastStateRef.current !== stateKey
     lastStateRef.current = stateKey
     if (isStateActive && value !== undefined) {
@@ -88,5 +93,5 @@ export default function useHashState(hashPrefix, isStateActive, isBound = true, 
         removeHashParamsInPlace(window.location, hashPrefix)
       }
     }
-  }, [hashPrefix, isStateActive, isBound, value, location])
+  }, [hashPrefix, isStateActive, isBound, value, stepKey, location])
 }

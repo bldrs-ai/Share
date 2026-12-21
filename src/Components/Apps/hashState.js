@@ -1,3 +1,4 @@
+import {parseAppsLink} from './appsLink'
 import {getParams, hasParams, removeParams} from '../../utils/location'
 
 
@@ -18,21 +19,18 @@ export function isVisibleInitially() {
 
 
 /**
- * The app a link opens Apps on: the token's value, `railing` in
- * `#apps:railing`. A bare `#apps:` opens the listing.
+ * What a link says of Apps beyond "open": the app it is open on, the other
+ * running apps, and each one's state (appsLink.js has the grammar). A bare
+ * `#apps:` is the listing with nothing running.
  *
- * @return {string|undefined} the name as written; the caller resolves it
- *   against the registry (appsListState.js#findApp)
+ * @return {Array<object>} `{name, state}` entries as written, the open app
+ *   (`name: ''` for the listing) first; empty without the token. The caller
+ *   resolves names against the registry (appsListState.js#findApp)
  */
-export function appNameInitially() {
+export function appsLinkInitially() {
   const token = getParams(HASH_PREFIX_APPS)
   if (!token) {
-    return undefined
+    return []
   }
-  const value = token.substring(HASH_PREFIX_APPS.length + 1).split(',')[0]
-  try {
-    return decodeURIComponent(value) || undefined
-  } catch {
-    return undefined
-  }
+  return parseAppsLink(token.substring(HASH_PREFIX_APPS.length + 1))
 }

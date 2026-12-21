@@ -160,6 +160,24 @@ describe('useHashState', () => {
       expect(window.history.length).toBe(before + 1)
     })
 
+    it('with a step key, only a change of the key is a history entry', () => {
+      window.location.hash = 'c:1,2,3'
+      const hook = renderHook(
+        ({value, stepKey}) => useHashState('apps', true, true, value, stepKey),
+        {initialProps: {value: 'railing', stepKey: 'railing'}, wrapper: Wrapper},
+      )
+      const before = window.history.length
+      // The app's state changed as it was typed into: same entry, new value.
+      hook.rerender({value: 'railing~a6', stepKey: 'railing'})
+      hook.rerender({value: 'railing~a6.5', stepKey: 'railing'})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:railing~a6.5')
+      expect(window.history.length).toBe(before)
+      // Another app opened: a step Back undoes.
+      hook.rerender({value: 'events,railing~a6.5', stepKey: 'events'})
+      expect(window.location.hash).toBe('#c:1,2,3;apps:events,railing~a6.5')
+      expect(window.history.length).toBe(before + 1)
+    })
+
     it('state wins over a link whose value it does not hold', () => {
       window.location.hash = 'apps:unknown'
       render({isActive: true, value: ''})

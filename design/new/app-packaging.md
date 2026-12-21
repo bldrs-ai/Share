@@ -60,7 +60,31 @@ One entry in `AppsRegistry.json` per app, reviewed in this repo:
 
 ## An app's link
 
-`#apps:` says Apps is open; `#apps:<id>` says it is open on an app. The slice reads the token when the page starts (`AppsSlice`, `appsListState.js#findApp`), so the linked app is open and running in either shell, and from then on the token follows the store through the page's panel-hash table (`app/panelHashTable.js`, the entry's `value`): opening an app, Back, Stop and closing Apps each update it. An id is matched whatever its case, the `appName` is accepted too, and a value that names no listed app opens the listing.
+The `apps` token says Apps is open, which apps run, and where each one is:
+
+| Link | Means |
+|---|---|
+| `#apps:` | The listing, nothing running. |
+| `#apps:railing` | Railing is open. |
+| `#apps:railing~across=7_up=12` | Railing is open, in the state it reported. |
+| `#apps:railing~across=7_up=12,events` | The same, with the Event Logger running beside it. |
+| `#apps:,events` | The listing, with the Event Logger running. |
+
+Entries are separated by `,`. The first is the app Apps is open on, empty for the listing; the rest are the other running apps in the order they were opened. An entry is the app's `id`, then optionally `~` and the app's state. `appsLink.js` holds the grammar, both ways.
+
+The slice reads the token when the page starts (`AppsSlice`, `appsListState.js#findApp`), so every listed app is running and the first is open, in either shell. From then on the token follows the store through the page's panel-hash table (`app/panelHashTable.js`, the entry's `value`): opening an app, Back, Stop, an app reporting its state and closing Apps each update it. An id is matched whatever its case, the `appName` is accepted too, and an entry that names no listed app is dropped, so a link to one alone opens the listing. Closing Apps removes the whole token; the apps keep running in the page, and the link names them again when Apps opens.
+
+### An app's state
+
+The state is the app's own: text of at most 512 characters that only the app reads. The app reports it over the bridge (`{action: 'setState', state}`), Share keeps it per running app (`AppsSlice#appStates`), writes it into the link percent-encoded (but for `=`), and hands it back on the port as the app's page starts (`{action: 'state', response: {state}}`, after `theme`; also in reply to `getState`). Share never reads into it. The page may start because a link was opened, because the app was reloaded, or because the old shell, which mounts only the open app's frame, came back to it; in each case the app is where it was.
+
+Three rules keep the link usable:
+
+- **A state change is not a history step.** Which app is open is one (`appsListState.js#appsHashStep`, the hook's `stepKey`); a state change rewrites the current entry in place, so Back doesn't walk keystrokes.
+- **Reports settle before they are written.** An app reports as its fields are typed into. The channel waits 300 ms after the last report before it reaches the store, since Safari refuses `history.replaceState` past 100 calls in 30 seconds. A frame that goes away flushes what is waiting.
+- **A state is refused whole or kept whole.** A report that is not a string, or is too long, gets `{ok: false, error: 'unsupported state'}` and the earlier state stays. A link's state over the limit is dropped and its app still opens.
+
+A state is input from a link anyone can edit, so an app parses it as untrusted text. It is also in the URL, which is logged and shared: an app must not put anything private in it. The apps listed today hold only their own inputs.
 
 The id is a registry field so the link stays short for the apps the drawer lists. An app that is not in the registry cannot be opened by a link today. The form reserved for it is the app's repo path, `#apps:<owner>/<repo>/<app>` (for the toolbench, `bldrs-ai/aec-tools/railing`): an id never holds a `/`, so the two cannot collide. Opening one needs what "What it still lacks" lists first (a manifest to read the entry from, and a decision on what an unreviewed app may do), so today such a link opens the listing.
 
@@ -78,6 +102,7 @@ The author-facing guide, with the bridge's messages, the kit's styles and how to
 
 ## What it still lacks
 
+- A link that keeps the running apps while Apps is closed (the token goes with the drawer today).
 - A version number on the bridge, so a change to it can't break an outside app silently.
 - Permissions on the two reads, as above.
 - A way to add an app without a pull request to Share (a manifest URL).

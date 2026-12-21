@@ -1,4 +1,5 @@
 import createStore from 'zustand/vanilla'
+import {APP_STATE_MAX_CHARS} from '../Components/Apps/appsLink'
 import createAppsSlice from './AppsSlice'
 
 
@@ -39,6 +40,28 @@ describe('store/AppsSlice', () => {
       expect(state.runningApps).toEqual([state.selectedApp])
     })
 
+    it('starts with every app the link lists running, each in its state', () => {
+      window.location.hash = 'c:1,2,3;apps:railing~a%3D6.5%2Cu%3D9,events~hello,nothing-by-this-name~x'
+      const state = makeStore().getState()
+      expect(state.selectedApp?.appName).toBe('Railing')
+      expect(state.runningApps.map((app) => app.id)).toEqual(['railing', 'events'])
+      expect(state.appStates).toEqual({Railing: 'a=6.5,u=9', [state.runningApps[1].appName]: 'hello'})
+    })
+
+    it('starts on the listing with the apps a link lists behind it', () => {
+      window.location.hash = 'apps:,events'
+      const state = makeStore().getState()
+      expect(state.selectedApp).toBeNull()
+      expect(state.runningApps.map((app) => app.id)).toEqual(['events'])
+    })
+
+    it('ignores a state longer than an app may report', () => {
+      window.location.hash = `apps:railing~${'x'.repeat(APP_STATE_MAX_CHARS + 1)}`
+      const state = makeStore().getState()
+      expect(state.selectedApp?.appName).toBe('Railing')
+      expect(state.appStates).toEqual({})
+    })
+
     it.each(['apps:', 'apps:nothing-by-this-name', 'apps:bldrs-ai/aec-tools/railing'])(
       'starts on the listing for %s',
       (hash) => {
@@ -71,6 +94,28 @@ describe('store/AppsSlice', () => {
       store.getState().closeRunningApp('Calc')
       expect(store.getState().runningApps).toEqual([])
       expect(store.getState().selectedApp).toBeNull()
+    })
+
+    it('keeps an app\'s state until the app is stopped', () => {
+      const store = makeStore()
+      store.getState().setSelectedApp({appName: 'Calc'})
+      store.getState().setAppState('Calc', 'x=1')
+      expect(store.getState().appStates).toEqual({Calc: 'x=1'})
+      // The same state again is not a change: no new object for a selector.
+      const held = store.getState().appStates
+      store.getState().setAppState('Calc', 'x=1')
+      expect(store.getState().appStates).toBe(held)
+      store.getState().setSelectedApp(null)
+      expect(store.getState().appStates).toEqual({Calc: 'x=1'})
+      store.getState().closeRunningApp('Calc')
+      expect(store.getState().appStates).toEqual({})
+    })
+
+    it('an empty state is no state', () => {
+      const store = makeStore()
+      store.getState().setAppState('Calc', 'x=1')
+      store.getState().setAppState('Calc', '')
+      expect(store.getState().appStates).toEqual({})
     })
 
     it('toggles a pin and persists it for the next load', () => {

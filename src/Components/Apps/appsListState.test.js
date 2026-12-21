@@ -1,4 +1,5 @@
 import {
+  appsHashStep,
   appsHashValue,
   dockedApps,
   findApp,
@@ -13,7 +14,8 @@ const B = {appName: 'Beta', id: 'beta', description: 'second'}
 const C = {appName: 'Gamma', description: 'no id'}
 const REGISTRY = [A, B, C]
 const state = (over) => ({
-  isAppsEnabled: true, isAppsVisible: false, appsQuery: '', pinnedAppNames: [], runningApps: [], selectedApp: null, ...over,
+  isAppsEnabled: true, isAppsVisible: false, appsQuery: '', pinnedAppNames: [], runningApps: [], selectedApp: null,
+  appStates: {}, ...over,
 })
 const names = (rows) => rows.map((row) => row.app.appName)
 
@@ -117,9 +119,27 @@ describe('Apps/appsListState', () => {
 
   describe('appsHashValue', () => {
     it('is the open app\'s id, its appName without one, and empty for the listing', () => {
-      expect(appsHashValue(state({selectedApp: B}))).toBe('beta')
-      expect(appsHashValue(state({selectedApp: C}))).toBe('Gamma')
+      expect(appsHashValue(state({selectedApp: B, runningApps: [B]}))).toBe('beta')
+      expect(appsHashValue(state({selectedApp: C, runningApps: [C]}))).toBe('Gamma')
       expect(appsHashValue(state())).toBe('')
+    })
+
+    it('lists the open app first, then the others running, each with its state', () => {
+      const appStates = {Alpha: 'x=1', Beta: 'b'}
+      expect(appsHashValue(state({selectedApp: B, runningApps: [A, B, C], appStates})))
+        .toBe('beta~b,alpha~x=1,Gamma')
+      // The listing, with apps running behind it.
+      expect(appsHashValue(state({runningApps: [A, C], appStates}))).toBe(',alpha~x=1,Gamma')
+    })
+  })
+
+
+  describe('appsHashStep', () => {
+    it('changes with the open app only, not with a state or what else runs', () => {
+      const open = state({selectedApp: B, runningApps: [B]})
+      expect(appsHashStep(open)).toBe('beta')
+      expect(appsHashStep({...open, runningApps: [A, B], appStates: {Beta: 'typed'}})).toBe('beta')
+      expect(appsHashStep(state({runningApps: [A]}))).toBe('')
     })
   })
 })

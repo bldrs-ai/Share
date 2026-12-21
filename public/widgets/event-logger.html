@@ -43,6 +43,11 @@
     </label>
     <button type="submit">Send</button>
   </form>
+  <form id="note-form">
+    <label for="note">Note (kept in the link)
+      <input id="note" type="text" />
+    </label>
+  </form>
   <button id="loadfile" type="">loadfile</button>
   <button id="openmodel" type="button">Open a sample model</button>
   <button id="openbroken" type="button">Open a broken model</button>
@@ -119,6 +124,20 @@
       msgHandlers['theme'] = (response) => {
         document.documentElement.dataset.theme = response.mode
       }
+
+      // This app's own state: one note. The host hands back what this page
+      // last reported (`state`, as the channel opens), and each edit is
+      // reported so the page's link carries it (`setState`).
+      var $note = document.querySelector("#note");
+      msgHandlers['state'] = (response) => {
+        $note.value = response.state
+      }
+      $note.addEventListener("input", function () {
+        port2.postMessage({action: 'setState', state: $note.value});
+      });
+      document.querySelector("#note-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+      });
 
       msgHandlers['openModel'] = (response) => {
         $messageContainer.textContent = response.ok ? 'Model opened' : 'Model not opened: ' + response.error

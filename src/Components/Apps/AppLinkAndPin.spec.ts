@@ -22,8 +22,12 @@ const APP_ID = 'events'
 const APP_TITLE = 'Events Logger'
 const OTHER = 'Railing'
 const OTHER_TITLE = 'Railing'
-const APP_LINK = /[#;]apps:events(;|$)/
-const LISTING_LINK = /[#;]apps:(;|$)/
+// The link's `apps` value lists the open app first, then the others that
+// run (Apps/appsLink.js): `apps:events`, `apps:events~<state>`, and
+// `apps:,events` for the listing with the app running behind it.
+const APP_LINK = /[#;]apps:events([~,;]|$)/
+const LISTING_LINK = /[#;]apps:([,;]|$)/
+const RUNNING_BEHIND_LISTING_LINK = /[#;]apps:,events(;|$)/
 const NO_APPS_LINK = /^[^#]*(#(?!(.*;)?apps:).*)?$/
 
 
@@ -121,9 +125,10 @@ for (const shell of SHELLS) {
       await expect(appDocument(page).getByRole('heading', {name: 'Event Logger'})).toBeVisible()
       await expect(page).toHaveURL(APP_LINK)
 
-      // Back to the listing: the link no longer names the app.
+      // Back to the listing: the link is on the listing, and still says the
+      // app runs.
       await shell.back(page).click()
-      await expect(page).toHaveURL(LISTING_LINK)
+      await expect(page).toHaveURL(RUNNING_BEHIND_LISTING_LINK)
 
       // Someone else opens the app's link: Apps is open on the app.
       await openLinkCold(page, `${home}#apps:${APP_ID}`)
@@ -133,6 +138,43 @@ for (const shell of SHELLS) {
       // And it is running, not only shown: its row says so from the listing.
       await shell.back(page).click()
       await expect(page.getByTestId(`${shell.rows}-App-${APP}`).getByText('Running')).toBeVisible()
+    })
+
+
+    test('the link carries the app\'s own state, and a copy of it reopens the app there', async ({page}) => {
+      await shell.openApps(page, ff)
+      await rowButton(page, shell, APP, APP_TITLE).click()
+      const note = appDocument(page).getByLabel('Note (kept in the link)')
+      await expect(note).toHaveValue('')
+      const entries = await page.evaluate(() => window.history.length)
+
+      // The app reports its state as it is typed into; the link follows.
+      await note.pressSequentially('9 up; half turn')
+      await expect(page).toHaveURL(/[#;]apps:events~9%20up%3B%20half%20turn(;|$)/)
+      // In place: Back does not walk the keystrokes.
+      expect(await page.evaluate(() => window.history.length)).toBe(entries)
+
+      // The copied link, opened cold: the app is open, where it was.
+      await openLinkCold(page, page.url())
+      await expect(appDocument(page).getByLabel('Note (kept in the link)')).toHaveValue('9 up; half turn')
+      await expect(page).toHaveURL(/[#;]apps:events~9%20up%3B%20half%20turn(;|$)/)
+
+      // The state is the running app's, not the open view's: it stays in
+      // the link behind the listing, and the app comes back to it.
+      await shell.back(page).click()
+      await expect(page).toHaveURL(/[#;]apps:,events~9%20up%3B%20half%20turn(;|$)/)
+      await rowButton(page, shell, APP, APP_TITLE).click()
+      await expect(appDocument(page).getByLabel('Note (kept in the link)')).toHaveValue('9 up; half turn')
+    })
+
+
+    test('a link that lists an app behind the listing starts it running', async ({page}) => {
+      await openLinkCold(page, `${home}#apps:,${APP_ID}~kept`)
+      const row = page.getByTestId(`${shell.rows}-App-${APP}`)
+      await expect(row.getByText('Running')).toBeVisible()
+      await expect(page).toHaveURL(/[#;]apps:,events~kept(;|$)/)
+      await rowButton(page, shell, APP, APP_TITLE).click()
+      await expect(appDocument(page).getByLabel('Note (kept in the link)')).toHaveValue('kept')
     })
 
 
