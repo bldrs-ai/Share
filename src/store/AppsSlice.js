@@ -38,6 +38,12 @@ export default function createAppsSlice(set, get) {
       selectedApp: state.selectedApp?.appName === appName ? null : state.selectedApp,
     })),
 
+    // Apps listed by the toolbench sources (Components/Apps/toolbenches.js),
+    // fetched once per page by useToolbenchApps; [] until then and when
+    // every source is unreachable. The built-ins stay in AppsRegistry.json.
+    toolbenchApps: [],
+    setToolbenchApps: (toolbenchApps) => set(() => ({toolbenchApps})),
+
     // Apps the user pinned to the Apps bar, persisted across reloads.
     pinnedAppNames: loadPinnedAppNames(),
     togglePinnedApp: (appName) => set((state) => {

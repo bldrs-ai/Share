@@ -1,6 +1,7 @@
 import {useEffect} from 'react'
 import {useNavigate, useSearchParams} from 'react-router-dom'
 import useExistInFeature from '../hooks/useExistInFeature'
+import useToolbenchApps from '../Components/Apps/useToolbenchApps'
 import useStore from '../store/useStore'
 import {installAssistDevHook} from '../tools/assistHost'
 import {installDebugPanelsShortcut} from '../viewer/debugPanels'
@@ -43,6 +44,10 @@ export default function PageConnectors({appPrefix}) {
   const setVh = useStore((state) => state.setVh)
   const isAssistEnabled = useExistInFeature('assist')
   const isEngineHookAsked = isEngineDevHookAsked(searchParams)
+
+  // The toolbench apps (Components/Apps/useToolbenchApps.js): page-lifetime
+  // state both shells' Apps UI read.
+  useToolbenchApps()
 
   useEffect(() => {
     setAppPrefix(appPrefix)

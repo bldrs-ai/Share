@@ -47,7 +47,7 @@ describe('IFrameCommunicationChannel', () => {
       expect(channel.port1).toBe(channel.channel.port1)
       expect(iframe.contentWindow.postMessage).toHaveBeenCalledWith(
         'init',
-        iframe.src,
+        'http://localhost',
         expect.any(Array),
       )
       const [, , transferList] = iframe.contentWindow.postMessage.mock.calls[0]
@@ -106,5 +106,43 @@ describe('IFrameCommunicationChannel', () => {
       expect(channel.iframe).toBeNull()
       warnSpy.mockRestore()
     })
+  })
+})
+
+
+describe('IFrameCommunicationChannel origin rules', () => {
+  /**
+   * @param {string} src
+   * @return {object} an iframe stub at `src`
+   */
+  function frameAt(src) {
+    const contentWindow = {postMessage: jest.fn()}
+    return {src, contentWindow}
+  }
+
+  it('posts the port only to the frame\'s exact origin, not its full URL', () => {
+    const iframe = frameAt('https://bldrs-ai.github.io/bio-tools/xenobot/index.html')
+    new IFrameCommunicationChannel(iframe)
+    expect(iframe.contentWindow.postMessage.mock.calls[0][1]).toBe('https://bldrs-ai.github.io')
+  })
+
+  it('never posts the port to a frame with no usable origin', () => {
+    const iframe = frameAt('data:text/html,hi')
+    const channel = new IFrameCommunicationChannel(iframe)
+    expect(iframe.contentWindow.postMessage).not.toHaveBeenCalled()
+    expect(channel.origin).toBeNull()
+  })
+
+  it('answers a message from the frame and ignores one from another origin or window', () => {
+    const iframe = frameAt('https://bldrs-ai.github.io/bio-tools/xenobot/')
+    const channel = new IFrameCommunicationChannel(iframe)
+    const send = jest.spyOn(channel, 'sendMessage').mockImplementation(() => {})
+    channel.messageHandler({data: 'getLoadedFile', origin: '', source: null})
+    expect(send).toHaveBeenCalledTimes(1)
+    channel.messageHandler({data: 'getLoadedFile', origin: 'https://bldrs-ai.github.io', source: iframe.contentWindow})
+    expect(send).toHaveBeenCalledTimes(2)
+    channel.messageHandler({data: 'getLoadedFile', origin: 'https://evil.example', source: null})
+    channel.messageHandler({data: 'getLoadedFile', origin: '', source: {}})
+    expect(send).toHaveBeenCalledTimes(2)
   })
 })

@@ -2,7 +2,7 @@ import useShell2 from '../../Containers/Shell/useShell2'
 import useExistInFeature from '../../hooks/useExistInFeature'
 import useStore from '../../store/useStore'
 import {useIsMobile} from '../Hooks'
-import AppsRegistry from './AppsRegistry.json'
+import useApps from './appsList'
 
 
 /**
@@ -27,6 +27,7 @@ import AppsRegistry from './AppsRegistry.json'
  * @return {{isVisible: boolean, docked: Array<{app: object, isPinned: boolean}>}}
  */
 export default function useAppsRail() {
+  const apps = useApps()
   const isAppsEnabled = useStore((state) => state.isAppsEnabled)
   const isAppsVisible = useStore((state) => state.isAppsVisible)
   const runningApps = useStore((state) => state.runningApps)
@@ -39,7 +40,7 @@ export default function useAppsRail() {
   // Pinned first, in pin order, from the registry (they may not have been
   // opened this session); then running apps that aren't pinned.
   const pinned = pinnedAppNames
-    .map((name) => AppsRegistry.find((app) => app.appName === name))
+    .map((name) => apps.find((app) => app.appName === name))
     .filter(Boolean)
   const running = runningApps.filter((app) => !pinnedAppNames.includes(app.appName))
   const docked = [

@@ -28,9 +28,9 @@ import {useAppFrameHost} from './appFrameHost'
  * Sessions drawer, are on z-index layers above it.
  *
  * Each frame is today's AppIFrame, unchanged: its message channel (opened on
- * the frame's load, AppsMessagesHandler.js), its `src` and its lack of a
- * sandbox attribute are as the old shell has them (Track apps-t300 owns
- * changing those). What the shell owns around it is drawn as a shell
+ * the frame's load, AppsMessagesHandler.js), its `src` and its sandbox (an
+ * app on another origin is sandboxed, a built-in one is not) are as the old
+ * shell has them (Track apps-t300 owns changing those). What the shell owns around it is drawn as a shell
  * surface (Follow-up I, #2506): the wrapper's hairline and radius, and the
  * iframe's own browser border taken off. The app's document inside is the
  * app's, styled by the app.

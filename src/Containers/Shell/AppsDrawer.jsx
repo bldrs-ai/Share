@@ -10,7 +10,7 @@ import {
   StopCircleOutlined as StopIcon,
   ViewSidebar as CollapseIcon,
 } from '@mui/icons-material'
-import AppsRegistry from '../../Components/Apps/AppsRegistry.json'
+import useApps from '../../Components/Apps/appsList'
 import {TITLE_APPS} from '../../Components/Apps/component'
 import {matchesAppQuery} from '../../Components/Apps/appsQuery'
 import useAppsRail from '../../Components/Apps/useAppsRail'
@@ -299,6 +299,7 @@ export function AppsDrawerBody() {
 function AppsList() {
   const isMobile = useIsMobile()
   const theme = useTheme()
+  const apps = useApps()
   const query = useStore((state) => state.appsQuery)
   const setQuery = useStore((state) => state.setAppsQuery)
   const runningApps = useStore((state) => state.runningApps)
@@ -314,7 +315,7 @@ function AppsList() {
   }, [])
 
   const running = runningApps.filter((app) => matchesAppQuery(app, query))
-  const available = AppsRegistry.filter((app) => matchesAppQuery(app, query))
+  const available = apps.filter((app) => matchesAppQuery(app, query))
   const rowHeight = isMobile ? TOUCH_TARGET : APPS_ROW_HEIGHT
   const buttonSize = isMobile ? TOUCH_TARGET : PANEL_BUTTON_DESKTOP
   const text = panelText(isMobile)

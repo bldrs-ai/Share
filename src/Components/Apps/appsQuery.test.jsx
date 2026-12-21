@@ -6,7 +6,7 @@ import AppsRegistry from './AppsRegistry.json'
 import {matchesAppQuery} from './appsQuery'
 
 
-const APP = AppsRegistry[0]
+const APP = AppsRegistry.find((app) => app.appName === 'ExampleApp')
 
 
 describe('matchesAppQuery', () => {

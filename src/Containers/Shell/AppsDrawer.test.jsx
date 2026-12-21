@@ -34,7 +34,7 @@ jest.mock('./ShellMounts', () => {
 })
 
 
-const APP = AppsRegistry[0]
+const APP = AppsRegistry.find((app) => app.appName === 'ExampleApp')
 const DESKTOP_WIDTH = 1280
 const PHONE_WIDTH = 390
 const props = {

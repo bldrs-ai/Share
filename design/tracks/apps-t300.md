@@ -38,6 +38,31 @@ Three pieces of planned work have no issue yet. They stay as lines on #2225 unti
 - the tool contract, the registry and its approval policy, and the v0 `model.*` / `view.*` / `share.*` tools (#1946);
 - the read-only analysis tools `model.quantities`, `model.measure` and `model.spatial` (#2219).
 
+## Toolbench sources
+
+Apps are not only built in. A **toolbench** is a static site (bldrs-ai/bio-tools, bldrs-ai/aec-tools) that publishes `<base>apps.json` and serves each app at `<base><id>/`. Share lists the apps of the toolbenches named in `src/Components/Apps/toolbenches.js`; that list, reviewed like any change, is the trust boundary. Only bio-tools is listed today. aec-tools has the same schema but its `apps.json` was not confirmed live, and its railing app asks for `openModel`, which has no bridge action yet.
+
+**Flow.** `useToolbenchApps` (mounted once in `app/PageConnectors`, while Apps is enabled) calls `toolbenchActions.js#loadToolbenchApps`: fetch each source's `apps.json` (no credentials, 8 s timeout), validate it, and store the result in `AppsSlice#toolbenchApps`. `appsList.js#useApps` merges the built-ins and the toolbench apps for the old shell's listing, the Apps bar's pins and the new shell's drawer, so the shells can't disagree. A source that fails is left out, silently to the user; the built-ins stay.
+
+**Manifest contract** (`toolbenchManifest.js`; the toolbench builds `dist/apps.json` as `[{id, ...app.json}]`):
+
+| Field | Rule |
+|---|---|
+| `id` | the app's folder, `[a-z0-9][a-z0-9_-]*` |
+| `name` | required; becomes the entry's `appName`, the key in `#apps:`, pins and rows. A name already taken is listed as `Name (source)`; a second collision is dropped |
+| `description`, `icon` | optional; `icon` is a path inside the app's folder |
+| `entry` | a path inside the app's folder, default `index.html`; nothing that leaves the folder or the origin |
+| `bridge` | the bridge version; only `1` is listed, any other is skipped |
+| `permissions` | strings, carried on the entry as the bridge's future grants; **nothing grants any yet** |
+
+A bad manifest is skipped and counted; the rest of the list stands. `base` must be https. The entry is `{appName, description, action: base + id + '/' + entry, icon, image, source, permissions, bridge}`.
+
+**Sandbox and origin rules.** A frame whose `action` is on another origin gets `sandbox="allow-scripts allow-same-origin allow-downloads"` (`AppIFrame.jsx#APP_SANDBOX`; each token is justified there). `allow-same-origin` is safe only because the app is cross-origin to Share, so it keeps its own origin and never Share's. No top navigation, popups, forms or modals; add `allow-popups` when an app needs one. A built-in app on Share's own origin is unchanged. The bridge (`AppsMessagesHandler.js`) posts its `init` port to the frame's exact origin, never the full URL, and not at all if there is none; a message that names an origin or source other than the frame's is ignored.
+
+**Reported conditions.** A toolbench that is down, blocked or serving junk is not reported to Sentry: the cause is usually the visitor's network, nobody could act on it per visit, and browser GA is off. It stays in the console. If a toolbench's health matters, watch it from the toolbench's own repo (an uptime check), not from every visitor's page.
+
+**Not built.** Bridge actions behind `permissions` (`openModel` for aec-tools' railing app), per-app grants and a consent prompt, retry of a failed source, caching the list for offline.
+
 ## Design and code
 
 - [ai-workspace.md](../new/ai-workspace.md):

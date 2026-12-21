@@ -4,7 +4,7 @@
 
 ## Motivation
 
-Apps are how Share grows beyond what the team builds: small tools that read the open model and add something. Today there is a drawer that lists apps and a demo app. The AI pivot re-scopes everything after that: the viewer's operations become one tool surface that the in-app agent and sandboxed apps share, and apps the agent generates are saved and run in a sandbox. That is why the public API (`apps-300`), model checks in CI (`apps-310`) and the toolbelt (`assist-320`) are all post-MVP, in the AI arc.
+Apps are how Share grows beyond what the team builds: small tools that read the open model and add something. Today there is a drawer that lists apps, a demo app, and the apps that toolbenches publish (bio-tools' Xenobot first; [apps-t300](../tracks/apps-t300.md) §"Toolbench sources"), which run sandboxed. The AI pivot re-scopes everything after that: the viewer's operations become one tool surface that the in-app agent and sandboxed apps share, and apps the agent generates are saved and run in a sandbox. That is why the public API (`apps-300`), model checks in CI (`apps-310`) and the toolbelt (`assist-320`) are all post-MVP, in the AI arc.
 
 The journey today is **open Apps → browse → select an app → its panel opens**.
 

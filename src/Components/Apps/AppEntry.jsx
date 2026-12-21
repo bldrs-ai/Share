@@ -19,7 +19,7 @@ export default function AppEntry({itemJson, onClickCb, isPinned = false, onToggl
             component='img'
             height='140px'
             image={itemJson.image}
-            alt={itemJson.name}
+            alt={itemJson.appName}
             sx={{
               objectFit: 'unset',
               background: '#f0f0f0',
@@ -28,7 +28,7 @@ export default function AppEntry({itemJson, onClickCb, isPinned = false, onToggl
           />
           <CardContent>
             <Typography variant='body1' component='div'>
-              {itemJson.name}
+              {itemJson.appName}
             </Typography>
             <Typography variant='body2'>
               {itemJson.description}
