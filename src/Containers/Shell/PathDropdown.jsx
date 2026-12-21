@@ -218,7 +218,7 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
   // CadView builds the index in place at the end of a load, so the model's
   // tree and readiness are what say it changed.
   // Prefix match (#2532): this dropdown is the new shell's, and Enter's
-  // selection (CadView#applySearchQuery) asks the same isPrefixSearch.
+  // selection (Search/searchActions.js#applySearchQuery) asks the same isPrefixSearch.
   const isPrefix = isPrefixSearch()
   const hits = useMemo(
     () => searchHits({searchIndex, query: liveQuery, rootElement, elementTypesMap, scopeKey: searchScopeKey, isPrefix}),
@@ -418,7 +418,7 @@ function PathDropdownBody({mode, onClose, pathPrefix, selectWithShiftClickEvents
 /**
  * A link's search scope (`?q=…&in=<key>`, #2519) opens the dropdown as the
  * element crumb's choice would: on that element, so its list shows the
- * hits the link's search selected (CadView#applySearchQuery) rather than
+ * hits the link's search selected (Search/searchActions.js#applySearchQuery) rather than
  * the whole model's. Only while no crumb has chosen (a `#s:` or `#n:`
  * link, or a shortcut; a crumb's choice wins) and once the tree holds the
  * key. A key the tree doesn't hold (a link made on another version of the
@@ -665,7 +665,7 @@ const WEIGHT_MEDIUM = 500
 // SearchBar's placeholder in the field, by scope (the mocks' words). In
 // the element's scope the results list keeps the hits under the element,
 // and a search's Enter selects those same hits in the scene, the element
-// written as the query's scope (`&in=`; CadView#applySearchQuery, #2519).
+// written as the query's scope (`&in=`; Search/searchActions.js#applySearchQuery, #2519).
 // Matching is by prefix (#2532, isPrefixSearch): a name, a word of it or a
 // type matches from its first letters, an id only whole. #1658 (search-320)
 // owns the rest of scoped search: a scope chosen in the tree or by the
