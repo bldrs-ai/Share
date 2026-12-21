@@ -1,9 +1,11 @@
 import React, {ReactElement} from 'react'
 import {Box, IconButton, Paper} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
-import useStore from '../../store/useStore'
 import {TooltipIconButton} from '../Buttons'
 import {ROW_PITCH} from '../../Containers/layoutConstants'
+import AppIcon from './AppIcon'
+import {appTitle} from './appInfo'
+import {openApp, stopApp} from './appsActions'
 import useAppsRail from './useAppsRail'
 import {Close as CloseIcon} from '@mui/icons-material'
 
@@ -12,22 +14,22 @@ import {Close as CloseIcon} from '@mui/icons-material'
 // corner, shown on hover / keyboard focus so it doesn't crowd the icons.
 const CLOSE_BADGE_SIZE = 18
 const CLOSE_BADGE_INSET = 2
+const RAIL_ICON_SIZE = 27
 
 
 /**
- * The workspace Apps bar (#1993): the Apps drawer docked to the page's
+ * The old shell's Apps bar (#1993): the Apps drawer docked to the page's
  * right border, the way the ProjectsDrawer collapses to its rail. One
- * control cell wide, under the TopBar's Apps button. Lists pinned apps,
- * then apps running this session; clicking one opens the Apps drawer on
- * it. When it shows is useAppsRail's call — shared with the ViewCube,
- * which insets itself by the bar's width.
+ * control cell wide. Lists pinned apps, then apps running this session;
+ * clicking one opens the Apps drawer on it. When it shows is
+ * appsListState.js#isAppsRailShown's call (through useAppsRail, shared
+ * with the ViewCube, which insets itself by the bar's width): with a
+ * pinned app in the plain shell, with anything docked under
+ * `?feature=workspace`.
  *
  * @return {ReactElement|null}
  */
 export default function AppsRail() {
-  const setIsAppsVisible = useStore((state) => state.setIsAppsVisible)
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
-  const closeRunningApp = useStore((state) => state.closeRunningApp)
   const {isVisible, docked} = useAppsRail()
   const theme = useTheme()
 
@@ -65,20 +67,17 @@ export default function AppsRail() {
           data-testid={`apps-rail-${app.appName}`}
         >
           <TooltipIconButton
-            title={app.appName}
+            title={appTitle(app)}
             placement='left'
-            icon={<img src={app.icon} alt='' width={27} height={27}/>}
-            onClick={() => {
-              setSelectedApp(app)
-              setIsAppsVisible(true)
-            }}
+            icon={<AppIcon app={app} size={RAIL_ICON_SIZE}/>}
+            onClick={() => openApp(app)}
             dataTestId={`apps-rail-open-${app.appName}`}
           />
           {!isPinned &&
            <IconButton
              className='apps-rail-close'
-             aria-label={`Close ${app.appName}`}
-             onClick={() => closeRunningApp(app.appName)}
+             aria-label={`Close ${appTitle(app)}`}
+             onClick={() => stopApp(app.appName)}
              sx={{
                position: 'absolute',
                top: CLOSE_BADGE_INSET,

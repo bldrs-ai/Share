@@ -12,6 +12,7 @@ import VersionsPanel from '../Components/Versions/VersionsPanel'
 import useStore from '../store/useStore'
 import {selectReadModel} from '../store/IFCSlice'
 import useExistInFeature from '../hooks/useExistInFeature'
+import {panelsInLinkOrder} from './tabbedPanelsOrder'
 
 
 /**
@@ -185,19 +186,13 @@ export default function TabbedPanels({
     setOpenPanels((prev) => {
       let newOpenPanels = [...prev]
 
-      // Add newly visible panels that are not in the list
-      panelKeys.forEach((key) => {
-        const isVisible = panelsMap[key] !== null
-        const existsInOpenPanels = newOpenPanels.includes(key)
-
-        if (isVisible && !existsInOpenPanels) {
-          // Add at the end since it's newly opened
-          newOpenPanels.push(key)
-        } else if (!isVisible && existsInOpenPanels) {
-          // Remove it if it's no longer visible
-          newOpenPanels = newOpenPanels.filter((k) => k !== key)
-        }
-      })
+      // Remove panels that are no longer visible
+      newOpenPanels = newOpenPanels.filter((key) => panelsMap[key] !== null)
+      // Add newly visible panels at the end, since they're newly opened.
+      // Several at once is a link's doing: they go in the link's order, so
+      // the tab shown is the one its author had open last.
+      const added = panelKeys.filter((key) => panelsMap[key] !== null && !newOpenPanels.includes(key))
+      newOpenPanels.push(...panelsInLinkOrder(added, window.location.hash))
 
       return newOpenPanels
     })

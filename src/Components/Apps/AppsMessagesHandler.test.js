@@ -20,9 +20,11 @@ if (typeof globalThis.MessageChannel === 'undefined') {
 }
 
 
+import useStore from '../../store/useStore'
+import {APP_STATE_MAX_CHARS} from './appsLink'
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
-import {IFrameCommunicationChannel} from './AppsMessagesHandler'
+import {IFrameCommunicationChannel, THEME_DAY, THEME_NIGHT} from './AppsMessagesHandler'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
@@ -114,6 +116,124 @@ describe('IFrameCommunicationChannel', () => {
     })
   })
 
+  describe('theme', () => {
+    it('sends the theme first, then once per change, and answers getTheme with the current one', () => {
+      const iframe = makeIframeStub()
+      const realChannel = globalThis.MessageChannel
+      const sent = []
+      // A channel whose port1 records from construction on, so the message
+      // posted inside the constructor is seen.
+      globalThis.MessageChannel = class {
+        /** */
+        constructor() {
+          this.port1 = {onmessage: null, postMessage: (message) => sent.push(message), close: () => {}}
+          this.port2 = {}
+        }
+      }
+      try {
+        const channel = new IFrameCommunicationChannel(iframe, [], THEME_NIGHT)
+        expect(sent).toEqual([{action: 'theme', response: {mode: THEME_NIGHT}}])
+        // The same theme again is not a change.
+        channel.setTheme(THEME_NIGHT)
+        expect(sent).toHaveLength(1)
+        channel.setTheme(THEME_DAY)
+        expect(sent[1]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
+        channel.messageHandler({data: 'getTheme'})
+        expect(sent[2]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
+        // A closed channel is not written to.
+        channel.dispose()
+        expect(() => channel.setTheme(THEME_NIGHT)).not.toThrow()
+        expect(sent).toHaveLength(3)
+      } finally {
+        globalThis.MessageChannel = realChannel
+      }
+    })
+  })
+
+  describe('state', () => {
+    const APP = {appName: 'Notes App'}
+    let sent
+    let realChannel
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      sent = []
+      realChannel = globalThis.MessageChannel
+      globalThis.MessageChannel = class {
+        /** */
+        constructor() {
+          this.port1 = {onmessage: null, postMessage: (message) => sent.push(message), close: () => {}}
+          this.port2 = {}
+        }
+      }
+      useStore.setState({runningApps: [APP], appStates: {}})
+    })
+
+    afterEach(() => {
+      globalThis.MessageChannel = realChannel
+      jest.useRealTimers()
+      useStore.setState({runningApps: [], appStates: {}})
+    })
+
+    const open = () => new IFrameCommunicationChannel(makeIframeStub(), [], THEME_DAY, APP.appName)
+
+    it('hands the app the state it last reported as the channel opens, empty for none', () => {
+      open()
+      expect(sent[1]).toEqual({action: 'state', response: {state: ''}})
+      sent.length = 0
+      useStore.setState({appStates: {[APP.appName]: 'a=6.5'}})
+      open()
+      expect(sent[1]).toEqual({action: 'state', response: {state: 'a=6.5'}})
+    })
+
+    it('an app with no name gets no state and can set none', () => {
+      const channel = new IFrameCommunicationChannel(makeIframeStub())
+      expect(sent.map((message) => message.action)).toEqual(['theme'])
+      channel.messageHandler({data: {action: 'setState', state: 'x'}})
+      jest.runAllTimers()
+      expect(sent[1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      expect(useStore.getState().appStates).toEqual({})
+    })
+
+    it('keeps what the app reports once it settles, the last report winning', () => {
+      const channel = open()
+      channel.messageHandler({data: {action: 'setState', state: 'a=6'}})
+      channel.messageHandler({data: {action: 'setState', state: 'a=6.5'}})
+      // Not yet: an app reports per keystroke, the link is not rewritten per keystroke.
+      expect(useStore.getState().appStates).toEqual({})
+      // But the app is answered from what it said.
+      channel.messageHandler({data: 'getState'})
+      expect(sent[sent.length - 1]).toEqual({action: 'getState', response: {state: 'a=6.5'}})
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'a=6.5'})
+    })
+
+    it('refuses a state that is not short text, and keeps the one it had', () => {
+      useStore.setState({appStates: {[APP.appName]: 'kept'}})
+      const channel = open()
+      for (const state of [{a: 1}, undefined, 'x'.repeat(APP_STATE_MAX_CHARS + 1)]) {
+        channel.messageHandler({data: {action: 'setState', state}})
+        expect(sent[sent.length - 1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      }
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'kept'})
+    })
+
+    it('a frame going away keeps the waiting report; a stopped app\'s is dropped', () => {
+      const channel = open()
+      channel.messageHandler({data: {action: 'setState', state: 'typed'}})
+      channel.dispose()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'typed'})
+
+      useStore.setState({appStates: {}})
+      const stopped = open()
+      stopped.messageHandler({data: {action: 'setState', state: 'late'}})
+      useStore.setState({runningApps: []})
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({})
+    })
+  })
+
   describe('openModel', () => {
     const OBJ = {action: 'openModel', name: 'piece.obj', type: 'obj', text: 'o piece\nv 0 0 0\n'}
 
@@ -125,6 +245,8 @@ describe('IFrameCommunicationChannel', () => {
     async function replyTo(message, permissions = ['openModel']) {
       const channel = new IFrameCommunicationChannel(makeIframeStub(), permissions)
       const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+      // The channel's own first message, the theme, is not a reply.
+      post.mockClear()
       channel.messageHandler({data: message})
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(post).toHaveBeenCalledTimes(1)

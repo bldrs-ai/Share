@@ -140,6 +140,31 @@ describe('PanelHashes', () => {
     expect(PANEL_HASHES.find((entry) => entry.id === id).prefix).toBe(prefix)
   })
 
+  describe('the open app in the apps token', () => {
+    const RAILING = {appName: 'Railing', id: 'railing'}
+
+    it('follows the open app: its id while one is open, bare for the listing', () => {
+      window.history.replaceState(null, '', '/#m:1,2,3')
+      renderPage()
+      act(() => useStore.setState({isAppsVisible: true}))
+      expect(window.location.hash).toBe('#m:1,2,3;apps:')
+      act(() => useStore.setState({selectedApp: RAILING}))
+      expect(window.location.hash).toBe('#m:1,2,3;apps:railing')
+      act(() => useStore.setState({selectedApp: null}))
+      expect(window.location.hash).toBe('#m:1,2,3;apps:')
+      act(() => useStore.setState({selectedApp: RAILING, isAppsVisible: false}))
+      expect(window.location.hash).toBe('#m:1,2,3')
+    })
+
+    it('keeps a link\'s app when the page starts on it', () => {
+      window.history.replaceState(null, '', '/#apps:railing')
+      useStore.setState({isAppsVisible: true, selectedApp: RAILING})
+      renderPage()
+      expect(window.location.hash).toBe('#apps:railing')
+    })
+  })
+
+
   describe('which panels a page owns', () => {
     /**
      * @param {string} id a panel

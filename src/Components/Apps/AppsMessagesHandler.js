@@ -1,6 +1,7 @@
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
 import useStore from '../../store/useStore'
+import {APP_STATE_MAX_CHARS} from './appsLink'
 
 
 // An app may only do what its AppsRegistry.json entry grants it
@@ -18,10 +19,27 @@ const KIB = 1024
 const OPEN_MODEL_MAX_CHARS = OPEN_MODEL_MAX_MIB * KIB * KIB
 
 
+// Share's theme as an app is told it (`theme`, `getTheme`): the two looks,
+// never "system", which Share has already resolved.
+export const THEME_DAY = 'day'
+export const THEME_NIGHT = 'night'
+
+
+// How long an app's reported state waits before it reaches the store, and
+// so the link. An app reports as its fields are typed into; the link is
+// rewritten with `history.replaceState`, which Safari refuses past 100
+// calls in 30 seconds, and nobody copies a link mid-keystroke.
+const APP_STATE_SETTLE_MS = 300
+
+
 /** */
 export class IFrameCommunicationChannel {
+  appName = null
+  pendingState = null
+  stateTimer = null
   channel = null
   permissions = []
+  themeMode = THEME_DAY
   port1 = null
   iframe = null
 
@@ -30,9 +48,14 @@ export class IFrameCommunicationChannel {
    *
    * @param {object} iframe the iframe html element
    * @param {Array<string>} [permissions] the app's grants, from its registry entry
+   * @param {string} [themeMode] Share's theme now, THEME_DAY or THEME_NIGHT
+   * @param {string} [appName] the app's registry name, what its state is
+   *   kept under; without one the app has no state to get or set
    */
-  constructor(iframe, permissions = []) {
+  constructor(iframe, permissions = [], themeMode = THEME_DAY, appName = null) {
+    this.appName = appName
     this.permissions = permissions
+    this.themeMode = themeMode
     /* Step 1 : Message channel is created */
     this.channel = new MessageChannel()
     this.port1 = this.channel.port1
@@ -47,6 +70,74 @@ export class IFrameCommunicationChannel {
     // whatever origin it is served from, with no per-message origin check.
     iframe.contentWindow.postMessage('init', iframe.src, [this.channel.port2])
     this.iframe = iframe
+    // Unasked, so an app that follows the theme paints in it from its first
+    // frame. Queued on the port until the app starts it, so it can't be
+    // missed by an app that sets its handler late.
+    this.sendMessage('theme', {mode: this.themeMode})
+    // Likewise unasked: the state this app last reported, from the link the
+    // page was opened with or from earlier this session (its frame was
+    // replaced by a reload, or by the old shell showing another app). ''
+    // for none, so an app always hears once where to start.
+    if (this.appName) {
+      this.sendMessage('state', {state: this.appState()})
+    }
+  }
+
+
+  /** @return {string} the app's state as the store holds it, '' for none */
+  appState() {
+    return useStore.getState().appStates[this.appName] ?? ''
+  }
+
+
+  /**
+   * The app says what a link to it should restore: short text only it
+   * reads. Anything else is refused whole rather than cut, since half a
+   * state is not a state. Reaches the store once the app stops reporting
+   * for a moment (APP_STATE_SETTLE_MS).
+   *
+   * @param {object} message `{action: 'setState', state}`
+   */
+  setState = ({state}) => {
+    const reply = (response) => this.port1?.postMessage({action: 'setState', response})
+    if (!this.appName || typeof state !== 'string' || state.length > APP_STATE_MAX_CHARS) {
+      reply({ok: false, error: 'unsupported state'})
+      return
+    }
+    this.pendingState = state
+    clearTimeout(this.stateTimer)
+    this.stateTimer = setTimeout(this.flushState, APP_STATE_SETTLE_MS)
+    reply({ok: true})
+  }
+
+
+  /** Hand a waiting state to the store now. */
+  flushState = () => {
+    clearTimeout(this.stateTimer)
+    this.stateTimer = null
+    if (this.pendingState === null) {
+      return
+    }
+    const state = this.pendingState
+    this.pendingState = null
+    // An app stopped while its last report waited has no state to keep.
+    const store = useStore.getState()
+    if (store.runningApps.some((app) => app.appName === this.appName)) {
+      store.setAppState(this.appName, state)
+    }
+  }
+
+  /**
+   * Share's theme changed: tell the app, once per change.
+   *
+   * @param {string} themeMode THEME_DAY or THEME_NIGHT
+   */
+  setTheme(themeMode) {
+    if (themeMode === this.themeMode || !this.port1) {
+      return
+    }
+    this.themeMode = themeMode
+    this.sendMessage('theme', {mode: themeMode})
   }
 
   /**
@@ -59,12 +150,22 @@ export class IFrameCommunicationChannel {
       this.openModel(event.data)
       return
     }
+    if (event.data?.action === 'setState') {
+      this.setState(event.data)
+      return
+    }
     switch (event.data) {
       case 'getLoadedFile':
         this.sendMessage(event.data, useStore.getState().loadedFileInfo)
         break
       case 'getSelectedElements':
         this.sendMessage(event.data, useStore.getState().selectedElements)
+        break
+      case 'getState':
+        this.sendMessage(event.data, {state: this.pendingState ?? this.appState()})
+        break
+      case 'getTheme':
+        this.sendMessage(event.data, {mode: this.themeMode})
         break
       default:
         break
@@ -123,6 +224,9 @@ export class IFrameCommunicationChannel {
    * multiple times.
    */
   dispose() {
+    // What the app last said is kept: its frame going away (the old shell
+    // showing another app, a reload) is not the app being stopped.
+    this.flushState()
     if (this.port1) {
       this.port1.onmessage = null
       try {

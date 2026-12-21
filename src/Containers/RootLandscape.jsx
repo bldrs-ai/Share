@@ -153,6 +153,9 @@ export default function RootLandscape({pathPrefix, branch, selectWithShiftClickE
           {navDrawer}
           {centerPane}
           {rightDrawers}
+          {/* The same bar in the plain shell, which it shows only for a
+              pinned app (Apps/appsListState.js#isAppsRailShown). */}
+          {!isMobile && <AppsRail/>}
         </>}
     </Stack>
   )

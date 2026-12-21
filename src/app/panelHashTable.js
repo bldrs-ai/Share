@@ -1,4 +1,5 @@
 import {HASH_PREFIX_ABOUT} from '../Components/About/hashState'
+import {appsHashStep, appsHashValue} from '../Components/Apps/appsListState'
 import {HASH_PREFIX_APPS} from '../Components/Apps/hashState'
 import {HASH_PREFIX_BOT} from '../Components/Bot/hashState'
 import {HASH_PREFIX_HELP} from '../Components/Help/hashState'
@@ -37,6 +38,15 @@ import {HASH_PREFIX_VERSIONS} from '../Components/Versions/hashState'
  * @property {Function} isBound `(state, ctx) => boolean`: whether this page
  *   shows the panel at all, so owns its token. Where the answer is no the
  *   token is left exactly as the link had it
+ * @property {Function} [value] `(state) => string`: for a panel whose token
+ *   also says what it is open on (`apps:railing`), that value, '' for none.
+ *   The slice reads it when the page starts, as it reads the flag, and the
+ *   token follows it from then on. Without it the token's value is not this
+ *   table's (hooks/useHashState.js)
+ * @property {Function} [step] `(state) => string`: with `value`, the part
+ *   of it whose change is a new history entry (which app is open); a change
+ *   to the rest of the value (an app's state) rewrites the entry in place.
+ *   Without it every change of value is an entry
  */
 
 
@@ -119,10 +129,15 @@ export const PANEL_HASHES = [
     isBound: (state, ctx) => isWhereBottomBarAndSearchButtonAre(ctx),
   },
   {
+    // `apps:` is the listing, `apps:railing~<state>,events` an open app
+    // with its state and another running beside it (AppsSlice reads it at
+    // the page's start; Apps/appsLink.js has the grammar).
     id: 'apps',
     prefix: HASH_PREFIX_APPS,
     isOpen: (state) => state.isAppsVisible,
     isBound: (state) => state.isAppsEnabled,
+    value: appsHashValue,
+    step: appsHashStep,
   },
   {
     id: 'bot',
