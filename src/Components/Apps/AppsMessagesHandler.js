@@ -32,6 +32,9 @@ export const THEME_NIGHT = 'night'
 // rewritten with `history.replaceState`, which Safari refuses past 100
 // calls in 30 seconds, and nobody copies a link mid-keystroke.
 const APP_STATE_SETTLE_MS = 300
+// Sent to each app as its channel opens. Add a key when the bridge gains
+// something an app must not assume of an older host.
+export const HOST_CAPABILITIES = {liveModel: true}
 
 
 /** */
@@ -76,6 +79,12 @@ export class IFrameCommunicationChannel {
     // frame. Queued on the port until the app starts it, so it can't be
     // missed by an app that sets its handler late.
     this.sendMessage('theme', {mode: this.themeMode})
+    // What this host can do beyond the first bridge, before `state`: an app
+    // reads its absence as an older Share. Without it an app's `openModel`
+    // with `live` would be taken as a plain one by such a host, and store a
+    // new file on the device at every edit, so apps send a live model only
+    // to a host that says it has them.
+    this.sendMessage('capabilities', HOST_CAPABILITIES)
     // Likewise unasked: the state this app last reported, from the link the
     // page was opened with or from earlier this session (its frame was
     // replaced by a reload, or by the old shell showing another app). ''

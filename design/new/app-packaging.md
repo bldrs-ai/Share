@@ -96,6 +96,7 @@ An app that makes a model can keep it in the viewer, following the app's inputs 
 - **The page holds the newest model, one per app** (`Components/Apps/appModels.js`, an owner with the page's lifetime). A load of the address takes it from there (`CadView` passes it to the loader as `source.file`), and waits for it when there is none: a link opened cold starts the app, the channel asks it (`{action: 'modelWanted'}`, sent after `state`), and the app answers with its `openModel`. The address alone, with no `apps:` term, starts the app too. An app that isn't listed, may not open a model, or makes nothing in 30 seconds ends the load with a dialog that says so.
 - **A change replaces the model in place.** The first showing is a navigation, so one step Back returns to the model that was open. After that the page is already on the address, so `showAppModel` bumps `appModelReloads` and `Share.jsx`, the one writer of `modelPath`, sets a copy of the route result. The copy keeps its open number (`routes/modelOpen.ts#sameOpenAgain`), so an edit is not a new open in any count, makes no history entry, and loads without the status bar's lines (`privacy/analytics.js#isQuietModelLoad`).
 - **One transfer at a time.** The reply to `openModel` is the load's outcome, so an app waits for it before sending the next and sends only the newest (the aec-tools kit's `liveModel` does this, and gives the app a status to show: updating, live, failed).
+- **The host says it can.** As a channel opens, Share sends `{action: 'capabilities', response: {liveModel: true}}` before `state` (`AppsMessagesHandler.js#HOST_CAPABILITIES`). A Share from before this would take a live `openModel` as a plain one and store a file per edit, so the kit sends one only to a host that announced it.
 - **The app's switch decides when.** Railing starts with "Live in viewer" off, so opening the app never replaces the user's model unasked. The switch is part of the app's state, so a link made with it on shows the piece at once.
 
 What it does not do yet: an update rebuilds the scene, so the tree and Properties close and the camera is framed again unless the link holds a camera; the model is counted as a hosted one in analytics; only `obj` is accepted; and nothing shows progress in the viewer during an update beyond the app's own status, which is enough for the small models apps make today.
@@ -115,7 +116,7 @@ The author-facing guide, with the bridge's messages, the kit's styles and how to
 ## What it still lacks
 
 - A link that keeps the running apps while Apps is closed (the token goes with the drawer today).
-- A version number on the bridge, so a change to it can't break an outside app silently.
+- A version number on the bridge, so a change to it can't break an outside app silently. `capabilities` covers additions; a breaking change still has no signal.
 - Permissions on the two reads, as above.
 - A way to add an app without a pull request to Share (a manifest URL).
 

@@ -134,18 +134,19 @@ describe('IFrameCommunicationChannel', () => {
       }
       try {
         const channel = new IFrameCommunicationChannel(iframe, [], THEME_NIGHT)
-        expect(sent).toEqual([{action: 'theme', response: {mode: THEME_NIGHT}}])
+        expect(sent[0]).toEqual({action: 'theme', response: {mode: THEME_NIGHT}})
+        const opening = sent.length
         // The same theme again is not a change.
         channel.setTheme(THEME_NIGHT)
-        expect(sent).toHaveLength(1)
+        expect(sent).toHaveLength(opening)
         channel.setTheme(THEME_DAY)
-        expect(sent[1]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
+        expect(sent[opening]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
         channel.messageHandler({data: 'getTheme'})
-        expect(sent[2]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
+        expect(sent[opening + 1]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
         // A closed channel is not written to.
         channel.dispose()
         expect(() => channel.setTheme(THEME_NIGHT)).not.toThrow()
-        expect(sent).toHaveLength(3)
+        expect(sent).toHaveLength(opening + 2)
       } finally {
         globalThis.MessageChannel = realChannel
       }
@@ -181,19 +182,27 @@ describe('IFrameCommunicationChannel', () => {
 
     it('hands the app the state it last reported as the channel opens, empty for none', () => {
       open()
-      expect(sent[1]).toEqual({action: 'state', response: {state: ''}})
+      expect(sent.at(-1)).toEqual({action: 'state', response: {state: ''}})
       sent.length = 0
       useStore.setState({appStates: {[APP.appName]: 'a=6.5'}})
       open()
-      expect(sent[1]).toEqual({action: 'state', response: {state: 'a=6.5'}})
+      expect(sent.at(-1)).toEqual({action: 'state', response: {state: 'a=6.5'}})
+    })
+
+    // An app reads a missing `capabilities` as an older Share, and settles
+    // that on `state`: so the order is part of the bridge.
+    it('says what it can do beyond the first bridge, before the state', () => {
+      open()
+      expect(sent.map((message) => message.action)).toEqual(['theme', 'capabilities', 'state'])
+      expect(sent[1].response).toEqual({liveModel: true})
     })
 
     it('an app with no name gets no state and can set none', () => {
       const channel = new IFrameCommunicationChannel(makeIframeStub())
-      expect(sent.map((message) => message.action)).toEqual(['theme'])
+      expect(sent.map((message) => message.action)).toEqual(['theme', 'capabilities'])
       channel.messageHandler({data: {action: 'setState', state: 'x'}})
       jest.runAllTimers()
-      expect(sent[1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      expect(sent.at(-1)).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
       expect(useStore.getState().appStates).toEqual({})
     })
 
