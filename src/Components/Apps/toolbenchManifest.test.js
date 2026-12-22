@@ -5,6 +5,7 @@ import {
   manifestsToEntries,
   namespaceCollisions,
 } from './toolbenchManifest'
+import {TOOLBENCH_SOURCES} from './toolbenches'
 
 
 const SOURCE = {id: 'bio-tools', base: 'https://bldrs-ai.github.io/bio-tools/'}
@@ -15,6 +16,7 @@ describe('Apps/toolbenchManifest', () => {
   describe('manifestToEntry', () => {
     it('maps a valid manifest to a registry entry at base + id + entry', () => {
       expect(manifestToEntry(SOURCE, XENOBOT)).toEqual({
+        id: 'xenobot',
         appName: 'Xenobot',
         description: 'Xenobot viewer',
         action: 'https://bldrs-ai.github.io/bio-tools/xenobot/index.html',
@@ -22,16 +24,30 @@ describe('Apps/toolbenchManifest', () => {
         image: DEFAULT_APP_ICON,
         source: 'bio-tools',
         permissions: [],
+        requested: [],
         bridge: 1,
       })
     })
 
-    it('defaults entry to index.html, and carries permissions', () => {
+    it('defaults entry to index.html', () => {
       const {entry, ...rest} = XENOBOT
-      const mapped = manifestToEntry(SOURCE, {...rest, permissions: ['openModel']})
+      const mapped = manifestToEntry(SOURCE, rest)
       expect(entry).toBe('index.html')
       expect(mapped.action).toBe('https://bldrs-ai.github.io/bio-tools/xenobot/index.html')
-      expect(mapped.permissions).toEqual(['openModel'])
+    })
+
+    it('grants nothing for asking: the manifest\'s permissions are only requested', () => {
+      const mapped = manifestToEntry(SOURCE, {...XENOBOT, permissions: ['openModel']})
+      expect(mapped.permissions).toEqual([])
+      expect(mapped.requested).toEqual(['openModel'])
+    })
+
+    it('grants what Share\'s own source config names for that app id, and no other app', () => {
+      const source = {...SOURCE, grants: {xenobot: ['openModel']}}
+      expect(manifestToEntry(source, XENOBOT).permissions).toEqual(['openModel'])
+      expect(manifestToEntry(source, {...XENOBOT, id: 'other'}).permissions).toEqual([])
+      // A name every object inherits is not a grant.
+      expect(manifestToEntry(source, {...XENOBOT, id: 'constructor'}).permissions).toEqual([])
     })
 
     it('resolves a manifest icon inside the app\'s folder', () => {
@@ -95,6 +111,13 @@ describe('Apps/toolbenchManifest', () => {
       expect(out.map((e) => e.appName)).toEqual(['Xenobot'])
     })
 
+    it('drops a link id that is taken, so one link names one app', () => {
+      const out = namespaceCollisions([{appName: 'Railing', id: 'railing'}], [
+        {appName: 'Rail', id: 'railing', source: 'a'}, {appName: 'Xeno', id: 'xeno', source: 'a'},
+      ])
+      expect(out.map((e) => e.id)).toEqual([undefined, 'xeno'])
+    })
+
     it('qualifies a name a built-in or an earlier toolbench already has', () => {
       const out = namespaceCollisions([{appName: 'ExampleApp'}], [
         entry('ExampleApp', 'a'), entry('Rail', 'a'), entry('Rail', 'b'),
@@ -124,5 +147,12 @@ describe('Apps/toolbenchManifest', () => {
       expect(isCrossOriginApp('data:text/html,hi', ORIGIN)).toBe(true)
       expect(isCrossOriginApp('http://[bad', ORIGIN)).toBe(true)
     })
+  })
+})
+
+
+describe('Apps/toolbenches', () => {
+  it('grants no toolbench app anything today', () => {
+    expect(TOOLBENCH_SOURCES.map(({id, grants}) => [id, grants])).toEqual([['bio-tools', {}]])
   })
 })

@@ -1,7 +1,3 @@
-import React from 'react'
-import {render, screen} from '@testing-library/react'
-import ShareMock from '../../ShareMock'
-import AppsListing from './AppsListing'
 import AppsRegistry from './AppsRegistry.json'
 import {matchesAppQuery} from './appsQuery'
 
@@ -22,20 +18,15 @@ describe('matchesAppQuery', () => {
     expect(matchesAppQuery({appName: 'ExampleApp', description: 'Events Logger'}, 'viewer')).toBe(false)
   })
 
+  it('matches the display name as well as the id', () => {
+    const app = {appName: 'ExampleApp', name: 'Events Logger', description: 'Try the messages'}
+    expect(matchesAppQuery(app, 'events log')).toBe(true)
+    expect(matchesAppQuery(app, 'exampleapp')).toBe(true)
+  })
+
   it('does not throw on an entry without a description', () => {
     expect(matchesAppQuery({appName: 'Bare'}, 'bare')).toBe(true)
     expect(matchesAppQuery({appName: 'Bare'}, 'x')).toBe(false)
   })
 })
 
-
-describe('AppsListing with a query', () => {
-  it('lists every app without one, as the old shell\'s drawer does, and only matches with one', () => {
-    const {rerender} = render(<ShareMock><AppsListing/></ShareMock>)
-    expect(screen.getByText(APP.description)).toBeInTheDocument()
-    rerender(<ShareMock><AppsListing query='no such app'/></ShareMock>)
-    expect(screen.queryByText(APP.description)).toBeNull()
-    rerender(<ShareMock><AppsListing query='logger'/></ShareMock>)
-    expect(screen.getByText(APP.description)).toBeInTheDocument()
-  })
-})

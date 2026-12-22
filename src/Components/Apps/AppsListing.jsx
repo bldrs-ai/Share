@@ -1,41 +1,28 @@
 import React, {ReactElement} from 'react'
-import {Grid, Typography} from '@mui/material'
-import useStore from '../../store/useStore'
-import AppEntry from './AppEntry'
-import useApps from './appsList'
-import {matchesAppQuery} from './appsQuery'
+import {IconButton, Stack} from '@mui/material'
+import AppsList from './AppsList'
+
+
+const SEARCH_HEIGHT = 40
 
 
 /**
- * @property {string} [query] Show only the apps it matches (appsQuery.js);
- *   every app when absent, as the old shell's drawer lists them
+ * The old shell's apps listing: the shared list (AppsList.jsx, which the
+ * new shell's drawer draws too, compact) with this shell's icon button for
+ * a row's pin.
+ *
  * @return {ReactElement}
  */
-export default function AppsListing({query = ''}) {
-  const apps = useApps()
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
-  const pinnedAppNames = useStore((state) => state.pinnedAppNames)
-  const togglePinnedApp = useStore((state) => state.togglePinnedApp)
-  const isLoadingToolbench = useStore((state) => state.toolbenchStatus === 'loading')
+export default function AppsListing() {
   return (
-    <Grid container spacing={1}>
-      {apps.filter((itemJson) => matchesAppQuery(itemJson, query)).map((itemJson) => (
-        <Grid key={itemJson.appName}>
-          <AppEntry
-            onClickCb={() => setSelectedApp(itemJson)}
-            itemJson={itemJson}
-            isPinned={pinnedAppNames.includes(itemJson.appName)}
-            onTogglePin={() => togglePinnedApp(itemJson.appName)}
-          />
-        </Grid>
-      ))}
-      {isLoadingToolbench && (
-        <Grid size={12}>
-          <Typography variant='caption' role='status' data-testid='AppsListing-Loading'>
-            Loading more apps...
-          </Typography>
-        </Grid>
-      )}
-    </Grid>
+    <Stack sx={{gap: 1}} data-testid='AppsListing'>
+      <AppsList
+        testIdPrefix='AppsListing'
+        searchHeight={SEARCH_HEIGHT}
+        renderPin={({label, isPressed, children, ...button}) => (
+          <IconButton aria-label={label} aria-pressed={isPressed} sx={{m: 0}} {...button}>{children}</IconButton>
+        )}
+      />
+    </Stack>
   )
 }

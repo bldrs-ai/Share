@@ -575,8 +575,16 @@ export const flags = [
   // `apps-t301`, design/tracks/apps-t301/earth.md): celestiary's Cesium guest
   // page in a cross-origin iframe, composed behind the model
   // (viewer/earth/earthLayer.js). v0 has no toggle or credits panel yet,
-  // which is why it is off.
+  // which is why it is off. viewer/earth/earthMode.js is the one predicate.
   {name: 'earth', isActive: false},
+  // OFF-switch for the Earth above, the same inverted shape as
+  // `disableSingleViewer`: `?feature=disableEarth` is the per-session way to
+  // open a located model with no guest page, and `isActive: true` here is
+  // the PROD ROLLBACK, which earthMode.js reads before any URL flag, so no
+  // `?feature=earth` link can bring the Earth back. A failing guest is
+  // reported to Sentry (earthLayer.js#reportGuestFailure): the signal to
+  // reach for this.
+  {name: 'disableEarth', isActive: false},
 ]
 
 

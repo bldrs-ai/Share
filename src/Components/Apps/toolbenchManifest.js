@@ -11,8 +11,9 @@
  * - `description`: optional text
  * - `entry`: the page inside that folder, default `index.html`
  * - `bridge`: the bridge version the app speaks, only `1` is known
- * - `permissions`: strings the app asks for; carried on the entry for the
- *   bridge to grant against. Nothing grants any yet (apps-t300).
+ * - `permissions`: strings the app asks for. Carried as the entry's
+ *   `requested` and granting nothing: the entry's `permissions`, which the
+ *   bridge reads, is only what the source's `grants` names (toolbenches.js).
  * - `icon`: optional, a path inside the app's folder
  */
 
@@ -56,7 +57,7 @@ function isInnerPath(path) {
 /**
  * Map one manifest to a registry entry.
  *
- * @param {{id: string, base: string}} source
+ * @param {{id: string, base: string, grants: object}} source
  * @param {*} manifest One element of the toolbench's apps.json
  * @return {object|null} the entry, or null when the manifest is not valid
  */
@@ -93,14 +94,18 @@ export function manifestToEntry(source, manifest) {
     }
     icon = new URL(manifest.icon, appBase).href
   }
+  // Own keys only: an app may be named `constructor`.
+  const grants = Object.prototype.hasOwnProperty.call(source.grants ?? {}, id) ? source.grants[id] : []
   return {
+    id: id.toLowerCase(),
     appName: name.trim(),
     description: description ?? '',
     action: new URL(entry, appBase).href,
     icon,
     image: icon,
     source: source.id,
-    permissions: [...permissions],
+    permissions: [...grants],
+    requested: [...permissions],
     bridge,
   }
 }
@@ -138,12 +143,16 @@ export function manifestsToEntries(source, json) {
  * an earlier toolbench) is listed as `Name (source)`, which is stable for a
  * given source order, so a pin of it survives a reload.
  *
+ * An `id` that is taken is dropped, so a link names that app by `appName`
+ * and `findApp` can't resolve one link to two apps.
+ *
  * @param {Array<object>} taken Entries already listed (the built-ins)
  * @param {Array<object>} entries Toolbench entries, in source order
  * @return {Array<object>} `entries`, renamed where needed
  */
 export function namespaceCollisions(taken, entries) {
   const names = new Set(taken.map((app) => app.appName))
+  const ids = new Set(taken.map((app) => app.id))
   return entries.map((entry) => {
     let appName = entry.appName
     if (names.has(appName)) {
@@ -155,7 +164,9 @@ export function namespaceCollisions(taken, entries) {
       return null
     }
     names.add(appName)
-    return appName === entry.appName ? entry : {...entry, appName}
+    const id = ids.has(entry.id) ? undefined : entry.id
+    ids.add(entry.id)
+    return appName === entry.appName && id === entry.id ? entry : {...entry, appName, id}
   }).filter(Boolean)
 }
 

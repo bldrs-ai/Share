@@ -144,7 +144,9 @@ const proBuilds = proModuleBuilds()
 
 
 // Wait for every build to complete
-Promise.all([mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds])
+Promise.all([
+  mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds,
+])
   .then(([result]) => {
     // Remove development resources from non-development builds
     if (config.define['process.env.MSW_IS_ENABLED'] !== 'true') {

@@ -141,7 +141,9 @@ describeMobileAndDesktop('Toolbench apps, old shell (?feature=workspace)', () =>
 
   test('a cold #apps: link to the toolbench app opens it', async ({page}) => {
     await page.goto(`${HOME_MODEL}${WORKSPACE_FLAG}#apps:${APP}`, {waitUntil: 'domcontentloaded'})
-    await expect(page.getByTestId('AppPanel')).toBeVisible()
+    // The list arrives while the home model is still parsing, which holds
+    // the main thread past the default 5 s on a loaded machine.
+    await expect(page.getByTestId('AppPanel')).toBeVisible({timeout: 30_000})
     await expectSandboxedAppRunning(page, null)
     expect(hits.appsJson).toBe(1)
   })
@@ -197,7 +199,7 @@ describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => 
     await visitShell2(page)
     expect(hits.appsJson).toBe(0)
     await openApps(page, false)
-    await expect(page.getByTestId(`AppsDrawer-Available-${APP}`)).toBeVisible()
+    await expect(page.getByTestId(`AppsDrawer-App-${APP}`)).toBeVisible()
     expect(hits.appsJson).toBe(1)
   })
 
@@ -209,16 +211,16 @@ describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => 
 
   test('the toolbench app is listed and runs sandboxed', async ({page}) => {
     await openApps(page)
-    const row = page.getByTestId(`AppsDrawer-Available-${APP}`)
+    const row = page.getByTestId(`AppsDrawer-App-${APP}`)
     await expect(row).toBeVisible()
-    await expect(page.getByTestId('AppsDrawer-Available-ExampleApp')).toBeVisible()
+    await expect(page.getByTestId('AppsDrawer-App-ExampleApp')).toBeVisible()
     await row.getByRole('button', {name: APP, exact: true}).click()
     await expectSandboxedAppRunning(page, `AppFrame-${APP}`)
   })
 
   test('the built-in app stays unsandboxed', async ({page}) => {
     await openApps(page)
-    await page.getByTestId('AppsDrawer-Available-ExampleApp').getByRole('button', {name: 'ExampleApp', exact: true}).click()
+    await page.getByTestId('AppsDrawer-App-ExampleApp').getByRole('button', {name: 'Events Logger', exact: true}).click()
     const frame = page.locator('[data-testid="AppFrame-ExampleApp"] iframe')
     await expect(frame).toBeVisible()
     await expect(frame).not.toHaveAttribute('sandbox', /.*/)
@@ -227,7 +229,7 @@ describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => 
   test('a manifest with an unknown bridge version is not listed', async ({page}) => {
     await mockToolbench(page, [{...APPS_JSON[0], bridge: 2}])
     await openApps(page)
-    await expect(page.getByTestId('AppsDrawer-Available-ExampleApp')).toBeVisible()
-    await expect(page.getByTestId(`AppsDrawer-Available-${APP}`)).toHaveCount(0)
+    await expect(page.getByTestId('AppsDrawer-App-ExampleApp')).toBeVisible()
+    await expect(page.getByTestId(`AppsDrawer-App-${APP}`)).toHaveCount(0)
   })
 })

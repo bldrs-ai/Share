@@ -14,27 +14,6 @@ const BUILT_IN_NAMES = AppsRegistry.map((app) => app.appName)
 
 
 /**
- * @param {string|undefined} hashParam The `apps:` hash term, e.g. `apps:Xenobot`
- *   (utils/location#getParams), or undefined without one
- * @return {string|null} The app the link names, or null for a bare `apps:`
- */
-export function hashedAppName(hashParam) {
-  if (typeof hashParam !== 'string') {
-    return null
-  }
-  const raw = hashParam.substring(hashParam.indexOf(':') + 1)
-  if (raw === '') {
-    return null
-  }
-  try {
-    return decodeURIComponent(raw)
-  } catch {
-    return raw
-  }
-}
-
-
-/**
  * @param {string|null} name
  * @param {Array<string>} [builtInNames]
  * @return {boolean} Whether the name is an app that is not a built-in, so
@@ -48,36 +27,25 @@ function isToolbenchName(name, builtInNames) {
 /**
  * Whether the page has a reason to fetch the toolbench lists now. The same
  * answer serves every way in: the user opening Apps (either shell), a link
- * opened cold with `#apps:<name>`, and a pinned app coming back after a
+ * naming an app that isn't built in, and a pinned app coming back after a
  * reload.
  *
  * @param {object} state
  * @param {boolean} state.isAppsEnabled
  * @param {boolean} state.isAppsVisible The Apps panel or drawer is open
- * @param {string|null} state.hashedAppName hashedAppName() of the link
+ * @param {Array<object>} state.pendingAppLinks AppsSlice's
  * @param {Array<string>} state.pinnedAppNames
  * @param {Array<string>} [builtInNames]
  * @return {boolean}
  */
 export function shouldLoadToolbenchApps(
-  {isAppsEnabled, isAppsVisible, hashedAppName: hashName, pinnedAppNames},
+  {isAppsEnabled, isAppsVisible, pendingAppLinks, pinnedAppNames},
   builtInNames = BUILT_IN_NAMES,
 ) {
   if (!isAppsEnabled) {
     return false
   }
   return isAppsVisible ||
-    isToolbenchName(hashName, builtInNames) ||
+    pendingAppLinks.length > 0 ||
     pinnedAppNames.some((name) => isToolbenchName(name, builtInNames))
-}
-
-
-/**
- * @param {string|null} hashName
- * @param {Array<object>} apps Every app listed so far (built-ins and any toolbench apps)
- * @return {object|null} The app the link names, once it is listed; null
- *   while its toolbench list hasn't arrived (it waits, it doesn't error)
- */
-export function appToOpenFromHash(hashName, apps) {
-  return hashName ? apps.find((app) => app.appName === hashName) ?? null : null
 }

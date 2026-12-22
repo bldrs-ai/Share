@@ -1,6 +1,7 @@
 import React from 'react'
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react'
 import AppsRegistry from '../../Components/Apps/AppsRegistry.json'
+import {appMeta, appTitle} from '../../Components/Apps/appInfo'
 import ShareMock from '../../ShareMock'
 import PanelHashes from '../../app/PanelHashes'
 import useStore from '../../store/useStore'
@@ -11,7 +12,6 @@ import {
   APPS_DRAWER_WIDTH,
   APPS_DRAWER_WIDTH_MAX,
   APPS_DRAWER_WIDTH_MIN,
-  APPS_ROW_HEIGHT,
   APP_BAR_WIDTH,
   BAR_INSET,
   RESIZE_STEP,
@@ -34,7 +34,8 @@ jest.mock('./ShellMounts', () => {
 })
 
 
-const APP = AppsRegistry.find((app) => app.appName === 'ExampleApp')
+const APP = AppsRegistry[0]
+const TITLE = appTitle(APP)
 const DESKTOP_WIDTH = 1280
 const PHONE_WIDTH = 390
 const props = {
@@ -58,9 +59,22 @@ function resizeTo(width) {
 }
 
 
-/** @return {HTMLElement} the available app's open button, in its row */
+/** @return {HTMLElement} the app's row in the listing */
+function appRow() {
+  return screen.getByTestId(`AppsDrawer-App-${APP.appName}`)
+}
+
+
+/** @return {HTMLElement} the app's open button, in its row */
 function availableOpen() {
-  return within(screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)).getByRole('button', {name: APP.appName})
+  return within(appRow()).getByRole('button', {name: TITLE})
+}
+
+
+/** Stop the open app from its menu, the only place Stop is. */
+function stopFromMenu() {
+  fireEvent.click(screen.getByRole('button', {name: `${TITLE} options`}))
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Stop'}))
 }
 
 
@@ -220,10 +234,24 @@ describe('AppsDrawer', () => {
       await waitFor(() => expect(document.activeElement).toBe(topBarApps()))
     })
 
+    it('a pinned app keeps the bar when the drawer is unpinned, and the bar\'s Apps button takes focus', async () => {
+      useStore.setState({isAppsPinned: true, pinnedAppNames: [APP.appName]})
+      renderShell()
+      const bar = screen.getByTestId('AppBar')
+      const unpin = within(bar).getByRole('button', {name: 'Unpin Apps'})
+      unpin.focus()
+      fireEvent.click(unpin)
+      // Still the bar, for the pinned app, now without the drawer's Unpin.
+      expect(screen.getByTestId('AppBar')).toBe(bar)
+      expect(within(bar).queryByRole('button', {name: 'Unpin Apps'})).toBeNull()
+      expect(within(screen.getByTestId('TopBar2')).queryByRole('button', {name: 'Apps'})).toBeNull()
+      await waitFor(() => expect(document.activeElement?.id).toBe(APP_BAR_BUTTON_ID))
+    })
+
     it('docks pinned and running apps on the app bar, and opens the column on one picked there', () => {
       useStore.setState({isAppsPinned: true, runningApps: [APP]})
       renderShell()
-      fireEvent.click(within(screen.getByTestId('AppBar')).getByRole('button', {name: APP.appName}))
+      fireEvent.click(within(screen.getByTestId('AppBar')).getByRole('button', {name: TITLE}))
       expect(useStore.getState().isAppsVisible).toBe(true)
       expect(useStore.getState().selectedApp).toBe(APP)
       expect(screen.getByTestId('AppsDrawer-AppSlot')).toHaveAttribute('data-app', APP.appName)
@@ -353,123 +381,139 @@ describe('AppsDrawer', () => {
 
 
   describe('the drawer\'s apps', () => {
-    // Follow-up I (#2506): an available app is a row in the shell's type,
-    // with its pin as a shell icon button, not the old shell's image card.
-    it('lists an available app as one line, its description the tooltip and the accessible description', () => {
+    // One row design for both shells (Components/Apps/AppRow.jsx): the
+    // app's own icon, its name, what it does, and its source and grants.
+    it('lists an app as a row with its name, its description and its source line, opened by the row', () => {
       renderShell()
       fireEvent.click(topBarApps())
-      const row = screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)
-      expect(within(row).queryByRole('img', {name: APP.name ?? APP.description})).toBeNull()
-      expect(row.querySelector(`img[src="${APP.image}"]`)).toBeNull()
-      // One line: the row's text is the name alone, never the description.
-      expect(row.textContent).toBe(APP.appName)
-      const open = within(row).getByRole('button', {name: APP.appName})
-      expect(open).toHaveAccessibleDescription(APP.description)
-      const pin = within(row).getByRole('button', {name: `Pin ${APP.appName} to the Apps bar`})
+      const row = appRow()
+      const open = within(row).getByRole('button', {name: TITLE})
+      expect(open).toHaveAccessibleDescription(`${APP.description} ${appMeta(APP)}`)
+      expect(within(row).getByText(APP.description)).toBeVisible()
+      expect(row.querySelector(`img[src="${APP.icon}"]`)).not.toBeNull()
+      const pin = within(row).getByRole('button', {name: `Pin ${TITLE} to the Apps bar`})
       expect(pin).toHaveAttribute('aria-pressed', 'false')
       fireEvent.click(pin)
       expect(useStore.getState().pinnedAppNames).toEqual([APP.appName])
-      expect(within(row).getByRole('button', {name: `Unpin ${APP.appName}`})).toHaveAttribute('aria-pressed', 'true')
+      expect(within(row).getByRole('button', {name: `Unpin ${TITLE}`})).toHaveAttribute('aria-pressed', 'true')
       fireEvent.click(open)
       expect(useStore.getState().selectedApp).toBe(APP)
     })
 
-    it('ends an available row with an add button that starts the app, after the pin', () => {
+    // Pin, not Stop: a row ends in its pin and nothing else, running or not.
+    it('ends every row in its pin alone, and marks a running app on its row with no Running list', () => {
       renderShell()
       fireEvent.click(topBarApps())
-      const row = screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)
-      const buttons = within(row).getAllByRole('button')
-      expect(buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(
-        [APP.appName, `Pin ${APP.appName} to the Apps bar`, `Add ${APP.appName}`])
-      fireEvent.click(buttons[buttons.length - 1])
-      expect(useStore.getState().selectedApp).toBe(APP)
-      expect(useStore.getState().runningApps).toEqual([APP])
-    })
+      const labels = () => within(appRow()).getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+      expect(labels()).toEqual([TITLE, `Pin ${TITLE} to the Apps bar`])
+      expect(screen.queryByRole('heading', {name: 'Running'})).toBeNull()
+      expect(within(appRow()).queryByText('Running')).toBeNull()
+      expect(appRow()).toHaveAttribute('data-running', 'false')
 
-    it('always shows Running, which reads "No apps running." until an app runs', () => {
-      renderShell()
-      fireEvent.click(topBarApps())
-      expect(screen.getByRole('heading', {name: 'Running'})).toBeInTheDocument()
-      expect(screen.getByTestId('AppsDrawer-NoRunning')).toHaveTextContent('No apps running.')
       fireEvent.click(availableOpen())
       fireEvent.click(screen.getByRole('button', {name: 'Back to apps'}))
-      expect(screen.getByRole('heading', {name: 'Running'})).toBeInTheDocument()
-      expect(screen.queryByTestId('AppsDrawer-NoRunning')).toBeNull()
-      fireEvent.click(screen.getByRole('button', {name: `Stop ${APP.appName}`}))
-      expect(screen.getByTestId('AppsDrawer-NoRunning')).toHaveTextContent('No apps running.')
+      expect(within(appRow()).getByText('Running')).toBeVisible()
+      expect(appRow()).toHaveAttribute('data-running', 'true')
+      expect(labels()).toEqual([TITLE, `Pin ${TITLE} to the Apps bar`])
+      expect(screen.queryByRole('button', {name: /stop/i})).toBeNull()
     })
 
-    it('puts the search box after both lists, with its placeholder, and "No apps match." for a miss', () => {
+    it('puts the search box before the rows, and says "No apps match." for a miss', () => {
       renderShell()
       fireEvent.click(topBarApps())
       const search = screen.getByRole('textbox', {name: 'Search apps'})
-      expect(search).toHaveAttribute('placeholder', 'Search more apps')
+      expect(search).toHaveAttribute('placeholder', 'Search apps')
       const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-      expect(follows(screen.getByRole('heading', {name: 'Running'}), search)).toBe(true)
-      expect(follows(screen.getByTestId(`AppsDrawer-Available-${APP.appName}`), search)).toBe(true)
+      expect(follows(search, appRow())).toBe(true)
       expect(screen.queryByText('No apps match.')).toBeNull()
       fireEvent.change(search, {target: {value: 'zzz'}})
-      const noMatch = screen.getByTestId('AppsDrawer-NoMatch')
-      expect(noMatch).toHaveTextContent('No apps match.')
-      expect(follows(noMatch, search)).toBe(true)
+      expect(screen.getByTestId('AppsDrawer-NoMatch')).toHaveTextContent('No apps match.')
+      expect(screen.queryByTestId(`AppsDrawer-App-${APP.appName}`)).toBeNull()
+      fireEvent.change(search, {target: {value: 'logger'}})
+      expect(appRow()).toBeInTheDocument()
     })
 
-    it('hides the pin until hover or keyboard focus on a desktop, and always shows it on a phone', () => {
+    it('always shows the pin, on a desktop and a phone', () => {
       renderShell()
       fireEvent.click(topBarApps())
       const pin = () => screen.getByTestId(`app-pin-${APP.appName}`)
-      // Hidden by opacity, so it stays focusable and named.
-      expect(getComputedStyle(pin()).opacity).toBe('0')
-      expect(pin()).toHaveAttribute('aria-label', `Pin ${APP.appName} to the Apps bar`)
-      act(() => pin().focus())
-      expect(document.activeElement).toBe(pin())
-      // The row's own rule shows it on hover and when a descendant has
-      // keyboard focus.
-      const rules = [...document.querySelectorAll('style')].map((el) => el.textContent).join('\n')
-      expect(rules).toMatch(/:hover \[data-pin\][^{]*:has\(:focus-visible\) \[data-pin\]\s*\{opacity:1/)
+      expect(getComputedStyle(pin()).opacity).not.toBe('0')
       cleanup()
       useStore.setState({isAppsVisible: false})
       resizeTo(PHONE_WIDTH)
       renderShell()
       fireEvent.click(screen.getByRole('button', {name: 'More'}))
       fireEvent.click(screen.getByRole('menuitem', {name: 'Apps'}))
-      expect(getComputedStyle(pin()).opacity).toBe('1')
+      expect(getComputedStyle(pin()).opacity).not.toBe('0')
+      expect(getComputedStyle(pin()).width).toBe(`${TOUCH_TARGET}px`)
     })
 
-    it('draws section labels at 12px and rows from the shared constants', () => {
+    // While it lists the apps the floating drawer hugs its rows; an open
+    // app gets the full height between the bars.
+    it('is as tall as its list while floating, and fills the space between the bars for an open app', () => {
       renderShell()
       fireEvent.click(topBarApps())
-      expect(getComputedStyle(screen.getByRole('heading', {name: 'Available'})).fontSize).toBe('12px')
-      expect(getComputedStyle(screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)).minHeight).toBe(`${APPS_ROW_HEIGHT}px`)
-      cleanup()
+      const drawer = () => getComputedStyle(screen.getByRole('region', {name: 'Apps'}))
+      expect(drawer().bottom).toBe('')
+      expect(drawer().maxHeight).not.toBe('')
+      fireEvent.click(availableOpen())
+      expect(drawer().bottom).not.toBe('')
+      expect(drawer().maxHeight).toBe('')
+      // Pinned, it is the full-height column either way.
+      fireEvent.click(screen.getByRole('button', {name: 'Back to apps'}))
+      fireEvent.click(screen.getByRole('button', {name: 'Pin Apps'}))
+      expect(drawer().bottom).toBe('0px')
+    })
+
+    // One header band: the drawer's header is the open app's.
+    it('heads an open app in the drawer\'s own header: Back, its name, its menu, then Pin and Close', () => {
+      renderShell()
+      fireEvent.click(topBarApps())
+      const header = screen.getByTestId('ShellAppsDrawer-Header')
+      expect(within(header).getByRole('heading', {name: 'Apps'})).toBeInTheDocument()
+      fireEvent.click(availableOpen())
+      expect(screen.getByTestId('AppsDrawer-AppSlot')).toHaveAttribute('data-app', APP.appName)
+      expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Back to apps'}))
+      expect(within(header).queryByRole('heading', {name: 'Apps'})).toBeNull()
+      expect(within(header).getByRole('heading', {name: TITLE})).toBeInTheDocument()
+      expect(within(header).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(
+        ['Back to apps', `${TITLE} options`, 'Pin Apps', 'Close Apps'])
+      // No second header under it on a desktop.
+      expect(screen.queryByTestId('AppsDrawer-AppHeader')).toBeNull()
+      // The slot has no inset: the frame is edge to edge.
+      expect(getComputedStyle(screen.getByTestId('AppsDrawer-AppSlot')).margin).toBe('')
+    })
+
+    it('keeps Reload and Stop in the app\'s menu: Reload replaces the frame, Stop ends the app', () => {
+      renderShell()
+      fireEvent.click(topBarApps())
+      fireEvent.click(availableOpen())
+      const first = appIframe()
+      fireEvent.click(screen.getByRole('button', {name: `${TITLE} options`}))
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Reload', 'Open in a new tab', 'Stop'])
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Reload'}))
+      expect(appIframe()).not.toBeNull()
+      expect(appIframe()).not.toBe(first)
+      expect(useStore.getState().runningApps).toEqual([APP])
+      stopFromMenu()
+      expect(useStore.getState().runningApps).toEqual([])
+      expect(appIframe()).toBeNull()
+      // Back at the listing, with the drawer's own title.
+      expect(within(screen.getByTestId('ShellAppsDrawer-Header')).getByRole('heading', {name: 'Apps'})).toBeInTheDocument()
+      expect(appRow()).toHaveAttribute('data-running', 'false')
+    })
+
+    it('gives a phone\'s sheet the app\'s header as a row of its own, at touch size', () => {
       resizeTo(PHONE_WIDTH)
       renderShell()
       fireEvent.click(screen.getByRole('button', {name: 'More'}))
       fireEvent.click(screen.getByRole('menuitem', {name: 'Apps'}))
-      expect(getComputedStyle(screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)).minHeight).toBe(`${TOUCH_TARGET}px`)
-    })
-
-    it('starts an app from the listing, lists it running with Stop, and filters both lists by the search', () => {
-      renderShell()
-      fireEvent.click(topBarApps())
       fireEvent.click(availableOpen())
-      expect(screen.getByTestId('AppsDrawer-AppSlot')).toHaveAttribute('data-app', APP.appName)
-      expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Back to apps'}))
-      fireEvent.click(screen.getByRole('button', {name: 'Back to apps'}))
-      expect(screen.getByTestId(`AppsDrawer-Running-${APP.appName}`)).toBeInTheDocument()
-      expect(screen.getByTestId(`AppsDrawer-Available-${APP.appName}`)).toBeInTheDocument()
-
-      fireEvent.change(screen.getByRole('textbox', {name: 'Search apps'}), {target: {value: 'no such app'}})
-      expect(screen.queryByTestId(`AppsDrawer-Running-${APP.appName}`)).toBeNull()
-      expect(screen.queryByTestId(`AppsDrawer-Available-${APP.appName}`)).toBeNull()
-      expect(screen.getByText('No apps match.')).toBeInTheDocument()
-
-      fireEvent.change(screen.getByRole('textbox', {name: 'Search apps'}), {target: {value: 'logger'}})
-      expect(screen.getByTestId(`AppsDrawer-Running-${APP.appName}`)).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', {name: `Stop ${APP.appName}`}))
-      expect(screen.queryByTestId(`AppsDrawer-Running-${APP.appName}`)).toBeNull()
-      expect(useStore.getState().runningApps).toEqual([])
-      expect(appIframe()).toBeNull()
+      const header = screen.getByTestId('AppsDrawer-AppHeader')
+      expect(within(header).getByRole('heading', {name: TITLE})).toBeInTheDocument()
+      const back = within(header).getByRole('button', {name: 'Back to apps'})
+      expect(getComputedStyle(back).width).toBe(`${TOUCH_TARGET}px`)
+      expect(within(header).getByRole('button', {name: `${TITLE} options`})).toBeInTheDocument()
     })
 
     it('keeps the search text across a close and a reopen', () => {
@@ -570,7 +614,7 @@ describe('AppsDrawer', () => {
         ['expand', () => fireEvent.click(within(screen.getByTestId('AppBar')).getByRole('button', {name: 'Apps'})), true],
         ['unpin', () => fireEvent.click(screen.getByRole('button', {name: 'Unpin Apps'})), true],
         ['back', () => fireEvent.click(screen.getByRole('button', {name: 'Back to apps'})), false],
-        ['reopen app', () => fireEvent.click(screen.getByRole('button', {name: `Open ${APP.appName}`})), true],
+        ['reopen app', () => fireEvent.click(availableOpen()), true],
         ['to phone', () => resizeTo(PHONE_WIDTH), true],
         ['sheet closed', () => fireEvent.click(screen.getByRole('button', {name: 'Close Apps'})), false],
         ['sheet reopened', () => {
@@ -590,7 +634,7 @@ describe('AppsDrawer', () => {
       }
 
       // Stop is what ends it.
-      fireEvent.click(screen.getByRole('button', {name: `Stop ${APP.appName}`}))
+      stopFromMenu()
       expect(iframe.isConnected).toBe(false)
     })
   })

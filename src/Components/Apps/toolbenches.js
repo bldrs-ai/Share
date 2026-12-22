@@ -8,13 +8,13 @@
  * listed toolbench's apps run in Share's Apps drawer (sandboxed, see
  * AppIFrame.jsx), so the list is the trust boundary, not the manifest.
  *
- * `base` must be https and end in a slash.
+ * `base` must be https and end in a slash. `grants` is what Share allows
+ * each app, by its manifest id: `{xenobot: ['openModel']}`. An app not named
+ * is granted nothing, whatever its manifest asks for.
  *
- * bldrs-ai/aec-tools (same manifest schema, a railing app with the
- * `openModel` permission) is deliberately not listed yet: its apps.json had
- * not been confirmed live when this list was written, and `openModel` has no
- * bridge action to grant (apps-t300 follow-up).
+ * bldrs-ai/aec-tools is not listed: its Railing app is a built-in entry in
+ * AppsRegistry.json.
  */
 export const TOOLBENCH_SOURCES = [
-  {id: 'bio-tools', base: 'https://bldrs-ai.github.io/bio-tools/'},
+  {id: 'bio-tools', base: 'https://bldrs-ai.github.io/bio-tools/', grants: {}},
 ]

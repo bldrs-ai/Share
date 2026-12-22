@@ -1,3 +1,4 @@
+import {hasPinnedApps} from '../../Components/Apps/appsListState'
 import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET} from './shellLayout'
 
 
@@ -14,9 +15,12 @@ import {APPS_DRAWER_WIDTH, APP_BAR_WIDTH, BAR_INSET} from './shellLayout'
  *   button, between the bars, over the canvas's right edge.
  * - `pinned`: a full-height column of the drawer's width on the right
  *   edge; the bars and the panel stack end left of it.
- * - `collapsed`: pinned but closed: the 46px app bar on the right edge,
- *   holding the Apps button (the old shell's Apps rail is the drawer's
- *   collapsed form the same way, Components/Apps/useAppsRail.js).
+ * - `collapsed`: closed, with something pinned: the drawer itself, or an
+ *   app (a row's pin, Components/Apps/appsListState.js#hasPinnedApps). The
+ *   46px app bar on the right edge, holding the Apps button and the docked
+ *   apps (the old shell's Apps rail is its drawer's collapsed form the same
+ *   way, appsListState.js#isAppsRailShown). A pinned app's bar opens the
+ *   drawer floating; a pinned drawer's opens the column.
  * - `sheet`: a phone's Apps sheet in the panel host.
  *
  * Open or closed is AppsSlice's `isAppsVisible`, the `apps` hash's flag in
@@ -31,7 +35,7 @@ export const APPS_SHEET = 'sheet'
 
 /**
  * @param {object} state Store state: `isAppsEnabled`, `isAppsVisible`,
- *   `isAppsPinned`
+ *   `isAppsPinned`, `pinnedAppNames`
  * @param {boolean} isMobile
  * @return {string} one of the modes above
  */
@@ -45,7 +49,10 @@ export function appsMode(state, isMobile) {
   if (state.isAppsPinned) {
     return state.isAppsVisible ? APPS_PINNED : APPS_COLLAPSED
   }
-  return state.isAppsVisible ? APPS_FLOATING : APPS_CLOSED
+  if (state.isAppsVisible) {
+    return APPS_FLOATING
+  }
+  return hasPinnedApps(state) ? APPS_COLLAPSED : APPS_CLOSED
 }
 
 

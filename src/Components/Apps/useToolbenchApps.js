@@ -1,10 +1,7 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect} from 'react'
 import useStore from '../../store/useStore'
-import {getParams} from '../../utils/location'
-import useApps from './appsList'
-import {HASH_PREFIX_APPS} from './hashState'
 import {ensureToolbenchApps} from './toolbenchActions'
-import {appToOpenFromHash, hashedAppName, shouldLoadToolbenchApps} from './toolbenchTriggers'
+import {shouldLoadToolbenchApps} from './toolbenchTriggers'
 
 
 /**
@@ -14,22 +11,16 @@ import {appToOpenFromHash, hashedAppName, shouldLoadToolbenchApps} from './toolb
  * load is toolbenchActions.js#ensureToolbenchApps; this only wires them.
  *
  * Nothing is fetched on a plain page load. The effect runs again when the
- * Apps UI opens, which is what retries a failed load.
- *
- * A cold `#apps:<name>` link is read once, at mount, and opens that app as
- * soon as it is listed: right away for a built-in, after the toolbench
- * answers for a toolbench app (and not at all if it never does).
+ * Apps UI opens, which is what retries a failed load. A link to a toolbench
+ * app opens it when the list arrives (AppsSlice#setToolbenchApps).
  */
 export default function useToolbenchApps() {
   const isAppsEnabled = useStore((state) => state.isAppsEnabled)
   const isAppsVisible = useStore((state) => state.isAppsVisible)
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
-  const setSelectedApp = useStore((state) => state.setSelectedApp)
-  const apps = useApps()
-  const [hashName] = useState(() => hashedAppName(getParams(HASH_PREFIX_APPS)))
-  const isHashHandled = useRef(false)
+  const pendingAppLinks = useStore((state) => state.pendingAppLinks)
 
-  const shouldLoad = shouldLoadToolbenchApps({isAppsEnabled, isAppsVisible, hashedAppName: hashName, pinnedAppNames})
+  const shouldLoad = shouldLoadToolbenchApps({isAppsEnabled, isAppsVisible, pendingAppLinks, pinnedAppNames})
   useEffect(() => {
     if (shouldLoad) {
       const {setToolbenchStatus, setToolbenchApps} = useStore.getState()
@@ -41,15 +32,4 @@ export default function useToolbenchApps() {
     }
     // isAppsVisible: reopening the Apps UI after a failed load asks again.
   }, [shouldLoad, isAppsVisible])
-
-  useEffect(() => {
-    if (!isAppsEnabled || isHashHandled.current) {
-      return
-    }
-    const app = appToOpenFromHash(hashName, apps)
-    if (app) {
-      isHashHandled.current = true
-      setSelectedApp(app)
-    }
-  }, [isAppsEnabled, hashName, apps, setSelectedApp])
 }

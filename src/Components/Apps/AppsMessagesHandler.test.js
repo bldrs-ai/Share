@@ -20,7 +20,16 @@ if (typeof globalThis.MessageChannel === 'undefined') {
 }
 
 
-import {IFrameCommunicationChannel} from './AppsMessagesHandler'
+import useStore from '../../store/useStore'
+import {APP_STATE_MAX_CHARS} from './appsLink'
+import {openGeneratedModel} from '../../app/openGeneratedModel'
+import {whenOpenedModelSettles} from './openedModelOutcome'
+import {IFrameCommunicationChannel, THEME_DAY, THEME_NIGHT} from './AppsMessagesHandler'
+import {answerReplaceRequest} from './openModelGate'
+
+
+jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
+jest.mock('./openedModelOutcome', () => ({whenOpenedModelSettles: jest.fn()}))
 
 
 /**
@@ -104,6 +113,365 @@ describe('IFrameCommunicationChannel', () => {
       expect(channel.port1).toBeNull()
       expect(channel.channel).toBeNull()
       expect(channel.iframe).toBeNull()
+      warnSpy.mockRestore()
+    })
+  })
+
+  describe('theme', () => {
+    it('sends the theme first, then once per change, and answers getTheme with the current one', () => {
+      const iframe = makeIframeStub()
+      const realChannel = globalThis.MessageChannel
+      const sent = []
+      // A channel whose port1 records from construction on, so the message
+      // posted inside the constructor is seen.
+      globalThis.MessageChannel = class {
+        /** */
+        constructor() {
+          this.port1 = {onmessage: null, postMessage: (message) => sent.push(message), close: () => {}}
+          this.port2 = {}
+        }
+      }
+      try {
+        const channel = new IFrameCommunicationChannel(iframe, [], THEME_NIGHT)
+        expect(sent).toEqual([{action: 'theme', response: {mode: THEME_NIGHT}}])
+        // The same theme again is not a change.
+        channel.setTheme(THEME_NIGHT)
+        expect(sent).toHaveLength(1)
+        channel.setTheme(THEME_DAY)
+        expect(sent[1]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
+        channel.messageHandler({data: 'getTheme'})
+        expect(sent[2]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
+        // A closed channel is not written to.
+        channel.dispose()
+        expect(() => channel.setTheme(THEME_NIGHT)).not.toThrow()
+        expect(sent).toHaveLength(3)
+      } finally {
+        globalThis.MessageChannel = realChannel
+      }
+    })
+  })
+
+  describe('state', () => {
+    const APP = {appName: 'Notes App'}
+    let sent
+    let realChannel
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      sent = []
+      realChannel = globalThis.MessageChannel
+      globalThis.MessageChannel = class {
+        /** */
+        constructor() {
+          this.port1 = {onmessage: null, postMessage: (message) => sent.push(message), close: () => {}}
+          this.port2 = {}
+        }
+      }
+      useStore.setState({runningApps: [APP], appStates: {}})
+    })
+
+    afterEach(() => {
+      globalThis.MessageChannel = realChannel
+      jest.useRealTimers()
+      useStore.setState({runningApps: [], appStates: {}})
+    })
+
+    const open = () => new IFrameCommunicationChannel(makeIframeStub(), [], THEME_DAY, APP.appName)
+
+    it('hands the app the state it last reported as the channel opens, empty for none', () => {
+      open()
+      expect(sent[1]).toEqual({action: 'state', response: {state: ''}})
+      sent.length = 0
+      useStore.setState({appStates: {[APP.appName]: 'a=6.5'}})
+      open()
+      expect(sent[1]).toEqual({action: 'state', response: {state: 'a=6.5'}})
+    })
+
+    it('an app with no name gets no state and can set none', () => {
+      const channel = new IFrameCommunicationChannel(makeIframeStub())
+      expect(sent.map((message) => message.action)).toEqual(['theme'])
+      channel.messageHandler({data: {action: 'setState', state: 'x'}})
+      jest.runAllTimers()
+      expect(sent[1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      expect(useStore.getState().appStates).toEqual({})
+    })
+
+    it('keeps what the app reports once it settles, the last report winning', () => {
+      const channel = open()
+      channel.messageHandler({data: {action: 'setState', state: 'a=6'}})
+      channel.messageHandler({data: {action: 'setState', state: 'a=6.5'}})
+      // Not yet: an app reports per keystroke, the link is not rewritten per keystroke.
+      expect(useStore.getState().appStates).toEqual({})
+      // But the app is answered from what it said.
+      channel.messageHandler({data: 'getState'})
+      expect(sent[sent.length - 1]).toEqual({action: 'getState', response: {state: 'a=6.5'}})
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'a=6.5'})
+    })
+
+    it('refuses a state that is not short text, and keeps the one it had', () => {
+      useStore.setState({appStates: {[APP.appName]: 'kept'}})
+      const channel = open()
+      for (const state of [{a: 1}, undefined, 'x'.repeat(APP_STATE_MAX_CHARS + 1)]) {
+        channel.messageHandler({data: {action: 'setState', state}})
+        expect(sent[sent.length - 1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      }
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'kept'})
+    })
+
+    it('a frame going away keeps the waiting report; a stopped app\'s is dropped', () => {
+      const channel = open()
+      channel.messageHandler({data: {action: 'setState', state: 'typed'}})
+      channel.dispose()
+      expect(useStore.getState().appStates).toEqual({[APP.appName]: 'typed'})
+
+      useStore.setState({appStates: {}})
+      const stopped = open()
+      stopped.messageHandler({data: {action: 'setState', state: 'late'}})
+      useStore.setState({runningApps: []})
+      jest.runAllTimers()
+      expect(useStore.getState().appStates).toEqual({})
+    })
+  })
+
+  describe('openModel', () => {
+    const OBJ = {action: 'openModel', name: 'piece.obj', type: 'obj', text: 'o piece\nv 0 0 0\n'}
+    const APP = {appName: 'Maker', id: 'maker'}
+    // A model this app made, so opening over it asks nothing.
+    const OWN_PATH = '/share/v/local-only/own.obj'
+    const USERS_PATH = '/share/v/p/index.ifc'
+
+    /**
+     * @param {object} message what the app posts
+     * @param {Array<string>} [permissions] the app's grants
+     * @return {Promise<object>} the one reply the app gets
+     */
+    async function replyTo(message, permissions = ['openModel']) {
+      const channel = open(permissions)
+      const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+      // The channel's own first message, the theme, is not a reply.
+      post.mockClear()
+      channel.messageHandler({data: message})
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(post).toHaveBeenCalledTimes(1)
+      return post.mock.calls[0][0]
+    }
+
+    const open = (permissions = ['openModel']) =>
+      new IFrameCommunicationChannel(makeIframeStub(), permissions, THEME_DAY, APP.appName)
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    /**
+     * @param {IFrameCommunicationChannel} channel
+     * @return {Function} the spy every reply after now goes to
+     */
+    function replies(channel) {
+      const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+      post.mockClear()
+      return post
+    }
+
+    const refusal = (reason, error = reason) => ({action: 'openModel', response: {ok: false, reason, error}})
+
+    beforeEach(() => {
+      openGeneratedModel.mockReset()
+      openGeneratedModel.mockResolvedValue('storage-id')
+      whenOpenedModelSettles.mockReset()
+      whenOpenedModelSettles.mockResolvedValue('opened')
+      useStore.setState({
+        runningApps: [APP], selectedApp: APP, isAppsVisible: true, appStates: {},
+        appModelIds: {[APP.appName]: ['own.obj']}, appOpenRequest: null,
+        editLog: {entries: [], cursor: 0, cleanCursor: 0},
+      })
+      window.history.replaceState(null, '', OWN_PATH)
+    })
+
+    afterEach(() => {
+      useStore.setState({runningApps: [], selectedApp: null, isAppsVisible: false, appModelIds: {}, appOpenRequest: null})
+      window.history.replaceState(null, '', '/')
+    })
+
+    it('opens the app\'s OBJ as a generated model and says so', async () => {
+      openGeneratedModel.mockResolvedValue('storage-id')
+      expect(await replyTo(OBJ)).toEqual({action: 'openModel', response: {ok: true}})
+      const [file, type] = openGeneratedModel.mock.calls[0]
+      expect(file.name).toBe('piece.obj')
+      expect(file.size).toBe(OBJ.text.length)
+      expect(type).toBe('obj')
+      expect(whenOpenedModelSettles).toHaveBeenCalledWith('storage-id')
+      expect(openGeneratedModel.mock.calls[0][2].isListedInRecents).toBe(false)
+      expect(useStore.getState().appModelIds[APP.appName]).toEqual(['own.obj', 'storage-id'])
+      expect(useStore.getState().appOpenRequest).toBeNull()
+    })
+
+    it('asks before replacing a model the app did not make, and opens it on yes', async () => {
+      window.history.replaceState(null, '', USERS_PATH)
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: OBJ})
+      await flush()
+      // Waiting on the user: nothing opened, nothing answered.
+      expect(useStore.getState().appOpenRequest.appName).toBe(APP.appName)
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+      expect(post).not.toHaveBeenCalled()
+
+      answerReplaceRequest(true)
+      await flush()
+      expect(openGeneratedModel).toHaveBeenCalledTimes(1)
+      expect(post.mock.calls).toEqual([[{action: 'openModel', response: {ok: true}}]])
+
+      // Now the app's own model is up: its next one goes straight in.
+      window.history.replaceState(null, '', '/share/v/local-only/storage-id')
+      channel.messageHandler({data: OBJ})
+      await flush()
+      expect(useStore.getState().appOpenRequest).toBeNull()
+      expect(openGeneratedModel).toHaveBeenCalledTimes(2)
+    })
+
+    it('leaves the model alone when the user declines', async () => {
+      window.history.replaceState(null, '', USERS_PATH)
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: OBJ})
+      await flush()
+      answerReplaceRequest(false)
+      await flush()
+      expect(post.mock.calls).toEqual([[refusal('declined', 'you declined')]])
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+    })
+
+    it('asks again over the app\'s own model once it has edits', async () => {
+      useStore.setState({editLog: {entries: [{}], cursor: 1, cleanCursor: 1}})
+      const channel = open()
+      channel.messageHandler({data: OBJ})
+      await flush()
+      expect(useStore.getState().appOpenRequest.appName).toBe(APP.appName)
+      channel.dispose()
+    })
+
+    it('answers busy to a second open while the first is being asked about', async () => {
+      window.history.replaceState(null, '', USERS_PATH)
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: OBJ})
+      channel.messageHandler({data: OBJ})
+      await flush()
+      expect(post.mock.calls).toEqual([[refusal('busy', 'another model is being opened')]])
+      channel.dispose()
+    })
+
+    it('takes the question down, opens nothing and says nothing once the channel closes', async () => {
+      window.history.replaceState(null, '', USERS_PATH)
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: OBJ})
+      await flush()
+      channel.dispose()
+      await flush()
+      expect(useStore.getState().appOpenRequest).toBeNull()
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('tells the store write not to open once the channel closes', async () => {
+      const channel = open()
+      channel.messageHandler({data: OBJ})
+      await flush()
+      const {shouldCommit} = openGeneratedModel.mock.calls[0][2]
+      expect(shouldCommit()).toBe(true)
+      channel.dispose()
+      expect(shouldCommit()).toBe(false)
+    })
+
+    it.each([
+      ['Apps is closed', {isAppsVisible: false}],
+      ['the listing is up', {selectedApp: null}],
+      ['another app is up', {selectedApp: {appName: 'Other'}}],
+    ])('ignores an app that is not showing: %s', async (_, state) => {
+      useStore.setState(state)
+      expect(await replyTo(OBJ)).toEqual(refusal('hidden', 'the app is not showing'))
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+      expect(useStore.getState().appOpenRequest).toBeNull()
+    })
+
+    // aec-tools#7: the kit matches replies to requests by id.
+    it.each([
+      ['an open', {}, undefined],
+      ['a refusal for permission', {}, []],
+      ['a refusal of the input', {type: 'ifc'}, undefined],
+    ])('echoes a request\'s id on %s, and adds none to a request without', async (_, change, permissions) => {
+      const without = await replyTo({...OBJ, ...change}, permissions)
+      expect(Object.keys(without)).toEqual(['action', 'response'])
+      expect(await replyTo({...OBJ, ...change, requestId: '7'}, permissions)).toEqual({...without, requestId: '7'})
+    })
+
+    it('echoes the id on a declined and a hidden reply', async () => {
+      window.history.replaceState(null, '', USERS_PATH)
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: {...OBJ, requestId: 'a'}})
+      await flush()
+      answerReplaceRequest(false)
+      await flush()
+      useStore.setState({isAppsVisible: false})
+      channel.messageHandler({data: {...OBJ, requestId: 'b'}})
+      await flush()
+      expect(post.mock.calls.map(([message]) => [message.requestId, message.response.reason]))
+        .toEqual([['a', 'declined'], ['b', 'hidden']])
+      channel.dispose()
+    })
+
+    it('echoes a setState request\'s id', () => {
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: {action: 'setState', state: 'x', requestId: 3}})
+      channel.messageHandler({data: {action: 'setState', state: 'x'}})
+      expect(post.mock.calls.map(([message]) => message)).toEqual([
+        {action: 'setState', response: {ok: true}, requestId: 3},
+        {action: 'setState', response: {ok: true}},
+      ])
+      channel.dispose()
+    })
+
+    it('refuses text over the size limit without opening anything', async () => {
+      // eslint-disable-next-line no-magic-numbers
+      const oversized = 'v'.repeat((32 * 1024 * 1024) + 1)
+      expect(await replyTo({...OBJ, text: oversized})).toEqual(refusal('unsupported model'))
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+    })
+
+    // Stored and routed to is not opened (codex on #2656): the reply is the
+    // load's outcome, not the navigation's.
+    it.each([
+      ['failed', 'the viewer could not open it'],
+      ['timeout', 'the open did not finish'],
+    ])('says the model did not open when its load ends as %s', async (outcome, error) => {
+      whenOpenedModelSettles.mockResolvedValue(outcome)
+      expect(await replyTo(OBJ)).toEqual(refusal(outcome, error))
+    })
+
+    it('refuses an app its registry entry does not grant openModel', async () => {
+      expect(await replyTo(OBJ, [])).toEqual(refusal('not permitted'))
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a type outside the allowlist', {type: 'ifc', name: 'piece.ifc'}],
+      ['a name that does not match the type', {name: 'piece.ifc'}],
+      ['a name with a path in it', {name: '../piece.obj'}],
+      ['no text', {text: ''}],
+      ['text that is not a string', {text: {}}],
+    ])('refuses %s without opening anything', async (_, change) => {
+      expect(await replyTo({...OBJ, ...change})).toEqual(refusal('unsupported model'))
+      expect(openGeneratedModel).not.toHaveBeenCalled()
+    })
+
+    it('reports a failed open with a fixed reason, not the error\'s text', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      openGeneratedModel.mockRejectedValue(new Error('private/path/model.obj'))
+      expect(await replyTo(OBJ)).toEqual(refusal('failed', 'the viewer could not open it'))
+      expect(warnSpy).toHaveBeenCalledTimes(1)
       warnSpy.mockRestore()
     })
   })

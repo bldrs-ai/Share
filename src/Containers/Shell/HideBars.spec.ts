@@ -29,6 +29,7 @@ const BOX_TOLERANCE = 1
 // page's controls outside the bars.
 const TAB_PRESSES = 12
 const APP = 'ExampleApp'
+const APP_TITLE = 'Events Logger'
 const TYPED = 'still here'
 // Longer than a bar's slide back (presentModeState.js, 280ms).
 const SAMPLE_MS = 400
@@ -406,8 +407,8 @@ describeMobileAndDesktop('Present mode (?feature=shell2)', (ff) => {
       await expectShell2(page)
       await page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true}).click()
       // The available row's button is named by the app's name alone; its
-      // description is a tooltip (Follow-up AA, #2584).
-      await page.getByRole('region', {name: 'Apps'}).getByRole('button', {name: APP, exact: true}).click()
+      // row is named by the app's title.
+      await page.getByRole('region', {name: 'Apps'}).getByRole('button', {name: APP_TITLE, exact: true}).click()
       const frame = page.getByTestId(`AppFrame-${APP}`)
       const slot = page.getByTestId('AppsDrawer-AppSlot')
       await expect(frame.locator('iframe')).toBeVisible()

@@ -17,7 +17,7 @@ describe('Apps/useToolbenchApps (lazy fetch)', () => {
     window.history.replaceState(null, '', '/')
     useStore.setState({
       isAppsEnabled: true, isAppsVisible: false, pinnedAppNames: [], selectedApp: null, runningApps: [],
-      toolbenchApps: [], toolbenchStatus: 'idle',
+      toolbenchApps: [], toolbenchStatus: 'idle', pendingAppLinks: [],
     })
   })
 
@@ -45,17 +45,22 @@ describe('Apps/useToolbenchApps (lazy fetch)', () => {
   })
 
   it('makes one request for a cold link to a toolbench app, and opens the app', async () => {
-    window.history.replaceState(null, '', '/#apps:Xenobot')
+    // What AppsSlice keeps of `#apps:Xenobot~zoom` at the page's start.
+    useStore.setState({pendingAppLinks: [{name: 'xenobot', state: 'zoom=2', isOpen: true}], appStates: {}})
     renderHook(() => useToolbenchApps())
     await waitFor(() => expect(useStore.getState().selectedApp?.appName).toBe('Xenobot'))
+    expect(useStore.getState().appStates).toEqual({Xenobot: 'zoom=2'})
+    expect(useStore.getState().pendingAppLinks).toEqual([])
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('makes no request for a cold link to a built-in, and opens it', async () => {
-    window.history.replaceState(null, '', '/#apps:ExampleApp')
-    renderHook(() => useToolbenchApps())
-    await waitFor(() => expect(useStore.getState().selectedApp?.appName).toBe('ExampleApp'))
-    expect(fetchMock).not.toHaveBeenCalled()
+  it('does not open a link\'s app over one the user picked while the list loaded', () => {
+    useStore.setState({pendingAppLinks: [{name: 'xenobot', state: '', isOpen: true}]})
+    const picked = {appName: 'ExampleApp', id: 'events'}
+    useStore.getState().setSelectedApp(picked)
+    useStore.getState().setToolbenchApps([{appName: 'Xenobot', id: 'xenobot'}])
+    expect(useStore.getState().selectedApp).toBe(picked)
+    expect(useStore.getState().runningApps.map((app) => app.appName)).toEqual(['ExampleApp', 'Xenobot'])
   })
 
   it('makes one request when a toolbench app is pinned', async () => {
@@ -70,6 +75,17 @@ describe('Apps/useToolbenchApps (lazy fetch)', () => {
     renderHook(() => useToolbenchApps())
     await act(async () => {})
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('drops a link\'s waiting app when no toolbench answers', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockRejectedValue(new Error('offline'))
+    useStore.setState({pendingAppLinks: [{name: 'not-an-app', state: '', isOpen: true}]})
+    renderHook(() => useToolbenchApps())
+    await waitFor(() => expect(useStore.getState().toolbenchStatus).toBe('failed'))
+    expect(useStore.getState().pendingAppLinks).toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
   })
 
   it('drops an unreachable toolbench quietly and retries on the next open', async () => {
