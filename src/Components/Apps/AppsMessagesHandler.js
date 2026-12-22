@@ -32,6 +32,7 @@ export const THEME_NIGHT = 'night'
 // rewritten with `history.replaceState`, which Safari refuses past 100
 // calls in 30 seconds, and nobody copies a link mid-keystroke.
 const APP_STATE_SETTLE_MS = 300
+const LIVE_MODEL_NAME = /^[A-Za-z0-9._-]+$/
 // Sent to each app as its channel opens. Add a key when the bridge gains
 // something an app must not assume of an older host.
 export const HOST_CAPABILITIES = {liveModel: true}
@@ -220,6 +221,13 @@ export class IFrameCommunicationChannel {
     try {
       const file = new File([text], name, {type: 'text/plain'})
       const app = live === true ? findApp(this.appName) : null
+      // A live model's name is a segment of the page's address, compared
+      // as written to tell an update from a first showing: only characters
+      // a URL leaves alone.
+      if (live === true && !LIVE_MODEL_NAME.test(name)) {
+        reply({ok: false, error: 'unsupported model'})
+        return
+      }
       if (live === true && !app?.id) {
         reply({ok: false, error: 'not permitted'})
         return

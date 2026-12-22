@@ -39,6 +39,21 @@ export function findApp(idOrName, registry = AppsRegistry) {
 
 
 /**
+ * Whether the link carries its `apps` term: while Apps shows, and for as
+ * long as the page shows an app's live model (appModels.js), Apps open or
+ * not. That model is made from its app's state, which is in the term, so a
+ * link copied with Apps closed must still hold it, or the recipient's app
+ * starts from its defaults and makes another model.
+ *
+ * @param {object} state Store state: `isAppsVisible`, `modelPath`
+ * @return {boolean}
+ */
+export function isAppsInLink(state) {
+  return state.isAppsVisible === true || state.modelPath?.isAppModel === true
+}
+
+
+/**
  * @param {object} state Store state: `runningApps`
  * @param {string} appName
  * @return {boolean}

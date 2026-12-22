@@ -322,6 +322,15 @@ describe('IFrameCommunicationChannel', () => {
         expect(whenOpenedModelSettles).toHaveBeenCalledWith('/v/app/events/piece.obj')
       })
 
+      // The name is part of the page's address (codex on #2667): `#`, `?`
+      // or a space would cut or re-encode it, and an update would then read
+      // as a first showing.
+      it.each(['part#1.obj', 'part?1.obj', 'my piece.obj', 'pièce.obj'])('refuses a live name a URL would change: %s', async (name) => {
+        expect(await liveReplyTo({...OBJ, name, live: true}, 'ExampleApp')).toEqual(
+          {action: 'openModel', response: {ok: false, error: 'unsupported model'}})
+        expect(showAppModel).not.toHaveBeenCalled()
+      })
+
       it('refuses a live model from an app that is not listed: it has no address', async () => {
         expect(await liveReplyTo({...OBJ, live: true}, 'Unlisted')).toEqual(
           {action: 'openModel', response: {ok: false, error: 'not permitted'}})

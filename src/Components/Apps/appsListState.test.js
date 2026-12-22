@@ -4,6 +4,7 @@ import {
   dockedApps,
   findApp,
   hasPinnedApps,
+  isAppsInLink,
   isAppsRailShown,
   listedApps,
 } from './appsListState'
@@ -133,6 +134,15 @@ describe('Apps/appsListState', () => {
     })
   })
 
+
+  describe('isAppsInLink', () => {
+    it('follows Apps, and stays on an app\'s live model with Apps closed', () => {
+      expect(isAppsInLink(state({isAppsVisible: true}))).toBe(true)
+      expect(isAppsInLink(state({modelPath: {kind: 'file', filepath: 'index.ifc'}}))).toBe(false)
+      // The model is made from the app's state, which only the term holds.
+      expect(isAppsInLink(state({modelPath: {kind: 'file', isAppModel: true, appId: 'alpha'}}))).toBe(true)
+    })
+  })
 
   describe('appsHashStep', () => {
     it('changes with the open app only, not with a state or what else runs', () => {

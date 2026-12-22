@@ -92,6 +92,29 @@ for (const shell of SHELLS) {
     })
 
 
+    // The model is made from the app's state, which the term holds (codex
+    // on #2667): closing Apps must not drop it from a link then copied.
+    test('with Apps closed, the link still names the app and its state', async ({page}) => {
+      await openLinkCold(page, `${HOME_MODEL}${shell.search}#apps:events`)
+      const app = appDocument(page)
+      await app.getByLabel('Note (kept in the link)').fill('kept')
+      await app.getByRole('checkbox', {name: 'Live in viewer'}).check()
+      await expect(page).toHaveURL(/apps:events~kept/)
+      await waitForModel(page)
+
+      // The store's own action, as each shell's close control calls it.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await page.evaluate(() => (window as any).store.getState().setIsAppsVisible(false))
+      await expect(page.locator('iframe[src="/widgets/event-logger.html"]')).toBeHidden()
+      await expect(page).toHaveURL(/\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:events~kept(;|$)/)
+
+      // Off the app's model, a closed Apps takes its term with it, as before.
+      await page.goBack()
+      await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
+      await expect(page).not.toHaveURL(/apps:/)
+    })
+
+
     test('its address opens cold: the app starts and makes the model again', async ({page}) => {
       await openLinkCold(page, `${APP_MODEL}${shell.search}#apps:events`)
       await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
