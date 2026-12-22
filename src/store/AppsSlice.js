@@ -70,6 +70,12 @@ export default function createAppsSlice(set, get) {
       appReloads: {...state.appReloads, [appName]: (state.appReloads[appName] ?? 0) + 1},
     })),
 
+    // Bumped when an app replaces its live model while the page is already
+    // on that model's address (Components/Apps/appModels.js#showAppModel):
+    // no route change says so, so Share.jsx, the one writer of `modelPath`,
+    // watches this and loads the model again.
+    appModelReloads: 0,
+    reloadAppModel: () => set((state) => ({appModelReloads: state.appModelReloads + 1})),
     // Apps the user pinned to the Apps bar, persisted across reloads.
     pinnedAppNames: loadPinnedAppNames(),
     togglePinnedApp: (appName) => set((state) => {

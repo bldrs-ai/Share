@@ -35,6 +35,24 @@ let lastOpenId = 0
 
 
 /**
+ * A copy of a route result that is the same open: for a model whose bytes
+ * were replaced while it stays on screen at the same address (an app's live
+ * model following its inputs, Share.jsx). The copy makes CadView load again;
+ * the kept number says the user opened nothing new, so per-open counts and
+ * dedupes don't fire once per edit.
+ *
+ * @param modelPath the route result on screen
+ * @param fields set on the copy, e.g. what kind of repeat it is
+ * @return a new object with the same open number
+ */
+export function sameOpenAgain<T extends object>(modelPath: T, fields: object = {}): T {
+  const again = {...modelPath, ...fields}
+  openIds.set(again, modelOpenId(modelPath))
+  return again
+}
+
+
+/**
  * @param modelPath a route result (routes.ts#handleRoute), as the store's
  *   `modelPath` holds it
  * @return its open's number, stable for that object; 0 for none

@@ -42,6 +42,21 @@ export function registerModelNavigator(navigate, appPrefix) {
 }
 
 
+/**
+ * Go to an app's live model (Components/Apps/appModels.js), in-app: its
+ * bytes are in this page's memory, as an in-memory upload's are.
+ *
+ * @param {string} fragment `/v/app/<id>/<name>`, after the app prefix
+ * @throws {Error} when no viewer is mounted to open it in
+ */
+export function routeToAppModel(fragment) {
+  if (!registered) {
+    throw new Error('routeToAppModel: no viewer is mounted')
+  }
+  navigateToInMemoryModel(`${registered.appPrefix}${fragment}`, registered.navigate)
+}
+
+
 /** @return {boolean} whether a generated model can be opened now */
 export function canOpenGeneratedModel() {
   return registered !== null

@@ -20,7 +20,7 @@ This function examines the `pathPrefix` to determine the route type and delegate
 
 ### Route Types
 
-The system supports five route types, defined by their path prefixes:
+The system supports six route types, defined by their path prefixes:
 
 #### 1. **Local Project Files** (`/v/p`)
 - **Pattern**: `/share/v/p/*`
@@ -37,6 +37,14 @@ The system supports five route types, defined by their path prefixes:
 - **Result**: `FileResult` with `isUploadedFile: true`
 - **Legacy**: `/share/v/new/*`, the route's name before #1959, redirects here (history.replaceState, search and hash kept), so old recents, bookmarks and copied links still resolve
 - **Provenance**: every "is this a local-only path?" test goes through `routes/localOnly.ts#isLocalOnlyPath`, which is install-prefix-independent (`/Share/share/v/…` on GitHub Pages) and accepts both names. Don't add `startsWith('/share/v/…')` checks
+
+#### 2b. **App models** (`/v/app`)
+- **Pattern**: `/share/v/app/<appId>/*`
+- **Handler**: `processAppModel`
+- **Use Case**: A model a listed app makes in this page and keeps in step with its inputs (`Components/Apps/appModels.js`; design/new/app-packaging.md §"An app's live model"). There is nothing to download: the load takes the model from the page, or waits while the app makes it
+- **Example**: `/share/v/app/railing/railing-wreath.obj#apps:railing~up=12_live=1`
+- **Result**: `FileResult` with `isAppModel: true` and `appId`; `isUploadedFile` is false, since the address opens anywhere
+- **Identity**: `downloadUrl` is `/app-model/<appId>/<name>`, a path no hosted file has, so the model's session key can't collide with `/v/p/<appId>/<name>`
 
 #### 3. **GitHub Files** (`/v/gh`)
 - **Pattern**: `/share/v/gh/:org/:repo/:branch/*`

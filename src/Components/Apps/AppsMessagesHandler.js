@@ -1,7 +1,9 @@
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
 import useStore from '../../store/useStore'
+import {onAppModelWanted, showAppModel} from './appModels'
 import {APP_STATE_MAX_CHARS} from './appsLink'
+import {findApp} from './appsListState'
 
 
 // An app may only do what its AppsRegistry.json entry grants it
@@ -80,6 +82,14 @@ export class IFrameCommunicationChannel {
     // for none, so an app always hears once where to start.
     if (this.appName) {
       this.sendMessage('state', {state: this.appState()})
+    }
+    // The page is on this app's live-model address and has no model for it
+    // (a link opened cold, a reload): ask the app to make it. Queued like
+    // the two above, and after `state`, so the app makes it from the link's
+    // state.
+    const app = findApp(this.appName)
+    if (app?.id && this.permissions.includes(PERMISSION_OPEN_MODEL)) {
+      this.stopModelWanted = onAppModelWanted(app.id, () => this.port1?.postMessage({action: 'modelWanted', response: {}}))
     }
   }
 
@@ -177,10 +187,15 @@ export class IFrameCommunicationChannel {
    * (app/openGeneratedModel.js), and tell the app how it went. The reply
    * carries a fixed reason, never the thrown error's text.
    *
-   * @param {object} message `{action: 'openModel', name, type, text}`
+   * With `live`, the model is the app's live model instead
+   * (appModels.js): shown at the app's own address and replaced in place
+   * each time, with nothing stored, for an app whose model follows its
+   * inputs.
+   *
+   * @param {object} message `{action: 'openModel', name, type, text, live}`
    * @return {Promise<void>}
    */
-  openModel = async ({name, type, text}) => {
+  openModel = async ({name, type, text, live}) => {
     const reply = (response) => this.port1?.postMessage({action: 'openModel', response})
     if (!this.permissions.includes(PERMISSION_OPEN_MODEL)) {
       reply({ok: false, error: 'not permitted'})
@@ -194,9 +209,15 @@ export class IFrameCommunicationChannel {
       return
     }
     try {
-      const storageId = await openGeneratedModel(new File([text], name, {type: 'text/plain'}), type)
+      const file = new File([text], name, {type: 'text/plain'})
+      const app = live === true ? findApp(this.appName) : null
+      if (live === true && !app?.id) {
+        reply({ok: false, error: 'not permitted'})
+        return
+      }
+      const pathPart = app ? showAppModel(app, file) : await openGeneratedModel(file, type)
       // Stored and routed to is not opened: the reply waits for the load.
-      const outcome = await whenOpenedModelSettles(storageId)
+      const outcome = await whenOpenedModelSettles(pathPart)
       if (outcome === 'opened') {
         reply({ok: true})
       } else {
@@ -227,6 +248,8 @@ export class IFrameCommunicationChannel {
     // What the app last said is kept: its frame going away (the old shell
     // showing another app, a reload) is not the app being stopped.
     this.flushState()
+    this.stopModelWanted?.()
+    this.stopModelWanted = null
     if (this.port1) {
       this.port1.onmessage = null
       try {

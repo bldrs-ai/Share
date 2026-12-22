@@ -27,6 +27,13 @@ export const LOCAL_ONLY_ROUTE = 'local-only'
 /** The route's pre-#1959 name, kept only to redirect from. */
 export const LEGACY_UPLOAD_ROUTE = 'new'
 
+/**
+ * The route of a model an app makes live, `/v/app/<appId>/<name>`
+ * (routes.ts#processAppModel). Unlike a local-only path it opens anywhere:
+ * the app makes the model again from its state in the link.
+ */
+export const APP_MODEL_ROUTE = 'app'
+
 const ROUTE_KIND = /\/v\/([^/?#]+)/
 
 
@@ -52,6 +59,15 @@ export function viewRouteKind(pathname: string): string | null {
 export function isLocalOnlyPath(pathOrUrl: string | URL | null | undefined): boolean {
   const kind = viewRouteKind(pathnameOf(pathOrUrl))
   return kind === LOCAL_ONLY_ROUTE || kind === LEGACY_UPLOAD_ROUTE
+}
+
+
+/**
+ * @param pathOrUrl A pathname, a path with search/hash, or a URL
+ * @return Whether it addresses a model an app makes live.
+ */
+export function isAppModelPath(pathOrUrl: string | URL | null | undefined): boolean {
+  return viewRouteKind(pathnameOf(pathOrUrl)) === APP_MODEL_ROUTE
 }
 
 

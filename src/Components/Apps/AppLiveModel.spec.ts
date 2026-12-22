@@ -1,0 +1,118 @@
+import {Page, expect, test} from '@playwright/test'
+import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
+import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForModel, waitForModel} from '../../tests/e2e/utils'
+
+
+/**
+ * An app's live model (Share#2665; Components/Apps/appModels.js,
+ * design/new/app-packaging.md §"An app's live model"): the viewer shows what
+ * the app makes at an address of the app's own, follows each change in
+ * place, and the address opens cold for anyone. In both shells and on both
+ * form factors; the shells differ here only in their query, since the app is
+ * opened by its link.
+ *
+ * The in-repo Events Logger stands in for any app: its "Live in viewer"
+ * switch sends a pyramid whose height is one of its inputs.
+ */
+
+const HOME_MODEL = '/share/v/p/index.ifc'
+const APP_MODEL = '/share/v/app/events/pyramid.obj'
+const APP_MODEL_URL = /\/share\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:events(;|$)/
+const FIRST_HEIGHT = 80
+const NEXT_HEIGHT = 200
+const SHELLS = [
+  {name: 'old shell', search: ''},
+  {name: 'new shell', search: '?feature=shell2'},
+]
+
+
+/**
+ * Runs in the page. `window.store` is the test build's dev handle
+ * (BaseRoutes.jsx), untyped here.
+ *
+ * @return the loaded model's extent along the viewer's up axis, 0 with none
+ */
+function modelHeight(): number {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const model = (window as any).store.getState().model
+  let low = Infinity
+  let high = -Infinity
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  model?.traverse?.((node: any) => {
+    const position = node.geometry?.attributes?.position
+    for (let i = 0; position && i < position.count; i++) {
+      low = Math.min(low, position.getY(i))
+      high = Math.max(high, position.getY(i))
+    }
+  })
+  return high > low ? high - low : 0
+}
+
+
+/** @return the app's own document, in whichever shell frames it */
+function appDocument(page: Page) {
+  return page.frameLocator('iframe[src="/widgets/event-logger.html"]')
+}
+
+
+for (const shell of SHELLS) {
+  describeMobileAndDesktop(`Apps: an app's live model (${shell.name})`, () => {
+    test.beforeEach(async ({page, context}) => {
+      await homepageSetup(page)
+      await setIsReturningUser(context)
+      await visitHomepageWaitForModel(page, {search: shell.search})
+    })
+
+
+    test('switched on, the viewer shows the app\'s model and follows a change in place', async ({page}) => {
+      await openLinkCold(page, `${HOME_MODEL}${shell.search}#apps:events`)
+      const app = appDocument(page)
+      const live = app.getByRole('checkbox', {name: 'Live in viewer'})
+      // Off to start: the model the user had open stays.
+      await expect(live).not.toBeChecked()
+      await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
+
+      await live.check()
+      await expect(page).toHaveURL(APP_MODEL_URL)
+      await waitForModel(page)
+      await expect(app.locator('#message-from-parent')).toHaveText('Model opened')
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
+
+      // A change: the same address and the same history entry, a new model.
+      const entries = await page.evaluate(() => window.history.length)
+      await app.getByLabel('Pyramid height').fill(String(NEXT_HEIGHT))
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(NEXT_HEIGHT)
+      await expect(page).toHaveURL(APP_MODEL_URL)
+      expect(await page.evaluate(() => window.history.length)).toBe(entries)
+
+      // One step back is the model that was open before the app's.
+      await page.goBack()
+      await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
+      await waitForModel(page)
+    })
+
+
+    test('its address opens cold: the app starts and makes the model again', async ({page}) => {
+      await openLinkCold(page, `${APP_MODEL}${shell.search}#apps:events`)
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
+      await expect(appDocument(page).getByRole('checkbox', {name: 'Live in viewer'})).toBeChecked()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    })
+
+
+    test('the address alone, with no app in the link, still starts its app', async ({page}) => {
+      await openLinkCold(page, `${APP_MODEL}${shell.search}`)
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
+      await expect(page).toHaveURL(APP_MODEL_URL)
+    })
+
+
+    test('an address for an app that is not listed says so', async ({page}) => {
+      await page.goto('about:blank')
+      await page.goto(`/share/v/app/nope/thing.obj${shell.search}`)
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText('App model not shown')
+      await expect(dialog).toContainText('made by an app that is not listed here')
+    })
+  })
+}

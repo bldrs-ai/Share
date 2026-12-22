@@ -1,4 +1,4 @@
-import {modelOpenId} from './modelOpen'
+import {modelOpenId, sameOpenAgain} from './modelOpen'
 
 
 describe('routes/modelOpen', () => {
@@ -11,6 +11,17 @@ describe('routes/modelOpen', () => {
     expect(modelOpenId(a)).toBe(first)
     // In-app A → B → A: Share sets a new route result for the return.
     expect(modelOpenId(aAgain)).not.toBe(first)
+  })
+
+  it('a copy made as the same open keeps the number, and takes the fields it is given', () => {
+    const a = {downloadUrl: 'https://example.test/app-model/railing/x.obj', isAppModel: true}
+    const first = modelOpenId(a)
+    const again = sameOpenAgain(a, {isAppModelUpdate: true})
+    // A new object, so CadView loads it; the same open, so nothing is counted twice.
+    expect(again).not.toBe(a)
+    expect(again).toEqual({...a, isAppModelUpdate: true})
+    expect(modelOpenId(again)).toBe(first)
+    expect(modelOpenId(sameOpenAgain(again))).toBe(first)
   })
 
   it('is 0 for no route', () => {

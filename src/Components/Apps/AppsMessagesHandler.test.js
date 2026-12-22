@@ -24,11 +24,13 @@ import useStore from '../../store/useStore'
 import {APP_STATE_MAX_CHARS} from './appsLink'
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
+import {onAppModelWanted, showAppModel} from './appModels'
 import {IFrameCommunicationChannel, THEME_DAY, THEME_NIGHT} from './AppsMessagesHandler'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
 jest.mock('./openedModelOutcome', () => ({whenOpenedModelSettles: jest.fn()}))
+jest.mock('./appModels', () => ({showAppModel: jest.fn(), onAppModelWanted: jest.fn()}))
 
 
 /**
@@ -278,6 +280,64 @@ describe('IFrameCommunicationChannel', () => {
       openGeneratedModel.mockResolvedValue('storage-id')
       whenOpenedModelSettles.mockResolvedValue(outcome)
       expect(await replyTo(OBJ)).toEqual({action: 'openModel', response: {ok: false, error}})
+    })
+
+    describe('live', () => {
+      /**
+       * @param {object} message what the app posts
+       * @param {string} appName the app the channel is for
+       * @return {Promise<object>} the one reply the app gets
+       */
+      async function liveReplyTo(message, appName) {
+        const channel = new IFrameCommunicationChannel(makeIframeStub(), ['openModel'], THEME_DAY, appName)
+        const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+        post.mockClear()
+        channel.messageHandler({data: message})
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(post).toHaveBeenCalledTimes(1)
+        return post.mock.calls[0][0]
+      }
+
+      beforeEach(() => {
+        showAppModel.mockReset()
+        onAppModelWanted.mockReset()
+      })
+
+      it('shows the model as the app\'s live model, stores nothing, and answers with its load', async () => {
+        showAppModel.mockReturnValue('/v/app/events/piece.obj')
+        expect(await liveReplyTo({...OBJ, live: true}, 'ExampleApp')).toEqual({action: 'openModel', response: {ok: true}})
+        const [app, file] = showAppModel.mock.calls[0]
+        expect(app.id).toBe('events')
+        expect(file.name).toBe('piece.obj')
+        expect(openGeneratedModel).not.toHaveBeenCalled()
+        expect(whenOpenedModelSettles).toHaveBeenCalledWith('/v/app/events/piece.obj')
+      })
+
+      it('refuses a live model from an app that is not listed: it has no address', async () => {
+        expect(await liveReplyTo({...OBJ, live: true}, 'Unlisted')).toEqual(
+          {action: 'openModel', response: {ok: false, error: 'not permitted'}})
+        expect(showAppModel).not.toHaveBeenCalled()
+        expect(openGeneratedModel).not.toHaveBeenCalled()
+      })
+
+      it('asks the app for its model when a load wants it, until the channel is disposed', () => {
+        const stop = jest.fn()
+        onAppModelWanted.mockReturnValue(stop)
+        const channel = new IFrameCommunicationChannel(makeIframeStub(), ['openModel'], THEME_DAY, 'ExampleApp')
+        const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+        const [appId, ask] = onAppModelWanted.mock.calls[0]
+        expect(appId).toBe('events')
+        ask()
+        expect(post).toHaveBeenCalledWith({action: 'modelWanted', response: {}})
+        channel.dispose()
+        expect(stop).toHaveBeenCalledTimes(1)
+      })
+
+      it('never asks an app that may not open a model', () => {
+        const channel = new IFrameCommunicationChannel(makeIframeStub(), [], THEME_DAY, 'ExampleApp')
+        expect(onAppModelWanted).not.toHaveBeenCalled()
+        channel.dispose()
+      })
     })
 
     it('refuses an app its registry entry does not grant openModel', async () => {

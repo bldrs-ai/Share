@@ -5,7 +5,7 @@ import {useTheme} from '@mui/material/styles'
 import {captureException} from '@sentry/react'
 import {fileSuffixBoundaryRegex} from '../Filetype'
 import {useAuth0} from '../Auth0/Auth0Proxy'
-import {gtagEvent, isHostedDemoModel, isRealModelOpen} from '../privacy/analytics'
+import {gtagEvent, isQuietModelLoad, isRealModelOpen} from '../privacy/analytics'
 import {getRenderMode} from '../privacy/preferences'
 import {applyCutPlaneTerms, resetPlanes as resetCutPlaneState} from '../Components/CutPlane/cutPlaneActions'
 import useClipperBinding from '../Components/CutPlane/useClipperBinding'
@@ -16,6 +16,7 @@ import {omitUndefined} from '../loader/loadAnalytics'
 import {hasInMemoryUpload} from '../loader/inMemoryUploads'
 import {isVolumeModel} from '../loader/nrrd'
 import {InMemoryUploadGoneError} from '../OPFS/messages'
+import {appModelForLoad} from '../Components/Apps/appModels'
 import {getBrowser} from '../connections/registry'
 import modelIdentity from '../routes/modelIdentity'
 import {SEARCH_QUERY_PARAM, readSearchTerms} from '../routes/pageQuery'
@@ -1088,7 +1089,7 @@ export default function CadView({
     // The homepage model gets the overlay but no snackbar line: its load is
     // quiet (owner, 2026-11-25; AlertDialogAndSnackbar.jsx hides its live and
     // "Loaded" lines, and this is the plain line before them).
-    job.showLoading(isHostedDemoModel(modelPath) ? null : 'Loading model...')
+    job.showLoading(isQuietModelLoad(modelPath) ? null : 'Loading model...')
 
     // Only GitHub-hosted models use the Auth0-brokered token; local files,
     // other external URLs, and Drive (its own connection tokens) shouldn't
@@ -1529,10 +1530,11 @@ export default function CadView({
         throw new InMemoryUploadGoneError(storageId)
       }
     }
-    const loadingMessageBase = `Loading ${isGoogleResult ? routeResult.fileId : filepath}`
+    const loadingMessageBase = routeResult.isAppModel ? 'Waiting for the app\'s model' :
+      `Loading ${isGoogleResult ? routeResult.fileId : filepath}`
     // Quiet for the homepage model, as above. The stall watchdog below still
     // speaks for it: a homepage load that stalls is a problem worth seeing.
-    job.showLoading(isHostedDemoModel(routeResult) ? null : loadingMessageBase)
+    job.showLoading(isQuietModelLoad(routeResult) ? null : loadingMessageBase)
 
     // Per-load progress reporter (conway #301): accumulates the normalized
     // load-log report (status-bar expando + post-load dialog + console
@@ -1620,6 +1622,9 @@ export default function CadView({
           // Route provenance, which the loader can't recover from `filepath`
           // alone: /v/local-only/<id> and /v/p/<id> give the same URL (#1956).
           isUploadedRoute: routeResult.isUploadedFile === true,
+          // An app's live model is held by the page, or made by the app
+          // once asked: this waits for it (appModels.js).
+          ...(routeResult.isAppModel ? {file: await appModelForLoad(routeResult.appId, {signal})} : {}),
         }, loadContext((gitpath && gitpath === 'external') ? false : isOpfsAvailable))
       }
     } catch (error) {

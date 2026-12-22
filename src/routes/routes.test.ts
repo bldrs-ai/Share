@@ -6,6 +6,31 @@ import {handleRoute, type RouteParams, type FileResult} from './routes'
 // Test one of each kind of route.There's more detailed tests in the github and google tests.
 describe('routes', () => {
   const pathPrefixProject = 'share/v/p'
+  context('with an app-model route', () => {
+    it('names the app and gives the model an identity no hosted file has', () => {
+      const result = handleRoute('/share/v/app', {'*': 'railing/railing-wreath.obj'}) as FileResult
+      expect(result).toMatchObject({
+        kind: 'file',
+        isUploadedFile: false,
+        isAppModel: true,
+        appId: 'railing',
+        filepath: 'railing/railing-wreath.obj',
+      })
+      const hosted = handleRoute('/share/v/p', {'*': 'railing/railing-wreath.obj'}) as FileResult
+      expect(String(result.downloadUrl)).not.toBe(String(hosted.downloadUrl))
+      expect(hosted.isAppModel).toBeUndefined()
+    })
+
+    it('keeps an element path, and works under an install prefix', () => {
+      const result = handleRoute('/Share/share/v/app', {'*': 'railing/railing-wreath.obj/12'}) as FileResult
+      expect(result).toMatchObject({isAppModel: true, appId: 'railing', filepath: 'railing/railing-wreath.obj', eltPath: '12'})
+    })
+
+    it('is no route without an app before the file', () => {
+      expect(handleRoute('/share/v/app', {'*': 'railing-wreath.obj'})).toBeNull()
+    })
+  })
+
   context('with project-local route', () => {
     it('extracts filepath', () => {
       const routeParams: RouteParams = {'*': 'file.ifc'}
