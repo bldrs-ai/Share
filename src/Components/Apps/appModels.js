@@ -1,5 +1,6 @@
 import {routeToAppModel} from '../../app/openGeneratedModel'
 import useStore from '../../store/useStore'
+import {holdFrame} from '../../viewer/heldFrame'
 import {openApp} from './appsActions'
 import {findApp} from './appsListState'
 
@@ -163,7 +164,11 @@ export function showAppModel(app, file) {
   if (!window.location.pathname.endsWith(fragment)) {
     routeToAppModel(fragment)
   } else if (!wasAwaited) {
-    useStore.getState().reloadAppModel()
+    // The frame on screen stays up until the new model is drawn
+    // (viewer/heldFrame.js; CadView releases it as the model is placed), so
+    // an edit reads as a change to the model, not as a reload.
+    const reload = () => useStore.getState().reloadAppModel()
+    holdFrame(useStore.getState().viewer).then(reload, reload)
   }
   return fragment
 }

@@ -19,6 +19,7 @@ import {InMemoryUploadGoneError} from '../OPFS/messages'
 import {appModelForLoad} from '../Components/Apps/appModels'
 import {getBrowser} from '../connections/registry'
 import modelIdentity from '../routes/modelIdentity'
+import {isInPlaceUpdate} from '../routes/modelOpen'
 import {SEARCH_QUERY_PARAM, readSearchTerms} from '../routes/pageQuery'
 import useDirectLinkQuota from '../quota/useDirectLinkQuota'
 import {gateAnonRemoteLoad, isAnonMeteringEnabled, mayBeAnonRemoteLoad} from '../quota/anonMeter'
@@ -68,6 +69,7 @@ import {modelOpenKind, tagModelOpen} from '../utils/reportModelOpen'
 import {isSingleViewerOn} from '../utils/singleViewerMode'
 import {isSpaModelNavOn} from '../utils/spaModelNavMode'
 import {setKeydownListeners} from '../app/shortcutKeys'
+import {releaseHeldFrame} from '../viewer/heldFrame'
 import Picker from '../viewer/three/Picker'
 import {isOnControl} from '../viewer/three/pickControls'
 import {loadPreviewGroups, pickPreviewExpressId, previewOccurrencePickOf} from '../model/previewSelection'
@@ -124,6 +126,19 @@ import {reportClientCapability} from '../privacy/clientCapabilities'
  */
 function isCameraPinnedByLink() {
   return hasParams(HASH_PREFIX_CAMERA)
+}
+
+
+/**
+ * Whether a load's camera follow leaves the camera alone: a `#c:` link's
+ * pose, or the model on screen being made again in place
+ * (routes/modelOpen.ts#isInPlaceUpdate), whose camera is the user's view of
+ * the model it replaces.
+ *
+ * @return {boolean}
+ */
+function isCameraHeldForLoad() {
+  return isCameraPinnedByLink() || isInPlaceUpdate(useStore.getState().modelPath)
 }
 
 
@@ -551,7 +566,9 @@ export default function CadView({
       // overriding the permalink on uncached mobile loads, where a desktop
       // cache-hit — which runs no progressive session — showed it correctly).
       // The preview meshes still render; only the camera stays put.
-      isCameraPinned: isCameraPinnedByLink,
+      // Asked again at each load of the root: an in-place update of the
+      // model on screen holds the camera too (isCameraHeldForLoad).
+      isCameraPinned: isCameraHeldForLoad,
       viewState,
     })
     // The camera's half of the step, for the run's end (loadModel's
@@ -1682,9 +1699,14 @@ export default function CadView({
     })
     // Read once, for this load: loadModel is also called outside
     // onViewerInternal's watch (an upload), which must not see this load's.
-    const isCameraTakenDuringLoad = isCameraTakenDuringLoadRef.current
+    // An in-place update is placed as a model the user is already looking
+    // at: no framing (routes/modelOpen.ts#isInPlaceUpdate).
+    const isCameraTakenDuringLoad = isCameraTakenDuringLoadRef.current || isInPlaceUpdate(routeResult)
     isCameraTakenDuringLoadRef.current = false
     placeModelInScene(viewer, loadedModel, {location, isCameraTakenDuringLoad, report})
+    // An in-place update's stand-in frame goes once this model is drawn
+    // (viewer/heldFrame.js); a no-op for any other load.
+    releaseHeldFrame(viewer)
     // From here the camera is a pose to keep at a leave (rootBinding.js
     // `isFramed`): before it, a leave keeps none and the return is framed.
     if (rootBindingRef.current?.isFor(job.session, viewer)) {

@@ -50,6 +50,65 @@ function modelHeight(): number {
 }
 
 
+/**
+ * Runs in the page.
+ *
+ * @return the camera's position and what it looks at, rounded, as one string
+ */
+function cameraPose(): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const controls = (window as any).store.getState().viewer.context.getCameraControls()
+  const PLACES = 3
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const text = (v: any) => [v.x, v.y, v.z].map((n: number) => n.toFixed(PLACES)).join(',')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const three = (window as any).store.getState().viewer.context.getCamera()
+  return `${text(three.position)} -> ${text(controls.getTarget(three.position.clone()))}`
+}
+
+
+/**
+ * Runs in the page: from now until `stopWatchingView`, note every animation
+ * frame on which the view shows no model and no held frame of one
+ * (viewer/heldFrame.js), or the loading dimmer is up.
+ */
+function watchView(): void {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const w = window as any
+  w.viewGaps = {blank: 0, dimmed: 0, frames: 0, isOn: true}
+  const tick = () => {
+    if (!w.viewGaps.isOn) {
+      return
+    }
+    let vertices = 0
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    w.store.getState().viewer.context.getScene().traverse((node: any) => {
+      vertices += node.isMesh && node.visible ? node.geometry?.attributes?.position?.count ?? 0 : 0
+    })
+    const isHeld = document.querySelector('[data-testid="held-frame"]') !== null
+    const dimmer = document.querySelector('[data-testid="LoadingBackdrop"]') as HTMLElement | null
+    w.viewGaps.frames++
+    w.viewGaps.blank += vertices === 0 && !isHeld ? 1 : 0
+    w.viewGaps.dimmed += dimmer !== null && getComputedStyle(dimmer).visibility !== 'hidden' ? 1 : 0
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+
+
+/**
+ * Runs in the page.
+ *
+ * @return what `watchView` counted
+ */
+function stopWatchingView(): {blank: number, dimmed: number, frames: number} {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const gaps = (window as any).viewGaps
+  gaps.isOn = false
+  return {blank: gaps.blank, dimmed: gaps.dimmed, frames: gaps.frames}
+}
+
+
 /** @return the app's own document, in whichever shell frames it */
 function appDocument(page: Page) {
   return page.frameLocator('iframe[src="/widgets/event-logger.html"]')
@@ -80,9 +139,20 @@ for (const shell of SHELLS) {
       await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
 
       // A change: the same address and the same history entry, a new model.
+      // And the same view: an edit is watched as it changes the model, so
+      // the camera stays where the user has it, never framed again.
       const entries = await page.evaluate(() => window.history.length)
+      const pose = await page.evaluate(cameraPose)
+      await page.evaluate(watchView)
       await app.getByLabel('Pyramid height').fill(String(NEXT_HEIGHT))
       await expect.poll(() => page.evaluate(modelHeight)).toBe(NEXT_HEIGHT)
+      expect(await page.evaluate(cameraPose)).toBe(pose)
+      // And nothing between the two models: the old one's frame is held
+      // until the new one is drawn, with no dimmer over it.
+      const gaps = await page.evaluate(stopWatchingView)
+      expect(gaps.frames).toBeGreaterThan(0)
+      expect({blank: gaps.blank, dimmed: gaps.dimmed}).toEqual({blank: 0, dimmed: 0})
+      await expect(page.getByTestId('held-frame')).toHaveCount(0)
       await expect(page).toHaveURL(APP_MODEL_URL)
       expect(await page.evaluate(() => window.history.length)).toBe(entries)
 

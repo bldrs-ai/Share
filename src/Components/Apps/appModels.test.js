@@ -1,5 +1,6 @@
 import {routeToAppModel} from '../../app/openGeneratedModel'
 import useStore from '../../store/useStore'
+import {holdFrame} from '../../viewer/heldFrame'
 import {
   AppModelUnavailableError,
   appModelForLoad,
@@ -13,6 +14,7 @@ import {findApp} from './appsListState'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({routeToAppModel: jest.fn()}))
+jest.mock('../../viewer/heldFrame', () => ({holdFrame: jest.fn(() => Promise.resolve(false))}))
 
 const EVENTS = findApp('events')
 const SHORT_WAIT_MS = 20
@@ -23,6 +25,7 @@ describe('Apps/appModels', () => {
   beforeEach(() => {
     resetAppModelsForTest()
     routeToAppModel.mockReset()
+    holdFrame.mockClear()
     useStore.setState({selectedApp: null, runningApps: [], isAppsVisible: false, appModelReloads: 0})
     window.history.replaceState(null, '', '/share/v/p/index.ifc')
   })
@@ -86,11 +89,20 @@ describe('Apps/appModels', () => {
       expect(useStore.getState().appModelReloads).toBe(0)
     })
 
-    it('already there, replaces the model in place: no navigation, one reload', () => {
+    it('already there, replaces the model in place: no navigation, one reload, after the frame is held', async () => {
       window.history.replaceState(null, '', '/share/v/app/events/pyramid.obj')
       const next = file('b')
+      let hold
+      holdFrame.mockReturnValueOnce(new Promise((resolve) => {
+        hold = resolve
+      }))
       showAppModel(EVENTS, next)
       expect(routeToAppModel).not.toHaveBeenCalled()
+      // The view is covered with its last frame before the model under it goes.
+      expect(useStore.getState().appModelReloads).toBe(0)
+      hold(true)
+      await Promise.resolve()
+      await Promise.resolve()
       expect(useStore.getState().appModelReloads).toBe(1)
       expect(getAppModel('events')).toBe(next)
     })
@@ -102,6 +114,7 @@ describe('Apps/appModels', () => {
       showAppModel(EVENTS, made)
       expect(await waiting).toBe(made)
       expect(useStore.getState().appModelReloads).toBe(0)
+      expect(holdFrame).not.toHaveBeenCalled()
       expect(routeToAppModel).not.toHaveBeenCalled()
     })
   })

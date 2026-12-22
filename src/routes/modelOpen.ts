@@ -53,6 +53,21 @@ export function sameOpenAgain<T extends object>(modelPath: T, fields: object = {
 
 
 /**
+ * Whether a route result is the model on screen made again in place
+ * (Share.jsx's copy for an app's live model, `sameOpenAgain`), as opposed to
+ * a model opened. Its load replaces the scene under the user's eyes, so it
+ * keeps what an open would set: the camera stays where it is, since a live
+ * model that reframes on every edit cannot be watched changing.
+ *
+ * @param modelPath a route result, or none
+ * @return whether its load is an in-place update
+ */
+export function isInPlaceUpdate(modelPath: object | null | undefined): boolean {
+  return (modelPath as {isAppModelUpdate?: boolean} | null | undefined)?.isAppModelUpdate === true
+}
+
+
+/**
  * @param modelPath a route result (routes.ts#handleRoute), as the store's
  *   `modelPath` holds it
  * @return its open's number, stable for that object; 0 for none

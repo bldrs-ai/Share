@@ -1,4 +1,4 @@
-import {modelOpenId, sameOpenAgain} from './modelOpen'
+import {isInPlaceUpdate, modelOpenId, sameOpenAgain} from './modelOpen'
 
 
 describe('routes/modelOpen', () => {
@@ -27,5 +27,13 @@ describe('routes/modelOpen', () => {
   it('is 0 for no route', () => {
     expect(modelOpenId(null)).toBe(0)
     expect(modelOpenId(undefined)).toBe(0)
+  })
+
+  it('an in-place update is the marked copy only: an open, or no model, is not one', () => {
+    const open = {downloadUrl: 'https://example.test/a.ifc'}
+    expect(isInPlaceUpdate(open)).toBe(false)
+    expect(isInPlaceUpdate(sameOpenAgain(open, {isAppModelUpdate: true}))).toBe(true)
+    expect(isInPlaceUpdate(null)).toBe(false)
+    expect(isInPlaceUpdate(undefined)).toBe(false)
   })
 })
