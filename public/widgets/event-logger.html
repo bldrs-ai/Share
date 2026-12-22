@@ -138,6 +138,7 @@
         if ($live.checked) sendLiveModel();
       });
       $height.addEventListener("input", function () {
+        reportState();
         if ($live.checked) sendLiveModel();
       });
       document.querySelector("#live-form").addEventListener("submit", function (e) {
@@ -155,16 +156,26 @@
         document.documentElement.dataset.theme = response.mode
       }
 
-      // This app's own state: one note. The host hands back what this page
-      // last reported (`state`, as the channel opens), and each edit is
-      // reported so the page's link carries it (`setState`).
+      // This app's own state: one note, and the pyramid's height when it is
+      // not the default (`<note>@<height>`), since the live model is made
+      // from it and a link to that model must make the same one. The host
+      // hands back what this page last reported (`state`, as the channel
+      // opens, before any `modelWanted`), and each edit is reported so the
+      // page's link carries it (`setState`).
       var $note = document.querySelector("#note");
-      msgHandlers['state'] = (response) => {
-        $note.value = response.state
+      var DEFAULT_HEIGHT = '80';
+      var WITH_HEIGHT = /^([\s\S]*)@(\d+(?:\.\d+)?)$/;
+      function reportState() {
+        var note = $note.value, height = $height.value;
+        var isPlain = height === DEFAULT_HEIGHT && !WITH_HEIGHT.test(note);
+        port2.postMessage({action: 'setState', state: isPlain ? note : note + '@' + height});
       }
-      $note.addEventListener("input", function () {
-        port2.postMessage({action: 'setState', state: $note.value});
-      });
+      msgHandlers['state'] = (response) => {
+        var parts = WITH_HEIGHT.exec(response.state);
+        $note.value = parts ? parts[1] : response.state
+        if (parts) $height.value = parts[2]
+      }
+      $note.addEventListener("input", reportState);
       document.querySelector("#note-form").addEventListener("submit", function (e) {
         e.preventDefault();
       });

@@ -17,9 +17,10 @@ import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForMod
 
 const HOME_MODEL = '/share/v/p/index.ifc'
 const APP_MODEL = '/share/v/app/events/pyramid.obj'
-const APP_MODEL_URL = /\/share\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:events(;|$)/
+const APP_MODEL_URL = /\/share\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:events(~[^;,]*)?(;|$)/
 const FIRST_HEIGHT = 80
 const NEXT_HEIGHT = 200
+const LATER_HEIGHT = 120
 const SHELLS = [
   {name: 'old shell', search: ''},
   {name: 'new shell', search: '?feature=shell2'},
@@ -89,6 +90,13 @@ for (const shell of SHELLS) {
       await page.goBack()
       await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
       await waitForModel(page)
+
+      // A change made while another model shows: the app's address again,
+      // with the new model, never a kept session's scene of the one before
+      // (the workspace keeps the model just left; codex on #2667, round 2).
+      await app.getByLabel('Pyramid height').fill(String(LATER_HEIGHT))
+      await expect(page).toHaveURL(APP_MODEL_URL)
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(LATER_HEIGHT)
     })
 
 
@@ -120,6 +128,17 @@ for (const shell of SHELLS) {
       await expect.poll(() => page.evaluate(modelHeight)).toBe(FIRST_HEIGHT)
       await expect(appDocument(page).getByRole('checkbox', {name: 'Live in viewer'})).toBeChecked()
       await expect(page.getByRole('dialog')).toHaveCount(0)
+    })
+
+
+    // The model is made from the app's state: a link that holds a height
+    // makes that pyramid, not the default one (codex on #2667, round 2).
+    test('its address with the app\'s state makes the same model for a recipient', async ({page}) => {
+      await openLinkCold(page, `${APP_MODEL}${shell.search}#apps:events~kept@${NEXT_HEIGHT}`)
+      await expect.poll(() => page.evaluate(modelHeight)).toBe(NEXT_HEIGHT)
+      const app = appDocument(page)
+      await expect(app.getByLabel('Note (kept in the link)')).toHaveValue('kept')
+      await expect(app.getByLabel('Pyramid height')).toHaveValue(String(NEXT_HEIGHT))
     })
 
 

@@ -3,7 +3,9 @@ import {addRecentFileEntry} from '../connections/persistence'
 import {registerInMemoryUpload} from '../loader/inMemoryUploads'
 import useStore from '../store/useStore'
 import {navigateToInMemoryModel, navigateToModel} from './navigate'
-import {canOpenGeneratedModel, openGeneratedModel, registerModelNavigator} from './openGeneratedModel'
+import modelKeyOfPath from '../routes/modelKeyOfPath'
+import {getModelSessionHost, resetModelSessionHostForTest} from '../session/modelSession'
+import {canOpenGeneratedModel, openGeneratedModel, registerModelNavigator, routeToAppModel} from './openGeneratedModel'
 
 
 jest.mock('../OPFS/utils', () => ({
@@ -80,5 +82,29 @@ describe('app/openGeneratedModel', () => {
     second()
     expect(canOpenGeneratedModel()).toBe(false)
     await expect(openGeneratedModel(file, 'step')).rejects.toThrow('no viewer is mounted')
+  })
+
+  describe('routeToAppModel', () => {
+    const PATH = '/share/v/app/events/pyramid.obj'
+    afterEach(() => resetModelSessionHostForTest())
+
+    it('closes the session held for the address, and no other, before it navigates', () => {
+      // Whether a left session is kept is the host's (the workspace); that a
+      // kept one then shows the new model is AppLiveModel.spec.ts's, in the
+      // new shell. Here: which session is asked to close, and when.
+      const close = jest.spyOn(getModelSessionHost(), 'close')
+      navigateToInMemoryModel.mockImplementationOnce(() => expect(close).toHaveBeenCalledTimes(1))
+
+      routeToAppModel('/v/app/events/pyramid.obj')
+
+      expect(close).toHaveBeenCalledWith(modelKeyOfPath(PATH))
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(navigateToInMemoryModel).toHaveBeenCalledWith(PATH, navigate)
+    })
+
+    it('with nothing kept, just navigates', () => {
+      routeToAppModel('/v/app/events/pyramid.obj')
+      expect(navigateToInMemoryModel).toHaveBeenCalledWith(PATH, navigate)
+    })
   })
 })
