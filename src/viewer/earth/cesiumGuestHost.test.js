@@ -1,6 +1,7 @@
 /* eslint-disable no-magic-numbers */
 import {Matrix4, PerspectiveCamera} from 'three'
-import {createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
+import {redactBreadcrumb, sentrySafeMessageOf} from '../../privacy/sentryRedaction'
+import {GuestFailure, createCesiumGuestHost, MIN_GUEST_VERSION} from './cesiumGuestHost'
 
 
 // The receiver is portal-netgl's; here only the messages it hands on matter.
@@ -51,9 +52,47 @@ describe('viewer/earth/cesiumGuestHost', () => {
       mockReceiverOpts.onControl({type: 'cesium:error', message: 'later'})
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError.mock.calls[0][0].message).toMatch(/protocol/)
+      expect(onError.mock.calls[0][0].condition).toBe(GuestFailure.OLD_PROTOCOL)
+      expect(onError.mock.calls[0][0].guestVersion).toBe(guest === undefined ? null : guest)
       expect(onStatus).not.toHaveBeenCalled()
       host.dispose()
     }
+  })
+
+  it('names a guest that says it failed, and one that never answers', () => {
+    const said = makeHost()
+    mockReceiverOpts.onControl({type: 'cesium:error', message: 'no WebGL2'})
+    expect(said.onError.mock.calls[0][0].condition).toBe(GuestFailure.GUEST_ERROR)
+    said.host.dispose()
+    jest.useFakeTimers()
+    try {
+      const silent = makeHost()
+      jest.advanceTimersByTime(45000)
+      expect(silent.onError).toHaveBeenCalledTimes(1)
+      expect(silent.onError.mock.calls[0][0].condition).toBe(GuestFailure.NO_ANSWER)
+      silent.host.dispose()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the guest\'s text out of Sentry\'s console breadcrumb of the failure', () => {
+    const {host, onError} = makeHost()
+    mockReceiverOpts.onControl({type: 'cesium:error', message: 'tiles failed at 47.3769, 8.5417'})
+    const err = onError.mock.calls[0][0]
+    // The console keeps the guest's words; Sentry gets the condition.
+    expect(err.message).toMatch(/47\.3769/)
+    expect(sentrySafeMessageOf(err)).toBe('Earth guest page failed: guest-error')
+    // As the console integration records earthLayer.js's warn of it.
+    const crumb = redactBreadcrumb({
+      category: 'console',
+      level: 'warning',
+      message: `Earth layer: ${err}`,
+      data: {arguments: ['Earth layer:', err]},
+    })
+    expect(JSON.stringify(crumb)).not.toMatch(/47\.3769|8\.5417|tiles failed/)
+    expect(crumb.message).toContain('Earth guest page failed: guest-error')
+    host.dispose()
   })
 
   it('sends no views and asks for no paints while paused, even as the guest loads tiles', () => {

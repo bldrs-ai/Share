@@ -18,6 +18,7 @@ import {
 } from '@pablo-mayrgundter/portal-netgl/core'
 import {MathUtils} from 'three'
 import {geodeticToEcef} from '../../utils/wgs84'
+import {withSentrySafeMessage} from '../../privacy/sentryRedaction'
 import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestView'
 
 
@@ -48,6 +49,20 @@ const MAX_MESSAGE_CHARS = 300
 // How long, ms, to keep asking for frames once the tiles are in: the guest
 // steps its fades (a new month's imagery, ion's detail, 1.5 s) only in frames.
 const SETTLE_MS = 2000
+/**
+ * Why the guest page failed, as `Error#condition` on what onError gets: a
+ * closed set, so a report can carry it without the error's own text (the
+ * guest's message is free text from another origin).
+ */
+export const GuestFailure = Object.freeze({
+  // Nothing from the guest in NO_ANSWER_MS: the page is down, or refuses this
+  // origin (it then posts nothing at all), or the network blocks it.
+  NO_ANSWER: 'no-answer',
+  // The guest answered at a protocol older than MIN_GUEST_VERSION.
+  OLD_PROTOCOL: 'old-protocol',
+  // The guest said it failed (`cesium:error`), e.g. no WebGL2 in its frame.
+  GUEST_ERROR: 'guest-error',
+})
 // The largest entry of a correction applied (celestiary's MAX_CORRECTION):
 // past it float32 can't carry the move, and the frame is drawn as it came.
 const MAX_CORRECTION = 1e4
@@ -68,7 +83,8 @@ const VIEWS_KEPT = 64
  * @param {function(): void} [opts.onFrame] A frame is in: paint
  * @param {function(Array<object>): void} [opts.onCredits] The credits changed: [{text?, href?, img?}]
  * @param {function(object): void} [opts.onStatus] Each `cesium:status`
- * @param {function(Error): void} [opts.onError]
+ * @param {function(Error): void} [opts.onError] once, with the error's
+ *   `condition` a GuestFailure (and `guestVersion` for OLD_PROTOCOL)
  * @param {HTMLElement} [opts.container] Where the hidden iframe goes
  * @return {object} The host: {ready, setCamera, drain, depth, stats, status, credits, receiver, iframe, dispose}
  */
@@ -125,8 +141,16 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
   })
   // onError has it; a page that doesn't await `ready` shouldn't see it twice.
   ready.catch(noop)
-  const fail = (err) => {
+  const fail = (err, condition, fields = {}) => {
     if (!failed) {
+      err.condition = condition
+      Object.assign(err, fields)
+      // The message can hold the guest's own text (free text from another
+      // origin), and the layer logs the error before it reports it, which
+      // Sentry keeps as a console breadcrumb: the condition is what Sentry
+      // may record of it (sentryRedaction.js#redactBreadcrumb). The console
+      // keeps the whole message.
+      withSentrySafeMessage(err, `Earth guest page failed: ${condition}`)
       failed = true
       rejectReady(err)
       onError(err)
@@ -134,7 +158,8 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
   }
   // A guest that never answers: not allowed (the page says so in itself and
   // posts nothing), or down.
-  const timer = setTimeout(() => fail(new Error(`no answer from ${page.origin} in ${NO_ANSWER_MS} ms`)), NO_ANSWER_MS)
+  const timer = setTimeout(() => fail(
+    new Error(`no answer from ${page.origin} in ${NO_ANSWER_MS} ms`), GuestFailure.NO_ANSWER), NO_ANSWER_MS)
 
   const receiver = makeNetGLHostReceiver({
     gl,
@@ -249,7 +274,10 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       // wrong or never come.
       if (!(msg.guest >= MIN_GUEST_VERSION)) {
         const spoken = String(msg.guest).slice(0, MAX_MESSAGE_CHARS)
-        fail(new Error(`the guest page speaks protocol ${spoken}; this host needs ${MIN_GUEST_VERSION}`))
+        // A number or nothing on the error, for a report: never the raw field.
+        const guestVersion = Number.isFinite(msg.guest) ? msg.guest : null
+        fail(new Error(`the guest page speaks protocol ${spoken}; this host needs ${MIN_GUEST_VERSION}`),
+          GuestFailure.OLD_PROTOCOL, {guestVersion})
         return
       }
       if (msg.tilesLoaded && !status?.tilesLoaded) {
@@ -268,7 +296,8 @@ export function createCesiumGuestHost({renderer, guestUrl = HOSTED_GUEST, body =
       heightAsks.delete(msg.id)
       resolve?.(Number.isFinite(msg.height) ? msg.height : null)
     } else if (msg?.type === 'cesium:error') {
-      fail(new Error(`the Cesium guest page failed: ${String(msg.message).slice(0, MAX_MESSAGE_CHARS)}`))
+      fail(new Error(`the Cesium guest page failed: ${String(msg.message).slice(0, MAX_MESSAGE_CHARS)}`),
+        GuestFailure.GUEST_ERROR)
     }
   }
 
