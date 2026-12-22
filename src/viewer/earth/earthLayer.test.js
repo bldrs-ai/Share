@@ -3,25 +3,40 @@ import {Group, Matrix4, PerspectiveCamera, Vector3} from 'three'
 import {EARTH_FRAME_KEY, renderToEcefMatrix} from '../../model/earthFrame'
 import {geodeticToEcef} from '../../utils/wgs84'
 import {RenderPass} from 'postprocessing'
-import {canShowEarth, earthLayerFor, earthPassIndex, guestTiles} from './earthLayer'
+import {GuestFailure} from './cesiumGuestHost'
+import {
+  canShowEarth,
+  earthLayerFor,
+  earthPassIndex,
+  guestTiles,
+  reportGuestFailure,
+  resetGuestFailureReportsForTest,
+} from './earthLayer'
 
 
-const mockIsFeatureEnabled = jest.fn(() => true)
+// The URL's flags: `earth` on, no kill switch, unless a test says otherwise.
+const mockIsFeatureEnabled = jest.fn((name) => name === 'earth')
 jest.mock('../../FeatureFlags', () => ({
   isFeatureEnabled: (name) => mockIsFeatureEnabled(name),
+}))
+const mockCaptureException = jest.fn()
+jest.mock('@sentry/react', () => ({
+  captureException: (...args) => mockCaptureException(...args),
 }))
 const mockRequestPaint = jest.fn()
 jest.mock('../three/renderDemand', () => ({
   requestPaint: () => mockRequestPaint(),
 }))
 // The guest page is a cross-origin iframe; its host is checked against
-// celestiary's example host in the browser, not here.
+// celestiary's example host in the browser, not here. GuestFailure is the
+// real one (jest.requireActual), so the reporter's closed set is the host's.
 const mockHost = {
   setCamera: jest.fn(), setPaused: jest.fn(), drain: jest.fn(() => false), dispose: jest.fn(),
   heightAt: jest.fn(() => Promise.resolve(null)),
 }
 const mockCreateHost = jest.fn(() => mockHost)
 jest.mock('./cesiumGuestHost', () => ({
+  GuestFailure: jest.requireActual('./cesiumGuestHost').GuestFailure,
   createCesiumGuestHost: (opts) => mockCreateHost(opts),
 }))
 
@@ -62,7 +77,8 @@ function fakeViewer() {
 describe('viewer/earth/earthLayer', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockIsFeatureEnabled.mockReturnValue(true)
+    mockIsFeatureEnabled.mockImplementation((name) => name === 'earth')
+    resetGuestFailureReportsForTest()
   })
 
   it('shows the Earth only for a located model, behind the flag, with the look on', () => {
@@ -74,6 +90,13 @@ describe('viewer/earth/earthLayer', () => {
     mockIsFeatureEnabled.mockReturnValue(false)
     expect(canShowEarth(viewer, locatedModel())).toBe(false)
     expect(earthLayerFor(viewer, locatedModel())).toBeNull()
+    expect(mockCreateHost).not.toHaveBeenCalled()
+  })
+
+  it('makes no guest page under ?feature=disableEarth, even with ?feature=earth', () => {
+    mockIsFeatureEnabled.mockImplementation((name) => name === 'earth' || name === 'disableEarth')
+    expect(canShowEarth(fakeViewer(), locatedModel())).toBe(false)
+    expect(earthLayerFor(fakeViewer(), locatedModel())).toBeNull()
     expect(mockCreateHost).not.toHaveBeenCalled()
   })
 
@@ -118,6 +141,54 @@ describe('viewer/earth/earthLayer', () => {
     expect(onFailed).toHaveBeenCalledWith(layer)
     expect(console.warn).toHaveBeenCalledWith('Earth layer:', expect.any(Error))
     console.warn.mockRestore()
+  })
+
+  it('reports a failed guest to Sentry by its condition alone, once per page', () => {
+    const report = jest.fn()
+    earthLayerFor(fakeViewer(), locatedModel(), {report, onFailed: jest.fn()})
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const err = Object.assign(new Error('the Cesium guest page failed: at 47.3769, 8.5417'),
+      {condition: GuestFailure.GUEST_ERROR})
+    mockCreateHost.mock.calls[0][0].onError(err)
+    console.warn.mockRestore()
+    expect(report).toHaveBeenCalledTimes(1)
+    const [sent, context] = report.mock.calls[0]
+    // Not the guest's text: it is another origin's, and may say where.
+    expect(sent.message).toBe('Earth guest page failed: guest-error')
+    expect(sent.message).not.toMatch(/47|8\.54/)
+    expect(context).toEqual({
+      level: 'warning',
+      fingerprint: ['earth-guest', 'guest-error'],
+      tags: {earth_guest_failure: 'guest-error', earth_tiles: 'free'},
+    })
+    // The same condition for the next located model: no second event.
+    expect(reportGuestFailure(err, {report})).toBe(false)
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it('tags an old guest\'s version as a number, and an unknown failure as unknown', () => {
+    const report = jest.fn()
+    reportGuestFailure(Object.assign(new Error('x'), {condition: GuestFailure.OLD_PROTOCOL, guestVersion: 9}),
+      {report, tiles: 'ion'})
+    expect(report.mock.calls[0][1].tags).toEqual({
+      earth_guest_failure: 'old-protocol', earth_tiles: 'ion', earth_guest_version: '9',
+    })
+    reportGuestFailure(Object.assign(new Error('y'), {condition: 'made up'}), {report})
+    expect(report.mock.calls[1][1].fingerprint).toEqual(['earth-guest', 'unknown'])
+  })
+
+  it('goes on to the fallback when Sentry itself throws', () => {
+    const report = jest.fn(() => {
+      throw new Error('no sentry')
+    })
+    const err = Object.assign(new Error('z'), {condition: GuestFailure.NO_ANSWER})
+    expect(reportGuestFailure(err, {report})).toBe(true)
+  })
+
+  it('reports through Sentry by default', () => {
+    reportGuestFailure(Object.assign(new Error('z'), {condition: GuestFailure.NO_ANSWER}))
+    expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error),
+      expect.objectContaining({fingerprint: ['earth-guest', 'no-answer']}))
   })
 
   it('goes before the hover overlay\'s cache pass, so a full paint\'s cache holds it', () => {

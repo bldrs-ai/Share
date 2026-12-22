@@ -178,6 +178,40 @@ the official pages (check the live pages before budgeting):
   which the guest decodes itself, so Share needs no terrain provider of its
   own.
 
+## 6a. Turning it off, and what a failure reports
+
+`viewer/earth/earthMode.js` is the one predicate for whether a located model
+gets the Earth, read at each ground (`earthLayer.js#canShowEarth`):
+
+- **`?feature=disableEarth`** is the per-session kill switch: reloaded with
+  it, a located model opens with no guest page, even with `?feature=earth`.
+- **`disableEarth: true` in `FeatureFlags.js`** is the production rollback.
+  It is read from the static flag before any URL flag, so no
+  `?feature=earth` link brings the Earth back. `earth: false` is not a
+  rollback: `isFeatureEnabled` ORs it with the URL.
+
+A guest page that fails is dropped by the viewer, and the model shows as it
+does without the Earth (its ground comes back). The host names each failure
+with a closed condition (`cesiumGuestHost.js#GuestFailure`), and the layer
+reports it to Sentry at `warning` (`earthLayer.js#reportGuestFailure`):
+
+| Condition | When | Sentry |
+|---|---|---|
+| `no-answer` | Nothing from the guest in 45 s: the page is down, refuses Share's origin (it then posts nothing), or the network blocks it | fingerprint `['earth-guest', 'no-answer']` |
+| `old-protocol` | The guest answers below `MIN_GUEST_VERSION` | `['earth-guest', 'old-protocol']`, tag `earth_guest_version` (a number or `none`) |
+| `guest-error` | The guest says it failed (`cesium:error`), e.g. no WebGL2 in its frame | `['earth-guest', 'guest-error']` |
+
+Every event carries the tags `earth_guest_failure` (the condition) and
+`earth_tiles` (the tier). It is sent once per page per condition, since a
+guest that's down fails for every located model a session opens. It never
+carries the guest's own message (free text from another origin), nor
+anything about the model: not its place, name or path. That includes the
+console breadcrumb of the layer's warning: the host marks each failure with a
+Sentry-safe message (`withSentrySafeMessage`), so the breadcrumb says only
+the condition while the console keeps the guest's words. Nothing goes to GA.
+The report is what tells someone to look at the guest's deploy, and the
+rollback above is what to reach for while they do.
+
 ## 7. Testing
 
 - Headless Chromium on SwiftShader reproduces the compositing bugs the

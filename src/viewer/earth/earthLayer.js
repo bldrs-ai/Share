@@ -1,10 +1,11 @@
+import {captureException} from '@sentry/react'
 import {RenderPass} from 'postprocessing'
 import {Matrix4} from 'three'
-import {isFeatureEnabled} from '../../FeatureFlags'
 import {EARTH_FRAME_KEY, renderToEcefMatrix, validEarthFrame} from '../../model/earthFrame'
 import {requestPaint} from '../three/renderDemand'
-import {createCesiumGuestHost} from './cesiumGuestHost'
+import {GuestFailure, createCesiumGuestHost} from './cesiumGuestHost'
 import {EarthPass} from './earthPass'
+import {isEarthOn} from './earthMode'
 
 
 // The guest's tiers (CesiumGuestAPI.md, "The URL", `tiles`).
@@ -65,8 +66,11 @@ export class EarthLayer {
    * @param {Function} [opts.onCredits] `(layer) => void` when the guest's
    *   credits change (`layer.credits`)
    * @param {boolean} [opts.shown] whether it draws from the start (default true)
+   * @param {Function} [opts.report] `(error, context)`: Sentry's
+   *   captureException, for {@link reportGuestFailure}
    */
-  constructor(viewer, model, frame, {onFailed = null, onCredits = null, shown = true} = {}) {
+  constructor(viewer, model, frame, {onFailed = null, onCredits = null, shown = true,
+    report = captureException} = {}) {
     this.viewer = viewer
     this.model = model
     // The guest's credits, [{text?, href?, img?}] (CesiumGuestAPI.md, "Credits").
@@ -85,9 +89,10 @@ export class EarthLayer {
     this.disposed = false
     this.worldToEcef = new Matrix4()
     this.inverseWorld = new Matrix4()
+    const tiles = guestTiles()
     this.host = createCesiumGuestHost({
       renderer,
-      tiles: guestTiles(),
+      tiles,
       container: renderer.domElement.parentElement ?? document.body,
       onFrame: requestPaint,
       onStatus: (status) => {
@@ -102,6 +107,7 @@ export class EarthLayer {
       },
       onError: (e) => {
         console.warn('Earth layer:', e)
+        reportGuestFailure(e, {tiles, report})
         onFailed?.(this)
       },
     })
@@ -244,11 +250,11 @@ export function earthPassIndex(passes, toneMappingPass) {
  * @param {object} viewer
  * @param {object} model
  * @return {boolean} whether this viewer can show the Earth under this model:
- *   the flag is on, the model has a valid Earth frame and the composer has the
+ *   the Earth is on (earthMode.js: the flag, no kill switch), the model has a valid Earth frame and the composer has the
  *   tone-mapping pass and the depth the composition needs (the look is on)
  */
 export function canShowEarth(viewer, model) {
-  return isFeatureEnabled('earth') &&
+  return isEarthOn() &&
     validEarthFrame(model?.userData?.[EARTH_FRAME_KEY]) !== null &&
     Boolean(viewer?.postProcessor?._toneMappingPass) &&
     Boolean(viewer?.context?.getRenderer?.())
@@ -266,4 +272,58 @@ export function earthLayerFor(viewer, model, opts = {}) {
     return null
   }
   return new EarthLayer(viewer, model, validEarthFrame(model.userData[EARTH_FRAME_KEY]), opts)
+}
+
+
+// The conditions reported on this page: a guest that is down fails for every
+// located model a session opens, and one event says it (the viewer already
+// asks no more of a guest that failed for the same model).
+const reportedFailures = new Set()
+
+
+/**
+ * Report a failed guest page to Sentry, once per page per condition, at
+ * `warning`: the user sees the model as it is without the Earth (the viewer
+ * drops the layer and gives the ground back), but the Earth is gone for
+ * everyone the guest fails for, and someone should go look (celestiary's
+ * guest deploy, pmy.party, the protocol).
+ *
+ * Structured fields only, never the error's text: the guest's own message is
+ * free text from another origin, and nothing about the model (its place,
+ * name or path) goes anywhere. The guest page's URL is a fixed public one and
+ * isn't sent either; the condition says enough to start.
+ *
+ * @param {Error} err onError's, with `condition` a GuestFailure
+ * @param {object} [opts]
+ * @param {string} [opts.tiles] the guest's tier (guestTiles)
+ * @param {Function} [opts.report] `(error, context)`: captureException
+ * @return {boolean} whether it was reported (false for a repeat)
+ */
+export function reportGuestFailure(err, {tiles = 'free', report = captureException} = {}) {
+  const known = Object.values(GuestFailure)
+  const condition = known.includes(err?.condition) ? err.condition : 'unknown'
+  if (reportedFailures.has(condition)) {
+    return false
+  }
+  reportedFailures.add(condition)
+  const tags = {earth_guest_failure: condition, earth_tiles: tiles}
+  if (condition === GuestFailure.OLD_PROTOCOL) {
+    tags.earth_guest_version = Number.isFinite(err.guestVersion) ? String(err.guestVersion) : 'none'
+  }
+  try {
+    report(new Error(`Earth guest page failed: ${condition}`), {
+      level: 'warning',
+      fingerprint: ['earth-guest', condition],
+      tags,
+    })
+  } catch {
+    // Reporting is best-effort: the fallback must not depend on it.
+  }
+  return true
+}
+
+
+/** Forget what was reported, for tests. */
+export function resetGuestFailureReportsForTest() {
+  reportedFailures.clear()
 }
