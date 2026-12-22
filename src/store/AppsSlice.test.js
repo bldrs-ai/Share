@@ -111,6 +111,23 @@ describe('store/AppsSlice', () => {
       expect(store.getState().appStates).toEqual({})
     })
 
+    // The model on screen is made from that state, and its link has to make
+    // it again (codex on #2667, round 3).
+    it('a stopped app keeps its state while its live model shows, and loses it off that model', () => {
+      const store = makeStore()
+      const railing = {appName: 'Railing', id: 'railing'}
+      store.setState({modelPath: {kind: 'file', isAppModel: true, appId: 'railing'}})
+      store.getState().setSelectedApp(railing)
+      store.getState().setAppState('Railing', 'up=14')
+      store.getState().closeRunningApp('Railing')
+      expect(store.getState().runningApps).toEqual([])
+      expect(store.getState().appStates).toEqual({Railing: 'up=14'})
+
+      store.setState({modelPath: {kind: 'file', filepath: 'index.ifc'}})
+      store.getState().closeRunningApp('Railing')
+      expect(store.getState().appStates).toEqual({})
+    })
+
     it('an empty state is no state', () => {
       const store = makeStore()
       store.getState().setAppState('Calc', 'x=1')

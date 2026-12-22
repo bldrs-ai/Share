@@ -116,7 +116,17 @@ for (const shell of SHELLS) {
       await expect(page.locator('iframe[src="/widgets/event-logger.html"]')).toBeHidden()
       await expect(page).toHaveURL(/\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:events~kept(;|$)/)
 
+      // Stopped, the app is still named with its state: the model on screen
+      // is made from it (codex on #2667, round 3).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await page.evaluate(() => (window as any).store.getState().closeRunningApp('ExampleApp'))
+      await expect(page).toHaveURL(/\/v\/app\/events\/pyramid\.obj(\?[^#]*)?#(.*;)?apps:,events~kept(;|$)/)
+
       // Off the app's model, a closed Apps takes its term with it, as before.
+      // Two steps back: stopping the app Apps was open on is one of its own
+      // (appsListState.js#appsHashStep).
+      await page.goBack()
+      await expect(page).toHaveURL(/\/v\/app\/events\/pyramid\.obj/)
       await page.goBack()
       await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
       await expect(page).not.toHaveURL(/apps:/)

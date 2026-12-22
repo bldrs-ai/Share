@@ -5,6 +5,7 @@ import {
   findApp,
   hasPinnedApps,
   isAppsInLink,
+  liveModelApp,
   isAppsRailShown,
   listedApps,
 } from './appsListState'
@@ -131,6 +132,27 @@ describe('Apps/appsListState', () => {
         .toBe('beta~b,alpha~x=1,Gamma')
       // The listing, with apps running behind it.
       expect(appsHashValue(state({runningApps: [A, C], appStates}))).toBe(',alpha~x=1,Gamma')
+    })
+  })
+
+
+  describe('a stopped app whose live model shows (codex on #2667, round 3)', () => {
+    // The registry's own Events Logger: the model's route names an app by id.
+    const EVENTS = findApp('events')
+    const modelPath = {kind: 'file', isAppModel: true, appId: 'events'}
+    const appStates = {[EVENTS.appName]: 'kept-200'}
+
+    it('stays in the link with its state, behind what is open', () => {
+      expect(liveModelApp(state({modelPath}))).toBe(EVENTS)
+      expect(appsHashValue(state({modelPath, appStates}))).toBe(',events~kept-200')
+      expect(appsHashValue(state({modelPath, appStates, selectedApp: B, runningApps: [B]}))).toBe('beta,events~kept-200')
+    })
+
+    it('is named once while it runs, and not at all off its model', () => {
+      expect(appsHashValue(state({modelPath, appStates, selectedApp: EVENTS, runningApps: [EVENTS]}))).toBe('events~kept-200')
+      expect(appsHashValue(state({modelPath, appStates, runningApps: [EVENTS]}))).toBe(',events~kept-200')
+      expect(liveModelApp(state({modelPath: {kind: 'file', filepath: 'index.ifc'}}))).toBeNull()
+      expect(appsHashValue(state({appStates}))).toBe('')
     })
   })
 
