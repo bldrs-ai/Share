@@ -67,7 +67,8 @@ export default function AlertDialog({onClose}) {
       // A question, or a cache clear another tab held back (ProfileControl):
       // not a failure, nothing to count. Its entry names are the
       // user's file names, which must not reach Sentry or GA anyway.
-      // LAZY_CHUNK_ALERT is a failure, but loadFailure.js has sent it to Sentry.
+      // LAZY_CHUNK_ALERT is a failure, already counted in the first-party load
+      // report (loadFailure.js, reason_class lazy_chunk).
       return
     }
     if (alert.type === 'engineFailure') {

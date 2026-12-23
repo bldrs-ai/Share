@@ -452,7 +452,7 @@ describe('AlertDialog — code that loads on demand did not arrive', () => {
     expect(screen.getByText(/couldn't be downloaded/)).toBeInTheDocument()
     expect(screen.getByTestId('button-dialog-main-action')).toHaveTextContent('Refresh')
     expect(screen.queryByText(/Discord/)).not.toBeInTheDocument()
-    // loadFailure.js sent it to Sentry; a second report would count it twice.
+    // The first-party load report counts it; a second report would count it twice.
     expect(trackAlert).not.toHaveBeenCalled()
     expect(trackAlertEvent).not.toHaveBeenCalled()
   })

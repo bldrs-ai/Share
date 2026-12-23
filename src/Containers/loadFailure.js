@@ -142,7 +142,9 @@ export function reportLoadFailure(e, {
     })
   } else if (isLazyChunkError(e)) {
     // Code for this model's format, or the fallback engine, didn't arrive,
-    // most likely because a deploy replaced it under an open tab.
+    // most likely because a deploy replaced it under an open tab. Expected, and
+    // a refresh fixes it, so no Sentry: counted in the first-party load report
+    // above (reason_class lazy_chunk).
     setAlert(lazyChunkAlert())
   } else if (e instanceof AppModelUnavailableError) {
     // A `/v/app/…` address whose app made no model: its page didn't load or
@@ -225,19 +227,14 @@ export function reportLoadFailure(e, {
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
       !(e instanceof AppModelUnavailableError) &&
-      !(e instanceof GitHubRateLimitError) &&
+      !(e instanceof GitHubRateLimitError) && !isLazyChunkError(e) &&
       !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
     report?.attachFailureContext()
     // A load that stalled before it failed says so on this event only
     // (loadProgress.js#LoadReporter#stallCaptureTags), never on the scope.
     const stallTags = report?.stallCaptureTags() ?? null
     const withStall = (context) => (stallTags ? {...context, tags: {...context?.tags, ...stallTags}} : context)
-    if (isLazyChunkError(e)) {
-      // One issue whatever the chunk: its hashed name would make a new one
-      // per build. A warning, since an old tab after a deploy is expected and
-      // the user can refresh, but a rise means a deploy is missing files.
-      captureException(e, withStall({level: 'warning', fingerprint: ['lazy-chunk-load'], tags: {lazy_chunk: 'load_failed'}}))
-    } else if (e instanceof EngineOpenFailureError) {
+    if (e instanceof EngineOpenFailureError) {
       // The engine's status and reason as tags/context on this event
       // only; the alert's GA count is AlertDialog's (trackAlertEvent).
       captureException(e, withStall(engineFailureCaptureContext(e)))
