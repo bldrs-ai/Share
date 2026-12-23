@@ -18,6 +18,7 @@ import {ARCHIVE_ENTRY_CHOICE, ARCHIVE_UNREADABLE, noModelInArchiveAlert} from '.
 import {gtagEventWithCid} from '../privacy/analytics'
 import useStore from '../store/useStore'
 import {trackAlert, trackAlertEvent} from '../utils/alertTracking'
+import {lazyChunkAlert} from '../utils/lazyChunk'
 import {DROP_REFUSED} from '../app/dragAndDrop'
 import {GITHUB_NOT_FOUND_MESSAGE, NotFoundError} from '../loader/notFoundError'
 import {GITHUB_RATE_LIMIT_ALERT} from '../net/github/rateLimit'
@@ -436,6 +437,24 @@ describe('AlertDialog — uploadNotInBrowser alert type (#1955)', () => {
       fireEvent.click(screen.getByRole('button', {name: /close/i}))
       expect(gtagEventWithCid).not.toHaveBeenCalled()
     })
+  })
+})
+
+
+describe('AlertDialog — code that loads on demand did not arrive', () => {
+  it('offers a refresh, without the Discord footer, and reports nothing itself', () => {
+    jest.clearAllMocks()
+    act(() => {
+      useStore.getState().setAlert(lazyChunkAlert())
+    })
+    render(<AlertDialog onClose={jest.fn()}/>, {wrapper: StoreRouteThemeCtx})
+    expect(screen.getByText('Refresh needed')).toBeInTheDocument()
+    expect(screen.getByText(/couldn't be downloaded/)).toBeInTheDocument()
+    expect(screen.getByTestId('button-dialog-main-action')).toHaveTextContent('Refresh')
+    expect(screen.queryByText(/Discord/)).not.toBeInTheDocument()
+    // loadFailure.js sent it to Sentry; a second report would count it twice.
+    expect(trackAlert).not.toHaveBeenCalled()
+    expect(trackAlertEvent).not.toHaveBeenCalled()
   })
 })
 

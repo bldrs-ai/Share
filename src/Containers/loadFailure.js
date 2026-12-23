@@ -25,6 +25,7 @@ import {
   isRealModelOpen,
 } from '../privacy/analytics'
 import modelIdentity from '../routes/modelIdentity'
+import {isLazyChunkError, lazyChunkAlert} from '../utils/lazyChunk'
 import {isOutOfMemoryError} from '../utils/oom'
 import {modelOpenKind} from '../utils/reportModelOpen'
 import {AUTH_SETTLE_RETRY_MS, waitForAuthSettled} from './authLoadGate'
@@ -139,6 +140,10 @@ export function reportLoadFailure(e, {
       connection: e.connection,
       message: 'Your Google Drive session expired. Reconnect to load this file.',
     })
+  } else if (isLazyChunkError(e)) {
+    // Code for this model's format, or the fallback engine, didn't arrive,
+    // most likely because a deploy replaced it under an open tab.
+    setAlert(lazyChunkAlert())
   } else if (e instanceof AppModelUnavailableError) {
     // A `/v/app/…` address whose app made no model: its page didn't load or
     // answer in time, or the link names an app that isn't listed here.
@@ -227,7 +232,12 @@ export function reportLoadFailure(e, {
     // (loadProgress.js#LoadReporter#stallCaptureTags), never on the scope.
     const stallTags = report?.stallCaptureTags() ?? null
     const withStall = (context) => (stallTags ? {...context, tags: {...context?.tags, ...stallTags}} : context)
-    if (e instanceof EngineOpenFailureError) {
+    if (isLazyChunkError(e)) {
+      // One issue whatever the chunk: its hashed name would make a new one
+      // per build. A warning, since an old tab after a deploy is expected and
+      // the user can refresh, but a rise means a deploy is missing files.
+      captureException(e, withStall({level: 'warning', fingerprint: ['lazy-chunk-load'], tags: {lazy_chunk: 'load_failed'}}))
+    } else if (e instanceof EngineOpenFailureError) {
       // The engine's status and reason as tags/context on this event
       // only; the alert's GA count is AlertDialog's (trackAlertEvent).
       captureException(e, withStall(engineFailureCaptureContext(e)))

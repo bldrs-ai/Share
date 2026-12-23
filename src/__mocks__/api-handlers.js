@@ -127,6 +127,8 @@ function workersAndWasmPassthrough() {
     // Caching + OPFS
     http.get(/\/Cache\.js$/, () => passthrough()),
     http.get(/\/OPFS\.worker\.js$/, () => passthrough()),
+    // The page's chunks, `<name>-<HASH>.js` at the root (tools/esbuild/pageBuilds.js).
+    http.get(/\/[\w.]+-[A-Z0-9]{8}\.js$/, () => passthrough()),
     // Conway
     http.get(/ConwayGeomWasmWebMT\.wasm$/i, () => passthrough()),
     http.get(/ConwayGeomWasmWebMT\.js$/i, () => passthrough()),

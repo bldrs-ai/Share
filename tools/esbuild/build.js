@@ -2,16 +2,15 @@ import fs from 'node:fs'
 import * as path from 'node:path'
 import esbuild from 'esbuild'
 import {fileURLToPath} from 'url'
-import {ASSIST_RUNTIME_ENTRY, GFM_ENTRY, assertAiSdkNotInMain, assertGfmNotInMain} from './assistEntry.js'
+import {assertAiSdkNotInMain, assertGfmNotInMain} from './assistEntry.js'
 import config, {staticCopyPlugin} from './common.js'
+import {assertLazyOnlyNotInFirstLoad, pageBuilds} from './pageBuilds.js'
 import {proModuleBuilds} from './proModules.js'
 
 
 const repoRoot = path.resolve(fileURLToPath(import.meta.url), '../../../')
 
 // Main build
-const indexFile = path.resolve(repoRoot, 'src', 'index.jsx')
-const subscribeFile = path.resolve(repoRoot, 'src', 'subscribe', 'index.jsx')
 // The one build that owns the `public/` → `docs/` copy. Every build below
 // runs concurrently under the `Promise.all` at the foot of this file, and the
 // copy plugin creates its destination with a check-then-`mkdir`, so sharing it
@@ -19,19 +18,22 @@ const subscribeFile = path.resolve(repoRoot, 'src', 'subscribe', 'index.jsx')
 // `EEXIST: mkdir docs`. The workers and pro modules emit single bundles and
 // never needed the asset tree. See `plugins.js#makeStaticCopyPlugin`.
 //
-// The Assist runtime (the AI SDK) is a third entry, emitted as
-// `docs/assist/runtime.js` and loaded only when the assistant first sends;
-// `assertAiSdkNotInMain` below fails the build if the SDK reaches the other
-// two. See `assistEntry.js`.
-const mainBuild = esbuild.build({
-  ...config,
-  plugins: [...config.plugins, staticCopyPlugin],
-  entryPoints: [indexFile, subscribeFile, ASSIST_RUNTIME_ENTRY, GFM_ENTRY],
-}).then((result) => {
+// The main page is code-split; the subscribe page and the two entries the
+// assistant loads on demand are not. See `pageBuilds.js`. The Assist runtime
+// (the AI SDK) is emitted as `docs/assist/runtime.js` and loaded only when the
+// assistant first sends; `assertAiSdkNotInMain` fails the build if the SDK
+// reaches either page. See `assistEntry.js`.
+const pages = pageBuilds(config, staticCopyPlugin)
+const checkLazyEntries = (result) => {
   assertAiSdkNotInMain(result.metafile)
   assertGfmNotInMain(result.metafile)
   return result
+}
+const mainBuild = esbuild.build(pages.index).then(checkLazyEntries).then((result) => {
+  assertLazyOnlyNotInFirstLoad(result.metafile)
+  return result
 })
+const otherEntriesBuild = esbuild.build(pages.otherEntries).then(checkLazyEntries)
 
 // Workers
 //
@@ -145,7 +147,7 @@ const proBuilds = proModuleBuilds()
 
 // Wait for every build to complete
 Promise.all([
-  mainBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds,
+  mainBuild, otherEntriesBuild, ...opfsBuilds, ...glbWriterBuilds, engineWorkerBuild, cadWorkerBuild, ...proBuilds, ...spikeBuilds,
 ])
   .then(([result]) => {
     // Remove development resources from non-development builds

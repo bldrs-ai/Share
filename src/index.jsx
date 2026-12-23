@@ -30,8 +30,9 @@ import '@fontsource/roboto/latin-700.css'
 // as possible (open-205 §9.1 measurement; utils/mainThreadTrace.js).
 // Only in a build made with MEASUREMENT_TOOLS (tools/esbuild/vars.prod.js):
 // the define folds this branch away otherwise, and esbuild drops the module
-// with it, so a normal build carries none of the tracer. The build doesn't
-// code-split, so this import is inlined, not fetched.
+// with it, so a normal build carries none of the tracer. The page is
+// code-split (tools/esbuild/pageBuilds.js), so the tracer is fetched, and its
+// observers rely on `buffered` for what ran before it arrived.
 if (process.env.MEASUREMENT_TOOLS && isFeatureEnabled('mainThreadTrace')) {
   import('./utils/mainThreadTrace').then(({installMainThreadTrace}) => {
     installMainThreadTrace({store: useStore, requestPaint})

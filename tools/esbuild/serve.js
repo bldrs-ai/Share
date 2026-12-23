@@ -1,33 +1,26 @@
 import esbuild from 'esbuild'
-import * as path from 'node:path'
-import {fileURLToPath} from 'url'
-import {ASSIST_RUNTIME_ENTRY, GFM_ENTRY} from './assistEntry.js'
 import config, {staticCopyPlugin} from './common.js'
+import {pageBuilds} from './pageBuilds.js'
 import {createProxyServer} from './proxy.js'
 import {log} from './utils.js'
 import defines from './defines.js'
 
 
-const repoRoot = path.resolve(fileURLToPath(import.meta.url), '../../../')
-const indexFile = path.resolve(repoRoot, 'src', 'index.jsx')
-const subscribeFile = path.resolve(repoRoot, 'src', 'subscribe', 'index.jsx')
-
 // Add entry points for watch mode to know what to rebuild.
 //
 // The dev server serves out of `docs/`, so this build owns the `public/`
-// asset copy the way `build.js`'s main build does — it is the only build
-// here, so nothing races it. See `plugins.js#makeStaticCopyPlugin`.
-const serveConfig = {
-  ...config,
-  plugins: [...config.plugins, staticCopyPlugin],
-  // The lazy Assist runtime too, so watch mode rebuilds it (assistEntry.js).
-  entryPoints: [indexFile, subscribeFile, ASSIST_RUNTIME_ENTRY, GFM_ENTRY],
-}
-
-const ctx = await esbuild.context(serveConfig)
+// asset copy the way `build.js`'s main build does. See
+// `plugins.js#makeStaticCopyPlugin`.
+const pages = pageBuilds(config, staticCopyPlugin)
+const ctx = await esbuild.context(pages.index)
+// The subscribe page and the lazy Assist entries: written to `docs/`, which
+// the server below falls back to, so watch mode rebuilds them too. Only a
+// change to the main page hot-reloads.
+const otherEntriesCtx = await esbuild.context(pages.otherEntries)
 
 // Do initial rebuild to ensure files are up to date
 await ctx.rebuild()
+await otherEntriesCtx.rebuild()
 
 /**
  * "It's not possible to hook into esbuild's local server to customize
@@ -49,6 +42,7 @@ const {host, port} = await ctx.serve({
 // Start watch mode after serve is set up
 if (defines['process.env.ESBUILD_WATCH'] === 'true') {
   await ctx.watch()
+  await otherEntriesCtx.watch()
   console.warn('Esbuild hot reload ENABLED')
 } else {
   console.warn('Esbuild hot reload DISABLED')

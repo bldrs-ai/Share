@@ -1,20 +1,19 @@
 import * as path from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {staticOutputsOf} from './metafile.js'
 
 
 // The Assist runtime entry (design/new/ai-workspace.md §9, Amendment 1; D15).
 //
 // The AI SDK costs ~190 KB gz, and the viewer's cold load must not pay it:
-// it is paid when the assistant first sends. The shared config has
-// `splitting: false` (common.js; esbuild.test.js pins it), and under that a
-// literal `import('…')` is inlined into its importer, so a lazy import from
-// the app would still land in `docs/index.js` (+196 KB gz measured by spike
-// #1927). Rather than turn splitting on for every build — it requires
-// `outdir`, which the worker builds replace with `outfile`, and it would
-// change the main bundle's whole shape — `src/assist/runtime.ts` is one more
-// entry of the main build. It lands at `docs/assist/runtime.js` (outbase is
-// `src/`), beside `index.js`, and the app imports it by a URL built at run
-// time (`src/tools/assistRuntime.js`), which esbuild leaves alone.
+// it is paid when the assistant first sends (+196 KB gz measured by spike
+// #1927). `src/assist/runtime.ts` was made an entry of its own when no build
+// was code-split, and a literal `import('…')` was inlined into its importer.
+// The main page is split now (pageBuilds.js), so a plain `import()` would work
+// too; the entry stays because it already does the job. It lands at
+// `docs/assist/runtime.js` (outbase is `src/`), beside `index.js`, and the app
+// imports it by a URL built at run time (`src/tools/assistRuntime.js`), which
+// esbuild leaves alone.
 //
 // Each entry is bundled whole, so the runtime carries its own copy of the
 // small Assist modules it uses; it shares no module instances with the main
@@ -53,9 +52,12 @@ export function aiSdkInputsInMain(metafile, assistEntry = ASSIST_RUNTIME_ENTRY) 
     if (!output.endsWith('.js') || !meta.entryPoint || meta.entryPoint === exempt) {
       continue
     }
-    for (const input of Object.keys(meta.inputs ?? {})) {
-      if (AI_SDK_INPUT.test(input)) {
-        offenders.push({output, input})
+    // Its static chunks too: a split page's vendor code isn't in the entry.
+    for (const loaded of staticOutputsOf(metafile, output)) {
+      for (const input of Object.keys(metafile.outputs[loaded].inputs ?? {})) {
+        if (AI_SDK_INPUT.test(input)) {
+          offenders.push({output: loaded, input})
+        }
       }
     }
   }
@@ -101,9 +103,12 @@ export function gfmInputsInMain(metafile, gfmEntry = GFM_ENTRY) {
     if (!output.endsWith('.js') || !meta.entryPoint || meta.entryPoint === exempt) {
       continue
     }
-    for (const input of Object.keys(meta.inputs ?? {})) {
-      if (GFM_INPUT.test(input)) {
-        offenders.push({output, input})
+    // Its static chunks too: a split page's vendor code isn't in the entry.
+    for (const loaded of staticOutputsOf(metafile, output)) {
+      for (const input of Object.keys(metafile.outputs[loaded].inputs ?? {})) {
+        if (GFM_INPUT.test(input)) {
+          offenders.push({output: loaded, input})
+        }
       }
     }
   }

@@ -1399,7 +1399,8 @@ key.commitHash, key.owner, key.repo, key.branch)` — the reader's own call.
 `tools/esbuild/common.js` is `format: 'esm', splitting: false` (pinned by
 `esbuild.test.js`) with two page entries (`src/index.jsx`,
 `src/subscribe/index.jsx`) and two workers, each built as its own
-`esbuild.build` call in `build.js`. Everything under `docs/` is published
+`esbuild.build` call in `build.js`. `src/index.jsx` alone turns splitting on
+(`pageBuilds.js`), so its `import()`s are fetched when they run. Everything under `docs/` is published
 by Netlify. There is no CSP, so `blob:` module imports are allowed; the
 page is served COOP `same-origin-allow-popups` without COEP.
 
