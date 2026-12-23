@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import {fileURLToPath} from 'url'
 import {loadSpaAllowlist, isSpaPath} from '../netlify/redirects.js'
+import {WASM_DIR} from './conwayWasm.js'
 
 
 const __filename = fileURLToPath(import.meta.url)
@@ -308,8 +309,9 @@ function rewriteUrl(url) {
   const regex = /^.*\.wasm$/
 
   // If the URL matches the regex, rewrite it. Except the CAD kernel's own
-  // wasm, which its worker fetches beside itself (src/model/cad/Cad.worker.js).
-  if (regex.test(url) && !url.endsWith('/smlibwasm.wasm')) {
+  // wasm, which its worker fetches beside itself (src/model/cad/Cad.worker.js),
+  // and the single-threaded engine's, which has its own URL (conwayWasm.js).
+  if (regex.test(url) && !url.endsWith('/smlibwasm.wasm') && !url.startsWith(`/${WASM_DIR}/`)) {
     return '/static/js/ConwayGeomWasmWebMT.wasm'
   }
 

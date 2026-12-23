@@ -1674,8 +1674,26 @@ One session: `?feature=disableBufferedSource`.
   session's worker plus N−1 helpers fed `OpenModelFromIndex`", and the main
   thread no longer has to hold its own engine. It stays behind its flag and
   conway#541's numbers.
-- **MT wasm (pthreads)** needs cross-origin isolation, which breaks the
-  Google and GitHub sign-in popups (Share#1610, #2047). Not used.
+- **MT wasm (pthreads)** is not used, because it doesn't pay for itself yet.
+  In the browser it was no faster on IFC (Share#1610, re-measured 2026-11-03:
+  Geometry 1.03× slower on 860.7 MB). Conway's IFC path never hands faces to
+  the pthread pool, and its STEP path does only with a scalable allocator.
+  Checked again in Node on conway 1.1697.866 (2026-12-23, medians of 3, open
+  plus all geometry): 0.97–1.11× on six real models, IFC and STEP; 2.34× on
+  one synthetic model that is all booleans. Reopen when NodeMT reaches 1.3×
+  on ordinary IFC.
+  - **Sign-in is no longer the blocker in Chromium.** MT needs cross-origin
+    isolation, and COOP `same-origin` + COEP breaks the Google and GitHub
+    popups and the Drive Picker (#2047; #1612 has the popup-relay
+    workaround). `Document-Isolation-Policy: isolate-and-credentialless`
+    isolates without either header. In Chromium 159, with stand-in pages
+    rather than Google's, the page and its worker were isolated, a
+    `CORP: same-site` iframe loaded, and a popup's `opener.postMessage`
+    arrived. Firefox and Safari would stay single-threaded.
+- **The engine's wasm is a file of its own**, `/wasm/ConwayGeomWasmWeb-<hash>.wasm`,
+  split out of Conway's glue at build time (`tools/esbuild/conwayWasm.js`),
+  where it used to be embedded in both `index.js` and `Engine.worker.js`. Each
+  engine start fetches it, from the HTTP cache after the first.
 
 
 ## 7. Migration plan

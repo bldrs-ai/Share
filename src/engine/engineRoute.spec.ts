@@ -48,6 +48,22 @@ describeMobileAndDesktop('Engine route: worker by default, main thread where ask
     expect(await mainThreadNote(page)).toBeNull()
   })
 
+  // tools/esbuild/conwayWasm.js: the wasm is a file of its own, asked for by
+  // the engine that starts and by nothing else. Two requests would mean the
+  // page's bundle started (or still carried) an engine of its own.
+  test('the engine fetches its wasm once, from its own file', async ({page}) => {
+    const wasmPaths: string[] = []
+    page.on('request', (request) => {
+      const {pathname} = new URL(request.url())
+      if (pathname.includes('ConwayGeomWasm')) {
+        wasmPaths.push(pathname)
+      }
+    })
+    await page.goto(MODEL)
+    await waitForModelReady(page)
+    expect(wasmPaths).toEqual([expect.stringMatching(/^\/wasm\/ConwayGeomWasmWeb-[0-9a-f]{16}\.wasm$/)])
+  })
+
   // The `?view=` rules styled nothing on either engine and were deleted
   // (design/tracks/open-t200/layering.md §7, slice V): a link that still
   // names a rule set loads in the worker like any other, and nothing says
