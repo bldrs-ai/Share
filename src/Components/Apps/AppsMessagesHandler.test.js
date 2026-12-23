@@ -397,6 +397,33 @@ describe('IFrameCommunicationChannel', () => {
 
     it.each([
       ['Apps is closed', {isAppsVisible: false}],
+      ['another app is up', {selectedApp: {appName: 'Other'}}],
+    ])('does not open a one-off model stored after the app was hidden: %s', async (_, state) => {
+      let finishStore
+      let isCommitted = null
+      openGeneratedModel.mockImplementation(async (file, type, {shouldCommit}) => {
+        await new Promise((resolve) => {
+          finishStore = resolve
+        })
+        // As the real one does: open only on a yes, else null.
+        isCommitted = shouldCommit()
+        return isCommitted ? 'storage-id' : null
+      })
+      const channel = open()
+      const post = replies(channel)
+      channel.messageHandler({data: {...OBJ, requestId: 'h'}})
+      await flush()
+      useStore.setState(state)
+      finishStore()
+      await flush()
+      expect(isCommitted).toBe(false)
+      expect(post.mock.calls).toEqual([[{...refusal('hidden', 'the app is not showing'), requestId: 'h'}]])
+      expect(useStore.getState().appModelIds[APP.appName]).toEqual(['own.obj'])
+      channel.dispose()
+    })
+
+    it.each([
+      ['Apps is closed', {isAppsVisible: false}],
       ['the listing is up', {selectedApp: null}],
       ['another app is up', {selectedApp: {appName: 'Other'}}],
     ])('ignores an app that is not showing: %s', async (_, state) => {

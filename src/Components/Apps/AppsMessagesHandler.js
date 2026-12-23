@@ -340,7 +340,7 @@ export class IFrameCommunicationChannel {
     let opened = null
     let endTransfer = null
     try {
-      if (needsReplaceConfirmation(useStore.getState(), this.appName, window.location.pathname)) {
+      if (needsReplaceConfirmation(useStore.getState(), this.appName, window.location.pathname, isLive)) {
         if (app && useStore.getState().declinedApps[this.appName]) {
           refuse('declined', 'you declined')
           return
@@ -372,13 +372,16 @@ export class IFrameCommunicationChannel {
         opened = showAppModel(app, file)
       } else {
         opened = await openGeneratedModel(file, type, {
-          shouldCommit: () => this.port1 !== null,
+          // Asked after the store's write: by then the channel may be
+          // closed, or the app hidden.
+          shouldCommit: () => this.port1 !== null && isShown(),
           // An app's model doesn't push the user's own files out of Recents.
           isListedInRecents: false,
         })
       }
-      // Null: the channel closed while the file was being stored.
+      // Null: `shouldCommit` said no. A closed channel gets no reply.
       if (opened === null) {
+        refuse('hidden', 'the app is not showing')
         return
       }
       useStore.getState().recordAppModel(this.appName, opened)

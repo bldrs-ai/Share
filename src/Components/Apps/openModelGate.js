@@ -98,20 +98,23 @@ export function watchAppHidden(appName, now = Date.now) {
  * this app made, or it has edits. The viewer always has a model on its
  * route, so one still loading counts.
  *
- * An app's live model (`/v/app/<id>/…`, Share#2667) never asks: it is
- * replaced in place as the app's inputs change, and its edits are replayed
- * over each new version. The first live model over another is asked about
- * like any open; an app the user then says no to stays refused
- * (AppsSlice#declinedApps), so it isn't a question per edit.
+ * A live update over the app's own live model (`/v/app/<id>/…`, Share#2667)
+ * never asks: it is replaced in place as the app's inputs change, and its
+ * edits are replayed over each new version. A one-off open from that page
+ * replaces the model and drops its edits, so it is asked about as usual. The
+ * first live model over another is asked about like any open; an app the user
+ * then says no to stays refused (AppsSlice#declinedApps), so it isn't a
+ * question per edit.
  *
  * @param {object} state Store state: `appModelIds`, `editLog`, `runningApps`
  * @param {string} appName
  * @param {string} pathname The page's current path
+ * @param {boolean} isLive Whether this open is a live update (`live: true`)
  * @return {boolean}
  */
-export function needsReplaceConfirmation(state, appName, pathname) {
+export function needsReplaceConfirmation(state, appName, pathname, isLive) {
   const appId = state.runningApps.find((app) => app.appName === appName)?.id
-  if (appId && pathname.includes(`/v/app/${appId}/`)) {
+  if (isLive && appId && pathname.includes(`/v/app/${appId}/`)) {
     return false
   }
   const isOwn = (state.appModelIds[appName] ?? []).some((id) => pathname.includes(id))

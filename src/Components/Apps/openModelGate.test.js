@@ -69,10 +69,17 @@ describe('Apps/openModelGate', () => {
     })
 
     // Share#2667: replaced in place as the app's inputs change.
-    it('never asks over the app\'s own live model', () => {
+    it('never asks a live update over the app\'s own live model', () => {
       const state = stateWith({appModelIds: {}, editLog: {cursor: 1}})
-      expect(needsReplaceConfirmation(state, 'Maker', '/share/v/app/maker/piece.obj')).toBe(false)
-      expect(needsReplaceConfirmation(state, 'Maker', '/share/v/app/other/piece.obj')).toBe(true)
+      expect(needsReplaceConfirmation(state, 'Maker', '/share/v/app/maker/piece.obj', true)).toBe(false)
+      expect(needsReplaceConfirmation(state, 'Maker', '/share/v/app/other/piece.obj', true)).toBe(true)
+    })
+
+    it('asks a one-off open over the app\'s edited live model', () => {
+      const path = '/share/v/app/maker/piece.obj'
+      const state = stateWith({appModelIds: {Maker: [path]}, editLog: {cursor: 1}})
+      expect(needsReplaceConfirmation(state, 'Maker', path, false)).toBe(true)
+      expect(needsReplaceConfirmation(state, 'Maker', path, true)).toBe(false)
     })
   })
 
