@@ -1,0 +1,1 @@
+{"op":"union","children":[{"op":"box","size":[60,50,5],"translate":[30,0,2.5]},{"op":"box","size":[5,50,40],"translate":[2.5,0,20]},{"op":"extrude","profile":{"type":"polygon","points":[[4,4],[31,4],[4,31]]},"depth":5,"rotate":[90,0,0],"translate":[0,2.5,0]}]}

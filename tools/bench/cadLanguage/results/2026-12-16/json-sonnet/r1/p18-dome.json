@@ -1,0 +1,1 @@
+{"op":"intersect","children":[{"op":"subtract","children":[{"op":"sphere","radius":30},{"op":"sphere","radius":28}]},{"op":"box","size":[70,70,35],"translate":[0,0,17.5]}]}

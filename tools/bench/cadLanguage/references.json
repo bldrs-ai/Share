@@ -1,0 +1,329 @@
+[
+ {
+  "id": "p01-plate-holes",
+  "text": "A rectangular plate 100 mm (X) x 60 mm (Y) x 8 mm (Z). Four 6.5 mm diameter through holes along Z, each centred 8 mm in from both adjacent edges. Round the four vertical edges of the plate with radius 5 mm.",
+  "refVolume": 46766.46021380461,
+  "refExtents": [
+   100.0,
+   60.0,
+   8.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p02-l-bracket",
+  "text": "An L-bracket 50 mm wide in Y, all edges sharp. Base: 60 mm long in X, 5 mm thick in Z. Upright: 5 mm thick in X, at the base's X=0 end, rising to a total height of 40 mm. A triangular gusset 5 mm thick in Y, centred in Y, fills the inside corner: in the XZ plane its corners are (5, 5), (30, 5) and (5, 30), with the base's outer corner at (0, 0).",
+  "refVolume": 25312.5,
+  "refExtents": [
+   60.0,
+   50.0,
+   40.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p03-enclosure",
+  "text": "An open-top box: outside 80 mm (X) x 50 mm (Y) x 30 mm (Z), its four vertical outside edges rounded with radius 4 mm, hollowed to a uniform 2 mm wall on the sides and bottom, with no top face.",
+  "refVolume": 21796.10609652105,
+  "refExtents": [
+   80.0,
+   50.0,
+   30.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p04-keyed-shaft",
+  "text": "A stepped round shaft along Z, starting at Z=0: diameter 20 mm for 40 mm, then diameter 12 mm for 30 mm, then diameter 8 mm for 15 mm (85 mm long in all). In the 20 mm section, a keyway: a flat-bottomed slot 6 mm wide (in Y), 3.5 mm deep measured from the cylinder's surface at +X, 25 mm long in Z with square ends, centred on the length of that section. No chamfers.",
+  "refVolume": 16211.086880996496,
+  "refExtents": [
+   20.0,
+   20.0,
+   85.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p05-flange",
+  "text": "A flange: a disc 120 mm diameter x 12 mm thick (Z) with a hub 60 mm diameter x 10 mm tall on top (22 mm total height). A 40 mm diameter bore through the whole part along Z. Six 9 mm diameter through holes in the disc on a 90 mm diameter pitch circle, equally spaced.",
+  "refVolume": 131764.6790768631,
+  "refExtents": [
+   120.0,
+   120.0,
+   22.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p06-spur-gear",
+  "text": "A spur gear: module 2, 20 teeth, 20 degree pressure angle, standard involute teeth (addendum 1 module, dedendum 1.25 modules), face width 10 mm along Z, with an 8 mm diameter bore.",
+  "refVolume": 11745.46303583449,
+  "refExtents": [
+   44,
+   44,
+   10
+  ],
+  "check": {
+   "volTol": 0.04,
+   "extTol": 0.3,
+   "anyOrientation": false,
+   "annuli": [
+    [
+     17.5,
+     18.75
+    ],
+    [
+     18.75,
+     20
+    ],
+    [
+     20,
+     21.25
+    ],
+    [
+     21.25,
+     22
+    ]
+   ],
+   "annulusTol": 0.03
+  },
+  "refAnnuli": [
+   846.8380643766739,
+   848.0501594504705,
+   675.0543393741007,
+   267.5616048705864
+  ]
+ },
+ {
+  "id": "p07-threaded-rod",
+  "text": "An M8 x 1.25 threaded rod, 30 mm long along Z, with an external ISO metric thread (60 degree profile) modelled as real geometry along its full length.",
+  "refVolume": 1240.7897172145483,
+  "refExtents": [
+   8,
+   8,
+   30
+  ],
+  "check": {
+   "volTol": 0.04,
+   "extTol": 0.3,
+   "anyOrientation": false,
+   "helicalPitch": 1.25
+  }
+ },
+ {
+  "id": "p08-cap-screw",
+  "text": "An ISO 4762 M6 x 20 socket head cap screw with the thread not modelled: a cylindrical head 10 mm diameter x 6 mm tall, with a hexagonal socket 5 mm across flats and 3 mm deep (flat bottom) in its top face; under the head a plain 6 mm diameter shank 20 mm long, along Z. No chamfers or fillets.",
+  "refVolume": 971.7736704007989,
+  "refExtents": [
+   10.0,
+   10.0,
+   26.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p09-hole-grid",
+  "text": "A plate 200 mm (X) x 100 mm (Y) x 5 mm (Z) with 50 through holes of 4 mm diameter in a grid of 10 (along X) by 5 (along Y), 15 mm apart in both directions, the grid centred on the plate.",
+  "refVolume": 96858.40734641021,
+  "refExtents": [
+   200.0,
+   100.0,
+   5.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p10-pipe-elbow",
+  "text": "A 90 degree pipe elbow: a tube 20 mm outside diameter and 16 mm inside diameter, bent through 90 degrees about a centre-line radius of 40 mm, with no straight ends.",
+  "refVolume": 7106.115168784338,
+  "refExtents": [
+   50,
+   50,
+   20
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.2,
+   "anyOrientation": true
+  }
+ },
+ {
+  "id": "p11-fluted-knob",
+  "text": "A knob: a cylinder 30 mm diameter x 15 mm tall (Z), with 18 equally spaced flutes cut into its side along its full height; each flute is a 4 mm diameter cylinder whose axis lies on the knob's 30 mm diameter circle.",
+  "refVolume": 8954.436536799414,
+  "refExtents": [
+   30,
+   30,
+   15
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.5,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p12-countersink",
+  "text": "A plate 50 mm x 50 mm x 6 mm (Z) with one countersunk hole at its centre for an M5 flat-head screw: 5.5 mm diameter through, with a 90 degree countersink reaching 10.4 mm diameter at the top face.",
+  "refVolume": 14790.192138022046,
+  "refExtents": [
+   50.0,
+   50.0,
+   6.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p13-hex-nut",
+  "text": "A hex nut blank: a regular hexagonal prism 13 mm across flats and 6.5 mm thick (Z), with an 8 mm diameter hole through along Z. No chamfers, no thread.",
+  "refVolume": 624.6032700838673,
+  "refExtents": [
+   15.01110699893027,
+   13.0,
+   6.5
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": true
+  }
+ },
+ {
+  "id": "p14-pillow-block",
+  "text": "A pillow block. Base: 80 mm (X) x 30 mm (Y) x 10 mm (Z), with two 9 mm diameter vertical through holes at X = -30 and X = +30, centred in Y. A cylindrical boss with its axis along Y at height Z = 30 (measured from the base's bottom), 40 mm diameter and 30 mm long (the base's full depth), centred in X. A web 40 mm wide (X) and 30 mm deep (Y) fills from the base's top up to the boss's axis. A 22 mm diameter bore through the boss along Y.",
+  "refVolume": 54173.22956430394,
+  "refExtents": [
+   80.0,
+   30.000000000000007,
+   50.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p15-u-channel",
+  "text": "A U-channel bent from 3 mm sheet, 100 mm long along X. In its YZ cross-section: a base 40 mm wide outside and two legs 30 mm tall outside, open at the top, with a 3 mm inside bend radius (6 mm outside) at both bends.",
+  "refVolume": 27041.150082346223,
+  "refExtents": [
+   100.0,
+   40.0,
+   30.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p16-spring",
+  "text": "A compression spring along Z: round wire 2 mm diameter, coil mean diameter 16 mm, pitch 5 mm, 6 full turns, plain ends (the wire simply stops).",
+  "refVolume": 952.1579842286399,
+  "refExtents": [
+   18,
+   18,
+   32
+  ],
+  "check": {
+   "volTol": 0.03,
+   "extTol": 0.5,
+   "anyOrientation": false,
+   "helicalPitch": 5
+  }
+ },
+ {
+  "id": "p17-pocket-block",
+  "text": "A block 60 mm (X) x 40 mm (Y) x 20 mm (Z) with a rectangular pocket 40 mm x 20 mm x 10 mm deep cut into its top face, centred, its four vertical inside corners rounded with radius 3 mm; and a 1 mm x 45 degree chamfer on the four outer edges of the block's top face.",
+  "refVolume": 39978.58999451023,
+  "refExtents": [
+   60.0,
+   40.0,
+   20.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p18-dome",
+  "text": "A hollow hemispherical dome: outside radius 30 mm, wall 2 mm thick, open at its flat face, which lies on Z=0 with the dome above it.",
+  "refVolume": 10572.50647688085,
+  "refExtents": [
+   60.0,
+   60.0,
+   30.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p19-v-pulley",
+  "text": "A single-groove V-belt pulley along Z: outside diameter 60 mm, 16 mm wide, one V groove centred in the width with a 38 degree included angle, 10 mm wide at the outside diameter and 8 mm deep, and a 12 mm diameter bore.",
+  "refVolume": 33775.756009095174,
+  "refExtents": [
+   60.0,
+   60.0,
+   16.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ },
+ {
+  "id": "p20-slotted-plate",
+  "text": "A plate 80 mm (X) x 40 mm (Y) x 6 mm (Z) with two through slots running along X, each 6.5 mm wide and 20 mm long overall with fully rounded ends, centred at X = -25 and X = +25 on the plate's centre line.",
+  "refVolume": 17748.803131157492,
+  "refExtents": [
+   80.0,
+   40.0,
+   6.0
+  ],
+  "check": {
+   "volTol": 0.005,
+   "extTol": 0.1,
+   "anyOrientation": false
+  }
+ }
+]

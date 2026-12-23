@@ -57,6 +57,9 @@ module.exports = {
     'tools/playwright-report-live/**',
     'tools/test-results-live/**',
     'netlify/functions/_pro-modules/**',
+    // Model-written answers the CAD language bench scored, kept as its record:
+    // code in the bench's own dialects (SMLib names as globals), not ours.
+    'tools/bench/cadLanguage/results/**',
   ],
   overrides: [
     // ESLint 8 lints only `.js` in a directory argument (`eslint src netlify

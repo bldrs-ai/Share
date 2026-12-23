@@ -1,0 +1,5 @@
+let outer = Box(80, 50, 30)
+outer = outer.fillet(outer.edges().parallelTo(Z), 4)
+let inner = Pos(0, 0, 2).mul(Box(76, 46, 30))
+inner = inner.fillet(inner.edges().parallelTo(Z), 2)
+const part = outer.cut(inner)

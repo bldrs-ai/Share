@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"union","children":[{"op":"cylinder","radius":5,"height":6,"translate":[0,0,3]},{"op":"cylinder","radius":3,"height":20,"translate":[0,0,-10]}]},{"op":"extrude","profile":{"type":"polygon","points":[[2.8868,0],[1.4434,2.5],[-1.4434,2.5],[-2.8868,0],[-1.4434,-2.5],[1.4434,-2.5]]},"depth":4,"translate":[0,0,3]}]}

@@ -1,0 +1,1 @@
+{"op":"subtract","children":[{"op":"chamfer","child":{"op":"box","size":[60,40,20],"translate":[0,0,10]},"length":1,"edges":"top"},{"op":"fillet","child":{"op":"box","size":[40,20,12],"translate":[0,0,16]},"radius":3,"edges":"parallelZ"}]}

@@ -1,0 +1,7 @@
+const base = Pos(0, 0, 5).mul(Box(80, 30, 10))
+const alongY = Pos(0, 0, 30).mul(Rot(90, 0, 0))
+const boss = alongY.mul(Cylinder(20, 30))
+const web = Pos(0, 0, 20).mul(Box(40, 30, 20))
+const bore = alongY.mul(Cylinder(11, 40))
+const holes = new Locations([-30, 0, 5], [30, 0, 5]).mul(Cylinder(4.5, 14))
+const part = base.fuse(boss, web).cut(bore).cut(holes)
