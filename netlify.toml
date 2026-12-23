@@ -142,6 +142,14 @@
   [headers.values]
     Cross-Origin-Opener-Policy = "same-origin-allow-popups"
 
+# The engine's wasm (tools/esbuild/conwayWasm.js). Its name is a hash of its
+# contents, so a cached copy can never be stale; every model opened starts an
+# engine, and this saves each one a revalidation round trip.
+[[headers]]
+  for = "/wasm/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 # Override headers for the /subscribe route so that no strict isolation is enforced.
 [[headers]]
   for = "/subscribe/*"

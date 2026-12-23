@@ -128,6 +128,7 @@ function workersAndWasmPassthrough() {
     http.get(/\/Cache\.js$/, () => passthrough()),
     http.get(/\/OPFS\.worker\.js$/, () => passthrough()),
     // Conway
+    http.get(/\/wasm\/ConwayGeomWasmWeb-[0-9a-f]+\.wasm$/, () => passthrough()),
     http.get(/ConwayGeomWasmWebMT\.wasm$/i, () => passthrough()),
     http.get(/ConwayGeomWasmWebMT\.js$/i, () => passthrough()),
   ]

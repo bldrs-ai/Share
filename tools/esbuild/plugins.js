@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import copyStaticFiles from 'esbuild-copy-static-files'
 import progress from 'esbuild-plugin-progress'
 import svgrPlugin from 'esbuild-plugin-svgr'
+import {makeConwayWasmPlugin} from './conwayWasm.js'
 
 
 /**
@@ -67,6 +68,7 @@ export default function makePlugins(root, buildDir) {
   const plugins = [
     progress(),
     threeJsmCompatPlugin,
+    makeConwayWasmPlugin(buildDir),
     fontDisplayPlugin,
     svgrPlugin({plugins: ['@svgr/plugin-jsx'], dimensions: false}),
   ]
