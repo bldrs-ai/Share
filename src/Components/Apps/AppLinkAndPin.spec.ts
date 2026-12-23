@@ -1,6 +1,12 @@
 import {Locator, Page, expect, test} from '@playwright/test'
 import {FormFactor, describeMobileAndDesktop} from '../../tests/e2e/formFactor'
-import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForModel} from '../../tests/e2e/utils'
+import {
+  answerToolbenchesEmpty,
+  homepageSetup,
+  openLinkCold,
+  setIsReturningUser,
+  visitHomeModelWithoutServiceWorker,
+} from '../../tests/e2e/utils'
 
 
 /**
@@ -111,10 +117,14 @@ for (const shell of SHELLS) {
   describeMobileAndDesktop(`Apps: a link to an app, and pinning (${shell.name})`, (ff) => {
     const home = `${HOME_MODEL}${shell.search}`
 
+    // So `page.route` can answer the toolbenches (answerToolbenchesEmpty).
+    test.use({serviceWorkers: 'block'})
+
     test.beforeEach(async ({page, context}) => {
       await homepageSetup(page)
+      await answerToolbenchesEmpty(page)
       await setIsReturningUser(context)
-      await visitHomepageWaitForModel(page, {search: shell.search})
+      await visitHomeModelWithoutServiceWorker(page, {search: shell.search})
     })
 
 

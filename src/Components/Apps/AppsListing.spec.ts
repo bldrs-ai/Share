@@ -2,8 +2,10 @@ import {expect, test} from '@playwright/test'
 import {describeMobileAndDesktop} from '../../tests/e2e/formFactor'
 import {toggleTheme} from '../../tests/e2e/modelSwitch'
 import {
+  answerToolbenchesEmpty,
   homepageSetup,
-  returningUserVisitsHomepageWaitForModel,
+  setIsReturningUser,
+  visitHomeModelWithoutServiceWorker,
 } from '../../tests/e2e/utils'
 
 
@@ -27,9 +29,14 @@ const BOX_TOLERANCE = 1
  * through the toolbench kit.
  */
 describeMobileAndDesktop('Apps drawer: listing, app header and theme (old shell)', () => {
+  // So `page.route` can answer the toolbenches (answerToolbenchesEmpty).
+  test.use({serviceWorkers: 'block'})
+
   test.beforeEach(async ({page}) => {
     await homepageSetup(page)
-    await returningUserVisitsHomepageWaitForModel(page)
+    await answerToolbenchesEmpty(page)
+    await setIsReturningUser(page.context())
+    await visitHomeModelWithoutServiceWorker(page)
     await page.getByTestId('control-button-apps').click()
   })
 

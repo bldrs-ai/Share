@@ -40,9 +40,33 @@ If Share ever turns an embedder policy on, every app outside its origin needs a 
 
 ## What the bridge has
 
-- **Origin.** The host posts the port to the frame with the registry entry's URL as the target origin (`AppsMessagesHandler.js`), so only a page of that origin can receive it. Every message on the port then comes from that app, and no per-message origin check is needed. The app accepts the port from whatever page embeds it: all it sends back is what the user asked to show.
-- **Permissions.** A registry entry lists what its app may do (`permissions` in `AppsRegistry.json`), and the host refuses anything else. `openModel`, which replaces the open model, is the first and only one. Its reply is the load's outcome, not the navigation's: `{ok: true}` only once the new model is on screen, and a fixed reason when the load fails or does not finish in a minute (`openedModelOutcome.js`). The two older reads (`getLoadedFile`, `getSelectedElements`) are open to every registry app; they should move behind permissions before an unreviewed app is listed.
-- **The app's own manifest is not trusted.** aec-tools apps carry an `app.json` with the permissions they want. Share grants from its own registry entry only.
+- **Origin.** The host posts the port to the frame with the origin of the app's `action` URL as the target (`AppsMessagesHandler.js`), so a page of another origin can't receive it. An origin is not an app: every bldrs-ai repo's GitHub Pages site, PR previews included, is `bldrs-ai.github.io`.
+- **One page per port.** The port is posted on the first load of the `src` Share set on the frame. A later load of the same `src` is the frame having navigated by itself; a cross-origin location can't be read, so any such load closes the channel, posts no new port and forgets which models the app had opened (`appFrameBridge.js`). This also applies to an app that reloads itself or has several pages. The app menu's Reload, which makes a new frame, connects it again.
+- **What is guaranteed.** A message on the port comes from the document that was loaded when the port was posted, on the app's origin, and no document loaded into that frame later is given a port. **Not guaranteed:** that the first document is the app's (one that redirects or navigates before its first `load` gets the port), or that no other page of the app's origin touches it. With `allow-same-origin`, pages of one origin can script each other when one can reach the other's window, such as two app frames on the same origin. Real isolation needs an origin per toolbench, which is deferred.
+- **Sandbox.** Every frame on an origin other than Share's, registry entry or toolbench app, gets `allow-scripts allow-same-origin allow-downloads` (`AppIFrame.jsx`).
+- **Permissions.** A registry entry lists what its app may do (`permissions` in `AppsRegistry.json`), and the host refuses anything else (§"Permissions"). A model an app opens is not listed in Recents, so it can't push the user's own files out; the app can make it again from its state. A request that carries a `requestId` has it echoed on every reply. The reply to `openModel` is the load's outcome, not the navigation's: `{ok: true}` only once the new model is on screen, and a fixed reason when the load fails or does not finish in a minute (`openedModelOutcome.js`).
+- **The app's own manifest is not trusted.** aec-tools apps carry an `app.json` with the permissions they want. Share grants from its own registry entry only, or, for a toolbench app, from its own list of sources (`toolbenches.js`, [apps-t300.md](../tracks/apps-t300.md) §"Toolbench sources").
+
+## Permissions
+
+A manifest's `permissions` are a request. The grant is Share's: the app's `AppsRegistry.json` entry, or for a toolbench app its source's `grants` in `toolbenches.js`.
+
+| Grant | Lets the app | Event Logger | Railing | bio-tools (Xenobot) |
+|---|---|---|---|---|
+| `openModel` | replace the open model with one it made, one-off or live | yes | yes | no |
+| `readModel` | learn about the open model: `getLoadedFile`, `getSelectedElements` | yes | yes | no |
+
+Every message that answers with something of the model is listed in `AppsMessagesHandler.js#MODEL_READS`; a new read goes there. `getState`, `getTheme` and the host's own `capabilities`, `state`, `theme` and `modelWanted` say nothing about the model and need no grant.
+
+**A refused read is answered, never dropped:** `{action: <the read>, response: {ok: false, reason: 'notGranted', error}}`. Apps send the reads as a bare name and wait for a reply of that name (the aec-tools kit queues by action), so silence would leave them waiting for ever. An app that expects the data gets an object with `ok: false` in its place: check for that before reading it. A read may also be sent as `{action, requestId}`, and the id comes back.
+
+### When an open is refused
+
+A grant alone doesn't replace a model (`openModelGate.js`):
+
+- **Hidden** (`reason: 'hidden'`). The app's frame must be showing. The one exception is a live update that was on its way when the app was hidden, so the last edit before closing Apps isn't lost. The host sees a message arrive, not an edit being made, so the rule is by time: the page is already on the app's own `/v/app/<id>/` address, and the app was hidden less than 2 s ago (`LIVE_HIDDEN_GRACE_MS`; the kit gathers edits for 150 ms). A live model still being opened at the moment of hiding restarts the 2 s when it is answered, since the app sends one at a time and the edit queued behind it can only be sent then. Only that one restarts it. A one-off open, and a live model that would be a first showing, get no grace. In the old shell on a phone a closed or switched-away panel removes the frame, so there is nothing left to send.
+- **Asked first** unless the open model is one that app opened and has no edits. A live update to the app's own address is never asked about; the first live model over the user's model is.
+- **Declined** (`reason: 'declined'`). After a no, that app's live models that would need a question are refused without one, so typing in the app isn't a dialog per edit (`AppsSlice#declinedApps`). The no is lifted by the app menu's Reload or Stop, by a yes to a later question from the app (a one-off open is the user's click in the app and still asks), and by reloading the page. Closing and reopening Apps doesn't lift it, and nor does the old shell remounting the frame.
 
 ## What a registry entry says
 
@@ -56,7 +80,7 @@ One entry in `AppsRegistry.json` per app, reviewed in this repo:
 | `description` | One line on what the app does, shown on its row and matched by the search. |
 | `action` | The page the frame loads. The row's source line is derived from it (`appInfo.js#appSource`): "Built in" for Share's own origin, `owner/repo` for a GitHub Pages project site, the host otherwise. |
 | `icon` | A square image, usually on the app's own origin. If it is missing or fails to load, the tile shows the app's initial (`AppIcon.jsx`). |
-| `permissions` | What the app may do, as above. The row names each grant it has words for ("Opens models"). |
+| `permissions` | What the app may do, as above. The row names each grant it has words for ("Opens models"; `readModel` has none yet). |
 
 ## An app's link
 
@@ -86,7 +110,7 @@ Three rules keep the link usable:
 
 A state is input from a link anyone can edit, so an app parses it as untrusted text. It is also in the URL, which is logged and shared: an app must not put anything private in it. The apps listed today hold only their own inputs.
 
-The id is a registry field so the link stays short for the apps the drawer lists. An app that is not in the registry cannot be opened by a link today. The form reserved for it is the app's repo path, `#apps:<owner>/<repo>/<app>` (for the toolbench, `bldrs-ai/aec-tools/railing`): an id never holds a `/`, so the two cannot collide. Opening one needs what "What it still lacks" lists first (a manifest to read the entry from, and a decision on what an unreviewed app may do), so today such a link opens the listing.
+The id is a registry field so the link stays short for the apps the drawer lists. A toolbench app (`toolbenches.js`) is linked the same way, by its manifest id; its entry waits in the URL until the toolbench's list arrives. An app in neither cannot be opened by a link today. The form reserved for it is the app's repo path, `#apps:<owner>/<repo>/<app>` (for the toolbench, `bldrs-ai/aec-tools/railing`): an id never holds a `/`, so the two cannot collide. Opening one needs what "What it still lacks" lists first (a manifest to read the entry from, and a decision on what an unreviewed app may do), so today such a link opens the listing.
 
 ## An app's live model
 
@@ -120,7 +144,6 @@ The author-facing guide, with the bridge's messages, the kit's styles and how to
 
 - A link that keeps the running apps while Apps is closed (the token goes with the drawer today).
 - A version number on the bridge, so a change to it can't break an outside app silently. `capabilities` covers additions; a breaking change still has no signal.
-- Permissions on the two reads, as above.
 - A way to add an app without a pull request to Share (a manifest URL).
 
 ## Examples to keep

@@ -88,11 +88,17 @@ export function canOpenGeneratedModel() {
  *   last yes and right before the navigation, on either path. cadTools.js
  *   arms the chat's turn carry there (assistForward.js
  *   `carryAssistTurnToNextModel`), so arming never outlives a refused open.
+ * @param {boolean} [options.isListedInRecents] false for a model that must
+ *   not take one of the few Recents slots from the user's own files: an
+ *   app's (Components/Apps/AppsMessagesHandler.js), which the app can make
+ *   again from its state. A separate cap for them would need its own source
+ *   in persistence and in every Recents view
  * @return {Promise<string|null>} the storage id it was opened under, or null
  *   when `shouldCommit` said no
  * @throws {Error} when no viewer is mounted to open it in
  */
-export async function openGeneratedModel(file, type, {shouldCommit = () => true, beforeOpen = () => undefined} = {}) {
+export async function openGeneratedModel(
+  file, type, {shouldCommit = () => true, beforeOpen = () => undefined, isListedInRecents = true} = {}) {
   if (!registered) {
     throw new Error('openGeneratedModel: no viewer is mounted')
   }
@@ -126,14 +132,16 @@ export async function openGeneratedModel(file, type, {shouldCommit = () => true,
       const key = localOnlyPath(appPrefix, storageId)
       beforeOpen()
       navigateToModel(key, navigate)
-      addRecentFileEntry({
-        id: storageId,
-        source: 'local',
-        name: file.name,
-        lastModifiedUtc: file.lastModified || null,
-        sharePath: key,
-      })
-      setPendingModelNameUpdate(storageId)
+      if (isListedInRecents) {
+        addRecentFileEntry({
+          id: storageId,
+          source: 'local',
+          name: file.name,
+          lastModifiedUtc: file.lastModified || null,
+          sharePath: key,
+        })
+        setPendingModelNameUpdate(storageId)
+      }
       resolve(storageId)
     }, () => resolve(inMemory()))
   })

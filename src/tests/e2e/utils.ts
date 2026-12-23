@@ -3,6 +3,7 @@ import {readFile} from 'fs/promises'
 import {resolve} from 'path'
 import {isBlockedRealNetworkHost} from './networkGuard'
 import type {CanvasFrame} from './canvasFrame'
+import {TOOLBENCH_SOURCES} from '../../Components/Apps/toolbenches'
 
 
 /**
@@ -134,6 +135,28 @@ export async function blockExternalNetwork(context: BrowserContext, allowHosts: 
     }
     await route.fallback()
   })
+}
+
+
+/**
+ * Answer every listed toolbench's apps.json with no apps, for a spec that
+ * shows the Apps listing and isn't about toolbenches: opening Apps fetches
+ * them from their real hosts.
+ *
+ * The describe also needs `test.use({serviceWorkers: 'block'})`. The fetch
+ * comes after the service worker (MSW) controls the page, which re-issues it
+ * from the worker, past both this route and homepageSetup's network guard.
+ *
+ * @param page - Playwright page object
+ */
+export async function answerToolbenchesEmpty(page: Page) {
+  for (const {base} of TOOLBENCH_SOURCES) {
+    await page.route(`${base}apps.json`, (route) => route.fulfill({
+      contentType: 'application/json',
+      headers: {'access-control-allow-origin': '*'},
+      body: '[]',
+    }))
+  }
 }
 
 
@@ -298,6 +321,26 @@ export async function visitHomepageWaitForModel(
   if (pauseRenderer) {
     await pauseViewerRendering(page)
   }
+}
+
+
+/**
+ * {@link visitHomepageWaitForModel} for a describe that blocks the service
+ * worker (answerToolbenchesEmpty), where waiting for one to take control
+ * never ends. The home model needs no MSW.
+ *
+ * @param page - Playwright page object
+ * @param options - as for visitHomepageWaitForModel
+ */
+export async function visitHomeModelWithoutServiceWorker(page: Page, options: VisitHomepageOptions = {}) {
+  const {search = '', pauseRenderer = false} = options
+  // The response first: waitForModel's opening checks are too short for a
+  // cold load on a busy machine.
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === '/index.ifc' && response.status() === HTTP_OK),
+    page.goto(`/share/v/p/index.ifc${search}`, {waitUntil: 'domcontentloaded'}),
+  ])
+  await waitForModel(page, {pauseRenderer})
 }
 
 

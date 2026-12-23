@@ -1,5 +1,5 @@
 import {deleteUploadFromOPFS, saveDnDFileToOpfs} from '../OPFS/utils'
-import {addRecentFileEntry} from '../connections/persistence'
+import {addRecentFileEntry, setPendingModelNameUpdate} from '../connections/persistence'
 import {registerInMemoryUpload} from '../loader/inMemoryUploads'
 import useStore from '../store/useStore'
 import {navigateToInMemoryModel, navigateToModel} from './navigate'
@@ -38,6 +38,15 @@ describe('app/openGeneratedModel', () => {
     expect(saveDnDFileToOpfs).toHaveBeenCalledWith(file, 'step', expect.any(Function), expect.any(Function))
     expect(navigateToModel).toHaveBeenCalledWith('/share/v/local-only/stored.step', navigate)
     expect(addRecentFileEntry).toHaveBeenCalledWith(expect.objectContaining({id: 'stored.step', source: 'local', name: 'Bracket.step'}))
+  })
+
+  // Recents keeps a few entries per source: an app's models must not push
+  // the user's own files out.
+  it('leaves Recents alone for a model that is not to be listed, and still opens it', async () => {
+    await expect(openGeneratedModel(file, 'step', {isListedInRecents: false})).resolves.toBe('stored.step')
+    expect(navigateToModel).toHaveBeenCalledWith('/share/v/local-only/stored.step', navigate)
+    expect(addRecentFileEntry).not.toHaveBeenCalled()
+    expect(setPendingModelNameUpdate).not.toHaveBeenCalled()
   })
 
   it('holds it in memory without OPFS', async () => {

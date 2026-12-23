@@ -24,8 +24,9 @@ export default function useAppsRail() {
   const isMobile = useIsMobile()
   const runningApps = useStore((state) => state.runningApps)
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
+  const toolbenchApps = useStore((state) => state.toolbenchApps)
   const isVisible = useStore((state) => (isShell2 ?
     appsMode(state, isMobile) === APPS_COLLAPSED :
     isAppsRailShown(state, {isMobile, isWorkspace})))
-  return {isVisible, docked: dockedApps({runningApps, pinnedAppNames})}
+  return {isVisible, docked: dockedApps({runningApps, pinnedAppNames, toolbenchApps})}
 }

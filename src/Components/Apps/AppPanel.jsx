@@ -64,7 +64,10 @@ export default function AppPanel({itemJson}) {
         {!isMobile && <CloseButton onCloseClick={closeApps}/>}
       </Stack>
       <Box sx={{flex: '1 1 auto', minHeight: 0}}>
-        <AppIFrame key={reloads} itemJson={itemJson}/>
+        {/* A frame per app, and per reload: an app switch must not navigate
+            the last app's frame, which the bridge would read as the app's
+            own doing (appFrameBridge.js). */}
+        <AppIFrame key={`${itemJson.appName}:${reloads}`} itemJson={itemJson}/>
       </Box>
     </Stack>
   )

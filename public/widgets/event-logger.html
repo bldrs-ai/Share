@@ -184,9 +184,17 @@
         $messageContainer.textContent = response.ok ? 'Model opened' : 'Model not opened: ' + response.error
       }
 
+      // A read the host refuses (no `readModel` grant) answers
+      // `{ok: false, reason, error}` instead of the data.
       msgHandlers['getLoadedFile'] = async (response) => {
-        if (!response) $messageContainer.textContent = "Received empty data"
-        if (response.source === 'local') {
+        if (!response) {
+          $messageContainer.textContent = "Received empty data"
+          return
+        }
+        if (response.ok === false) {
+          $messageContainer.textContent = 'Not read: ' + response.error
+        }
+        else if (response.source === 'local') {
           readLocalFile(response.info[0], (r) => {
             $messageContainer.textContent = r
           })
@@ -199,7 +207,8 @@
       }
       msgHandlers['getSelectedElements'] = (response) => {
         if (!response) $messageContainer.textContent = "Received empty data"
-        $messageContainer.textContent = response
+        else if (response.ok === false) $messageContainer.textContent = 'Not read: ' + response.error
+        else $messageContainer.textContent = 'Selected: ' + response
       }
     })();
 

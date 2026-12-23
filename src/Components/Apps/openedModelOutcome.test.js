@@ -56,12 +56,20 @@ describe('Components/Apps/openedModelOutcome', () => {
   })
 
   it('stops listening once settled', async () => {
+    const realSubscribe = useStore.subscribe
+    const heard = jest.fn()
+    const spy = jest.spyOn(useStore, 'subscribe').mockImplementation((listener) => realSubscribe((...args) => {
+      heard()
+      listener(...args)
+    }))
     const outcome = whenOpenedModelSettles(ID, {getPathname: onModel})
     useStore.setState({isModelReady: true, model: {}})
-    await outcome
-    // A later alert must not reach a settled wait (nothing to observe but
-    // that it does not throw, and the outcome stays what it was).
-    useStore.setState({alert: 'later'})
     expect(await outcome).toBe('opened')
+    // It was listening, so the silence below means it stopped.
+    expect(heard).toHaveBeenCalled()
+    heard.mockClear()
+    useStore.setState({alert: 'later'})
+    expect(heard).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 })

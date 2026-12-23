@@ -109,6 +109,15 @@ function stopWatchingView(): {blank: number, dimmed: number, frames: number} {
 }
 
 
+/** @param page Answers the app's question with yes */
+async function confirmReplace(page: Page) {
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('wants to open its model in the viewer.')
+  await dialog.getByTestId('button-dialog-main-action').click()
+  await expect(dialog).toHaveCount(0)
+}
+
+
 /** @return the app's own document, in whichever shell frames it */
 function appDocument(page: Page) {
   return page.frameLocator('iframe[src="/widgets/event-logger.html"]')
@@ -133,6 +142,8 @@ for (const shell of SHELLS) {
       await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
 
       await live.check()
+      // The user's own model is up, so the first showing is asked about.
+      await confirmReplace(page)
       await expect(page).toHaveURL(APP_MODEL_URL)
       await waitForModel(page)
       await expect(app.locator('#message-from-parent')).toHaveText('Model opened')
@@ -165,6 +176,7 @@ for (const shell of SHELLS) {
       // with the new model, never a kept session's scene of the one before
       // (the workspace keeps the model just left; codex on #2667, round 2).
       await app.getByLabel('Pyramid height').fill(String(LATER_HEIGHT))
+      await confirmReplace(page)
       await expect(page).toHaveURL(APP_MODEL_URL)
       await expect.poll(() => page.evaluate(modelHeight)).toBe(LATER_HEIGHT)
     })
@@ -177,6 +189,7 @@ for (const shell of SHELLS) {
       const app = appDocument(page)
       await app.getByLabel('Note (kept in the link)').fill('kept')
       await app.getByRole('checkbox', {name: 'Live in viewer'}).check()
+      await confirmReplace(page)
       await expect(page).toHaveURL(/apps:events~kept/)
       await waitForModel(page)
 

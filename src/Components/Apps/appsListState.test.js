@@ -175,3 +175,29 @@ describe('Apps/appsListState', () => {
     })
   })
 })
+
+
+describe('Apps/appsListState with toolbench apps and a waiting link', () => {
+  const XENOBOT = {appName: 'Xenobot', id: 'xenobot'}
+  const base = {selectedApp: null, runningApps: [], appStates: {}, pendingAppLinks: []}
+
+  it('lists, docks and pins a fetched toolbench app like a built-in', () => {
+    const pinned = {toolbenchApps: [XENOBOT], appsQuery: '', pinnedAppNames: ['Xenobot'], runningApps: []}
+    expect(listedApps(pinned)[0]).toEqual({app: XENOBOT, isPinned: true, isRunning: false})
+    expect(dockedApps(pinned)).toEqual([{app: XENOBOT, isPinned: true}])
+    expect(hasPinnedApps(pinned)).toBe(true)
+    expect(hasPinnedApps({...pinned, toolbenchApps: []})).toBe(false)
+  })
+
+  // Or the page would rewrite `#apps:xenobot~z` to `#apps:` before the list
+  // had a chance to arrive.
+  it('keeps a waiting link in the value, and its resolution is no new step', () => {
+    const waiting = {...base, pendingAppLinks: [{name: 'Xenobot', state: 'z=2', isOpen: true}]}
+    expect(appsHashValue(waiting)).toBe('Xenobot~z=2')
+    expect(appsHashStep(waiting)).toBe('xenobot')
+    expect(appsHashStep({...base, selectedApp: XENOBOT})).toBe('xenobot')
+    const behind = {...base, pendingAppLinks: [{name: 'xenobot', state: '', isOpen: false}]}
+    expect(appsHashValue(behind)).toBe(',xenobot')
+    expect(appsHashStep(behind)).toBe('')
+  })
+})

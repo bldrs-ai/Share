@@ -29,7 +29,8 @@ import {listedApps} from './appsListState'
  *
  * @property {string} testIdPrefix `AppsListing` or `AppsDrawer`: the rows are
  *   `<prefix>-App-<appName>`, the search `<prefix>-Search`, the empty state
- *   `<prefix>-NoMatch`
+ *   `<prefix>-NoMatch`, and `<prefix>-Loading` while the toolbench lists
+ *   are on their way
  * @property {Function} renderPin `({label, isPressed, onClick, 'data-testid',
  *   children}) => ReactElement`: the shell's icon button for a row's pin
  * @property {string} [density] An AppRow density
@@ -43,10 +44,12 @@ export default function AppsList({testIdPrefix, renderPin, density, searchHeight
   const theme = useTheme()
   const query = useStore((state) => state.appsQuery)
   const setQuery = useStore((state) => state.setAppsQuery)
-  // The three fields listedApps reads, each stable between changes.
+  // The fields listedApps reads, each stable between changes.
   const pinnedAppNames = useStore((state) => state.pinnedAppNames)
   const runningApps = useStore((state) => state.runningApps)
-  const rows = listedApps({appsQuery: query, pinnedAppNames, runningApps})
+  const toolbenchApps = useStore((state) => state.toolbenchApps)
+  const isLoadingToolbench = useStore((state) => state.toolbenchStatus === 'loading')
+  const rows = listedApps({appsQuery: query, pinnedAppNames, runningApps, toolbenchApps})
   return (
     <>
       <InputBase
@@ -90,6 +93,10 @@ export default function AppsList({testIdPrefix, renderPin, density, searchHeight
       {rows.length === 0 &&
        <Typography color='text.secondary' sx={{px: 1, ...noMatchSx}} data-testid={`${testIdPrefix}-NoMatch`}>
          No apps match.
+       </Typography>}
+      {isLoadingToolbench &&
+       <Typography variant='caption' role='status' sx={{px: 1}} data-testid={`${testIdPrefix}-Loading`}>
+         Loading more apps...
        </Typography>}
     </>
   )

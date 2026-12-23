@@ -1,6 +1,12 @@
 import {Locator, Page, expect, test} from '@playwright/test'
 import {DESKTOP_VIEWPORT, MOBILE_VIEWPORT, describeMobileAndDesktop} from '../../tests/e2e/formFactor'
-import {homepageSetup, openLinkCold, setIsReturningUser, visitHomepageWaitForModel} from '../../tests/e2e/utils'
+import {
+  answerToolbenchesEmpty,
+  homepageSetup,
+  openLinkCold,
+  setIsReturningUser,
+  visitHomeModelWithoutServiceWorker,
+} from '../../tests/e2e/utils'
 
 
 /**
@@ -130,15 +136,19 @@ async function expectFrameOverSlot(page: Page) {
 
 
 describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
+  // So `page.route` can answer the toolbenches (answerToolbenchesEmpty).
+  test.use({serviceWorkers: 'block'})
+
   test.beforeEach(async ({page, context}) => {
     await homepageSetup(page)
+    await answerToolbenchesEmpty(page)
     await setIsReturningUser(context)
   })
 
 
   if (!ff.isMobile) {
     test('an app keeps running through close, reopen, pin, collapse and expand, until stopped', async ({page}) => {
-      await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+      await visitHomeModelWithoutServiceWorker(page, {search: SHELL2, pauseRenderer: true})
       await expectShell2(page)
       const appsButton = page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true})
       await appsButton.click()
@@ -227,7 +237,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
     })
 
     test('Escape closes the floating drawer and returns focus to the Apps button', async ({page}) => {
-      await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+      await visitHomeModelWithoutServiceWorker(page, {search: SHELL2, pauseRenderer: true})
       await expectShell2(page)
       const appsButton = page.getByTestId('TopBar2-Actions').getByRole('button', {name: 'Apps', exact: true})
       await appsButton.click()
@@ -239,7 +249,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
     })
   } else {
     test('the Apps sheet: start an app, close, reopen with it still running, stop', async ({page}) => {
-      await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+      await visitHomeModelWithoutServiceWorker(page, {search: SHELL2, pauseRenderer: true})
       await expectShell2(page)
       const more = page.getByRole('button', {name: 'More'})
       await more.click()
@@ -294,7 +304,7 @@ describeMobileAndDesktop('AppsDrawer (?feature=shell2)', (ff) => {
   }
 
   test('the listing: search first, two-line rows ending in a pin, open, reload and stop from the app\'s menu', async ({page}) => {
-    await visitHomepageWaitForModel(page, {search: SHELL2, pauseRenderer: true})
+    await visitHomeModelWithoutServiceWorker(page, {search: SHELL2, pauseRenderer: true})
     await expectShell2(page)
     let scope: Locator
     if (ff.isMobile) {

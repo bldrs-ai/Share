@@ -6,7 +6,7 @@ import AppsRail from './AppsRail'
 import AppsRegistry from './AppsRegistry.json'
 
 
-const exampleApp = AppsRegistry[0]
+const exampleApp = AppsRegistry.find((app) => app.appName === 'ExampleApp')
 // The bar is part of the workspace shell; without the flag it never shows.
 const WORKSPACE = ['/?feature=workspace']
 

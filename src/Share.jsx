@@ -12,6 +12,7 @@ import useModelDisplaySession from './Components/Residency/useModelDisplaySessio
 import {updateRecentFileModelTitle} from './connections/persistence'
 import WidgetApi from './WidgetApi/WidgetApi'
 import useStore from './store/useStore'
+import AppOpenModelDialog from './Components/Apps/AppOpenModelDialog'
 import debug from './utils/debug'
 import {pageTitleForModel, recordRecentModelTitle} from './app/modelDisplayName'
 import {navToDefault} from './app/navigate'
@@ -239,6 +240,8 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
           binding for either shell (app/panelHashTable.js). */}
       <PageConnectors appPrefix={appPrefix}/>
       <PanelHashes/>
+      {/* An app asking to replace the open model, over either shell. */}
+      <AppOpenModelDialog/>
       <CadView
         installPrefix={installPrefix}
         appPrefix={appPrefix}

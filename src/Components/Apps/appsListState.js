@@ -13,6 +13,16 @@ import {matchesAppQuery} from './appsQuery'
 
 
 /**
+ * @param {Array<object>} [toolbenchApps] AppsSlice#toolbenchApps
+ * @return {Array<object>} every listed app: the built-ins
+ *   (AppsRegistry.json) first, then the toolbench apps the page fetched
+ */
+export function mergeApps(toolbenchApps = []) {
+  return toolbenchApps.length > 0 ? [...AppsRegistry, ...toolbenchApps] : AppsRegistry
+}
+
+
+/**
  * A registry app by what a link carries for it: its `id`, the short name
  * the registry gives a listed app so its link stays compact
  * (`#apps:railing`). Whatever the case, since a link may be typed by hand,
@@ -85,11 +95,11 @@ export function isAppRunning(state, appName) {
  * on (a phone).
  *
  * @param {object} state Store state: `appsQuery`, `pinnedAppNames`,
- *   `runningApps`
+ *   `runningApps`, `toolbenchApps`
  * @param {Array<object>} [registry]
  * @return {Array<{app: object, isPinned: boolean, isRunning: boolean}>}
  */
-export function listedApps(state, registry = AppsRegistry) {
+export function listedApps(state, registry = mergeApps(state.toolbenchApps)) {
   const pinned = pinnedApps(state, registry)
   const rest = registry.filter((app) => !pinned.includes(app))
   return [...pinned, ...rest]
@@ -112,7 +122,7 @@ export function listedApps(state, registry = AppsRegistry) {
  * @param {Array<object>} [registry]
  * @return {Array<{app: object, isPinned: boolean}>}
  */
-export function dockedApps(state, registry = AppsRegistry) {
+export function dockedApps(state, registry = mergeApps(state.toolbenchApps)) {
   const pinned = pinnedApps(state, registry)
   const running = state.runningApps.filter((app) => !pinned.some((pin) => pin.appName === app.appName))
   return [
@@ -131,7 +141,7 @@ export function dockedApps(state, registry = AppsRegistry) {
  * @param {Array<object>} [registry]
  * @return {boolean}
  */
-export function hasPinnedApps(state, registry = AppsRegistry) {
+export function hasPinnedApps(state, registry = mergeApps(state.toolbenchApps)) {
   return pinnedApps(state, registry).length > 0
 }
 
@@ -166,14 +176,19 @@ export function isAppsRailShown(state, {isMobile, isWorkspace}) {
  * `#apps:railing~<state>,events`, or nothing for the listing with nothing
  * running (`#apps:`).
  *
+ * A link's apps that are waiting for a toolbench list
+ * (`pendingAppLinks`) stay in the value, so the link isn't rewritten
+ * without them while the list is on its way.
+ *
  * @param {object} state Store state: `selectedApp`, `runningApps`,
- *   `appStates`, `modelPath`
+ *   `appStates`, `pendingAppLinks`, `modelPath`
  * @return {string} '' for no app
  */
 export function appsHashValue(state) {
   const open = state.selectedApp
   const others = state.runningApps.filter((app) => app.appName !== open?.appName)
   const entry = (app) => ({name: appLinkName(app), state: state.appStates[app.appName] ?? ''})
+  const pendingOpen = pendingOpenLink(state)
   // The app of the live model on screen, when it was stopped: still named,
   // with the state its model was made from (AppsSlice#closeRunningApp keeps
   // it), behind whatever is open.
@@ -181,7 +196,11 @@ export function appsHashValue(state) {
   const isMadeListed = made === null || made.appName === open?.appName ||
     others.some((app) => app.appName === made.appName)
   const behind = isMadeListed ? others : [...others, made]
-  return formatAppsLink([open ? entry(open) : {name: '', state: ''}, ...behind.map(entry)])
+  return formatAppsLink([
+    open ? entry(open) : (pendingOpen ?? {name: '', state: ''}),
+    ...behind.map(entry),
+    ...(state.pendingAppLinks ?? []).filter((link) => link !== pendingOpen),
+  ])
 }
 
 
@@ -192,11 +211,22 @@ export function appsHashValue(state) {
  * place, or Back would have to walk every keystroke
  * (hooks/useHashState.js `stepKey`).
  *
- * @param {object} state Store state: `selectedApp`
+ * @param {object} state Store state: `selectedApp`, `pendingAppLinks`
  * @return {string} '' for no app
  */
 export function appsHashStep(state) {
-  return state.selectedApp ? appLinkName(state.selectedApp) : ''
+  // Lower-cased so a waiting `Xenobot` resolving to id `xenobot` is no step.
+  const name = state.selectedApp ? appLinkName(state.selectedApp) : pendingOpenLink(state)?.name
+  return (name ?? '').toLowerCase()
+}
+
+
+/**
+ * @param {object} state Store state: `selectedApp`, `pendingAppLinks`
+ * @return {object|null} the link's open app, still waiting to be listed
+ */
+function pendingOpenLink(state) {
+  return state.selectedApp ? null : (state.pendingAppLinks ?? []).find((link) => link.isOpen) ?? null
 }
 
 
