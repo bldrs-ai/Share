@@ -1,5 +1,6 @@
 import {supportedTypes} from '../Filetype'
 import {prefixObjectKeys} from '../utils/objects'
+import {isLazyChunkError} from '../utils/lazyChunk'
 import {isOutOfMemoryError} from '../utils/oom'
 import {EngineOpenFailureError, STATUS_UNRECOGNIZED_FORMAT} from '../engine/engineOpenFailure'
 import {UnsupportedSchemaError} from '../engine/unsupportedSchema'
@@ -29,6 +30,10 @@ export const LOAD_FAILURE_REASONS = Object.freeze({
   // GitHub refused the load's API request: the caller's hourly budget is
   // spent (net/github/rateLimit.js). Neither the file's nor Share's fault.
   GITHUB_RATE_LIMIT: 'github_rate_limit',
+  // Code this load needed didn't download (utils/lazyChunk.js): an old tab
+  // after a deploy, or a dropped connection. Every tab failing this way at once
+  // would mean the deploy is missing files.
+  LAZY_CHUNK: 'lazy_chunk',
   OTHER: 'other',
 })
 
@@ -133,6 +138,10 @@ export function classifyLoadFailure(error) {
   }
   if (error instanceof GitHubRateLimitError) {
     return LOAD_FAILURE_REASONS.GITHUB_RATE_LIMIT
+  }
+  // Before the message pattern below, which the chunk's name could match.
+  if (isLazyChunkError(error)) {
+    return LOAD_FAILURE_REASONS.LAZY_CHUNK
   }
   // Only the status picks the class, never the reason text (free text; see
   // the closed-set note at the top). Any other engine status stays `parse`

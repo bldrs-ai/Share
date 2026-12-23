@@ -13,6 +13,7 @@ import {CACHE_CLEAR_SKIPPED} from '../OPFS/messages'
 import useStore from '../store/useStore'
 import {gtagEventWithCid, LOCAL_LINK_EVENTS} from '../privacy/analytics'
 import {trackAlert, trackAlertEvent} from '../utils/alertTracking'
+import {LAZY_CHUNK_ALERT} from '../utils/lazyChunk'
 import {DROP_REFUSED} from '../app/dragAndDrop'
 import ArchiveEntryChoice from './ArchiveEntryChoice'
 import Dialog from './Dialog'
@@ -62,10 +63,12 @@ export default function AlertDialog({onClose}) {
       // counts below stay one per model.
       return
     }
-    if (alert.type === ARCHIVE_ENTRY_CHOICE || alert.type === CACHE_CLEAR_SKIPPED) {
+    if (alert.type === ARCHIVE_ENTRY_CHOICE || alert.type === CACHE_CLEAR_SKIPPED || alert.type === LAZY_CHUNK_ALERT) {
       // A question, or a cache clear another tab held back (ProfileControl):
       // not a failure, nothing to count. Its entry names are the
       // user's file names, which must not reach Sentry or GA anyway.
+      // LAZY_CHUNK_ALERT is a failure, already counted in the first-party load
+      // report (loadFailure.js, reason_class lazy_chunk).
       return
     }
     if (alert.type === 'engineFailure') {
@@ -154,6 +157,7 @@ export default function AlertDialog({onClose}) {
   }
 
   const isOom = alert && typeof alert === 'object' && alert.type === 'oom'
+  const isLazyChunk = alert && typeof alert === 'object' && alert.type === LAZY_CHUNK_ALERT
   const isNeedsReconnect = alert && typeof alert === 'object' && alert.type === 'needsReconnect'
   const isUnsupportedSchema = alert && typeof alert === 'object' && alert.type === 'unsupportedSchema'
   const isInMemoryUploadGone = alert && typeof alert === 'object' && alert.type === 'inMemoryUploadGone'
@@ -234,7 +238,7 @@ export default function AlertDialog({onClose}) {
 
   let actionCb
   let actionTitle
-  if (isOom) {
+  if (isOom || isLazyChunk) {
     actionCb = refresh
     actionTitle = 'Refresh'
   } else if (isNeedsReconnect) {
@@ -266,6 +270,8 @@ export default function AlertDialog({onClose}) {
   let headerText
   if (isOom) {
     headerText = 'Out of Memory'
+  } else if (isLazyChunk) {
+    headerText = 'Refresh needed'
   } else if (isNeedsReconnect) {
     headerText = 'Reconnect required'
   } else if (isUnsupportedSchema) {
@@ -295,7 +301,7 @@ export default function AlertDialog({onClose}) {
   // no geometry: all are known, documented limits or properties of the input,
   // so there is nothing for support to diagnose. A guided format is the same:
   // the guidance, and its help link, is the help.
-  const showHelpFooter = !isOom && !isNeedsReconnect && !isUnsupportedSchema && !isInMemoryUploadGone &&
+  const showHelpFooter = !isOom && !isLazyChunk && !isNeedsReconnect && !isUnsupportedSchema && !isInMemoryUploadGone &&
     !isUploadNotInBrowser && !isNoGeometry && !guidance && !isEntryChoice && !isCacheClearSkipped && !isGitHubRateLimit &&
     !isAppModelUnavailable
   // Choosing finishes the drop or pick that raised the chooser, from inside
@@ -382,7 +388,8 @@ function createAlertReport(a) {
     if (a && (a.type === 'oom' || a.type === 'needsReconnect' || a.type === 'unsupportedSchema' ||
         a.type === 'inMemoryUploadGone' || a.type === 'uploadNotInBrowser' || a.type === 'engineFailure' ||
         a.type === 'noGeometry' || a.type === 'unrecognizedFormat' || a.type === CACHE_CLEAR_SKIPPED ||
-        a.type === DROP_REFUSED || a.type === GITHUB_RATE_LIMIT_ALERT || a.type === 'appModelUnavailable')) {
+        a.type === DROP_REFUSED || a.type === GITHUB_RATE_LIMIT_ALERT || a.type === 'appModelUnavailable' ||
+        a.type === LAZY_CHUNK_ALERT)) {
       return a.message
     } else if (a instanceof NotFoundError) {
       // A GitHub not-found carries its own explanation; a URL fetch's is the

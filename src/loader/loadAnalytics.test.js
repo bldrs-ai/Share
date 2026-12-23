@@ -66,6 +66,12 @@ describe('loader/loadAnalytics', () => {
         LOAD_FAILURE_REASONS.GITHUB_RATE_LIMIT)
     })
 
+    it('code that didn\'t download is lazy_chunk, whatever the file is called', () => {
+      expect(classifyLoadFailure(new TypeError(
+        'Failed to fetch dynamically imported module: https://bldrs.ai/parser-ABC.js'))).toBe(
+        LOAD_FAILURE_REASONS.LAZY_CHUNK)
+    })
+
     it('any other engine failure with a reason stays parse', () => {
       expect(classifyLoadFailure(new EngineOpenFailureError(-1, 'OPEN_FAIL', 'bad entity'))).toBe(
         LOAD_FAILURE_REASONS.PARSE)

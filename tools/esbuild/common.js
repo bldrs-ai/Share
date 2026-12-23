@@ -42,8 +42,9 @@ export default {
   // syntax preserved. Same reasoning as bigint above: every browser that
   // can run this app (SharedArrayBuffer + OPFS + wasm threads) has
   // supported dynamic import for years, so declaring it narrows nothing
-  // that could run today. Literal `import('pkg')` calls are unaffected —
-  // the bundler still inlines those into this bundle.
+  // that could run today. Literal `import('pkg')` calls are inlined into
+  // the bundle, or split into a chunk of their own in the main page's build
+  // (pageBuilds.js).
   supported: {'bigint': true, 'dynamic-import': true},
   bundle: true,
   loader: {
@@ -68,6 +69,9 @@ export default {
   // predates the r184 upgrade and may no longer apply. Sourcemaps still
   // give debuggers readable names.
   keepNames: false,
+  // Off here because most builds spread this config with an `outfile`, which
+  // esbuild doesn't allow with splitting. The main page turns it on
+  // (pageBuilds.js).
   splitting: false,
   metafile: true,
   sourcemap: true,

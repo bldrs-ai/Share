@@ -25,6 +25,7 @@ import {
   isRealModelOpen,
 } from '../privacy/analytics'
 import modelIdentity from '../routes/modelIdentity'
+import {isLazyChunkError, lazyChunkAlert} from '../utils/lazyChunk'
 import {isOutOfMemoryError} from '../utils/oom'
 import {modelOpenKind} from '../utils/reportModelOpen'
 import {AUTH_SETTLE_RETRY_MS, waitForAuthSettled} from './authLoadGate'
@@ -139,6 +140,12 @@ export function reportLoadFailure(e, {
       connection: e.connection,
       message: 'Your Google Drive session expired. Reconnect to load this file.',
     })
+  } else if (isLazyChunkError(e)) {
+    // Code for this model's format, or the fallback engine, didn't arrive,
+    // most likely because a deploy replaced it under an open tab. Expected, and
+    // a refresh fixes it, so no Sentry: counted in the first-party load report
+    // above (reason_class lazy_chunk).
+    setAlert(lazyChunkAlert())
   } else if (e instanceof AppModelUnavailableError) {
     // A `/v/app/…` address whose app made no model: its page didn't load or
     // answer in time, or the link names an app that isn't listed here.
@@ -220,7 +227,7 @@ export function reportLoadFailure(e, {
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
       !(e instanceof AppModelUnavailableError) &&
-      !(e instanceof GitHubRateLimitError) &&
+      !(e instanceof GitHubRateLimitError) && !isLazyChunkError(e) &&
       !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
     report?.attachFailureContext()
     // A load that stalled before it failed says so on this event only

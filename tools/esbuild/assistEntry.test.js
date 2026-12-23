@@ -15,18 +15,29 @@ const RUNTIME = path.relative(process.cwd(), ASSIST_RUNTIME_ENTRY)
 
 
 /**
- * @param {object} outputs output path → {entryPoint, inputs: [paths]}
+ * @param {object} outputs output path → {entryPoint, inputs: [paths], imports}
  * @return {object} an esbuild-shaped metafile
  */
 function metafile(outputs) {
   return {
-    outputs: Object.fromEntries(Object.entries(outputs).map(([output, {entryPoint, inputs}]) =>
-      [output, {entryPoint, inputs: Object.fromEntries(inputs.map((input) => [input, {bytesInOutput: 1}]))}])),
+    outputs: Object.fromEntries(Object.entries(outputs).map(([output, {entryPoint, inputs, imports}]) =>
+      [output, {entryPoint, imports, inputs: Object.fromEntries(inputs.map((input) => [input, {bytesInOutput: 1}]))}])),
   }
 }
 
 
 describe('esbuild/assistEntry', () => {
+  it('finds either package in a chunk the page loads up front, not in one it loads on demand', () => {
+    const GFM = 'node_modules/remark-gfm/index.js'
+    const page = (kind) => metafile({
+      'docs/index.js': {entryPoint: 'src/index.jsx', inputs: ['src/index.jsx'], imports: [{path: 'docs/chunk-A.js', kind}]},
+      'docs/chunk-A.js': {inputs: [AI, GFM]},
+    })
+    expect(aiSdkInputsInMain(page('import-statement'))).toEqual([{output: 'docs/chunk-A.js', input: AI}])
+    expect(gfmInputsInMain(page('import-statement'))).toEqual([{output: 'docs/chunk-A.js', input: GFM}])
+    expect(aiSdkInputsInMain(page('dynamic-import'))).toEqual([])
+  })
+
   it('is the Assist runtime module', () => {
     expect(RUNTIME).toBe(path.join('src', 'assist', 'runtime.ts'))
   })

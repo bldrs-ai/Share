@@ -74,6 +74,11 @@ GitHub API integration for model versioning and collaboration:
 
 ## Build System
 - **ESBuild** configuration in `tools/esbuild/`
+- The main page is code-split (`tools/esbuild/pageBuilds.js`): a literal `import('pkg')` in `src/` becomes a
+  file fetched when it runs, so use one for anything heavy that most visits don't need (Spark, for splats, is
+  5 MB of JS). The build fails if a package on `pageBuilds.js`'s lazy-only list gets back into the first load. Chunks sit at
+  the site root because code finds workers with `new URL('./X', import.meta.url)`. A chunk can be missing in a tab
+  left open across a deploy; a load that hits that shows a Refresh dialog (`src/utils/lazyChunk.js`).
 - Single engine: Conway (web-ifc-shaped API via `@bldrs-ai/conway/web-ifc`; the real-web-ifc comparison build was removed 2026-11-01, see design/new/adapter-removal.md)
 - Environment-specific configs: dev, prod, cypress
 - Multi-threading support with Conway engine

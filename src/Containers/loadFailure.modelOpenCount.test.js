@@ -2,6 +2,7 @@ import {captureException} from '@sentry/react'
 import {reportModelOpenFailure} from '../app/modelOpenCount'
 import {GITHUB_RATE_LIMIT_ALERT, GitHubRateLimitError} from '../net/github/rateLimit'
 import {resetModelOpenReportForTest} from '../utils/reportModelOpen'
+import {LAZY_CHUNK_ALERT} from '../utils/lazyChunk'
 import {reportLoadFailure} from './loadFailure'
 
 
@@ -95,5 +96,18 @@ describe('Containers/loadFailure model_open_count', () => {
     expect(captureException).not.toHaveBeenCalled()
     expect(reportModelOpenFailure).toHaveBeenCalledWith(route, expect.objectContaining({error}))
     expect(gtagFunnelEvent).toHaveBeenCalledWith('load_failed', expect.objectContaining({reason_class: 'github_rate_limit'}))
+  })
+
+  // An old tab after a deploy: expected, and a refresh fixes it.
+  it('asks for a refresh when code did not download, counts it, and keeps it out of Sentry', () => {
+    const route = githubRoute()
+    const error = new TypeError('Failed to fetch dynamically imported module: https://bldrs.ai/spark.module-ABC.js')
+    const ctx = context(route)
+    captureException.mockClear()
+    reportLoadFailure(error, ctx)
+    expect(ctx.setAlert).toHaveBeenCalledWith(expect.objectContaining({type: LAZY_CHUNK_ALERT}))
+    expect(captureException).not.toHaveBeenCalled()
+    expect(reportModelOpenFailure).toHaveBeenCalledWith(route, expect.objectContaining({error}))
+    expect(gtagFunnelEvent).toHaveBeenCalledWith('load_failed', expect.objectContaining({reason_class: 'lazy_chunk'}))
   })
 })

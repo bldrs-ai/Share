@@ -1153,6 +1153,9 @@ literal `import('…assist')` is inlined into the main entry: **+196 KB gz on
 cold load** (0.1 KB with `splitting: true`). Assist must ship as a separate
 entry, the way `proModules.js` does, or the build must enable splitting
 (output is already ESM). This is a requirement on #1675 (§14).
+*Since then:* the main page is code-split (`tools/esbuild/pageBuilds.js`), so
+a literal `import()` in it is now fetched on demand. Assist keeps its own
+entry.
 
 **ai@7 gotchas** (spike #1927, 2026-10-06):
 
