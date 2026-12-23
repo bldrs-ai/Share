@@ -43,6 +43,8 @@ const RAILING_HTML = `<!doctype html>
 <p id="bridge">no bridge</p>
 <p id="reply"></p>
 <button id="show">Show in viewer</button>
+<button id="load">Read the loaded file</button>
+<p id="read"></p>
 <a href="${SIBLING_URL}">Elsewhere</a>
 <script>
   let port
@@ -50,6 +52,9 @@ const RAILING_HTML = `<!doctype html>
     if (e.data === 'init' && e.ports.length === 1) {
       port = e.ports[0]
       port.onmessage = ({data}) => {
+        if (data.action === 'getLoadedFile') {
+          document.getElementById('read').textContent = JSON.stringify(data.response)
+        }
         if (data.action === 'openModel') {
           document.getElementById('reply').textContent =
             data.requestId + ' ' + (data.response.ok ? 'opened' : data.response.reason)
@@ -58,6 +63,7 @@ const RAILING_HTML = `<!doctype html>
       document.getElementById('bridge').textContent = 'bridge port'
     }
   })
+  document.getElementById('load').addEventListener('click', () => port.postMessage('getLoadedFile'))
   document.getElementById('show').addEventListener('click', () => port.postMessage({
     action: 'openModel', requestId: 'r1', name: 'piece.obj', type: 'obj',
     text: 'o p\\nv 0 0 0\\nv 10 0 0\\nv 0 10 0\\nf 1 2 3\\n',
@@ -146,6 +152,16 @@ for (const isShell2 of [false, true]) {
       await expect(app.locator('#reply')).toHaveText('r1 declined')
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await expect(page).toHaveURL(/\/v\/p\/index\.ifc/)
+    })
+
+    test('granted readModel, it reads what is open', async ({page}) => {
+      const app = await openRailing(page, isShell2, ff.isMobile)
+      await page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).store.setState({loadedFileInfo: {source: 'share', info: {url: 'https://example.test/m.ifc'}}})
+      })
+      await app.getByRole('button', {name: 'Read the loaded file'}).click()
+      await expect(app.locator('#read')).toHaveText('{"source":"share","info":{"url":"https://example.test/m.ifc"}}')
     })
 
     // The port is posted to an origin, which every bldrs-ai Pages site shares.

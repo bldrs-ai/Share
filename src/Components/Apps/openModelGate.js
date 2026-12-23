@@ -40,6 +40,59 @@ export function isAppShown(state, appName, iframe) {
 }
 
 
+// How long after an app is hidden a live update from it is still taken. It
+// has to cover the app's own wait before it sends an edit (the aec-tools kit
+// gathers changes for 150 ms) and nothing like a user doing something else.
+export const LIVE_HIDDEN_GRACE_MS = 2000
+
+
+/**
+ * The one exception to "a hidden app may not open a model": a live update
+ * that was on its way when the app was hidden, so that the last edit made
+ * before closing Apps isn't lost. The host can't see an edit being made
+ * inside the frame, only its message arriving, so the rule is by time:
+ *
+ * - the page is on the app's own live address, so it updates the model
+ *   already there and never shows one over the user's, and
+ * - the app was hidden less than LIVE_HIDDEN_GRACE_MS ago. A live model
+ *   still being opened at the moment of hiding restarts that wait as it is
+ *   answered: the app sends one at a time, so the edit queued behind it can
+ *   only be sent then, however long the load took. Only that one restarts
+ *   it, so a hidden app can't keep itself going.
+ *
+ * @param {string} appName
+ * @param {Function} [now] the clock, in ms
+ * @return {{isLateUpdate: Function, startTransfer: Function, stop: Function}}
+ *   `startTransfer` is called as a live model is taken, and returns what to
+ *   call when its load is over
+ */
+export function watchAppHidden(appName, now = Date.now) {
+  let isShown = isAppShown(useStore.getState(), appName)
+  let until = -Infinity
+  let hides = 0
+  const stop = useStore.subscribe((state) => {
+    const wasShown = isShown
+    isShown = isAppShown(state, appName)
+    if (wasShown && !isShown) {
+      hides++
+      until = now() + LIVE_HIDDEN_GRACE_MS
+    }
+  })
+  return {
+    isLateUpdate: (appId, pathname) => pathname.includes(`/v/app/${appId}/`) && now() < until,
+    startTransfer: () => {
+      const hidesAtStart = hides
+      return () => {
+        if (hides > hidesAtStart && !isShown) {
+          until = now() + LIVE_HIDDEN_GRACE_MS
+        }
+      }
+    },
+    stop,
+  }
+}
+
+
 /**
  * Whether opening over the current model takes the user's yes: it isn't one
  * this app made, or it has edits. The viewer always has a model on its
@@ -47,7 +100,9 @@ export function isAppShown(state, appName, iframe) {
  *
  * An app's live model (`/v/app/<id>/…`, Share#2667) never asks: it is
  * replaced in place as the app's inputs change, and its edits are replayed
- * over each new version.
+ * over each new version. The first live model over another is asked about
+ * like any open; an app the user then says no to stays refused
+ * (AppsSlice#declinedApps), so it isn't a question per edit.
  *
  * @param {object} state Store state: `appModelIds`, `editLog`, `runningApps`
  * @param {string} appName

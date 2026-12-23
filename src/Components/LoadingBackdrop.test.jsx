@@ -8,7 +8,7 @@ import LoadingBackdrop from './LoadingBackdrop'
 describe('LoadingBackdrop', () => {
   afterEach(() => {
     act(() => {
-      useStore.setState({isModelLoading: false, indexedModel: null, isFirstMeshShown: false})
+      useStore.setState({isModelLoading: false, indexedModel: null, isFirstMeshShown: false, modelPath: null})
     })
   })
 
@@ -53,6 +53,21 @@ describe('LoadingBackdrop', () => {
     })
     expect(useStore.getState().isFirstMeshShown).toBe(false)
     render(<StoreRouteThemeCtx><LoadingBackdrop/></StoreRouteThemeCtx>)
+    expect(isShown()).toBe(true)
+  })
+
+  // An app's live model following an edit: the model on screen is made
+  // again under the user's eyes, and a dimmer on each edit is a flash.
+  it('stays off an in-place update of the model on screen', () => {
+    act(() => {
+      useStore.setState({isModelLoading: true, indexedModel: null, modelPath: {isAppModel: true, isAppModelUpdate: true}})
+    })
+    render(<StoreRouteThemeCtx><LoadingBackdrop/></StoreRouteThemeCtx>)
+    expect(isShown()).toBe(false)
+    // The same model opened, not updated, is covered as any open is.
+    act(() => {
+      useStore.setState({modelPath: {isAppModel: true}})
+    })
     expect(isShown()).toBe(true)
   })
 })

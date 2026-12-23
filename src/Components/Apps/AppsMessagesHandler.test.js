@@ -24,12 +24,14 @@ import useStore from '../../store/useStore'
 import {APP_STATE_MAX_CHARS} from './appsLink'
 import {openGeneratedModel} from '../../app/openGeneratedModel'
 import {whenOpenedModelSettles} from './openedModelOutcome'
+import {onAppModelWanted, showAppModel} from './appModels'
 import {IFrameCommunicationChannel, THEME_DAY, THEME_NIGHT} from './AppsMessagesHandler'
-import {answerReplaceRequest} from './openModelGate'
+import {LIVE_HIDDEN_GRACE_MS, answerReplaceRequest} from './openModelGate'
 
 
 jest.mock('../../app/openGeneratedModel', () => ({openGeneratedModel: jest.fn()}))
 jest.mock('./openedModelOutcome', () => ({whenOpenedModelSettles: jest.fn()}))
+jest.mock('./appModels', () => ({showAppModel: jest.fn(), onAppModelWanted: jest.fn()}))
 
 
 /**
@@ -133,18 +135,19 @@ describe('IFrameCommunicationChannel', () => {
       }
       try {
         const channel = new IFrameCommunicationChannel(iframe, [], THEME_NIGHT)
-        expect(sent).toEqual([{action: 'theme', response: {mode: THEME_NIGHT}}])
+        expect(sent[0]).toEqual({action: 'theme', response: {mode: THEME_NIGHT}})
+        const opening = sent.length
         // The same theme again is not a change.
         channel.setTheme(THEME_NIGHT)
-        expect(sent).toHaveLength(1)
+        expect(sent).toHaveLength(opening)
         channel.setTheme(THEME_DAY)
-        expect(sent[1]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
+        expect(sent[opening]).toEqual({action: 'theme', response: {mode: THEME_DAY}})
         channel.messageHandler({data: 'getTheme'})
-        expect(sent[2]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
+        expect(sent[opening + 1]).toEqual({action: 'getTheme', response: {mode: THEME_DAY}})
         // A closed channel is not written to.
         channel.dispose()
         expect(() => channel.setTheme(THEME_NIGHT)).not.toThrow()
-        expect(sent).toHaveLength(3)
+        expect(sent).toHaveLength(opening + 2)
       } finally {
         globalThis.MessageChannel = realChannel
       }
@@ -180,19 +183,27 @@ describe('IFrameCommunicationChannel', () => {
 
     it('hands the app the state it last reported as the channel opens, empty for none', () => {
       open()
-      expect(sent[1]).toEqual({action: 'state', response: {state: ''}})
+      expect(sent.at(-1)).toEqual({action: 'state', response: {state: ''}})
       sent.length = 0
       useStore.setState({appStates: {[APP.appName]: 'a=6.5'}})
       open()
-      expect(sent[1]).toEqual({action: 'state', response: {state: 'a=6.5'}})
+      expect(sent.at(-1)).toEqual({action: 'state', response: {state: 'a=6.5'}})
+    })
+
+    // An app reads a missing `capabilities` as an older Share, and settles
+    // that on `state`: so the order is part of the bridge.
+    it('says what it can do beyond the first bridge, before the state', () => {
+      open()
+      expect(sent.map((message) => message.action)).toEqual(['theme', 'capabilities', 'state'])
+      expect(sent[1].response).toEqual({liveModel: true})
     })
 
     it('an app with no name gets no state and can set none', () => {
       const channel = new IFrameCommunicationChannel(makeIframeStub())
-      expect(sent.map((message) => message.action)).toEqual(['theme'])
+      expect(sent.map((message) => message.action)).toEqual(['theme', 'capabilities'])
       channel.messageHandler({data: {action: 'setState', state: 'x'}})
       jest.runAllTimers()
-      expect(sent[1]).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
+      expect(sent.at(-1)).toEqual({action: 'setState', response: {ok: false, error: 'unsupported state'}})
       expect(useStore.getState().appStates).toEqual({})
     })
 
@@ -281,7 +292,7 @@ describe('IFrameCommunicationChannel', () => {
       whenOpenedModelSettles.mockResolvedValue('opened')
       useStore.setState({
         runningApps: [APP], selectedApp: APP, isAppsVisible: true, appStates: {},
-        appModelIds: {[APP.appName]: ['own.obj']}, appOpenRequest: null,
+        appModelIds: {[APP.appName]: ['own.obj']}, appOpenRequest: null, declinedApps: {},
         editLog: {entries: [], cursor: 0, cleanCursor: 0},
       })
       window.history.replaceState(null, '', OWN_PATH)
@@ -451,6 +462,273 @@ describe('IFrameCommunicationChannel', () => {
       expect(await replyTo(OBJ)).toEqual(refusal(outcome, error))
     })
 
+    describe('live', () => {
+      const EXAMPLE = {appName: 'ExampleApp', id: 'events'}
+      const LIVE = {...OBJ, live: true}
+      const APP_PATH = '/share/v/app/events/piece.obj'
+      const OK = {action: 'openModel', response: {ok: true}}
+
+      /**
+       * @param {string} [appName] the app the channel is for
+       * @return {IFrameCommunicationChannel}
+       */
+      const openLive = (appName = EXAMPLE.appName) =>
+        new IFrameCommunicationChannel(makeIframeStub(), ['openModel'], THEME_DAY, appName)
+
+      /** @param {object} app The app that is showing */
+      const show = (app) => {
+        useStore.setState({runningApps: [app], selectedApp: app, isAppsVisible: true})
+      }
+
+      beforeEach(() => {
+        showAppModel.mockReset()
+        // As the real one does: the page is on the app's address at once.
+        showAppModel.mockImplementation(() => {
+          window.history.replaceState(null, '', APP_PATH)
+          return '/v/app/events/piece.obj'
+        })
+        onAppModelWanted.mockReset()
+        show(EXAMPLE)
+        // The open model is this app's, so nothing is asked unless a test
+        // puts the user's own up.
+        useStore.setState({appModelIds: {ExampleApp: ['own.obj']}})
+      })
+
+      it('shows the model as the app\'s live model, stores nothing, and answers with its load', async () => {
+        const channel = openLive()
+        const post = replies(channel)
+        channel.messageHandler({data: {...LIVE, requestId: 'l1'}})
+        await flush()
+        expect(post.mock.calls).toEqual([[{...OK, requestId: 'l1'}]])
+        const [app, file] = showAppModel.mock.calls[0]
+        expect(app.id).toBe('events')
+        expect(file.name).toBe('piece.obj')
+        expect(openGeneratedModel).not.toHaveBeenCalled()
+        expect(whenOpenedModelSettles).toHaveBeenCalledWith('/v/app/events/piece.obj')
+        channel.messageHandler({data: LIVE})
+        await flush()
+        // Recorded once, however many edits.
+        expect(useStore.getState().appModelIds.ExampleApp).toEqual(['own.obj', '/v/app/events/piece.obj'])
+        channel.dispose()
+      })
+
+      // The name is part of the page's address (codex on #2667): `#`, `?`
+      // or a space would cut or re-encode it, and an update would then read
+      // as a first showing.
+      it.each(['part#1.obj', 'part?1.obj', 'my piece.obj', 'pièce.obj'])('refuses a live name a URL would change: %s', async (name) => {
+        const channel = openLive()
+        const post = replies(channel)
+        channel.messageHandler({data: {...LIVE, name}})
+        await flush()
+        expect(post.mock.calls).toEqual([[refusal('unsupported model')]])
+        expect(showAppModel).not.toHaveBeenCalled()
+        channel.dispose()
+      })
+
+      it('refuses a live model from an app that is not listed: it has no address', async () => {
+        show({appName: 'Unlisted'})
+        const channel = openLive('Unlisted')
+        const post = replies(channel)
+        channel.messageHandler({data: {...LIVE, requestId: 1}})
+        await flush()
+        expect(post.mock.calls).toEqual([[{...refusal('not permitted'), requestId: 1}]])
+        expect(showAppModel).not.toHaveBeenCalled()
+        expect(openGeneratedModel).not.toHaveBeenCalled()
+        channel.dispose()
+      })
+
+      it('asks before the first live model over the user\'s own, never for the updates', async () => {
+        window.history.replaceState(null, '', USERS_PATH)
+        const channel = openLive()
+        const post = replies(channel)
+        channel.messageHandler({data: LIVE})
+        await flush()
+        expect(useStore.getState().appOpenRequest.appName).toBe(EXAMPLE.appName)
+        expect(showAppModel).not.toHaveBeenCalled()
+        answerReplaceRequest(true)
+        await flush()
+        // Edited since, and still no question over its own address.
+        useStore.setState({editLog: {entries: [{}], cursor: 1, cleanCursor: 1}})
+        channel.messageHandler({data: LIVE})
+        await flush()
+        expect(useStore.getState().appOpenRequest).toBeNull()
+        expect(post.mock.calls).toEqual([[OK], [OK]])
+        channel.dispose()
+      })
+
+      describe('after a no', () => {
+        let channel
+        let post
+
+        beforeEach(async () => {
+          window.history.replaceState(null, '', USERS_PATH)
+          channel = openLive()
+          post = replies(channel)
+          channel.messageHandler({data: LIVE})
+          await flush()
+          answerReplaceRequest(false)
+          await flush()
+          post.mockClear()
+        })
+
+        afterEach(() => channel.dispose())
+
+        it('declines later live updates without asking again, from a new frame too', async () => {
+          channel.messageHandler({data: {...LIVE, requestId: 'd2'}})
+          await flush()
+          expect(useStore.getState().appOpenRequest).toBeNull()
+          expect(post.mock.calls).toEqual([[{...refusal('declined', 'you declined'), requestId: 'd2'}]])
+          // The old shell remounts a frame as the user switches apps.
+          const remounted = openLive()
+          const again = replies(remounted)
+          remounted.messageHandler({data: LIVE})
+          await flush()
+          expect(useStore.getState().appOpenRequest).toBeNull()
+          expect(again.mock.calls).toEqual([[refusal('declined', 'you declined')]])
+          remounted.dispose()
+        })
+
+        it.each([
+          ['Reload', () => useStore.getState().reloadApp(EXAMPLE.appName)],
+          ['Stop and open again', () => {
+            useStore.getState().closeRunningApp(EXAMPLE.appName)
+            show(EXAMPLE)
+          }],
+        ])('asks again after %s', async (_, act) => {
+          act()
+          channel.messageHandler({data: LIVE})
+          await flush()
+          expect(useStore.getState().appOpenRequest.appName).toBe(EXAMPLE.appName)
+        })
+
+        it('still asks for a plain open, and a yes to it lifts the no', async () => {
+          channel.messageHandler({data: OBJ})
+          await flush()
+          answerReplaceRequest(true)
+          await flush()
+          expect(useStore.getState().declinedApps).toEqual({})
+        })
+
+        it('takes updates without asking once the page is back on the app\'s model', async () => {
+          window.history.replaceState(null, '', APP_PATH)
+          channel.messageHandler({data: LIVE})
+          await flush()
+          expect(post.mock.calls).toEqual([[OK]])
+        })
+      })
+
+      describe('from a hidden app', () => {
+        const START_MS = 1000
+        // What the aec-tools kit gathers edits for before it sends.
+        const KIT_SETTLE_MS = 150
+        const hidden = refusal('hidden', 'the app is not showing')
+        const HIDES = [
+          ['Apps closed', {isAppsVisible: false}],
+          ['the listing up', {selectedApp: null}],
+          ['another app up', {selectedApp: {appName: 'Other'}}],
+        ]
+        let now
+        let clock
+
+        beforeEach(() => {
+          now = START_MS
+          clock = jest.spyOn(Date, 'now').mockImplementation(() => now)
+          window.history.replaceState(null, '', APP_PATH)
+        })
+
+        afterEach(() => clock.mockRestore())
+
+        /**
+         * @param {IFrameCommunicationChannel} channel
+         * @param {object} [message]
+         * @return {Promise<Array>} the replies to it
+         */
+        async function send(channel, message = LIVE) {
+          const post = replies(channel)
+          post.mockClear()
+          channel.messageHandler({data: message})
+          await flush()
+          return post.mock.calls.map(([reply]) => reply)
+        }
+
+        it.each(HIDES)('takes an update that arrives just after hiding, not a later one: %s', async (_, state) => {
+          const channel = openLive()
+          useStore.setState(state)
+          now += LIVE_HIDDEN_GRACE_MS - 1
+          expect(await send(channel)).toEqual([OK])
+          now += 1
+          expect(await send(channel)).toEqual([hidden])
+          channel.dispose()
+        })
+
+        it('takes the update queued behind a load that outlasted the wait, and only that one', async () => {
+          let finish
+          whenOpenedModelSettles.mockReturnValueOnce(new Promise((resolve) => {
+            finish = resolve
+          }))
+          const channel = openLive()
+          const post = replies(channel)
+          channel.messageHandler({data: LIVE})
+          await flush()
+          useStore.setState({isAppsVisible: false})
+          now += 10 * LIVE_HIDDEN_GRACE_MS
+          finish('opened')
+          await flush()
+          expect(post.mock.calls).toEqual([[OK]])
+          now += KIT_SETTLE_MS
+          expect(await send(channel)).toEqual([OK])
+          // Its load started after the hide, so it buys no more time.
+          now += LIVE_HIDDEN_GRACE_MS
+          expect(await send(channel)).toEqual([hidden])
+          channel.dispose()
+        })
+
+        it('refuses a plain open at once', async () => {
+          const channel = openLive()
+          useStore.setState({isAppsVisible: false})
+          expect(await send(channel, OBJ)).toEqual([hidden])
+          expect(openGeneratedModel).not.toHaveBeenCalled()
+          channel.dispose()
+        })
+
+        it('refuses a live model that would be a first showing, however soon', async () => {
+          window.history.replaceState(null, '', USERS_PATH)
+          const channel = openLive()
+          useStore.setState({isAppsVisible: false})
+          expect(await send(channel)).toEqual([hidden])
+          expect(useStore.getState().appOpenRequest).toBeNull()
+          expect(showAppModel).not.toHaveBeenCalled()
+          channel.dispose()
+        })
+
+        it('refuses an app that was never shown to this channel', async () => {
+          useStore.setState({isAppsVisible: false})
+          const channel = openLive()
+          expect(await send(channel)).toEqual([hidden])
+          channel.dispose()
+        })
+      })
+
+      it('asks the app for its model when a load wants it, until the channel is disposed', () => {
+        const stop = jest.fn()
+        onAppModelWanted.mockReturnValue(stop)
+        const channel = openLive()
+        const post = replies(channel)
+        const [appId, ask] = onAppModelWanted.mock.calls[0]
+        expect(appId).toBe('events')
+        ask()
+        expect(post).toHaveBeenCalledWith({action: 'modelWanted', response: {}})
+        channel.dispose()
+        expect(stop).toHaveBeenCalledTimes(1)
+      })
+
+      it('never asks an app that may not open a model', () => {
+        const channel = new IFrameCommunicationChannel(makeIframeStub(), [], THEME_DAY, 'ExampleApp')
+        expect(onAppModelWanted).not.toHaveBeenCalled()
+        channel.dispose()
+      })
+    })
+
     it('refuses an app its registry entry does not grant openModel', async () => {
       expect(await replyTo(OBJ, [])).toEqual(refusal('not permitted'))
       expect(openGeneratedModel).not.toHaveBeenCalled()
@@ -474,6 +752,48 @@ describe('IFrameCommunicationChannel', () => {
       expect(warnSpy).toHaveBeenCalledTimes(1)
       warnSpy.mockRestore()
     })
+  })
+})
+
+
+describe('IFrameCommunicationChannel model reads', () => {
+  const FILE = {source: 'github', info: {url: 'https://example.com/private.ifc'}}
+  const READS = [['getLoadedFile', FILE], ['getSelectedElements', ['12', '34']]]
+  const REFUSAL = {ok: false, reason: 'notGranted', error: 'not permitted to read the model'}
+
+  beforeEach(() => useStore.setState({loadedFileInfo: FILE, selectedElements: ['12', '34']}))
+  afterEach(() => useStore.setState({loadedFileInfo: null, selectedElements: []}))
+
+  /**
+   * @param {Array<string>} permissions
+   * @param {*} message
+   * @return {Array} what the app is sent for it
+   */
+  function ask(permissions, message) {
+    const channel = new IFrameCommunicationChannel(makeIframeStub(), permissions)
+    const post = jest.spyOn(channel.port1, 'postMessage').mockImplementation(() => {})
+    post.mockClear()
+    channel.messageHandler({data: message})
+    channel.dispose()
+    return post.mock.calls.map(([reply]) => reply)
+  }
+
+  it.each(READS)('answers %s for an app granted readModel', (action, data) => {
+    expect(ask(['readModel'], action)).toEqual([{action, response: data}])
+    expect(ask(['readModel'], {action, requestId: 0})).toEqual([{action, response: data, requestId: 0}])
+  })
+
+  // Answered, under the read's own name: an app waits for that reply.
+  it.each(READS)('refuses %s without the grant, openModel not being one', (action) => {
+    expect(ask(['openModel'], action)).toEqual([{action, response: REFUSAL}])
+    expect(ask([], {action, requestId: 'r'})).toEqual([{action, response: REFUSAL, requestId: 'r'}])
+  })
+
+  it('echoes the id on getState and getTheme, which need no grant', () => {
+    expect(ask([], {action: 'getTheme', requestId: 't'}))
+      .toEqual([{action: 'getTheme', response: {mode: THEME_DAY}, requestId: 't'}])
+    expect(ask([], {action: 'getState', requestId: 's'}))
+      .toEqual([{action: 'getState', response: {state: ''}, requestId: 's'}])
   })
 })
 
@@ -503,8 +823,8 @@ describe('IFrameCommunicationChannel origin rules', () => {
 
   it('answers a message from the frame and ignores one from another origin or window', () => {
     const iframe = frameAt('https://bldrs-ai.github.io/bio-tools/xenobot/')
-    const channel = new IFrameCommunicationChannel(iframe)
-    const send = jest.spyOn(channel, 'sendMessage').mockImplementation(() => {})
+    const channel = new IFrameCommunicationChannel(iframe, ['readModel'])
+    const send = jest.spyOn(channel, 'reply').mockImplementation(() => {})
     channel.messageHandler({data: 'getLoadedFile', origin: '', source: null})
     expect(send).toHaveBeenCalledTimes(1)
     channel.messageHandler({data: 'getLoadedFile', origin: 'https://bldrs-ai.github.io', source: iframe.contentWindow})

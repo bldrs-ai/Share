@@ -396,9 +396,13 @@ export async function load(source, ctx = makeLoadContext()) {
   // the blob-path rewrite below discards the id. Consulted with OPFS too: an
   // upload whose OPFS store failed (a write that came up short, #2042) is
   // held here instead, and its fresh in-memory id names no OPFS entry.
-  const inMemoryFile = isUploadedFile ?
+  // Or the caller holds the model itself (`source.file`): an app's live
+  // model (Components/Apps/appModels.js), whose `url` is only its identity
+  // and names nothing to fetch. Read the same way, and for the same reason
+  // never cached: the bytes change under one address.
+  const inMemoryFile = source?.file ?? (isUploadedFile ?
     getInMemoryUpload(fileNameFromPath(path)) :
-    undefined
+    undefined)
   if (isUploadedFile) {
     path = constructUploadedBlobPath(path)
     debug().log('Loader#load: file uploaded, blob path:', path)

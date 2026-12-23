@@ -17,7 +17,8 @@ import debug from './utils/debug'
 import {pageTitleForModel, recordRecentModelTitle} from './app/modelDisplayName'
 import {navToDefault} from './app/navigate'
 import {FilenameParseError} from './Filetype'
-import {isLocalOnlyPath} from './routes/localOnly'
+import {isAppModelPath, isLocalOnlyPath} from './routes/localOnly'
+import {sameOpenAgain} from './routes/modelOpen'
 import modelIdentity from './routes/modelIdentity'
 import {UNSUPPORTED_FILE_ALERT, handleRoute} from './routes/routes'
 
@@ -43,6 +44,7 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
   const setIsNotesEnabled = useStore((state) => state.setIsNotesEnabled)
   const setRepository = useStore((state) => state.setRepository)
   const setAlert = useStore((state) => state.setAlert)
+  const appModelReloads = useStore((state) => state.appModelReloads)
   const widgetApiRef = useRef(null)
 
   // Hydrate persisted Connections & Sources from localStorage
@@ -127,7 +129,8 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
           modelIdentity(modelPath, installPrefix) !== modelIdentity(mp, installPrefix) ||
           modelPath.kind !== mp.kind ||
           modelPath.provider !== mp.provider ||
-          Boolean(modelPath.isUploadedFile) !== Boolean(mp.isUploadedFile)) {
+          Boolean(modelPath.isUploadedFile) !== Boolean(mp.isUploadedFile) ||
+          Boolean(modelPath.isAppModel) !== Boolean(mp.isAppModel)) {
         // Not on the first path: a page load starts with this state fresh,
         // and the hash may already have seeded a note selection.
         if (modelPath !== null) {
@@ -170,6 +173,14 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
       setIsVersionsEnabled(false)
       setIsShareEnabled(true)
       setIsNotesEnabled(false)
+    } else if (isAppModelPath(pathPrefix)) {
+      // A model an app makes live: no repository behind it, and a URL that
+      // opens anywhere, since the app makes the model again from its state
+      // in the link. So Share stays on, ungated.
+      setRepository(null, null)
+      setIsVersionsEnabled(false)
+      setIsShareEnabled(true)
+      setIsNotesEnabled(false)
     } else if (isLocalOnlyPath(pathPrefix)) {
       // A file opened from the user's computer: no repository, and a URL
       // that only opens in this browser. The Share button is still shown,
@@ -189,6 +200,23 @@ export default function Share({installPrefix, appPrefix, pathPrefix}) {
   }, [appPrefix, installPrefix, modelPath, model, navigate, pathPrefix,
     setAlert, setIsVersionsEnabled, setIsShareEnabled, setIsNotesEnabled,
     setModelPath, setRepository, routeParams])
+
+  // An app replaced its live model while the page is on that model's
+  // address (Components/Apps/appModels.js#showAppModel). No route change
+  // says so, so this, the one writer of `modelPath`, sets a copy of the
+  // route result: CadView loads it again, as the same open.
+  const seenAppModelReloadsRef = useRef(appModelReloads)
+  useEffect(() => {
+    if (seenAppModelReloadsRef.current === appModelReloads) {
+      return
+    }
+    seenAppModelReloadsRef.current = appModelReloads
+    const current = useStore.getState().modelPath
+    if (current?.isAppModel) {
+      // Marked as an update, so its load runs quietly (isQuietModelLoad).
+      setModelPath(sameOpenAgain(current, {isAppModelUpdate: true}))
+    }
+  }, [appModelReloads, setModelPath])
 
   useEffect(() => {
     if (!model?.name) {

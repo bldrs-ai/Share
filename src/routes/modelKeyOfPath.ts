@@ -15,6 +15,7 @@ import type {RouteParams} from './routes'
 export const MODEL_ROUTES = [
   {kind: 'local-only', pattern: 'v/local-only/*'},
   {kind: 'new', pattern: 'v/new/*'},
+  {kind: 'app', pattern: 'v/app/*'},
   {kind: 'p', pattern: 'v/p/*'},
   {kind: 'gh', pattern: 'v/gh/:org/:repo/:branch/*'},
   {kind: 'u', pattern: 'v/u/*'},

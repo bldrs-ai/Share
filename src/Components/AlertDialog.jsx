@@ -98,6 +98,12 @@ export default function AlertDialog({onClose}) {
       // never counted. `dropRefused` is a drop with no file in it, or several
       // (app/dragAndDrop.js#handleFileDrop); its two messages are constants.
       trackAlertEvent(alert.message)
+    } else if (alert.type === 'appModelUnavailable') {
+      // A `/v/app/…` link whose app made no model (Components/Apps/
+      // appModels.js): the app's page didn't load or answer, or the link
+      // names an app that isn't listed. Counted under one constant, since
+      // the message names the app.
+      trackAlertEvent('App model unavailable')
     } else if (alert.type === GITHUB_RATE_LIMIT_ALERT) {
       // GitHub's hourly limit (net/github/rateLimit.js): expected and
       // self-healing, so GA only, and as the constant type, since the
@@ -151,6 +157,7 @@ export default function AlertDialog({onClose}) {
   const isNeedsReconnect = alert && typeof alert === 'object' && alert.type === 'needsReconnect'
   const isUnsupportedSchema = alert && typeof alert === 'object' && alert.type === 'unsupportedSchema'
   const isInMemoryUploadGone = alert && typeof alert === 'object' && alert.type === 'inMemoryUploadGone'
+  const isAppModelUnavailable = alert && typeof alert === 'object' && alert.type === 'appModelUnavailable'
   const isUploadNotInBrowser = alert && typeof alert === 'object' && alert.type === 'uploadNotInBrowser'
   const isNoGeometry = alert && typeof alert === 'object' && alert.type === 'noGeometry'
   const isEntryChoice = alert && typeof alert === 'object' && alert.type === ARCHIVE_ENTRY_CHOICE
@@ -233,7 +240,7 @@ export default function AlertDialog({onClose}) {
   } else if (isNeedsReconnect) {
     actionCb = reconnect
     actionTitle = 'Reconnect'
-  } else if (isInMemoryUploadGone || isGitHubRateLimit) {
+  } else if (isInMemoryUploadGone || isGitHubRateLimit || isAppModelUnavailable) {
     // Nothing loaded, so close the way a failed load does (onClose →
     // navToDefault); "Reset" would suggest something can be fixed here.
     actionCb = onCloseInner
@@ -265,6 +272,8 @@ export default function AlertDialog({onClose}) {
     headerText = 'Not supported yet'
   } else if (isInMemoryUploadGone) {
     headerText = 'File no longer available'
+  } else if (isAppModelUnavailable) {
+    headerText = 'App model not shown'
   } else if (isUploadNotInBrowser) {
     headerText = 'File not in this browser'
   } else if (isNoGeometry) {
@@ -287,7 +296,8 @@ export default function AlertDialog({onClose}) {
   // so there is nothing for support to diagnose. A guided format is the same:
   // the guidance, and its help link, is the help.
   const showHelpFooter = !isOom && !isNeedsReconnect && !isUnsupportedSchema && !isInMemoryUploadGone &&
-    !isUploadNotInBrowser && !isNoGeometry && !guidance && !isEntryChoice && !isCacheClearSkipped && !isGitHubRateLimit
+    !isUploadNotInBrowser && !isNoGeometry && !guidance && !isEntryChoice && !isCacheClearSkipped && !isGitHubRateLimit &&
+    !isAppModelUnavailable
   // Choosing finishes the drop or pick that raised the chooser, from inside
   // this click; closing leaves whatever model is open, as the user had it.
   const chooseEntry = (entry) => {
@@ -372,7 +382,7 @@ function createAlertReport(a) {
     if (a && (a.type === 'oom' || a.type === 'needsReconnect' || a.type === 'unsupportedSchema' ||
         a.type === 'inMemoryUploadGone' || a.type === 'uploadNotInBrowser' || a.type === 'engineFailure' ||
         a.type === 'noGeometry' || a.type === 'unrecognizedFormat' || a.type === CACHE_CLEAR_SKIPPED ||
-        a.type === DROP_REFUSED || a.type === GITHUB_RATE_LIMIT_ALERT)) {
+        a.type === DROP_REFUSED || a.type === GITHUB_RATE_LIMIT_ALERT || a.type === 'appModelUnavailable')) {
       return a.message
     } else if (a instanceof NotFoundError) {
       // A GitHub not-found carries its own explanation; a URL fetch's is the

@@ -2,6 +2,7 @@ import React, {ReactElement} from 'react'
 import {Backdrop, CircularProgress} from '@mui/material'
 import {useTheme} from '@mui/material/styles'
 import useExistInFeature from '../hooks/useExistInFeature'
+import {isInPlaceUpdate} from '../routes/modelOpen'
 import useStore from '../store/useStore'
 
 
@@ -26,6 +27,10 @@ import useStore from '../store/useStore'
  * the end-of-load fit is skipped then too: design/new/in-app-model-switch.md
  * §4.2a.
  *
+ * Never over an in-place update (routes/modelOpen.ts#isInPlaceUpdate): the
+ * model on screen is being made again under the user's eyes, an app's live
+ * model following an edit, and a dimmer on each edit is a flash.
+ *
  * @return {ReactElement}
  */
 export default function LoadingBackdrop() {
@@ -33,11 +38,12 @@ export default function LoadingBackdrop() {
   const isModelIndexed = useStore((state) => state.indexedModel !== null)
   const isFirstMeshShown = useStore((state) => state.isFirstMeshShown)
   const isOverlayDisabled = useExistInFeature('disableLoadOverlay')
+  const isUpdateInPlace = useStore((state) => isInPlaceUpdate(state.modelPath))
   const theme = useTheme()
   return (
     theme &&
       <Backdrop
-        open={isModelLoading && !isModelIndexed && !isFirstMeshShown && !isOverlayDisabled}
+        open={isModelLoading && !isModelIndexed && !isFirstMeshShown && !isOverlayDisabled && !isUpdateInPlace}
         sx={{color: theme.palette.primary.sceneHighlight, zIndex: 1000}}
         data-testid='LoadingBackdrop'
       >

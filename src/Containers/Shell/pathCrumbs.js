@@ -110,6 +110,7 @@ export function pathCrumbs({pathname, model, selectedElement, workspaceProjects 
 export const SOURCE_GITHUB = 'github'
 export const SOURCE_LOCAL = 'local'
 export const SOURCE_HOSTED = 'hosted'
+export const SOURCE_APP = 'app'
 export const SOURCE_DRIVE = 'drive'
 export const SOURCE_URL = 'url'
 
@@ -138,6 +139,11 @@ export function sourceOf(routeResult) {
   }
   if (routeResult.kind === 'provider' && routeResult.provider === 'google') {
     return {kind: SOURCE_DRIVE, label: SOURCE_DRIVE, tip: 'Source: Google Drive'}
+  }
+  if (routeResult.isAppModel) {
+    // `/share/v/app/<id>/…`: made in this page by a listed app, from the
+    // state in the link.
+    return {kind: SOURCE_APP, label: SOURCE_APP, tip: 'Source: made by an app, from its settings in the link'}
   }
   if (routeResult.kind === 'file') {
     return routeResult.isUploadedFile ?

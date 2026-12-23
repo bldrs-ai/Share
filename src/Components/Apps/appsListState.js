@@ -49,6 +49,35 @@ export function findApp(idOrName, registry = AppsRegistry) {
 
 
 /**
+ * The app whose live model the page shows (appModels.js), or null. That
+ * model is made from the app's state, so for as long as it shows, the app
+ * and its state stay in the link, Apps closed or the app stopped: a link
+ * without them makes a recipient another model.
+ *
+ * @param {object} state Store state: `modelPath`
+ * @return {object|null} its registry entry
+ */
+export function liveModelApp(state) {
+  return state.modelPath?.isAppModel === true ? findApp(state.modelPath.appId) : null
+}
+
+
+/**
+ * Whether the link carries its `apps` term: while Apps shows, and for as
+ * long as the page shows an app's live model (appModels.js), Apps open or
+ * not. That model is made from its app's state, which is in the term, so a
+ * link copied with Apps closed must still hold it, or the recipient's app
+ * starts from its defaults and makes another model.
+ *
+ * @param {object} state Store state: `isAppsVisible`, `modelPath`
+ * @return {boolean}
+ */
+export function isAppsInLink(state) {
+  return state.isAppsVisible === true || state.modelPath?.isAppModel === true
+}
+
+
+/**
  * @param {object} state Store state: `runningApps`
  * @param {string} appName
  * @return {boolean}
@@ -152,7 +181,7 @@ export function isAppsRailShown(state, {isMobile, isWorkspace}) {
  * without them while the list is on its way.
  *
  * @param {object} state Store state: `selectedApp`, `runningApps`,
- *   `appStates`, `pendingAppLinks`
+ *   `appStates`, `pendingAppLinks`, `modelPath`
  * @return {string} '' for no app
  */
 export function appsHashValue(state) {
@@ -160,9 +189,16 @@ export function appsHashValue(state) {
   const others = state.runningApps.filter((app) => app.appName !== open?.appName)
   const entry = (app) => ({name: appLinkName(app), state: state.appStates[app.appName] ?? ''})
   const pendingOpen = pendingOpenLink(state)
+  // The app of the live model on screen, when it was stopped: still named,
+  // with the state its model was made from (AppsSlice#closeRunningApp keeps
+  // it), behind whatever is open.
+  const made = liveModelApp(state)
+  const isMadeListed = made === null || made.appName === open?.appName ||
+    others.some((app) => app.appName === made.appName)
+  const behind = isMadeListed ? others : [...others, made]
   return formatAppsLink([
     open ? entry(open) : (pendingOpen ?? {name: '', state: ''}),
-    ...others.map(entry),
+    ...behind.map(entry),
     ...(state.pendingAppLinks ?? []).filter((link) => link !== pendingOpen),
   ])
 }

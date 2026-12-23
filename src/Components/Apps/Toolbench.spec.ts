@@ -55,13 +55,24 @@ const APP_HTML = `<!doctype html>
 <h1>Xenobot app</h1>
 <p id="origin"></p>
 <p id="bridge">no bridge</p>
+<p id="read"></p>
+<button id="load">Read the loaded file</button>
 <script>
   document.getElementById('origin').textContent = 'origin ' + location.origin
+  let port
   window.addEventListener('message', (e) => {
     if (e.data === 'init' && e.ports.length === 1) {
+      port = e.ports[0]
+      port.onmessage = ({data}) => {
+        if (data.action === 'getLoadedFile') {
+          document.getElementById('read').textContent = JSON.stringify(data.response)
+        }
+      }
       document.getElementById('bridge').textContent = 'bridge port'
     }
   })
+  // A bare name, as the aec-tools kit sends it.
+  document.getElementById('load').addEventListener('click', () => port.postMessage('getLoadedFile'))
 </script>
 </body></html>`
 
@@ -104,6 +115,26 @@ async function expectSandboxedAppRunning(page: Page, testId: string | null) {
   const app = page.frameLocator(frameSelector)
   await expect(app.locator('#origin')).toHaveText(`origin ${TOOLBENCH}`)
   await expect(app.locator('#bridge')).toHaveText('bridge port')
+}
+
+
+/**
+ * The toolbench app is granted no `readModel`, so a read of the open model's
+ * file is answered with a refusal, under the read's own name.
+ *
+ * @param page With the app running
+ * @param testId Its frame wrapper's test id, or null for the frame on the page
+ */
+async function expectReadRefused(page: Page, testId: string | null) {
+  // Something to leak, so the refusal is not just an empty answer.
+  await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).store.setState({loadedFileInfo: {source: 'share', info: {url: 'https://example.test/private.ifc'}}})
+  })
+  const app = page.frameLocator(testId ? `[data-testid="${testId}"] iframe` : 'iframe[src*="bio-tools"]')
+  await app.getByRole('button', {name: 'Read the loaded file'}).click()
+  await expect(app.locator('#read')).toContainText('"reason":"notGranted"')
+  await expect(app.locator('#read')).not.toContainText('private.ifc')
 }
 
 
@@ -156,6 +187,7 @@ describeMobileAndDesktop('Toolbench apps, old shell (?feature=workspace)', () =>
     await page.getByText(APP_DESCRIPTION).click()
     await expect(page.getByTestId('AppPanel')).toBeVisible()
     await expectSandboxedAppRunning(page, null)
+    await expectReadRefused(page, null)
   })
 
   test('an unreachable toolbench lists only the built-in app', async ({page}) => {
@@ -216,6 +248,7 @@ describeMobileAndDesktop('Toolbench apps, new shell (?feature=shell2)', (ff) => 
     await expect(page.getByTestId('AppsDrawer-App-ExampleApp')).toBeVisible()
     await row.getByRole('button', {name: APP, exact: true}).click()
     await expectSandboxedAppRunning(page, `AppFrame-${APP}`)
+    await expectReadRefused(page, `AppFrame-${APP}`)
   })
 
   test('the built-in app stays unsandboxed', async ({page}) => {

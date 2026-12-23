@@ -1,6 +1,6 @@
 import {splitAroundExtensionRemoveFirstSlash} from '../Filetype'
 import debug from '../utils/debug'
-import {isLocalOnlyPath} from './localOnly'
+import {APP_MODEL_ROUTE, isAppModelPath, isLocalOnlyPath} from './localOnly'
 import processGithubParams, {isGithubParams, GithubParams, GithubResult} from './github'
 import processGoogleUrl, {GoogleResult, processGoogleFileId} from './google'
 
@@ -65,6 +65,9 @@ export function handleRoute(pathPrefix: string, routeParams: RouteParams): Route
   } else if (isLocalOnlyPath(pathPrefix)) {
     // local-only file via DnD or Open
     result = processFile(originalUrl, filepath)
+  } else if (isAppModelPath(pathPrefix)) {
+    // a model an app makes live
+    result = processAppModel(originalUrl, filepath)
   } else if (pathPrefix.endsWith('/gh')) {
     // github file
     if (isGithubParams(routeParams)) {
@@ -116,6 +119,34 @@ export function processFile(originalUrl: URL, filepath: string): FileResult {
 
 
 /**
+ * Processes an app-model path (/app pathPrefix): `<appId>/<name>.<ext>`, a
+ * model the named app makes in this page (Components/Apps/appModels.js).
+ * There is nothing to download. `downloadUrl` still has to be unique to the
+ * model, since it is the model's identity (modelIdentity.ts), so it gets a
+ * path of its own that no hosted file has.
+ *
+ * @param originalUrl - The original URL
+ * @param filepath - The embedded path to process
+ * @return The file result, marked `isAppModel` with its `appId`; null when
+ *   the path names no app
+ */
+export function processAppModel(originalUrl: URL, filepath: string): FileResult | null {
+  const result = processFile(originalUrl, filepath)
+  const slash = result.filepath.indexOf('/')
+  if (slash <= 0) {
+    return null
+  }
+  return {
+    ...result,
+    downloadUrl: new URL(`/${APP_MODEL_ROUTE}-model/${result.filepath}`, originalUrl.origin),
+    isUploadedFile: false,
+    isAppModel: true,
+    appId: result.filepath.substring(0, slash),
+  }
+}
+
+
+/**
  * Processes a URL filepath for external content, currently supporting Google Drive.
  *
  * @param originalUrl - The original URL
@@ -160,6 +191,11 @@ export interface FileResult extends BaseResult {
   isUploadedFile: boolean
   filepath: string
   eltPath?: string
+  /** A model an app makes live (`/v/app/<appId>/<name>`), with its app's id. */
+  isAppModel?: boolean
+  appId?: string
+  /** This copy is that model replaced in place (Share.jsx), not an open. */
+  isAppModelUpdate?: boolean
 }
 
 export interface UrlResult extends BaseResult {

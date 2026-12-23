@@ -1,5 +1,5 @@
 import {APP_STATE_MAX_CHARS} from '../Components/Apps/appsLink'
-import {findApp, mergeApps} from '../Components/Apps/appsListState'
+import {findApp, liveModelApp, mergeApps} from '../Components/Apps/appsListState'
 import {
   appsLinkInitially,
   isVisibleInitially as appsIsVisibleInitially,
@@ -50,13 +50,17 @@ export default function createAppsSlice(set, get) {
     closeRunningApp: (appName) => set((state) => ({
       runningApps: state.runningApps.filter((app) => app.appName !== appName),
       selectedApp: state.selectedApp?.appName === appName ? null : state.selectedApp,
-      appStates: withoutKey(state.appStates, appName),
+      // Kept while the page shows the model this app made from it: the
+      // link still has to make that model (appsListState.js#liveModelApp).
+      appStates: liveModelApp(state)?.appName === appName ? state.appStates : withoutKey(state.appStates, appName),
+      declinedApps: withoutKey(state.declinedApps, appName),
     })),
     // Each running app's own state, as the short text it last reported over
     // the bridge (AppsMessagesHandler.js `setState`), by app name. Share
     // never reads into it: it rides the link beside the app's name and is
     // handed back when the app's page starts, so a copied link reopens the
-    // app where it was. Gone when the app is stopped.
+    // app where it was. Gone when the app is stopped, unless its live model
+    // is the one on screen.
     appStates: linked.appStates,
     setAppState: (appName, appState) => set((state) => {
       if ((state.appStates[appName] ?? '') === appState) {
@@ -71,6 +75,7 @@ export default function createAppsSlice(set, get) {
     appReloads: {},
     reloadApp: (appName) => set((state) => ({
       appReloads: {...state.appReloads, [appName]: (state.appReloads[appName] ?? 0) + 1},
+      declinedApps: withoutKey(state.declinedApps, appName),
     })),
 
     // Apps listed by the toolbench sources (Components/Apps/toolbenches.js),
@@ -98,13 +103,29 @@ export default function createAppsSlice(set, get) {
     // waiting to be told whether it may replace the open one
     // (Components/Apps/openModelGate.js).
     appModelIds: {},
-    recordAppModel: (appName, id) => set((state) => ({
-      appModelIds: {...state.appModelIds, [appName]: [...(state.appModelIds[appName] ?? []), id]},
-    })),
+    // A live model is recorded at every edit, under the same address.
+    recordAppModel: (appName, id) => set((state) => {
+      const ids = state.appModelIds[appName] ?? []
+      return ids.includes(id) ? state : {appModelIds: {...state.appModelIds, [appName]: [...ids, id]}}
+    }),
     forgetAppModels: (appName) => set((state) => ({appModelIds: withoutKey(state.appModelIds, appName)})),
     appOpenRequest: null,
     setAppOpenRequest: (appOpenRequest) => set(() => ({appOpenRequest})),
+    // Apps the user said no to, by name: their live models are refused
+    // without asking again. Lifted by the app menu's Reload or Stop, by a
+    // yes to a later question from it (a plain open still asks), and with
+    // the page.
+    declinedApps: {},
+    setAppDeclined: (appName, isDeclined) => set((state) => ({
+      declinedApps: isDeclined ? {...state.declinedApps, [appName]: true} : withoutKey(state.declinedApps, appName),
+    })),
 
+    // Bumped when an app replaces its live model while the page is already
+    // on that model's address (Components/Apps/appModels.js#showAppModel):
+    // no route change says so, so Share.jsx, the one writer of `modelPath`,
+    // watches this and loads the model again.
+    appModelReloads: 0,
+    reloadAppModel: () => set((state) => ({appModelReloads: state.appModelReloads + 1})),
     // Apps the user pinned to the Apps bar, persisted across reloads.
     pinnedAppNames: loadPinnedAppNames(),
     togglePinnedApp: (appName) => set((state) => {

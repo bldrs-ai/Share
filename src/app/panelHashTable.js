@@ -1,5 +1,5 @@
 import {HASH_PREFIX_ABOUT} from '../Components/About/hashState'
-import {appsHashStep, appsHashValue} from '../Components/Apps/appsListState'
+import {appsHashStep, appsHashValue, isAppsInLink} from '../Components/Apps/appsListState'
 import {HASH_PREFIX_APPS} from '../Components/Apps/hashState'
 import {HASH_PREFIX_BOT} from '../Components/Bot/hashState'
 import {HASH_PREFIX_HELP} from '../Components/Help/hashState'
@@ -134,7 +134,9 @@ export const PANEL_HASHES = [
     // the page's start; Apps/appsLink.js has the grammar).
     id: 'apps',
     prefix: HASH_PREFIX_APPS,
-    isOpen: (state) => state.isAppsVisible,
+    // The term outlives a closed Apps on an app's live model, whose inputs
+    // it holds (appsListState.js#isAppsInLink).
+    isOpen: isAppsInLink,
     isBound: (state) => state.isAppsEnabled,
     value: appsHashValue,
     step: appsHashStep,

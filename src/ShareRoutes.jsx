@@ -65,6 +65,17 @@ export default function ShareRoutes({installPrefix, appPrefix}) {
           }
         />
         <Route path='v/new/*' element={<LegacyUploadRedirect/>}/>
+        {/* A model an app makes live (routes/localOnly.ts APP_MODEL_ROUTE). */}
+        <Route
+          path='v/app/*'
+          element={
+            <Share
+              installPrefix={installPrefix}
+              appPrefix={appPrefix}
+              pathPrefix={`${appPrefix}/v/app`}
+            />
+          }
+        />
         <Route
           path='v/p/*'
           element={

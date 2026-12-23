@@ -1,3 +1,4 @@
+import {AppModelUnavailableError} from '../Components/Apps/appModels'
 import {captureException} from '@sentry/react'
 import {reportModelOpenFailure} from '../app/modelOpenCount'
 import {NeedsReconnectError} from '../connections/errors'
@@ -138,6 +139,11 @@ export function reportLoadFailure(e, {
       connection: e.connection,
       message: 'Your Google Drive session expired. Reconnect to load this file.',
     })
+  } else if (e instanceof AppModelUnavailableError) {
+    // A `/v/app/…` address whose app made no model: its page didn't load or
+    // answer in time, or the link names an app that isn't listed here.
+    // Nothing of Share's to fix, so its own header and no Sentry.
+    setAlert({type: 'appModelUnavailable', message: e.message})
   } else if (e instanceof InMemoryUploadGoneError) {
     // No OPFS and this page doesn't hold the file (#1906). Distinct from
     // the next case, where OPFS exists but lacks the entry.
@@ -213,6 +219,7 @@ export function reportLoadFailure(e, {
   // (SHARE-1XP, notFoundError.js): AlertDialog counts it in GA.
   const isExpectedNotFound = e instanceof NotFoundError && e.isExpected
   if (!isOOM && !(e instanceof UnsupportedSchemaError) && !(e instanceof InMemoryUploadGoneError) &&
+      !(e instanceof AppModelUnavailableError) &&
       !(e instanceof GitHubRateLimitError) &&
       !(e instanceof UploadNotInBrowserError) && !(e instanceof ZipArchiveError) && !isExpectedNotFound) {
     report?.attachFailureContext()

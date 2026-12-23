@@ -6,7 +6,7 @@ import {
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
 } from '@mui/icons-material'
-import {isHostedDemoModel} from '../privacy/analytics'
+import {isQuietModelLoad} from '../privacy/analytics'
 import AlertDialog from '../Components/AlertDialog'
 import {LANDING_COVERING, LANDING_SHOWN} from '../store/ShellSlice'
 import useStore from '../store/useStore'
@@ -126,7 +126,7 @@ export default function AlertAndSnackbar() {
   // quiet load counts as no load at all below, so an ordinary snackMessage
   // shown meanwhile keeps its own close button and never inherits the load
   // view's OK, timer or shrink-to-"i" (codex on #2354).
-  const isQuietDemoLoad = isHostedDemoModel(modelPath) && loadResult?.status !== 'error'
+  const isQuietDemoLoad = isQuietModelLoad(modelPath) && loadResult?.status !== 'error'
   const isLoadActive = currentLoadLine !== null && !isQuietDemoLoad
   const isGrace = loadResult !== null && !isQuietDemoLoad
   const showLoadView = isLoadActive || isGrace
@@ -265,7 +265,7 @@ export default function AlertAndSnackbar() {
     setAnimStyle(NO_ANIM_STYLE)
     // A quiet demo load's success has no grace view to run: drop it now,
     // rather than leave a hidden 5s timer and animation behind it.
-    if (loadResult?.status === 'success' && isHostedDemoModel(modelPath)) {
+    if (loadResult?.status === 'success' && isQuietModelLoad(modelPath)) {
       setLoadResult(null)
       return undefined
     }
