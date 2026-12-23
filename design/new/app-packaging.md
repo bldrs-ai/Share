@@ -88,6 +88,22 @@ A state is input from a link anyone can edit, so an app parses it as untrusted t
 
 The id is a registry field so the link stays short for the apps the drawer lists. An app that is not in the registry cannot be opened by a link today. The form reserved for it is the app's repo path, `#apps:<owner>/<repo>/<app>` (for the toolbench, `bldrs-ai/aec-tools/railing`): an id never holds a `/`, so the two cannot collide. Opening one needs what "What it still lacks" lists first (a manifest to read the entry from, and a decision on what an unreviewed app may do), so today such a link opens the listing.
 
+## An app's live model
+
+An app that makes a model can keep it in the viewer, following the app's inputs (Share#2665). The app sends `openModel` with `live: true`; without it `openModel` is the one-off hand-over it was, stored on the device as a dropped file is.
+
+- **The address names the app.** The page goes to `/share/v/app/<id>/<name>.<ext>` (`routes/localOnly.ts#APP_MODEL_ROUTE`, `routes.ts#processAppModel`), with the app open in the hash as usual. Nothing is stored and no recents entry is made: the app makes the model again from its state, which is in the link, so the address opens for anyone. Share's own Share dialog is offered for it, ungated, where a local-only file's is not.
+- **The page holds the newest model, one per app** (`Components/Apps/appModels.js`, an owner with the page's lifetime). A load of the address takes it from there (`CadView` passes it to the loader as `source.file`), and waits for it when there is none: a link opened cold starts the app, the channel asks it (`{action: 'modelWanted'}`, sent after `state`), and the app answers with its `openModel`. The address alone, with no `apps:` term, starts the app too. An app that isn't listed, may not open a model, or makes nothing in 30 seconds ends the load with a dialog that says so.
+- **The link keeps the app's term while the model shows**, Apps open or not, the app running or stopped from its menu (`appsListState.js#isAppsInLink`, `#liveModelApp`; `AppsSlice#closeRunningApp` keeps that app's state): the model is made from the app's state, so a link copied with Apps closed must still hold it. Opened, such a link shows Apps open, since the app has to run. A live model's file name is limited to letters, digits, `.`, `_` and `-`, because it is a segment of the address.
+- **A change made while another model shows goes back to the app's address**, and closes any session the workspace kept for it first (`openGeneratedModel.js#routeToAppModel`): a kept session would show the scene of the model before. An app's state must hold every input its model is made from, or a recipient's copy differs; the Event Logger's holds its pyramid height for that reason.
+- **An in-place update keeps the view** (`routes/modelOpen.ts#isInPlaceUpdate`): the camera stays where the user has it instead of being framed again, the loading dimmer stays off, and the last frame is held over the canvas until the new model is drawn (`viewer/heldFrame.js`), because a run of the session starts from an empty root. So an edit reads as a change to the model. The held frame comes down by itself after 5 s if no model is placed.
+- **A change replaces the model in place.** The first showing is a navigation, so one step Back returns to the model that was open. After that the page is already on the address, so `showAppModel` bumps `appModelReloads` and `Share.jsx`, the one writer of `modelPath`, sets a copy of the route result. The copy keeps its open number (`routes/modelOpen.ts#sameOpenAgain`), so an edit is not a new open in any count, makes no history entry, and loads without the status bar's lines (`privacy/analytics.js#isQuietModelLoad`).
+- **One transfer at a time.** The reply to `openModel` is the load's outcome, so an app waits for it before sending the next and sends only the newest (the aec-tools kit's `liveModel` does this, and gives the app a status to show: updating, live, failed).
+- **The host says it can.** As a channel opens, Share sends `{action: 'capabilities', response: {liveModel: true}}` before `state` (`AppsMessagesHandler.js#HOST_CAPABILITIES`). A Share from before this would take a live `openModel` as a plain one and store a file per edit, so the kit sends one only to a host that announced it.
+- **The app's switch decides when.** Railing starts with "Live in viewer" off, so opening the app never replaces the user's model unasked. The switch is part of the app's state, so a link made with it on shows the piece at once.
+
+What it does not do yet: an update rebuilds the scene, so the tree and Properties close and the camera stays where it is; the model is counted as a hosted one in analytics; only `obj` is accepted; and nothing shows progress in the viewer during an update beyond the app's own status, which is enough for the small models apps make today.
+
 ## Pins
 
 A row's pin keeps an app at hand, per browser (`pinnedApps.js`, localStorage). A pinned app is listed first, in both shells and on a phone, and on a desktop it gives a closed Apps its bar: the old shell's rail (`AppsRail.jsx`) and the new shell's app bar (`AppsDrawer.jsx#AppBar`), each docking pinned apps and then running ones. Unpinning the last app removes the bar. The rules are one set of pure functions (`appsListState.js`: `listedApps`, `dockedApps`, `hasPinnedApps`, `isAppsRailShown`), the user's actions another (`appsActions.js`), and both shells draw the same list (`AppsList.jsx`).
@@ -103,7 +119,7 @@ The author-facing guide, with the bridge's messages, the kit's styles and how to
 ## What it still lacks
 
 - A link that keeps the running apps while Apps is closed (the token goes with the drawer today).
-- A version number on the bridge, so a change to it can't break an outside app silently.
+- A version number on the bridge, so a change to it can't break an outside app silently. `capabilities` covers additions; a breaking change still has no signal.
 - Permissions on the two reads, as above.
 - A way to add an app without a pull request to Share (a manifest URL).
 

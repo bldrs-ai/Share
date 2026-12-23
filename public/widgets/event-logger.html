@@ -51,6 +51,12 @@
   <button id="loadfile" type="">loadfile</button>
   <button id="openmodel" type="button">Open a sample model</button>
   <button id="openbroken" type="button">Open a broken model</button>
+  <form id="live-form">
+    <label for="live"><input id="live" type="checkbox" /> Live in viewer</label>
+    <label for="height">Pyramid height
+      <input id="height" type="number" value="80" />
+    </label>
+  </form>
   <h2>Message received is shown here:</h2>
   <div id="message-from-parent"></div>
 
@@ -118,6 +124,31 @@
       document.querySelector("#openbroken").addEventListener("click", function () {
         port2.postMessage({action: 'openModel', name: 'broken.obj', type: 'obj', text: 'o piece\n'});
       });
+      // A live model: while the switch is on, the viewer shows this app's
+      // pyramid at the app's own address and follows each change of height
+      // (`openModel` with `live`). `modelWanted` is the host asking for it:
+      // the page was opened on that address and has no model yet.
+      var $live = document.querySelector("#live");
+      var $height = document.querySelector("#height");
+      function sendLiveModel() {
+        var text = SAMPLE_OBJ.replace('v 50 80 50', 'v 50 ' + (Number($height.value) || 1) + ' 50');
+        port2.postMessage({action: 'openModel', name: 'pyramid.obj', type: 'obj', text: text, live: true});
+      }
+      $live.addEventListener("change", function () {
+        if ($live.checked) sendLiveModel();
+      });
+      $height.addEventListener("input", function () {
+        reportState();
+        if ($live.checked) sendLiveModel();
+      });
+      document.querySelector("#live-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+      });
+      msgHandlers['modelWanted'] = () => {
+        $live.checked = true
+        sendLiveModel()
+      }
+
       // Share's theme, sent as the channel opens and on each change: this
       // page follows it. Kept on the root so a test, and the styles above,
       // can read which theme the app was last told.
@@ -125,16 +156,26 @@
         document.documentElement.dataset.theme = response.mode
       }
 
-      // This app's own state: one note. The host hands back what this page
-      // last reported (`state`, as the channel opens), and each edit is
-      // reported so the page's link carries it (`setState`).
+      // This app's own state: one note, and the pyramid's height when it is
+      // not the default (`<note>@<height>`), since the live model is made
+      // from it and a link to that model must make the same one. The host
+      // hands back what this page last reported (`state`, as the channel
+      // opens, before any `modelWanted`), and each edit is reported so the
+      // page's link carries it (`setState`).
       var $note = document.querySelector("#note");
-      msgHandlers['state'] = (response) => {
-        $note.value = response.state
+      var DEFAULT_HEIGHT = '80';
+      var WITH_HEIGHT = /^([\s\S]*)@(\d+(?:\.\d+)?)$/;
+      function reportState() {
+        var note = $note.value, height = $height.value;
+        var isPlain = height === DEFAULT_HEIGHT && !WITH_HEIGHT.test(note);
+        port2.postMessage({action: 'setState', state: isPlain ? note : note + '@' + height});
       }
-      $note.addEventListener("input", function () {
-        port2.postMessage({action: 'setState', state: $note.value});
-      });
+      msgHandlers['state'] = (response) => {
+        var parts = WITH_HEIGHT.exec(response.state);
+        $note.value = parts ? parts[1] : response.state
+        if (parts) $height.value = parts[2]
+      }
+      $note.addEventListener("input", reportState);
       document.querySelector("#note-form").addEventListener("submit", function (e) {
         e.preventDefault();
       });

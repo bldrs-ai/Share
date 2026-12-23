@@ -925,6 +925,22 @@ export function isHostedDemoModel(routeResult) {
 
 
 /**
+ * Whether a load runs without the status bar's progress and "Loaded" lines
+ * (AlertDialogAndSnackbar.jsx), a failure excepted: the homepage model,
+ * which the visitor didn't open, and an app's live model replaced in place
+ * (Share.jsx marks it `isAppModelUpdate`), which reloads on each edit of the
+ * app's inputs. The app's first showing is not quiet: that one the user
+ * asked for, and it may wait on the app.
+ *
+ * @param {object} routeResult from routes.ts#handleRoute
+ * @return {boolean}
+ */
+export function isQuietModelLoad(routeResult) {
+  return isHostedDemoModel(routeResult) || routeResult?.isAppModelUpdate === true
+}
+
+
+/**
  * True for model loads worth counting as the `real_model_open` GA event:
  * any remote source (GitHub, Google Drive, generic URL) or an uploaded
  * file. False for the bundled demo model the homepage auto-loads

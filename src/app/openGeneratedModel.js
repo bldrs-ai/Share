@@ -2,6 +2,8 @@ import {checkOPFSAvailability, deleteUploadFromOPFS, saveDnDFileToOpfs} from '..
 import {addRecentFileEntry, setPendingModelNameUpdate} from '../connections/persistence'
 import {registerInMemoryUpload} from '../loader/inMemoryUploads'
 import {localOnlyPath} from '../routes/localOnly'
+import modelKeyOfPath from '../routes/modelKeyOfPath'
+import {getModelSessionHost} from '../session/modelSession'
 import useStore from '../store/useStore'
 import {navigateToInMemoryModel, navigateToModel} from './navigate'
 import debug, {WARN} from '../utils/debug'
@@ -39,6 +41,32 @@ export function registerModelNavigator(navigate, appPrefix) {
       registered = null
     }
   }
+}
+
+
+/**
+ * Go to an app's live model (Components/Apps/appModels.js), in-app: its
+ * bytes are in this page's memory, as an in-memory upload's are. For a
+ * model the page is not on: one it is on is replaced in place instead
+ * (appModels.js#showAppModel).
+ *
+ * @param {string} fragment `/v/app/<id>/<name>`, after the app prefix
+ * @throws {Error} when no viewer is mounted to open it in
+ */
+export function routeToAppModel(fragment) {
+  if (!registered) {
+    throw new Error('routeToAppModel: no viewer is mounted')
+  }
+  const path = `${registered.appPrefix}${fragment}`
+  // The app made this model again while another was on screen, so a session
+  // kept for the address (`?feature=workspace`) holds the scene of the model
+  // before it, and a return would show that one without a load (codex on
+  // #2667). Closed, the open is a new session that reads the new model.
+  const modelKey = modelKeyOfPath(path)
+  if (modelKey !== null) {
+    getModelSessionHost().close(modelKey)
+  }
+  navigateToInMemoryModel(path, registered.navigate)
 }
 
 
